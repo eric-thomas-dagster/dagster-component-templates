@@ -28,6 +28,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["RampResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key registered by RampResourceComponent.",

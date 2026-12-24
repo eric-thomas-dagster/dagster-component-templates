@@ -31,8 +31,9 @@ class BigQueryTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolva
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'project.dataset.table') that returns `{'data_version': str, **metadata}`."
+            "Name (resource_key) of a BigQuery connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     include_preview_metadata: bool = Field(
@@ -86,7 +87,8 @@ class BigQueryTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolva
         def _bq_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -110,7 +112,10 @@ class BigQueryTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolva
                 return SensorResult(skip_reason="google-cloud-bigquery not installed")
 
             try:
-                client = bigquery.Client(project=_self.project_id)
+                if connection is None:
+                    client = bigquery.Client(project=_self.project_id)
+                else:  # dagster-gcp hands over a generator that yields the client
+                    client = connection if hasattr(connection, "get_table") else next(connection)
                 table_ref = client.get_table(f"{_self.project_id}.{_self.dataset_id}.{_self.table_id}")
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect or get_table failed: {e}")

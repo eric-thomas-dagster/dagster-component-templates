@@ -162,6 +162,8 @@
       "ui:widget": "env_var"
     },
     "destination_resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "Db2Resource", "DorisResource", "MongoDBResource", "MssqlResource", "OracleResource", "PostgresResource", "StarRocksResource", "TeradataResource", "TimescaleDBResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Destination Resource Key",
       "description": "Key of a registered SQL resource to use for the destination connection instead of destination_url_env_var. The resource must expose a connection_string property.",

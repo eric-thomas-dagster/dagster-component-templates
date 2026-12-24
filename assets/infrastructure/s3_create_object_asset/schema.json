@@ -66,6 +66,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["S3Resource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered aws_s3_resource. When set, credentials/session come from that resource instead of a bare boto3.client('s3', region_name=...).",

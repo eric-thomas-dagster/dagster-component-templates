@@ -210,6 +210,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DriftResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the DriftResource this asset depends on for authentication",

@@ -45,18 +45,21 @@
       "required": false
     },
     "base_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Jira base URL (e.g. https://mycompany.atlassian.net).",
       "type": "string",
       "label": "Base Url",
       "required": false
     },
     "email": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Atlassian email.",
       "type": "string",
       "label": "Email",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["JiraResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Jira connection in this project (a jira_resource component). It fills in whichever of these are left empty: base_url, email, api_token_env_var.",

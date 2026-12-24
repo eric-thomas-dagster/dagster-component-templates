@@ -36,6 +36,7 @@
       "description": "`C123ABC456` id OR `#channel-name`."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SlackResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",

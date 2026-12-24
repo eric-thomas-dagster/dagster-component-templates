@@ -40,6 +40,8 @@
       "description": "Target repo in 'owner/name' form."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GithubResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by GithubResourceComponent.",
       "type": "string",
       "label": "Resource Key",

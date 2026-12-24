@@ -87,6 +87,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ServiceNowResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a ServiceNowResourceComponent. When set, polls run via that resource's own list_records(...) method instead of the inline instance_env_var/username_env_var/password_env_var above -- shares one ServiceNow credential with servicenow_ingestion and servicenow_record_upsert.",

@@ -33,6 +33,8 @@
       "description": "Inline source config (sql/csv/inline). Mutually exclusive with upstream_asset_key."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KlaviyoResource"],
+      "ui:widget": "resource-picker",
       "label": "Resource Key",
       "type": "string",
       "required": false,

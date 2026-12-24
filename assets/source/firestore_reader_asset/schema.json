@@ -18,6 +18,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FirestoreResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials, database.",

@@ -26,6 +26,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["WrikeResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Wrike connection in this project (a wrike_resource component). It fills in whichever of these are left empty: access_token_env_var.",

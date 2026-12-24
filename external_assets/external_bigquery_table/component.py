@@ -216,9 +216,9 @@ class ExternalBigQueryTableAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'project.dataset.table') that returns `{'data_version': str, **metadata}`. "
-            "Only used when create_observation_sensor=True; unset uses google-cloud-bigquery directly."
+            "Name (resource_key) of a BigQuery connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     include_preview_metadata: bool = Field(
@@ -347,11 +347,12 @@ class ExternalBigQueryTableAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _bq_obs(context: dg.SensorEvaluationContext):
+        def _bq_obs(context: dg.SensorEvaluationContext, **_resources):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -374,7 +375,10 @@ class ExternalBigQueryTableAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason="google-cloud-bigquery not installed")
 
             try:
-                client = bigquery.Client(project=_self.project_id)
+                if connection is None:
+                    client = bigquery.Client(project=_self.project_id)
+                else:  # dagster-gcp hands over a generator that yields the client
+                    client = connection if hasattr(connection, "get_table") else next(connection)
                 table_ref = client.get_table(f"{_self.project_id}.{_self.dataset_id}.{_self.table_id}")
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Connect or get_table failed: {e}")

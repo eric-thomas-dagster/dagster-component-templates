@@ -19,6 +19,7 @@
       "required": true
     },
     "consumer_key": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Consumer Key",
       "description": "Twitter API Consumer Key (API Key). Use ${TWITTER_CONSUMER_KEY} for env vars.",
@@ -32,6 +33,7 @@
       "ui:widget": "password"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TwitterAdsResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Twitter/X Ads connection in this project (a twitter_ads_resource component). It fills in whichever of these are left empty: consumer_key, consumer_secret_env_var, access_token_env_var, access_token_secret_env_var.",

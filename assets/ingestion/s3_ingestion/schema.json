@@ -41,6 +41,7 @@
       "required": false
     },
     "resource_key": {
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Saved connection",
       "description": "Optional resource key registered elsewhere (e.g. a boto3-client-exposing resource). When set, the connection comes from that resource's own get_client() method instead of a plain boto3.client('s3', region_name=...) -- used by BOTH the sensor half and the asset half of this component.",

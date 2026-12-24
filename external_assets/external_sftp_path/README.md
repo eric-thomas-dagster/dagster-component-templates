@@ -19,7 +19,7 @@ This component does not read from or write to Sftp Path. It is a **lineage decla
 
 | Field | Type | Description |
 |---|---|---|
-| `host` | `str` | SFTP host |
+| `host` | `str` | SFTP host. Not needed with a connection in `resource_key`. |
 
 ### Connection
 
@@ -29,7 +29,7 @@ This component does not read from or write to Sftp Path. It is a **lineage decla
 | `username_env_var` | `str` | — | Env var with SFTP username. Only used when create_observation_sensor=True. |
 | `password_env_var` | `str` | — | Env var with SFTP password. Only used when create_observation_sensor=True. |
 | `private_key_env_var` | `str` | — | Env var with path to SSH private key. Only used when create_observation_sensor=True. |
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(source) -> dict` (source is 'host:remote_path') that returns `{'data_version': str, **metadata}`. Only used when create_observation_sensor=True; unset uses paramiko directly. |
+| `resource_key` | `str` | — | Name (resource_key) of an SFTP connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Catalog metadata
 

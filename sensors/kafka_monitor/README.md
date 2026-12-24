@@ -21,7 +21,7 @@ Perfect for:
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `bootstrap_servers` | `str` | Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092') |
+| `bootstrap_servers` | `str` | Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092'). Not needed with a connection in `resource_key`. |
 | `topic` | `str` | Name of the Kafka topic to monitor |
 | `group_id` | `str` | Kafka consumer group ID for this sensor |
 | `job_name` | `str` | Name of the job to trigger when messages are detected |
@@ -30,7 +30,7 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key>.poll(topic, last_id) is called instead of building a KafkaConsumer from the other fields. The resource must retu… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a Kafka connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .poll(source, cursor) -> [{id, ts, source, payload}] also works, and is asked instead. |
 
 ### Sensor configuration
 

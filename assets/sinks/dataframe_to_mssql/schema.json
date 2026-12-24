@@ -29,6 +29,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MssqlResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of a registered MssqlResourceComponent (resources/mssql_resource) -- its get_engine() provides the SQLAlchemy connection used to write.",

@@ -28,6 +28,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SMTPResource", "SendGridResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the registered smtp_resource / sendgrid_resource (matching `provider`).",

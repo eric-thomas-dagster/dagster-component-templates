@@ -191,10 +191,9 @@ class ExternalSharePointLibraryAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'site_url/library_name') that returns `{'data_version': str, **metadata}`. "
-            "Only used when create_observation_sensor=True; unset uses Microsoft Graph "
-            "directly (requires tenant_id_env_var/client_id_env_var/client_secret_env_var)."
+            "Name (resource_key) of a SharePoint connection in this project. Its login is used instead of "
+            "the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     emit_materialization: bool = Field(
@@ -329,7 +328,8 @@ class ExternalSharePointLibraryAsset(dg.Component, dg.Model, dg.Resolvable):
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
             # ── Resource-backed path (preferred) ────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -352,27 +352,29 @@ class ExternalSharePointLibraryAsset(dg.Component, dg.Model, dg.Resolvable):
             except ImportError:
                 return dg.SensorResult(skip_reason="requests not installed")
 
-            if not (_self.tenant_id_env_var and _self.client_id_env_var and _self.client_secret_env_var):
+            if connection is None and not (_self.tenant_id_env_var and _self.client_id_env_var and _self.client_secret_env_var):
                 return dg.SensorResult(
                     skip_reason=(
                         "tenant_id_env_var/client_id_env_var/client_secret_env_var are required "
                         "for the native Microsoft Graph path (or set resource_key instead)."
                     )
                 )
-            tenant_id = os.environ.get(_self.tenant_id_env_var, "")
-            client_id = os.environ.get(_self.client_id_env_var, "")
-            client_secret = os.environ.get(_self.client_secret_env_var, "")
-
             try:
-                token_resp = requests.post(
-                    f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
-                    data={"grant_type": "client_credentials", "client_id": client_id,
-                          "client_secret": client_secret,
-                          "scope": "https://graph.microsoft.com/.default"},
-                    timeout=30,
-                )
-                token_resp.raise_for_status()
-                access_token = token_resp.json()["access_token"]
+                if connection is not None:
+                    access_token = connection._get_access_token()
+                else:
+                    tenant_id = os.environ.get(_self.tenant_id_env_var, "")
+                    client_id = os.environ.get(_self.client_id_env_var, "")
+                    client_secret = os.environ.get(_self.client_secret_env_var, "")
+                    token_resp = requests.post(
+                        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
+                        data={"grant_type": "client_credentials", "client_id": client_id,
+                              "client_secret": client_secret,
+                              "scope": "https://graph.microsoft.com/.default"},
+                        timeout=30,
+                    )
+                    token_resp.raise_for_status()
+                    access_token = token_resp.json()["access_token"]
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Auth failed: {e}")
 

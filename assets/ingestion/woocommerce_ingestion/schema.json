@@ -19,12 +19,14 @@
       "required": true
     },
     "store_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Store Url",
       "description": "Base URL of your WooCommerce store (the /wp-json/wc/v3 path is appended automatically).",
       "required": false
     },
     "consumer_key": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Consumer Key",
       "description": "WooCommerce REST API consumer key, used as the HTTP Basic auth username.",
@@ -38,6 +40,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["WooCommerceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a WooCommerce connection in this project (a woocommerce_resource component). It fills in whichever of these are left empty: store_url, consumer_key, consumer_secret_env_var.",

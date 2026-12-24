@@ -19,6 +19,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ZocdocResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the ZocdocResource this asset depends on for authentication",

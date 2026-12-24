@@ -19,6 +19,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SQLUrlResource", "SapHanaResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of a registered resource exposing .get_engine() (SQLAlchemy), .get_connection() (DBAPI), or .get_client() (vendor client, e.g. BigQuery/Redshift). Set this OR database_url_env_var (unless dry_run is True, which needs neither).",

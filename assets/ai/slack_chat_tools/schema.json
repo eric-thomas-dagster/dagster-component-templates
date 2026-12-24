@@ -6,6 +6,7 @@
   "icon": "si:slack",
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "required": false,
@@ -44,6 +45,7 @@
       "required": false
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings. channel_template/thread_ts_template are passed through VERBATIM as env values -- resolved by the calling agent's own {tag.*} substitution at run time, not by this component. Any mcp_servers-aware component (the agent components, agentic_pipeline) can then reference it via server_resource_key instead of hand-writing an inline command+env entry. Leave unset to skip this -- existing resource_key-only behavior is unchanged.",

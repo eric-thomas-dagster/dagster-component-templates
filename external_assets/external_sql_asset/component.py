@@ -6,6 +6,7 @@ asset + sensor wired together automatically. The standalone sensor
 component is unaffected and still exists for cases where the sensor needs
 to observe an asset_key defined elsewhere.
 """
+import contextlib
 import re
 from typing import Any, Dict, List, Optional, Union
 import dagster as dg
@@ -172,8 +173,91 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN sql connection helper (inlined per component; keep copies identical, see tests/test_sensor_connections.py)
+class _PlainSqlEngine:
+    """The part of a SQLAlchemy engine this component uses (connect / execute / dispose), over a connection that only has
+    get_connection(): Snowflake, DuckDB, MySQL, Redshift, Databricks, Trino and so on."""
+
+    def __init__(self, resource):
+        self._resource = resource
+
+    @contextlib.contextmanager
+    def connect(self):
+        with contextlib.ExitStack() as stack:
+            opened = self._resource.get_connection()
+            if hasattr(opened, "cursor"):
+                stack.callback(opened.close)
+            else:  # get_connection() is a context manager
+                opened = stack.enter_context(opened)
+            yield _PlainSqlConnection(opened)
+
+    def dispose(self):
+        pass
+
+
+class _PlainSqlConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, statement, params=None):
+        def literal(match):
+            value = (params or {}).get(match.group(1))
+            if match.group(1) not in (params or {}):
+                return match.group(0)
+            if isinstance(value, (int, float)):
+                return str(value)
+            value = str(value)
+            if "\\" in value:  # some databases read a backslash as an escape
+                raise ValueError(f"Can't use {value!r} in a query: it contains a backslash.")
+            return "'" + value.replace("'", "''") + "'"
+
+        cursor = self._connection.cursor()
+        cursor.execute(re.sub(r"(?<!:):([A-Za-z_]\w*)", literal, getattr(statement, "text", statement)))
+        return _PlainSqlResult([c[0] for c in cursor.description or []], cursor.fetchall() if cursor.description else [])
+
+
+class _PlainSqlResult:
+    def __init__(self, columns, rows):
+        self._columns, self._rows = columns, [tuple(row) for row in rows]
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def mappings(self):
+        return _PlainSqlResult(self._columns, [])._with(dict(zip(self._columns, row)) for row in self._rows)
+
+    def _with(self, rows):
+        self._rows = list(rows)
+        return self
+
+    def all(self):
+        return self._rows
+
+
+def _sql_engine(resource):
+    """Something to run SQL with, from a connection set up in this project (or a SQLAlchemy engine)."""
+    if hasattr(resource, "connect"):
+        return resource
+    if hasattr(resource, "get_engine"):
+        return resource.get_engine()
+    if isinstance(getattr(resource, "connection_string", None), str):
+        from sqlalchemy import create_engine
+
+        return create_engine(resource.connection_string)
+    if hasattr(resource, "get_connection"):
+        return _PlainSqlEngine(resource)
+    raise TypeError(f"{type(resource).__name__} isn't a database connection.")
+# END sql connection helper
+
+
 class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
-    connection_string_env_var: str = Field(description="Env var containing the SQLAlchemy connection string", json_schema_extra={"ui:widget": "env_var"})
+    connection_string_env_var: str = Field(default="", description="Env var containing the SQLAlchemy connection string", json_schema_extra={"ui:widget": "env_var"})
     asset_key: Optional[str] = Field(
         default=None,
         description=(
@@ -235,9 +319,9 @@ class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(table_name) -> dict` that returns "
-            "`{'data_version': str, **metadata}`. When set, the sensor uses this instead of managing a "
-            "SQLAlchemy engine. Only used when create_observation_sensor=True."
+            "Name (resource_key) of a database connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     emit_materialization: bool = Field(
@@ -357,6 +441,8 @@ class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Sql Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.connection_string_env_var):
+            raise ValueError("external_sql_asset: choose a connection (resource_key) or fill in connection_string_env_var.")
         entries = self._resolve_table_entries()
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -417,7 +503,8 @@ class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
             events = []
 
             # ── Resource-backed path (preferred): one client.observe() call per table ──
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -443,11 +530,11 @@ class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
             except ImportError:
                 return dg.SensorResult(skip_reason="sqlalchemy not installed")
 
-            conn_str = os.environ.get(_self.connection_string_env_var, "")
-            if not conn_str:
+            conn_str = os.environ.get(_self.connection_string_env_var, "") if connection is None else ""
+            if connection is None and not conn_str:
                 return dg.SensorResult(skip_reason=f"env var '{_self.connection_string_env_var}' not set")
             try:
-                engine = sa.create_engine(conn_str)
+                engine = sa.create_engine(conn_str) if connection is None else _sql_engine(connection)
             except Exception as ex:
                 return dg.SensorResult(skip_reason=f"Connect failed: {ex}")
 

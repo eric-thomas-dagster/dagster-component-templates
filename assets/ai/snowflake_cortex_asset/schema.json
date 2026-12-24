@@ -301,6 +301,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SnowflakeResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered SnowflakeResourceComponent (resources/snowflake_resource). When set, connection credentials are read from that resource at run time instead of the inline snowflake_account_env_var/snowflake_user_env_var/snowflake_password_env_var/etc. fields -- lets one credential serve this asset and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",

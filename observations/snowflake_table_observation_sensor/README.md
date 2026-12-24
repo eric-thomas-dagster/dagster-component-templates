@@ -21,11 +21,11 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalSnowflakeTableAsset to observe |
-| `account` | `str` | Snowflake account identifier |
+| `account` | `str` | Snowflake account identifier. Not needed with a connection in `resource_key`. |
 | `database` | `str` | Snowflake database |
 | `schema_name` | `str` | Snowflake schema |
 | `table_name` | `str` | Snowflake table |
-| `username_env_var` | `str` | Env var with Snowflake username |
+| `username_env_var` | `str` | Env var with Snowflake username. Not needed with a connection in `resource_key`. |
 
 ### Connection
 
@@ -37,7 +37,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 | `private_key_file_pwd_env_var` | `str` | — | Env var holding the passphrase for an encrypted private key file (optional). |
 | `token_env_var` | `str` | — | Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT). |
 | `warehouse` | `str` | — | Snowflake warehouse to use |
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of a Snowflake connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 

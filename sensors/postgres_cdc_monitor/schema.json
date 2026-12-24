@@ -18,6 +18,7 @@
       "required": true
     },
     "host": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host",
       "description": "PostgreSQL host",
@@ -30,12 +31,14 @@
       "required": false
     },
     "username": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Username",
       "description": "PostgreSQL username with the REPLICATION attribute and SELECT on tracked tables",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PostgresResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var, database.",
@@ -51,6 +54,7 @@
       "ui:widget": "env_var"
     },
     "database": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Database",
       "description": "PostgreSQL database to connect to",

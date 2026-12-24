@@ -104,6 +104,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["GcsObjectResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered gcs_object_resource (or any resource exposing a get_client()/_client()-style google-cloud-storage Client). When set, credentials come from that resource instead of credentials_env_var.",

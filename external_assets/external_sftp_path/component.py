@@ -186,8 +186,8 @@ def _observe_single_path(
     import os
     from datetime import datetime, timezone
 
-    if resource_key:
-        client = getattr(context.resources, resource_key, None)
+    client = getattr(context.resources, resource_key, None) if resource_key else None
+    if resource_key and (client is None or hasattr(client, "observe")):
         if client is None:
             raise RuntimeError(f"resource {resource_key!r} not found on context")
         source = f"{host}:{remote_path}"
@@ -199,16 +199,21 @@ def _observe_single_path(
     password = os.environ.get(password_env_var) if password_env_var else None
     key_path = os.environ.get(private_key_env_var) if private_key_env_var else None
 
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    kwargs: Dict[str, Any] = {"username": username, "port": port, "timeout": 15}
-    if password:
-        kwargs["password"] = password
-    if key_path:
-        kwargs["key_filename"] = key_path
-    ssh.connect(host, **kwargs)
+    if client is not None:
+        sftp = client.get_client()
+        ssh = sftp.get_channel().get_transport()  # closing this signs out
+    else:
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        kwargs: Dict[str, Any] = {"username": username, "port": port, "timeout": 15}
+        if password:
+            kwargs["password"] = password
+        if key_path:
+            kwargs["key_filename"] = key_path
+        ssh.connect(host, **kwargs)
     try:
-        sftp = ssh.open_sftp()
+        if client is None:
+            sftp = ssh.open_sftp()
         try:
             attrs = sftp.listdir_attr(remote_path)
         finally:
@@ -230,7 +235,7 @@ def _observe_single_path(
 
 class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
     """Declare an SFTP directory as an observable external asset."""
-    host: str = Field(description="SFTP host")
+    host: str = Field(default="", description="SFTP host")
     asset_key: Optional[str] = Field(
         default=None,
         description=(
@@ -300,9 +305,9 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'host:remote_path') that returns `{'data_version': str, **metadata}`. "
-            "Only used when create_observation_sensor=True; unset uses paramiko directly."
+            "Name (resource_key) of an SFTP connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     emit_materialization: bool = Field(
@@ -516,6 +521,8 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Sftp Path Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.host):
+            raise ValueError("external_sftp_path: choose a connection (resource_key) or fill in host.")
         entries = self._resolve_path_entries()
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -591,7 +598,8 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
             events = []
 
             # ── Resource-backed path (preferred): one client.observe() call per directory ──
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -627,19 +635,24 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
             key_path = os.environ.get(_self.private_key_env_var) if _self.private_key_env_var else None
 
             try:
-                ssh = paramiko.SSHClient()
-                ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-                kwargs = {"username": username, "port": _self.port, "timeout": 15}
-                if password:
-                    kwargs["password"] = password
-                if key_path:
-                    kwargs["key_filename"] = key_path
-                ssh.connect(_self.host, **kwargs)
+                if connection is not None:
+                    sftp = connection.get_client()
+                    ssh = sftp.get_channel().get_transport()  # closing this signs out
+                else:
+                    ssh = paramiko.SSHClient()
+                    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                    kwargs = {"username": username, "port": _self.port, "timeout": 15}
+                    if password:
+                        kwargs["password"] = password
+                    if key_path:
+                        kwargs["key_filename"] = key_path
+                    ssh.connect(_self.host, **kwargs)
             except Exception as ex:
                 return dg.SensorResult(skip_reason=f"SSH connect failed: {ex}")
 
             try:
-                sftp = ssh.open_sftp()
+                if connection is None:
+                    sftp = ssh.open_sftp()
                 try:
                     for e in _entries:
                         key_str = e["key"]
@@ -661,7 +674,7 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
                             "file_count": file_count,
                             "total_size_bytes": total_size,
                             "latest_mtime_iso": latest_iso,
-                            "host": _self.host,
+                            "host": _self.host or getattr(connection, "host", ""),
                             "remote_path": remote_path,
                         }
                         events.append(_event_cls(

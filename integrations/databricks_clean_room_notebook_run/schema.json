@@ -41,6 +41,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DatabricksResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Databricks connection in this project (a databricks_resource component). It fills in whichever of these are left empty: token_env_var.",

@@ -273,6 +273,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CosmosDBResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered CosmosDBResourceComponent (resources/cosmosdb_resource). When set, connection credentials are read from that resource at run time instead of the inline connection fields above (lets one credential serve several components). Leave empty to use the inline fields. Database and container stay configured on this component.",

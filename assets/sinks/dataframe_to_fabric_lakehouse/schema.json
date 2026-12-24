@@ -28,6 +28,7 @@
       "required": true
     },
     "workspace_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Fabric workspace ID (GUID)",
       "type": "string",
       "label": "Workspace ID",
@@ -51,6 +52,7 @@
       ]
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FabricLakehouseResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Fabric Lakehouse connection in this project (a fabric_lakehouse_resource component). It fills in whichever of these are left empty: workspace_id, tenant_id_env_var, client_id_env_var, client_secret_env_var.",

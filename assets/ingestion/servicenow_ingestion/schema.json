@@ -302,6 +302,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ServiceNowResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a ServiceNowResourceComponent. When set, credentials (instance/username/password/bearer_token) are read from that resource at run time instead of instance_env_var/username_env_var/password_env_var/bearer_token_env_var above -- lets one ServiceNow credential serve this ingestion connector, servicenow_record_upsert, and servicenow_sensor without configuring it three times.",

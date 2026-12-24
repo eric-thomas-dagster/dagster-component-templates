@@ -18,6 +18,8 @@
       "required": true
     },
     "sap_rfc_resource_key": {
+      "x-dagster-resource-type": ["SapRFCResource"],
+      "ui:widget": "resource-picker",
       "description": "Key of a registered sap_rfc_resource (provides the connection)",
       "type": "string",
       "label": "SAP RFC Resource Key",

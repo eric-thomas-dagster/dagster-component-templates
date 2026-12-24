@@ -238,6 +238,8 @@
       "required": false
     },
     "server_resource_key": {
+      "x-dagster-resource-type": ["MCPServerResource", "AtlassianMcpServer", "AwsApiMcpServer", "CloudflareMcpServer", "Context7McpServer", "DockerMcpGateway", "FigmaMcpServer", "HostedMcpServer", "KubernetesMcpServer", "McpToolboxServer", "MongodbMcpServer", "NotionMcpServer", "PlaywrightMcpServer", "SentryMcpServer", "StripeMcpServer", "SupabaseMcpServer"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Server Resource Key",
       "description": "Resource key of an MCPServerResource component to use instead of an inline `server:` spec -- lets several components share one registered server. Exactly one of `server`/`server_resource_key` is required.",

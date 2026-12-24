@@ -45,18 +45,21 @@
       "required": false
     },
     "subdomain": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).",
       "type": "string",
       "label": "Subdomain",
       "required": false
     },
     "email": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Zendesk user email used with the API token.",
       "type": "string",
       "label": "Email",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ZendeskResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Zendesk connection in this project (a zendesk_resource component). It fills in whichever of these are left empty: subdomain, email, api_token_env_var.",

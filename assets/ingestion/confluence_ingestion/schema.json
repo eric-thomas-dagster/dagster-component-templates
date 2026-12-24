@@ -19,12 +19,14 @@
       "required": true
     },
     "site_domain": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Site Domain",
       "description": "Your Atlassian site subdomain (for yoursite.atlassian.net).",
       "required": false
     },
     "email": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Email",
       "description": "Atlassian account email for HTTP Basic auth.",
@@ -710,6 +712,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ConfluenceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Confluence connection in this project (a confluence_resource component). It fills in whichever of these are left empty: site_domain, email, api_token_env_var.",

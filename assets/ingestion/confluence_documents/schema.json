@@ -33,6 +33,7 @@
       "description": "Confluence Cloud site URL, e.g. 'https://yoursite.atlassian.net' (no trailing path)."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ConfluenceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Confluence connection in this project (a confluence_resource component). It fills in whichever of these are left empty: email_env_var, api_token_env_var.",
@@ -41,6 +42,7 @@
       "ui:widget": "resource-picker"
     },
     "email_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Email Env Var",
       "required": false,
@@ -48,6 +50,7 @@
       "ui:widget": "env_var"
     },
     "api_token_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Api Token Env Var",
       "required": false,

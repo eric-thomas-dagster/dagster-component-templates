@@ -26,6 +26,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["RecurlyResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Recurly connection in this project (a recurly_resource component). It fills in whichever of these are left empty: api_key_env_var.",

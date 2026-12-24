@@ -152,6 +152,7 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
     )
 
     storage_account_name: str = Field(
+        default="",
         description="Azure Storage account name (e.g., 'mydatalake')"
     )
 
@@ -203,9 +204,10 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead "
+            "of the connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -293,8 +295,10 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='ADLS Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.storage_account_name):
+            raise ValueError("adls_monitor: choose a connection (resource_key) or fill in storage_account_name.")
         sensor_name = self.sensor_name
-        storage_account_name = self.storage_account_name
+        configured_account_name = self.storage_account_name
         container_name = self.container_name
         directory_path = self.directory_path
         file_pattern = self.file_pattern
@@ -346,6 +350,10 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
         )
         def adls_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors an ADLS Gen2 container for new files."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
+            storage_account_name = configured_account_name or getattr(connection, "storage_account_name", "")
             import os
 
             try:
@@ -373,7 +381,9 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
 
             # Build ADLS client
             try:
-                if connection_string_env_var:
+                if connection is not None:
+                    service_client = connection.get_client()
+                elif connection_string_env_var:
                     conn_str = os.environ.get(connection_string_env_var)
                     if not conn_str:
                         return SensorResult(

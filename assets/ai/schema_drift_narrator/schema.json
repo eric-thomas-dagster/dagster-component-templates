@@ -18,6 +18,7 @@
       "required": true
     },
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "default": "schema_drift_narrator",
       "label": "Resource Key",
@@ -25,6 +26,7 @@
       "required": false
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key, built from this component's own settings -- python -m this module, with SCHEMA_DRIFT_* env vars set from source/target connection/dialect/schema/model/api_key_env_var/include_patterns/exclude_patterns. Any mcp_servers-aware component (mcp_tool_call, mcp_tool_picker, the agent components, agentic_pipeline) can then reference it via server_resource_key.",

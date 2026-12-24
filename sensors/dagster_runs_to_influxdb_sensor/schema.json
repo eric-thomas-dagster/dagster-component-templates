@@ -19,6 +19,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["InfluxDBResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a InfluxDB connection in this project (a influxdb_resource component). It fills in whichever of these are left empty: token_env_var, org.",
@@ -27,6 +28,7 @@
       "ui:widget": "resource-picker"
     },
     "token_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Token Env Var",
       "description": "Env var with the InfluxDB write token.",
@@ -34,6 +36,7 @@
       "ui:widget": "env_var"
     },
     "org": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Org",
       "description": "InfluxDB org name.",

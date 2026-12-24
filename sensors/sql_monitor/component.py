@@ -6,6 +6,8 @@ created_at, or an auto-increment ID). Passes row information via run_config
 to downstream assets.
 """
 
+import re
+import contextlib
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -89,6 +91,89 @@ def _write_prune_state(state_path, state):
 _START_CURSOR = "__sql_monitor_start__"
 
 
+# BEGIN sql connection helper (inlined per component; keep copies identical, see tests/test_sensor_connections.py)
+class _PlainSqlEngine:
+    """The part of a SQLAlchemy engine this component uses (connect / execute / dispose), over a connection that only has
+    get_connection(): Snowflake, DuckDB, MySQL, Redshift, Databricks, Trino and so on."""
+
+    def __init__(self, resource):
+        self._resource = resource
+
+    @contextlib.contextmanager
+    def connect(self):
+        with contextlib.ExitStack() as stack:
+            opened = self._resource.get_connection()
+            if hasattr(opened, "cursor"):
+                stack.callback(opened.close)
+            else:  # get_connection() is a context manager
+                opened = stack.enter_context(opened)
+            yield _PlainSqlConnection(opened)
+
+    def dispose(self):
+        pass
+
+
+class _PlainSqlConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, statement, params=None):
+        def literal(match):
+            value = (params or {}).get(match.group(1))
+            if match.group(1) not in (params or {}):
+                return match.group(0)
+            if isinstance(value, (int, float)):
+                return str(value)
+            value = str(value)
+            if "\\" in value:  # some databases read a backslash as an escape
+                raise ValueError(f"Can't use {value!r} in a query: it contains a backslash.")
+            return "'" + value.replace("'", "''") + "'"
+
+        cursor = self._connection.cursor()
+        cursor.execute(re.sub(r"(?<!:):([A-Za-z_]\w*)", literal, getattr(statement, "text", statement)))
+        return _PlainSqlResult([c[0] for c in cursor.description or []], cursor.fetchall() if cursor.description else [])
+
+
+class _PlainSqlResult:
+    def __init__(self, columns, rows):
+        self._columns, self._rows = columns, [tuple(row) for row in rows]
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def mappings(self):
+        return _PlainSqlResult(self._columns, [])._with(dict(zip(self._columns, row)) for row in self._rows)
+
+    def _with(self, rows):
+        self._rows = list(rows)
+        return self
+
+    def all(self):
+        return self._rows
+
+
+def _sql_engine(resource):
+    """Something to run SQL with, from a connection set up in this project (or a SQLAlchemy engine)."""
+    if hasattr(resource, "connect"):
+        return resource
+    if hasattr(resource, "get_engine"):
+        return resource.get_engine()
+    if isinstance(getattr(resource, "connection_string", None), str):
+        from sqlalchemy import create_engine
+
+        return create_engine(resource.connection_string)
+    if hasattr(resource, "get_connection"):
+        return _PlainSqlEngine(resource)
+    raise TypeError(f"{type(resource).__name__} isn't a database connection.")
+# END sql connection helper
+
+
 class SQLMonitorSensorComponent(Component, Model, Resolvable):
     """Component for monitoring a SQL database table for new or updated rows.
 
@@ -138,8 +223,8 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
             "config-time string the operator writes, never built from row/user input -- it is "
             "concatenated directly into the query (matching how table_name/watermark_column are "
             "already interpolated here), not parameterized. Only applies to the native "
-            "SQLAlchemy path; ignored when resource_key is set, since the resource's own "
-            ".poll() implementation controls what rows it returns."
+            "SQLAlchemy path; ignored when resource_key is a Python resource with its own "
+            ".poll(), which decides what rows it returns."
         ),
     )
 
@@ -175,13 +260,10 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Optional Dagster resource key providing a pre-configured client. "
-            "When set, context.resources.<resource_key>.poll(table_name, last_id) "
-            "is called instead of building a SQLAlchemy engine from "
-            "connection_string_env_var. The resource must return a list of dicts, "
-            "each shaped {id, ts, source, payload} (payload being the row). "
-            "Use for demo-mode seams or shared connection pooling. Set this OR "
-            "connection_string_env_var, not both."
+            "Name (resource_key) of a database connection in this project. Its login is used instead of the "
+            "connection settings here. Set this or connection_string_env_var, not both. A resource written "
+            "in Python with .poll(source, cursor) -> [{id, ts, source, payload}] also works, and is asked "
+            "instead."
         ),
     )
 
@@ -400,7 +482,8 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         def sql_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors a SQL table for new or updated rows."""
             # ── Resource-backed path (demo-mode seam or shared client) ──────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "poll")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -470,8 +553,8 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
                     skip_reason="sqlalchemy is not installed. Run: pip install sqlalchemy"
                 )
 
-            conn_str = os.environ.get(connection_string_env_var)
-            if not conn_str:
+            conn_str = os.environ.get(connection_string_env_var) if connection is None else None
+            if connection is None and not conn_str:
                 return SensorResult(
                     skip_reason=f"Environment variable '{connection_string_env_var}' is not set"
                 )
@@ -480,7 +563,7 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
             last_watermark = context.cursor  # None on first run
 
             try:
-                engine = create_engine(conn_str)
+                engine = create_engine(conn_str) if connection is None else _sql_engine(connection)
             except Exception as e:
                 context.log.error(f"Failed to create database engine: {e}")
                 return SensorResult(skip_reason=f"Failed to create database engine: {e}")

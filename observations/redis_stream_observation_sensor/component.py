@@ -15,7 +15,14 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     db: int = Field(default=0, description="Redis database index")
     password_env_var: Optional[str] = Field(default=None, description="Env var with Redis password", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
-    resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (resource_key) of a Redis connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
+    )
 
     emit_materialization: bool = Field(
         default=True,
@@ -53,7 +60,8 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         def _redis_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 _rk_client = getattr(context.resources, resource_key, None)
                 if _rk_client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -78,8 +86,11 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
             password = os.environ.get(_self.password_env_var) if _self.password_env_var else None
 
             try:
-                r = redis_lib.Redis(host=_self.host, port=_self.port, db=_self.db,
-                                    password=password, decode_responses=True)
+                if connection is not None:
+                    r = connection.get_client()
+                else:
+                    r = redis_lib.Redis(host=_self.host, port=_self.port, db=_self.db,
+                                        password=password, decode_responses=True)
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect failed: {e}")
 
@@ -96,7 +107,7 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
                 "consumer_groups_count": groups_count,
                 "total_pending_messages": total_pending,
                 "stream_name": _self.stream_name,
-                "host": _self.host,
+                "host": getattr(connection, "host", _self.host),
             }
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),

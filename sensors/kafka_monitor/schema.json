@@ -18,10 +18,11 @@
       "required": true
     },
     "bootstrap_servers": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Bootstrap Servers",
       "description": "Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092')",
-      "required": true
+      "required": false
     },
     "topic": {
       "type": "string",
@@ -93,9 +94,10 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KafkaResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. ",
+      "description": "Name (resource_key) of a Kafka connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .poll(source, cursor) -> [{id, ts, source, payload}] also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

@@ -28,7 +28,7 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of a Google Cloud Storage connection in this project. Its login is used instead of the connection settings here. |
 
 ### Partitions
 

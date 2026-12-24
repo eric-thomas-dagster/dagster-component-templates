@@ -45,12 +45,12 @@ def test_partition_column_requires_dynamic_partition_name():
         )
 
 
-def test_partition_column_cannot_combine_with_resource_key():
-    with pytest.raises(Exception, match="resource_key"):
-        SqlObservationSensorComponent(
-            sensor_name="s", asset_key="a", table_name="t",
-            partition_column="d", dynamic_partition_name="dn", resource_key="shared",
-        )
+def test_partition_column_works_with_a_connection():
+    component = SqlObservationSensorComponent(
+        sensor_name="s", asset_key="a", table_name="t",
+        partition_column="d", dynamic_partition_name="dn", resource_key="shared",
+    )
+    assert component.resource_key == "shared"
 
 
 # ── Core behavior ────────────────────────────────────────────────────────────

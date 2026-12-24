@@ -22,6 +22,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SalesforceResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Resource key of a salesforce_resource (SalesforceResource) the query runs on.",

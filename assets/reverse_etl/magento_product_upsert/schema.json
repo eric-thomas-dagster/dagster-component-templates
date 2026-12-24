@@ -29,6 +29,8 @@
       "description": "Asset providing the DataFrame."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["MagentoResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by MagentoResourceComponent.",
       "type": "string",
       "label": "Resource Key",

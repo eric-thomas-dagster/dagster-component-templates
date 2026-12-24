@@ -12,10 +12,11 @@
   },
   "attributes": {
     "host": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host",
       "description": "SFTP host",
-      "required": true
+      "required": false
     },
     "asset_key": {
       "type": "string",
@@ -109,9 +110,11 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SFTPResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key exposing `.observe(source: str) -> dict`, where source is 'host:remote_path'. Must return at least {'data_version': str}; any other keys are surfaced as event metadata (e.g. {'file_count': int}, used by check_arrival when present). Used by both the observation sensor and the arrival check. Unset uses paramiko directly.",
+      "description": "Name (resource_key) of an SFTP connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null
     },

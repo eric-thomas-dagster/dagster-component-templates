@@ -65,6 +65,7 @@
       "ui:widget": "select"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FivetranResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional resource key registered by a FivetranResourceComponent. When set, polls run via that resource's own get_client().get_connector_details(...) method instead of the inline api_key_env_var/api_secret_env_var above.",

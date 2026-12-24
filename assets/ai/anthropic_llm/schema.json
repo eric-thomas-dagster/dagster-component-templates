@@ -23,6 +23,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AnthropicResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key.",
@@ -31,6 +32,7 @@
       "ui:widget": "resource-picker"
     },
     "api_key": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Api Key",
       "description": "Anthropic API key. Use ${ANTHROPIC_API_KEY} for environment variables.",

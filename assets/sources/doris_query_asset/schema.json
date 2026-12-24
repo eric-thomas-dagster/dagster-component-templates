@@ -239,6 +239,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DorisResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered DorisResourceComponent (resources/doris_resource). When set, the query runs against that resource's SQLAlchemy engine at run time instead of the inline host_env_var/query_port/database/username_env_var/password_env_var/connection_string_env_var fields -- lets one credential serve this asset and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",

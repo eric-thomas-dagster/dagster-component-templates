@@ -12,6 +12,7 @@
   },
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "default": "context_sql_tool_server",
       "label": "Resource Key",
@@ -78,6 +79,8 @@
       "required": false
     },
     "sql_resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SQLUrlResource", "SapHanaResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Sql Resource Key",
       "description": "Key of an existing registered resource exposing .get_connection() (a DBAPI connection, directly or via its own @contextmanager -- same contract as sql_asset's resource_key) or .get_engine() (a SQLAlchemy engine, e.g. sql_url_resource). Set exactly one of duckdb_path / sql_resource_key / warehouse. NOTE: this asset's required_resource_keys names it, Dagster's own hard requirement for reading a resource dynamically by name -- a project that hasn't registered this resource yet can't load (dg check defs / dg dev fail) until it is. Also NOTE: mcp_server_resource_key (a standalone stdio subprocess with no Dagster resource system of its own) is incompatible with sql_resource_key -- use duckdb_path or warehouse if you need the standalone MCP server form.",
@@ -116,6 +119,7 @@
       "required": false
     },
     "mcp_server_resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to resolve sql_resource_key against. Any mcp_servers-aware component can then reference it via server_resource_key.",

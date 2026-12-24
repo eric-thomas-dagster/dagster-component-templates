@@ -7,6 +7,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "description": "IO manager key. 'io_manager' makes this the workspace default.",
       "type": "string",
       "label": "Resource Key",

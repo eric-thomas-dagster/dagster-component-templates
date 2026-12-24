@@ -87,6 +87,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["WorkdayResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "base_url",
         "token_url",

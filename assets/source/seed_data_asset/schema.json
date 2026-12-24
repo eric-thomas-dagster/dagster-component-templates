@@ -68,6 +68,7 @@
       "description": "DuckDB file destination. Exactly one of duckdb_path / sql_resource_key / s3_path must be set."
     },
     "sql_resource_key": {
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Sql Resource Key",
       "required": false,
@@ -89,6 +90,8 @@
       "description": "S3 parquet destination, e.g. 's3://bucket/prefix/table.parquet'."
     },
     "s3_resource_key": {
+      "x-dagster-resource-type": ["S3Resource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "S3 Resource Key",
       "required": false,

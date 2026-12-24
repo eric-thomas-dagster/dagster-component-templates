@@ -37,6 +37,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FivetranResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: api_key_env, api_secret_env.",

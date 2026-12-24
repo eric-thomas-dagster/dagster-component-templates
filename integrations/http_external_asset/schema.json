@@ -18,6 +18,8 @@
       "required": true
     },
     "auth_resource_key": {
+      "x-dagster-resource-type": [],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Auth Resource Key",
       "description": "Resource key of an HttpAuthResource subclass (BearerTokenAuth, BasicAuth, HeaderAuth, or a custom subclass). Resource must be wired in your Definitions resources dict.",

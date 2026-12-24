@@ -21,7 +21,7 @@ Perfect for:
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `storage_account_name` | `str` | Azure Storage account name (e.g., 'mydatalake') |
+| `storage_account_name` | `str` | Azure Storage account name (e.g., 'mydatalake'). Not needed with a connection in `resource_key`. |
 | `container_name` | `str` | Name of the ADLS Gen2 container (filesystem) to monitor |
 | `job_name` | `str` | Name of the job to trigger when files are detected |
 
@@ -30,7 +30,7 @@ Perfect for:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Name of the environment variable containing the storage connection string. If not provided, DefaultAzureCredential is used. |
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead of the connection settings here. |
 
 ### Partitions
 

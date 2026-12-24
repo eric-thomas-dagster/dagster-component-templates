@@ -12,12 +12,14 @@
   },
   "attributes": {
     "account_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Fivetran account ID.",
       "type": "string",
       "label": "Account Id",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FivetranResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: account_id, api_key_env_var, api_secret_env_var.",

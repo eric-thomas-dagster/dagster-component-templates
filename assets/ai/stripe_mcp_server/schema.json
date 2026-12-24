@@ -12,6 +12,7 @@
   },
   "attributes": {
     "resource_key": {
+      "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
       "description": "Dagster resource key other components reference via server_resource_key.",

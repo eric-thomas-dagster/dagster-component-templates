@@ -175,7 +175,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    account_name: str = Field(description="Azure storage account name")
+    account_name: str = Field(default="", description="Azure storage account name")
     container_name: str = Field(description="ADLS container / filesystem name")
     path_prefix: str = Field(default="", description="Path prefix within the container")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -201,9 +201,9 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'container/path_prefix') that returns `{'data_version': str, **metadata}`. "
-            "Only used when create_observation_sensor=True; unset uses azure-storage-file-datalake directly."
+            "Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead "
+            "of the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     connection_string_env_var: Optional[str] = Field(
@@ -283,6 +283,8 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Adls Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.account_name):
+            raise ValueError("external_adls_asset: choose a connection (resource_key) or fill in account_name.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -322,10 +324,11 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _adls_obs(context: dg.SensorEvaluationContext):
+        def _adls_obs(context: dg.SensorEvaluationContext, **_resources):
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -349,7 +352,9 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason="azure-storage-file-datalake not installed")
 
             try:
-                if _self.connection_string_env_var:
+                if connection is not None:
+                    client = connection.get_client()
+                elif _self.connection_string_env_var:
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
                     client = DataLakeServiceClient.from_connection_string(conn_str)
                 else:
@@ -383,7 +388,7 @@ class ExternalAdlsAsset(dg.Component, dg.Model, dg.Resolvable):
                 "file_count": count,
                 "total_size_bytes": total,
                 "latest_modified_iso": latest_iso,
-                "account_name": _self.account_name,
+                "account_name": _self.account_name or getattr(connection, "storage_account_name", ""),
                 "container_name": _self.container_name,
             }
             return dg.SensorResult(asset_events=[_event_cls(

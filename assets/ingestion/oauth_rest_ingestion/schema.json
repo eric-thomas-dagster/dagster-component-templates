@@ -33,6 +33,8 @@
       "ui:widget": "key-value"
     },
     "oauth_token_resource_key": {
+      "x-dagster-resource-type": ["OAuthTokenResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "OAuth Token Resource Key",
       "description": "Name of an oauth_token_resource — handles refresh + rotation.",

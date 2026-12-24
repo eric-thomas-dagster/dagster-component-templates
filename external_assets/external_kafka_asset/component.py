@@ -260,7 +260,7 @@ class KafkaS3SinkConfig(dg.Model):
 
 
 class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
-    bootstrap_servers: str = Field(description="Comma-separated Kafka broker addresses")
+    bootstrap_servers: str = Field(default="", description="Comma-separated Kafka broker addresses")
     asset_key: Optional[str] = Field(
         default=None,
         description=(
@@ -316,10 +316,9 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(topic) -> dict` that returns "
-            "`{'data_version': str, **metadata}`. When set, the sensor uses this "
-            "instead of connecting to bootstrap_servers directly. Only used when "
-            "create_observation_sensor=True."
+            "Name (resource_key) of a Kafka connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
     emit_materialization: bool = Field(
@@ -465,6 +464,8 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Kafka Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.bootstrap_servers):
+            raise ValueError("external_kafka_asset: choose a connection (resource_key) or fill in bootstrap_servers.")
         entries = self._resolve_topic_entries()
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -542,7 +543,8 @@ class ExternalKafkaAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(asset_events=events, cursor=new_cursor)
 
             # ── Resource-backed path (preferred): one client.observe() call per topic ──
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")

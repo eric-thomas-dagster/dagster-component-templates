@@ -19,7 +19,7 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
     """Emit health observations for an external Databricks Delta table."""
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalDatabricksTableAsset to observe")
-    workspace_url: str = Field(description="Databricks workspace URL")
+    workspace_url: str = Field(default="", description="Databricks workspace URL")
     catalog: Optional[str] = Field(default=None, description="Unity Catalog name")
     schema_name: str = Field(description="Schema/database name")
     table_name: str = Field(description="Table name")
@@ -29,9 +29,9 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'catalog.schema.table' or 'schema.table') that returns "
-            "`{'data_version': str, **metadata}`."
+            "Name (resource_key) of a Databricks SQL connection in this project. Its login is used instead "
+            "of the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
 
@@ -56,6 +56,8 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
         return ComponentFormConfig(label='Databricks Table Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.workspace_url):
+            raise ValueError("databricks_table_observation_sensor: choose a connection (resource_key) or fill in workspace_url.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -75,7 +77,8 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
                 if _self.catalog else f"{_self.schema_name}.{_self.table_name}"
             )
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -99,11 +102,14 @@ class DatabricksTableObservationSensorComponent(dg.Component, dg.Model, dg.Resol
 
             token = os.environ.get(_self.token_env_var, "")
             try:
-                conn = dbsql.connect(
-                    server_hostname=_self.workspace_url.replace("https://", ""),
-                    http_path=_self.http_path,
-                    access_token=token,
-                )
+                if connection is not None:
+                    conn = connection.get_connection()
+                else:
+                    conn = dbsql.connect(
+                        server_hostname=_self.workspace_url.replace("https://", ""),
+                        http_path=_self.http_path,
+                        access_token=token,
+                    )
                 with conn.cursor() as cur:
                     cur.execute(f"DESCRIBE DETAIL {full_name}")
                     detail = dict(zip([d[0] for d in cur.description], cur.fetchone()))

@@ -243,6 +243,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TotangoResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the TotangoResource this asset depends on for authentication",

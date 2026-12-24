@@ -19,6 +19,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SharePointResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a SharePoint connection in this project (a sharepoint_resource component). It fills in whichever of these are left empty: tenant_id_env_var, client_id_env_var, client_secret_env_var.",
@@ -27,6 +28,7 @@
       "ui:widget": "resource-picker"
     },
     "tenant_id_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Tenant Id Env Var",
       "description": "Env var holding the Azure AD (Entra ID) tenant ID.",
@@ -34,6 +36,7 @@
       "ui:widget": "env_var"
     },
     "client_id_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id Env Var",
       "description": "Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented.",
@@ -41,6 +44,7 @@
       "ui:widget": "env_var"
     },
     "client_secret_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Secret Env Var",
       "description": "Env var holding the Azure AD app registration client secret.",

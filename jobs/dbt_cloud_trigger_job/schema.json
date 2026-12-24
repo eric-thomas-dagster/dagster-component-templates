@@ -18,6 +18,8 @@
       "required": true
     },
     "dbt_cloud_resource_key": {
+      "x-dagster-resource-type": ["DbtCloudResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "dbt Cloud Resource Key",
       "description": "Resource key of a registered `dagster_dbt.DbtCloudResource` (via `dbt_cloud_resource` community component).",

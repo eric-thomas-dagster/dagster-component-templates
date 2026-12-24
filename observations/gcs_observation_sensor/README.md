@@ -27,7 +27,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(source) -> dict` (source is 'bucket/prefix') that returns `{'data_version': str, **metadata}`. |
+| `resource_key` | `str` | — | Name (resource_key) of a Google Cloud Storage connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Source / target
 

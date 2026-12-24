@@ -19,6 +19,7 @@
       "required": true
     },
     "store_hash": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Store Hash",
       "description": "BigCommerce store hash (from your store's API path).",
@@ -32,6 +33,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["BigCommerceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a BigCommerce connection in this project (a bigcommerce_resource component). It fills in whichever of these are left empty: store_hash, access_token_env_var.",

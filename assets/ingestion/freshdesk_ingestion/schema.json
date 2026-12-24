@@ -40,6 +40,8 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FreshdeskResource"],
+      "ui:widget": "resource-picker",
       "x-dagster-required-unless": [
         "api_key",
         "domain"

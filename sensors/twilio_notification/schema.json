@@ -18,6 +18,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["TwilioResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Twilio connection in this project (a twilio_resource component). It fills in whichever of these are left empty: account_sid_env_var, auth_token_env_var.",
@@ -26,6 +27,7 @@
       "ui:widget": "resource-picker"
     },
     "account_sid_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Account Sid Env Var",
       "description": "Name of the environment variable that holds the Twilio Account SID (e.g., TWILIO_ACCOUNT_SID).",
@@ -33,6 +35,7 @@
       "ui:widget": "env_var"
     },
     "auth_token_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Auth Token Env Var",
       "description": "Name of the environment variable that holds the Twilio Auth Token (e.g., TWILIO_AUTH_TOKEN).",

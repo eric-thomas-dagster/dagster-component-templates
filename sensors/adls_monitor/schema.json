@@ -18,10 +18,11 @@
       "required": true
     },
     "storage_account_name": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Storage Account Name",
       "description": "Azure Storage account name (e.g., 'mydatalake')",
-      "required": true
+      "required": false
     },
     "container_name": {
       "type": "string",
@@ -73,9 +74,10 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AdlsResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. ",
+      "description": "Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

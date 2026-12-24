@@ -40,6 +40,8 @@
       "description": "Notion page ID to keep in sync (UUID with or without dashes)."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["NotionResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by NotionResourceComponent.",
       "type": "string",
       "label": "Resource Key",

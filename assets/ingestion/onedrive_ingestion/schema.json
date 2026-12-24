@@ -19,12 +19,14 @@
       "required": true
     },
     "tenant_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Tenant Id",
       "description": "Azure AD (Entra ID) tenant ID.",
       "required": false
     },
     "client_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Client Id",
       "description": "Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented).",
@@ -38,6 +40,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SharePointResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a SharePoint connection in this project (a sharepoint_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env_var.",

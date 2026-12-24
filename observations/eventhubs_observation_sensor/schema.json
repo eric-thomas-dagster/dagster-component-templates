@@ -51,6 +51,7 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": [],
       "type": "string",
       "label": "Resource Key",
       "description": "Optional Dagster resource key.",

@@ -47,7 +47,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Name of the environment variable containing the SQLAlchemy connection string (e.g., 'postgresql://user:pass@host:5432/db'). Set this OR resource_key, not both. |
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key>.poll(table_name, last_id) is called instead of building a SQLAlchemy engine from connection_string_env_var. The… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. Set this or connection_string_env_var, not both. A resource written in Python with .poll(source, cursor) -> [{id, ts, source, payload}] also works, and is asked instead. |
 
 ### Execution
 
@@ -104,8 +104,8 @@ attributes:
 ### Optional
 - **where_clause** — A static, operator-written SQL condition ANDed into the watermark query
   (e.g. `"status != 'cancelled'"`). Only applies to the native SQLAlchemy path
-  (`connection_string_env_var`); ignored when `resource_key` is set, since the resource's own
-  `.poll()` implementation controls what rows it returns.
+  (a database connection or `connection_string_env_var`); ignored when `resource_key` is a Python resource with its own
+  `.poll()`, which decides what rows it returns.
 - **id_column** (default: same as `watermark_column`) — Column used as the run_key for deduplication
 - **batch_size** (default `100`) — Max rows returned per evaluation
 - **minimum_interval_seconds** (default `60`)

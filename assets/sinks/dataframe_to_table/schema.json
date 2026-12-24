@@ -275,6 +275,8 @@
       "default": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "Db2Resource", "DorisResource", "MongoDBResource", "MssqlResource", "OracleResource", "PostgresResource", "SQLUrlResource", "SapHanaResource", "StarRocksResource", "TeradataResource", "TimescaleDBResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered SQL resource component exposing get_engine() or a SQLAlchemy-URL connection_string (PostgresResourceComponent, MssqlResourceComponent, ClickHouseResourceComponent, ...). When set, connection credentials are read from that resource at run time instead of the inline connection fields above (lets one credential serve several components). Leave empty to use the inline fields. The target schema and table stay configured on this component.",

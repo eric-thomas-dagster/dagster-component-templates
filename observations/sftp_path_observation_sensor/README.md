@@ -21,7 +21,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalSftpPathAsset to observe |
-| `host` | `str` | SFTP host |
+| `host` | `str` | SFTP host. Not needed with a connection in `resource_key`. |
 | `remote_path` | `str` | Remote directory path |
 
 ### Connection
@@ -32,7 +32,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 | `username_env_var` | `str` | — | Env var with SFTP username |
 | `password_env_var` | `str` | — | Env var with SFTP password |
 | `private_key_env_var` | `str` | — | Env var with path to SSH private key |
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(source) -> dict` (source is 'host:remote_path') that returns `{'data_version': str, **metadata}`. |
+| `resource_key` | `str` | — | Name (resource_key) of an SFTP connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 

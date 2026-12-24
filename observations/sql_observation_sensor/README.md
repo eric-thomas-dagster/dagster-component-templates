@@ -32,13 +32,13 @@ Without `partition_column`, this sensor has no cursor at all — it emits the sa
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Env var with SQLAlchemy connection string (ignored when resource_key is set) |
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(table_name) -> dict` that returns `{'data_version': str, **metadata}`. When set, the sensor uses this instead of managing a SQLAlchemy engine — enables demo-mode and shared connect… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Partitions
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `partition_column` | `str` | — | Native-SQLAlchemy-mode only (raises if combined with resource_key) -- a column whose DISTINCT values identify a logical partition (e.g. a business-date column on an EOD batch log). When set, each tick runs `SELECT DISTIN… _(full docs in schema.json + component README)_ |
+| `partition_column` | `str` | — | Asks the database directly -- a column whose DISTINCT values identify a logical partition (e.g. a business-date column on an EOD batch log). When set, each tick runs `SELECT DISTIN… _(full docs in schema.json + component README)_ |
 
 ### Other
 

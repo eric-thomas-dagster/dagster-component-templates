@@ -37,6 +37,8 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["QlikComposeResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by QlikComposeResourceComponent.",
       "type": "string",
       "label": "Resource Key",

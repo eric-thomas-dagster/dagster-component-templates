@@ -64,9 +64,9 @@ class S3ObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster resource key exposing `.observe(source) -> dict` (source is "
-            "'bucket/prefix') that returns `{'data_version': str, **metadata}`. "
-            "When set, the sensor uses this instead of instantiating boto3 directly."
+            "Name (resource_key) of an S3 connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
         ),
     )
 
@@ -151,7 +151,8 @@ class S3ObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             events = []
 
             # ── Resource-backed path (preferred) ────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -183,7 +184,10 @@ class S3ObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             except ImportError:
                 return SensorResult(skip_reason="boto3 not installed")
             try:
-                s3 = boto3.client("s3", region_name=_self.region_name)
+                if connection is None:
+                    s3 = boto3.client("s3", region_name=_self.region_name)
+                else:  # dagster-aws hands over the client itself
+                    s3 = connection.get_client() if hasattr(connection, "get_client") else connection
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect failed: {e}")
 

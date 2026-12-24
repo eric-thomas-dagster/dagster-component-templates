@@ -18,6 +18,8 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DataprocResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the DataprocResource (resources/dataproc_resource) that makes the Google calls.",

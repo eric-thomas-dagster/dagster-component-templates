@@ -20,7 +20,7 @@ This component does not read from or write to Snowflake Table. It is a **lineage
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Dagster asset key |
-| `account` | `str` | Snowflake account identifier (e.g. myorg-us-east-1) |
+| `account` | `str` | Snowflake account identifier (e.g. myorg-us-east-1). Not needed with a connection in `resource_key`. |
 | `database` | `str` | Snowflake database name |
 | `schema_name` | `str` | Snowflake schema name |
 | `table_name` | `str` | Snowflake table name |
@@ -36,7 +36,7 @@ This component does not read from or write to Snowflake Table. It is a **lineage
 | `private_key_file_pwd_env_var` | `str` | — | Env var holding the passphrase for an encrypted private key file (optional). Only used when create_observation_sensor=True. |
 | `token_env_var` | `str` | — | Env var holding an OAuth / PAT token (with authenticator='oauth' or PAT). Only used when create_observation_sensor=True. |
 | `warehouse` | `str` | — | Snowflake warehouse to use. Only used when create_observation_sensor=True. |
-| `resource_key` | `str` | — | Optional Dagster resource key. Only used when create_observation_sensor=True. |
+| `resource_key` | `str` | — | Name (resource_key) of a Snowflake connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Catalog metadata
 

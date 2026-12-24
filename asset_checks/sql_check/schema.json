@@ -31,9 +31,11 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "DatabricksSqlResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "MySQLResource", "OracleResource", "PostgresResource", "PrestoResource", "RedshiftResource", "SQLUrlResource", "SapHanaResource", "SnowflakeResource", "StarRocksResource", "StarburstResource", "TeradataResource", "TimescaleDBResource", "TrinoResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
-      "description": "Dagster resource key of an object exposing a SQLAlchemy-compatible `.connect()` (e.g. a registered SQLAlchemy Engine resource). Set this OR connection_string_env_var, not both.",
+      "description": "Name (resource_key) of a database connection in this project. Its login is used instead of the connection settings here. Set this or connection_string_env_var, not both. A SQLAlchemy engine registered as a resource also works.",
       "required": false
     },
     "severity_override": {

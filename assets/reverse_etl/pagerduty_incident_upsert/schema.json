@@ -40,6 +40,8 @@
       "description": "Target PagerDuty service ID (starts with 'P')."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["PagerDutyResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by PagerDutyResourceComponent.",
       "type": "string",
       "label": "Resource Key",

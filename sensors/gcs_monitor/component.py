@@ -136,9 +136,10 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a Google Cloud Storage connection in this project. Its login is used "
+            "instead of the connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -218,6 +219,9 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
         )
         def gcs_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors a GCS bucket prefix for new objects."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             try:
                 from google.cloud import storage as gcs
             except ImportError:
@@ -238,7 +242,7 @@ class GCSMonitorSensorComponent(Component, Model, Resolvable):
 
             # Connect to GCS
             try:
-                client = gcs.Client(project=project)
+                client = gcs.Client(project=project) if connection is None else connection
                 bucket = client.bucket(bucket_name)
             except Exception as e:
                 context.log.error(f"Failed to create GCS client: {e}")

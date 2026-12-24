@@ -19,6 +19,7 @@
       "required": true
     },
     "domain": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Domain",
       "description": "Freshservice domain.",
@@ -32,6 +33,7 @@
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["FreshserviceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Freshservice connection in this project (a freshservice_resource component). It fills in whichever of these are left empty: domain, api_key_env_var.",

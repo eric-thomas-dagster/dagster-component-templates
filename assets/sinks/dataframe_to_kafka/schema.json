@@ -73,6 +73,8 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["KafkaResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional Dagster resource key providing a pre-configured Kafka client. When set, context.resources.<resource_key>.get_producer() is called instead of building a KafkaProducer from the other fields. Compatible with KafkaResourceComponent (resources/kafka_resource).",

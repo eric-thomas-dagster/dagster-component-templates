@@ -27,7 +27,7 @@ This component does not read from or write to Sharepoint Library. It is a **line
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(source) -> dict` (source is 'site_url/library_name') that returns `{'data_version': str, **metadata}`. Only used when create_observation_sensor=True; unset uses Microsoft Graph dir… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a SharePoint connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 | `client_id_env_var` | `str` | — | Env var with Azure app client ID. Only used when create_observation_sensor=True and resource_key is unset. |
 | `client_secret_env_var` | `str` | — | Env var with Azure app client secret. Only used when create_observation_sensor=True and resource_key is unset. |
 

@@ -20,6 +20,8 @@
     "initial_lookback_hours": {"description": "On first run, pull events from last N hours.", "label": "Initial Lookback Hours", "type": "integer", "required": false, "default": 24},
     "batch_limit": {"description": "Max events per tick.", "label": "Batch Limit", "type": "integer", "required": false, "default": 5000},
     "resource_key": {
+      "x-dagster-resource-type": ["SnowflakeResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
       "description": "Optional key of a registered SnowflakeResourceComponent (resources/snowflake_resource). When set, connection credentials are read from that resource at run time instead of the inline account/user/password_env/role fields -- lets one credential serve this component and other components without configuring it twice. Leave unset to use the inline fields (existing behavior, unchanged).",

@@ -19,6 +19,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SSHResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a SSH connection in this project (a ssh_resource component). It fills in whichever of these are left empty: host_env_var, username_env_var, private_key_env_var, private_key_path_env_var, password_env_var, port.",
@@ -27,6 +28,7 @@
       "ui:widget": "resource-picker"
     },
     "host_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host Env Var",
       "description": "Name of the environment variable containing the hostname or IP address of the remote host.",
@@ -34,6 +36,7 @@
       "ui:widget": "env_var"
     },
     "username_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Username Env Var",
       "description": "Name of the environment variable containing the SSH username.",

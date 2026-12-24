@@ -6,6 +6,7 @@ one YAML, asset + sensor wired together automatically. The standalone
 sensor component is unaffected and still exists for cases where the
 sensor needs to observe an asset_key defined elsewhere.
 """
+import contextlib
 import re
 from typing import Any, Dict, List, Optional
 
@@ -196,7 +197,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
         ```
     """
     asset_key: str = Field(description="Dagster asset key")
-    account: str = Field(description="Snowflake account identifier (e.g. myorg-us-east-1)")
+    account: str = Field(default="", description="Snowflake account identifier (e.g. myorg-us-east-1)")
     database: str = Field(description="Snowflake database name")
     schema_name: str = Field(description="Snowflake schema name")
     table_name: str = Field(description="Snowflake table name")
@@ -274,7 +275,11 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a Snowflake connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     include_preview_metadata: bool = Field(
         default=False,
@@ -371,6 +376,8 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Snowflake Table Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.account):
+            raise ValueError("external_snowflake_table: choose a connection (resource_key) or fill in account.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -412,13 +419,14 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _sf_obs(context: dg.SensorEvaluationContext):
+        def _sf_obs(context: dg.SensorEvaluationContext, **_resources):
             import os
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
             # ── Resource-backed path ────────────────────────────────────────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -443,6 +451,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
 
             username = os.environ.get(_self.username_env_var, "")
             password = os.environ.get(_self.password_env_var, "") if _self.password_env_var else ""
+            opened = contextlib.ExitStack()  # closes the connection, however it was opened
             try:
                 conn_kwargs = {
                     "account": _self.account,
@@ -468,7 +477,11 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
                             conn_kwargs["token"] = tok
                 elif password:
                     conn_kwargs["password"] = password
-                conn = snowflake.connector.connect(**conn_kwargs)
+                if connection is not None:
+                    conn = opened.enter_context(connection.get_connection())
+                else:
+                    conn = snowflake.connector.connect(**conn_kwargs)
+                    opened.callback(conn.close)
                 cursor = conn.cursor()
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Connect failed: {e}")
@@ -486,7 +499,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
                 info_cols = [c[0].lower() for c in cursor.description] if info else []
                 info_dict = dict(zip(info_cols, info)) if info else {}
             except Exception as e:
-                conn.close()
+                opened.close()
                 return dg.SensorResult(skip_reason=f"Query failed: {e}")
 
             created_on = str(info_dict.get("created_on", "")) if info_dict else ""
@@ -517,7 +530,7 @@ class ExternalSnowflakeTableAsset(dg.Component, dg.Model, dg.Resolvable):
                         metadata["preview"] = dg.MetadataValue.md(df.to_markdown(index=False))
                 except Exception as e:
                     context.log.warning(f"Preview query failed: {e}")
-            conn.close()
+            opened.close()
             return dg.SensorResult(asset_events=[_event_cls(
                 asset_key=dg.AssetKey.from_user_string(_self.asset_key),
                 metadata=metadata,

@@ -72,6 +72,7 @@
       "required": false
     },
     "litellm_resource_key": {
+      "x-dagster-resource-type": [],
       "type": "string",
       "label": "Litellm Resource Key",
       "description": "Key of a LiteLLMResource in resources dict",

@@ -16,6 +16,8 @@
       "required": true
     },
     "hybrid_resource_key": {
+      "x-dagster-resource-type": ["HybridKnowledgeSearchServer"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Hybrid Resource Key",
       "description": "Resource key of an already-registered HybridKnowledgeSearchResource (from a HybridKnowledgeSearchServerComponent in the same code location).",

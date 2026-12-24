@@ -26,6 +26,7 @@
       "ui:widget": "env_var"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CosmosDBResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Azure Cosmos DB connection in this project (a cosmosdb_resource component). It fills in whichever of these are left empty: key_env_var.",

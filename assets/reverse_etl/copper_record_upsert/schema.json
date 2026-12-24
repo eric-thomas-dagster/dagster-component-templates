@@ -34,6 +34,8 @@
       "description": "Inline source config (sql/csv/inline). Mutually exclusive with upstream_asset_key."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["CopperResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by CopperResourceComponent.",
       "type": "string",
       "label": "Resource Key",

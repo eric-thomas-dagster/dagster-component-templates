@@ -12,12 +12,14 @@
   },
   "attributes": {
     "workspace_id": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Airbyte Cloud workspace ID.",
       "type": "string",
       "label": "Workspace Id",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["AirbyteResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Airbyte connection in this project (a airbyte_resource component). It fills in whichever of these are left empty: workspace_id, client_id_env_var, client_secret_env_var.",

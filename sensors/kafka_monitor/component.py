@@ -50,6 +50,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
     )
 
     bootstrap_servers: str = Field(
+        default="",
         description="Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092')"
     )
 
@@ -105,12 +106,9 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
     resource_key: Optional[str] = Field(
         default=None,
         description=(
-            "Optional Dagster resource key providing a pre-configured client. "
-            "When set, context.resources.<resource_key>.poll(topic, last_id) is "
-            "called instead of building a KafkaConsumer from the other fields. "
-            "The resource must return a list of dicts, each shaped "
-            "{id, ts, source, payload}. Use this for demo-mode seams (swap in a "
-            "fixture-backed client) or shared-auth wrappers."
+            "Name (resource_key) of a Kafka connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .poll(source, cursor) -> [{id, ts, "
+            "source, payload}] also works, and is asked instead."
         ),
     )
 
@@ -163,8 +161,10 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Kafka Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.bootstrap_servers):
+            raise ValueError("kafka_monitor: choose a connection (resource_key) or fill in bootstrap_servers.")
         sensor_name = self.sensor_name
-        bootstrap_servers = self.bootstrap_servers
+        configured_servers = self.bootstrap_servers
         topic = self.topic
         group_id = self.group_id
         job_name = self.job_name
@@ -217,7 +217,9 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
             import os
 
             # ── Resource-backed path (demo-mode seam or shared client) ──────
-            if resource_key:
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            bootstrap_servers = configured_servers or getattr(connection, "bootstrap_servers", "")
+            if resource_key and (connection is None or hasattr(connection, "poll")):
                 client = getattr(context.resources, resource_key, None)
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
@@ -304,7 +306,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                 "consumer_timeout_ms": int(poll_timeout_seconds * 1000),
             }
 
-            if sasl_mechanism:
+            if sasl_mechanism and connection is None:
                 consumer_config["sasl_mechanism"] = sasl_mechanism
 
                 if sasl_username_env_var:
@@ -337,7 +339,11 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
             last_event_ts = None
 
             try:
-                consumer = KafkaConsumer(**consumer_config)
+                if connection is not None:
+                    login = ("bootstrap_servers", "security_protocol")  # the connection has its own
+                    consumer = connection.get_consumer(**{k: v for k, v in consumer_config.items() if k not in login})
+                else:
+                    consumer = KafkaConsumer(**consumer_config)
 
                 # Get partition assignment for the topic
                 partitions = consumer.partitions_for_topic(topic)

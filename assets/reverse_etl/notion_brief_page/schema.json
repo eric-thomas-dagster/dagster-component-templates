@@ -35,6 +35,8 @@
       "description": "Key of the upstream dict holding the structured fields dict. Matches agentic_pipeline's `extract` op output shape: {text, extracted, model, ...}."
     },
     "resource_key": {
+      "x-dagster-resource-type": ["NotionResource"],
+      "ui:widget": "resource-picker",
       "description": "Resource key registered by NotionResourceComponent.",
       "type": "string",
       "label": "Resource Key",

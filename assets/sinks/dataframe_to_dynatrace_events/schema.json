@@ -29,12 +29,14 @@
       "required": true
     },
     "environment_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Dynatrace environment URL",
       "type": "string",
       "label": "Environment Url",
       "required": false
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DynatraceResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var.",
@@ -43,6 +45,7 @@
       "ui:widget": "resource-picker"
     },
     "api_token_env_var": {
+      "x-dagster-required-unless": ["resource_key"],
       "description": "Env var holding the API token (events.ingest scope)",
       "type": "string",
       "label": "Api Token Env Var",

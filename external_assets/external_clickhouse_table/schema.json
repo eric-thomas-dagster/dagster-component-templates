@@ -103,6 +103,7 @@
       "default": 300
     },
     "resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of a ClickHouseResource exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True; unset uses clickhouse-connect directly via host_env_var/port/username_env_var/password_env_var.",

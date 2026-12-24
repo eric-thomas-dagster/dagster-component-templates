@@ -30,7 +30,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 | `host` | `str` | `"localhost"` | Redis host |
 | `port` | `int` | `6379` | Redis port |
 | `password_env_var` | `str` | — | Env var with Redis password |
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of a Redis connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 

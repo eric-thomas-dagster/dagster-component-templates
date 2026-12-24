@@ -26,6 +26,7 @@
       "ui:widget": "password"
     },
     "resource_key": {
+      "x-dagster-resource-type": ["WorkableResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Workable connection in this project (a workable_resource component). It fills in whichever of these are left empty: api_token_env_var, subdomain.",
@@ -42,6 +43,7 @@
       "ui:widget": "env_var"
     },
     "subdomain": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Subdomain",
       "description": "Workable subdomain (e.g., 'your-company' from your-company.workable.com)",

@@ -28,6 +28,7 @@
       "required": true
     },
     "resource_key": {
+      "x-dagster-resource-type": ["DatadogResource"],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Datadog connection in this project (a datadog_resource component). It fills in whichever of these are left empty: api_key_env.",

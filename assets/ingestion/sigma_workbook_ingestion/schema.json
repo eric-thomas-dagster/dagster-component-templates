@@ -171,6 +171,7 @@
       "default": null
     },
     "resource_key": {
+      "x-dagster-resource-type": ["SigmaResource"],
       "type": "string",
       "label": "Resource Key",
       "description": "Key of the SigmaResource this asset depends on for authentication",

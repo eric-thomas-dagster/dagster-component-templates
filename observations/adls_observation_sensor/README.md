@@ -21,7 +21,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalAdlsAsset to observe |
-| `account_name` | `str` | Azure storage account name |
+| `account_name` | `str` | Azure storage account name. Not needed with a connection in `resource_key`. |
 | `container_name` | `str` | ADLS container / filesystem name |
 
 ### Connection
@@ -29,7 +29,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Env var with connection string (alternative to DefaultAzureCredential) |
-| `resource_key` | `str` | — | Dagster resource key exposing `.observe(source) -> dict` (source is 'container/path_prefix') that returns `{'data_version': str, **metadata}`. |
+| `resource_key` | `str` | — | Name (resource_key) of an Azure Data Lake connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 

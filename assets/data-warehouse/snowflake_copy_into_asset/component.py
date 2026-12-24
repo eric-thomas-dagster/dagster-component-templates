@@ -1,9 +1,7 @@
 """Snowflake COPY INTO asset.
 
-Bulk-loads files from a stage into a table via `COPY INTO <table> FROM <stage> ...` -- mirrors
-Airflow's `CopyFromExternalStageToSnowflakeOperator` (and the broader stage-to-table load pattern
-behind `S3ToSnowflakeOperator`/`SnowflakeToSnowflakeOperator`). Sibling to `snowflake_sql_asset`
-(arbitrary SQL) and `snowflake_stored_procedure_call_asset` (named proc call): this one is for
+Bulk-loads files from a stage into a table via `COPY INTO <table> FROM <stage> ...`. Sibling to
+`sql_asset` (arbitrary SQL) and `snowflake_stored_procedure_call_asset` (named proc call): this one is for
 the specific, very common "load staged files into a table" case, with the actual COPY INTO
 grammar (FILES/PATTERN/FILE_FORMAT/copy options) as typed fields instead of a hand-written SQL
 string.
@@ -339,8 +337,7 @@ def _build_partitions_def(
 
 
 class SnowflakeCopyIntoAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Bulk-load files from a Snowflake stage into a table via COPY INTO -- mirrors Airflow's
-    `CopyFromExternalStageToSnowflakeOperator`.
+    """Bulk-load files from a Snowflake stage, or an external location, into a table via COPY INTO.
 
     One component instance, N COPY INTO assets: set `loads:` (a list of per-table overrides)
     instead of the single-instance fields (asset_key/database/schema/table/stage) -- mutually

@@ -1,10 +1,9 @@
 # Snowflake Copy Into Asset
 
-Bulk-loads files from a Snowflake stage into a table via `COPY INTO <table> FROM <stage> ...` —
-mirrors Airflow's `CopyFromExternalStageToSnowflakeOperator`.
+Bulk-loads files from a Snowflake stage into a table via `COPY INTO <table> FROM <stage> ...`.
 
-Sibling to [`snowflake_sql_asset`](https://dagster-component-ui.vercel.app/c/snowflake_sql_asset)
-(arbitrary SQL) and [`snowflake_stored_procedure_call_asset`](https://dagster-component-ui.vercel.app/c/snowflake_stored_procedure_call_asset)
+Sibling to [`sql_asset`](https://dagster-component-ui.vercel.app/c/sql_asset)
+(arbitrary SQL, including Snowflake via `snowflake_resource`) and [`snowflake_stored_procedure_call_asset`](https://dagster-component-ui.vercel.app/c/snowflake_stored_procedure_call_asset)
 (named proc call): this one is specifically for the "load staged files into a table" case, with
 the real COPY INTO grammar (`FILES`/`PATTERN`/`FILE_FORMAT`/copy options) as typed fields instead
 of a hand-written SQL string.
@@ -15,7 +14,7 @@ Set `from_url` instead of `stage` to load straight from cloud storage: `FROM 's3
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`, e.g. warehouse concurrency limits), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool (e.g. warehouse concurrency limits), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient connection failures, warehouse resume delays, etc.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying Snowflake call may continue running past the deadline (Python threads can't be forcibly killed, and this does NOT cancel the query server-side); this bounds the step's wait, not the COPY INTO itself.
 

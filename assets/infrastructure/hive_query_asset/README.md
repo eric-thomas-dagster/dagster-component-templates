@@ -1,6 +1,6 @@
 # Hive Query
 
-Run HiveQL against HiveServer2 as a Dagster asset: the Airflow `HiveOperator`. Connects with PyHive (default) or impyla; both are imported only when the asset runs.
+Run HiveQL against HiveServer2 as a Dagster asset. Connects with PyHive (default) or impyla; both are imported only when the asset runs.
 
 ```yaml
 type: dagster_community_components.HiveQueryAssetComponent

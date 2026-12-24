@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeSqlAssetComponent",
-  "description": "Run one or more SQL statements against Snowflake as a Dagster asset -- mirrors Airflow's SnowflakeOperator / SQLExecuteQueryOperator.",
-  "summary": "Run one or more SQL statements against Snowflake as a Dagster asset.",
+  "description": "Deprecated: use `sql_asset`. Run one or more SQL statements against Snowflake as a Dagster asset. sql_asset does the same on a snowflake_resource (resource_key), with session overrides as pre_sql USE statements and num_statements: 0 for multi-statement SQL.",
+  "summary": "Deprecated: use `sql_asset`. Run one or more SQL statements against Snowflake as a Dagster asset.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

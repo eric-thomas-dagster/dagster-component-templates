@@ -11,13 +11,34 @@ DBAPI connection, directly or via its own `@contextmanager`):
 
 `postgres_resource`, `mysql_resource`, `duckdb_resource`, `databricks_sql_resource`,
 `mssql_resource`, `oracle_resource`, `db2_resource`, `doris_resource`, `starburst_resource`,
-`starrocks_resource`, `timescaledb_resource`, `trino_resource`.
+`starrocks_resource`, `timescaledb_resource`, `trino_resource`, `snowflake_resource`.
 
-**Snowflake is intentionally not included.** [`snowflake_sql_asset`](https://dagster-component-ui.vercel.app/c/snowflake_sql_asset)
-covers it separately, with Snowflake-specific niceties (real `num_statements` auto-multi-statement
-splitting, `%(name)s` pyformat parameters, `USE WAREHOUSE/DATABASE/SCHEMA/ROLE` session fields)
-that only make sense for that one driver — generalizing them here would mean faking a
-cross-driver guarantee that doesn't actually exist.
+### Snowflake
+
+Point `resource_key` at a [`snowflake_resource`](../../../resources/snowflake_resource/README.md).
+Session overrides are `pre_sql` statements, and `num_statements: 0` hands a multi-statement `sql`
+text to the Snowflake connector, which splits it itself (quote- and comment-aware). Parameters use
+the connector's `%(name)s` pyformat style.
+
+```yaml
+type: dagster_community_components.SqlAssetComponent
+attributes:
+  asset_key: snowflake/transforms/rollup
+  resource_key: snowflake
+  pre_sql:
+    - USE WAREHOUSE TRANSFORM_WH
+    - USE DATABASE ANALYTICS
+    - USE SCHEMA MARTS
+    - USE ROLE TRANSFORMER
+  sql: |
+    CREATE OR REPLACE TABLE daily_rollup AS SELECT ...;
+    GRANT SELECT ON daily_rollup TO ROLE REPORTING;
+  num_statements: 0
+  kinds: [snowflake]
+```
+
+`num_statements` is the driver's own keyword: other drivers reject it, so leave it unset for them
+and use `sql_statements` or `split_statements` instead.
 
 ## What's intentionally driver-dependent, not invented
 
@@ -29,8 +50,8 @@ cross-driver guarantee that doesn't actually exist.
   `sql_statements` (a list, one `execute()` call per entry) when you need multiple statements to
   reliably all run, regardless of driver.
 - **Session setup** (`USE ...` / `SET ...`) is written by you via `pre_sql`, in your dialect's own
-  syntax — there's no structured warehouse/database/schema/role field set, because that shape is
-  Snowflake-specific, not universal.
+  syntax (Snowflake: `USE WAREHOUSE ...`, `USE ROLE ...`) — there's no structured
+  warehouse/database/schema/role field set, because that shape is Snowflake-specific, not universal.
 
 ### Opt-in: `named_parameters`
 
@@ -107,8 +128,7 @@ string) by the time the run starts; `{ds}` survives to run time.
 
 ## `autocommit`
 
-`autocommit: true` turns the DBAPI connection's autocommit on before anything runs (Airflow's
-`SQLExecuteQueryOperator(autocommit=True)`), for statements that can't run in a transaction
+`autocommit: true` turns the DBAPI connection's autocommit on before anything runs, for statements that can't run in a transaction
 (`VACUUM`, `CREATE DATABASE`, `CREATE INDEX CONCURRENTLY`). Each statement commits as it runs, so a
 later failure no longer rolls back earlier statements. A driver with no autocommit switch logs a
 warning and runs as before. Default `false`: one transaction committed at the end (or per statement
@@ -116,7 +136,7 @@ with `commit_per_statement`), unchanged.
 
 ## `pool` / retry policy / `timeout_seconds`
 
-Same shape as `snowflake_sql_asset`:
+Standard retry and concurrency fields:
 
 ```yaml
 pool: warehouse_concurrency      # Dagster's native named concurrency pool
@@ -130,7 +150,15 @@ timeout_seconds: 300             # kills the step's wait (not the query itself) 
 the underlying query may keep running server-side past the deadline (Python threads can't be
 forcibly killed, and this doesn't cancel the query), but the Dagster step fails and moves on.
 
-## `connection_env_var` / `dry_run` — load/preview before the connection is wired up
+## Connecting: `resource_key` (preferred) or `connection_string_env_var`
+
+Use `resource_key` with a registered database resource: one connection setting shared by every
+component that needs it. To connect without a resource, use `connection_string_env_var` (a
+SQLAlchemy URL in an env var). `connection_env_var` and `connection_env` are older names for
+`connection_string_env_var`: they still load, with a deprecation warning, but new YAML should not
+use them.
+
+## `connection_string_env_var` / `dry_run` — load/preview before the connection is wired up
 
 `resource_key` needs an already-registered Dagster resource under that key -- and because
 `context.resources` access requires declaring that key in `required_resource_keys`, Dagster
@@ -140,18 +168,18 @@ load at all. Two ways around this, for exactly that situation:
 
 ```yaml
 # Option 1: connect directly via a SQLAlchemy URL, no Dagster resource needed at all
-connection_env_var: ANALYTICS_DB_URL   # env var holding e.g. 'postgresql://user:pass@host/db'
+connection_string_env_var: ANALYTICS_DB_URL   # env var holding e.g. 'postgresql://user:pass@host/db'
 
 # Option 2: preview the SQL with no connection attempted at all
 dry_run: true
 ```
 
-`connection_env_var` never touches Dagster's resource system -- this asset's definitions always load
+`connection_string_env_var` never touches Dagster's resource system -- this asset's definitions always load
 cleanly regardless of whether the env var is set yet; a missing/empty env var only fails at
 materialization time, with a message naming the env var. `dry_run` logs the fully-resolved SQL
 (`pre_sql` + the main statement(s)) and returns without opening any connection at all -- useful
-to sanity-check a chain before any resource or `connection_env_var` is configured. Set exactly one of
-`resource_key` / `connection_env_var` (unless `dry_run` is `true`, which needs neither). (The old field name `connection_env` still works as a YAML key, for back-compat.)
+to sanity-check a chain before any resource or `connection_string_env_var` is configured. Set exactly one of
+`resource_key` / `connection_string_env_var` (unless `dry_run` is `true`, which needs neither).
 
 **The constraint `resource_key` itself can't avoid** (confirmed against Dagster's own execution
 model, not assumed): an op/asset can only read `context.resources.<key>` for a key it declared in
@@ -161,7 +189,7 @@ register under the same key, to paper over a not-yet-configured project, would i
 with the project's real one the moment it's configured (`Definitions.merge` raises on two
 different resource defs sharing a key) -- worse than today's behavior, not better. So using
 `resource_key` genuinely requires that resource registered for this asset's definitions to load,
-full stop; `connection_env_var` or `dry_run` are the ways to defer that.
+full stop; `connection_string_env_var` or `dry_run` are the ways to defer that.
 
 ## `resource_gate`: several units, several resources, shared or exclusive (opt-in)
 
@@ -382,11 +410,14 @@ copied from the old scheduler's agent), the dry run logs a warning and materiali
 |---|---|---|---|
 | `resource_key` | `str` | — | Key of a registered resource that exposes .get_connection() returning a DBAPI connection (directly, or via its own @contextmanager). Matches postgres_resource, mysql_resource, duckdb_resource, databricks_sql_resource, ms… _(full docs in schema.json + component README)_ |
 | `connection_string_env_var` | `str` | — | Env var holding a SQLAlchemy connection URL (e.g. 'postgresql://user:pass@host/db'), read at RUN time and connected via sqlalchemy.create_engine(url).raw_connection() -- a plain DBAPI connection, same shape resource_key'… _(full docs in schema.json + component README)_ |
+| `connection_env_var` | `str` | — | Deprecated alias of `connection_string_env_var` (kept so existing YAML loads). Use `connection_string_env_var`. |
+| `connection_env` | `str` | — | Deprecated alias of `connection_string_env_var` (kept so existing YAML loads). Use `connection_string_env_var`. |
 
 ### Execution
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `num_statements` | `int` | — | Only applies to `sql`/`sql_file`: pass `num_statements=<n>` to cursor.execute() so a driver that supports it runs every ;-separated statement of the text in one call. The Snowflake connector does (0 = any number of statements; it splits the text itself, quote- and comment-aware). Other drivers reject the keyword. Invalid together with `sql_statements` or `split_statements`. Unset (default): no keyword is passed. |
 | `parameters` | `Union[Dict[str, Any], List[Any]]` | — | Bind parameters applied to every statement -- a dict for named placeholders, or a list/tuple for positional ones. Placeholder style is whatever the underlying driver's DBAPI paramstyle is (e.g. pyformat %(name)s for psyc… _(full docs in schema.json + component README)_ |
 | `timeout_seconds` | `float` | — | Kill the wait and fail the run if the SQL hasn't finished after this many seconds. Enforced via a background-thread wrapper -- the underlying query may continue running past the deadline (Python threads can't be forcibly… _(full docs in schema.json + component README)_ |
 
@@ -491,11 +522,10 @@ dagster
 sqlalchemy
 ```
 
-`sqlalchemy` is only imported when `connection_env_var` is actually used. Using `resource_key`
+`sqlalchemy` is only imported when `connection_string_env_var` is actually used. Using `resource_key`
 instead needs whatever driver that resource already requires (e.g. `psycopg2-binary` for
 `postgres_resource`) — not an extra dependency of this component itself.
 
 ## See also
 
-- [`snowflake_sql_asset`](https://dagster-component-ui.vercel.app/c/snowflake_sql_asset) — Snowflake-specific equivalent with multi-statement/session-override support
 - [`database_query`](https://dagster-component-ui.vercel.app/c/database_query) — read-only SELECT-to-DataFrame source asset (SQLAlchemy URL based)

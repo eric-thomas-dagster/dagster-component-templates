@@ -351022,6 +351022,18 @@
           "title": "Graph Name",
           "type": "string"
         },
+        "graph_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Graph Resource Key"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -351040,9 +351052,16 @@
           "type": "string"
         },
         "inspection_asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "knowledge_graph_search_tools",
-          "title": "Inspection Asset Name",
-          "type": "string"
+          "title": "Inspection Asset Name"
         },
         "lenses": {
           "anyOf": [
@@ -351167,6 +351186,18 @@
           ],
           "default": 60,
           "title": "Postgres Refresh Seconds"
+        },
+        "postgres_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Postgres Url"
         },
         "provider": {
           "anyOf": [
@@ -351304,6 +351335,18 @@
           "title": "Url Env Var",
           "ui:widget": "env_var"
         },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
+        },
         "username_env_var": {
           "anyOf": [
             {
@@ -351326,6 +351369,8 @@
         "provider",
         "path",
         "uri",
+        "graph_resource_key",
+        "username",
         "username_env_var",
         "password_env_var",
         "database",
@@ -351334,6 +351379,7 @@
         "graph_name",
         "max_results",
         "url_env_var",
+        "postgres_url",
         "table_prefix",
         "postgres_refresh_seconds",
         "sql_dialect",
@@ -351454,6 +351500,18 @@
           "default": null,
           "title": "Description"
         },
+        "embed_api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Api Base"
+        },
         "embed_api_key_env_var": {
           "anyOf": [
             {
@@ -351498,6 +351556,18 @@
           "default": "sentence_transformers",
           "title": "Embed Provider"
         },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -351511,9 +351581,16 @@
           "title": "Group Name"
         },
         "inspection_asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": "knowledge_search_tools",
-          "title": "Inspection Asset Name",
-          "type": "string"
+          "title": "Inspection Asset Name"
         },
         "knowledge_base": {
           "anyOf": [
@@ -351828,6 +351905,18 @@
           ],
           "default": null,
           "title": "Vector Bucket Name"
+        },
+        "vector_store_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vector Store Resource Key"
         }
       },
       "required": [
@@ -351850,6 +351939,9 @@
         "embed_provider",
         "embed_model",
         "embed_api_key_env_var",
+        "embed_api_base",
+        "vector_store_resource_key",
+        "embedding_resource_key",
         "rerank_model",
         "rerank_api_key_env_var",
         "text_metadata_key",

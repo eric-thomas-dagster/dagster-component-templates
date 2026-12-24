@@ -1,13 +1,13 @@
 {
   "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
-  "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
-  "summary": "Copy a file between two different object stores via fsspec.",
+  "description": "Copy, sync or convert files between any two fsspec URLs (S3, GCS, Azure, SFTP, FTP, local, HTTP source), or load them into a database table, as a Dagster asset.",
+  "summary": "Copy, sync, convert or load files between object stores, file servers and database tables.",
   "category": "infrastructure",
   "icon": "Copy",
   "x-dagster-io": {
     "outputs": {
       "type": "MaterializeResult",
-      "description": "source, destination, bytes_copied."
+      "description": "source, destination, bytes_copied / files_copied (file destinations) or table and num_rows (dest_table)."
     }
   },
   "attributes": {
@@ -26,8 +26,8 @@
     "dest_url": {
       "type": "string",
       "label": "Dest Url",
-      "description": "Destination as any fsspec URL. The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only).",
-      "required": true
+      "description": "Destination as any fsspec URL (a file; a directory in wildcard mode; the one merged file with copy_behavior='merge'). The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only). Set this OR dest_table.",
+      "required": false
     },
     "source_storage_options": {
       "description": "Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically.",
@@ -68,13 +68,8 @@
     },
     "compression": {
       "type": "string",
-      "enum": [
-        "gzip",
-        "bz2",
-        "xz"
-      ],
       "label": "Compression",
-      "description": "Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination name is used as written (in wildcard mode each file keeps its relative name), so put the extension in dest_url yourself. On S3, add {ContentEncoding: gzip} to dest_write_options if readers should decompress transparently. Unset (default): bytes are written uncompressed.",
+      "description": "Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination name is used as written (in wildcard mode each file keeps its relative name), so put the extension in dest_url yourself. On S3, add {ContentEncoding: gzip} to dest_write_options if readers should decompress transparently. With dest_format parquet / avro / orc it is instead the format's own codec (parquet: snappy, gzip, zstd, brotli; avro: deflate, snappy, zstandard; orc: zstd, snappy, zlib). Unset (default): bytes are written uncompressed.",
       "required": false
     },
     "dest_write_options": {
@@ -239,8 +234,9 @@
     "template_vars": {
       "type": "boolean",
       "label": "Template Vars",
-      "description": "Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into source_url, dest_url, wildcard, archive_url, pre_command and post_command -- e.g. source_url: 'sftp://host/out/file_{ds_nodash}.csv'. Only these names are replaced. Default False: used as written.",
-      "required": false
+      "description": "Opt-in: substitute run-time values written as `{name}` (the same names as shell_command_asset's template_vars: {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into source_url, dest_url, wildcard, wildcard_folder, archive_url, pre_command, post_command, modified_after, modified_before, dest_table and table_pre_sql -- e.g. source_url: 'sftp://host/out/file_{ds_nodash}.csv'. Only these names are replaced. Default False: used as written.",
+      "required": false,
+      "default": false
     },
     "pre_command": {
       "type": "string",
@@ -333,13 +329,391 @@
       "label": "On Window Closed",
       "description": "What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depends on it in the same run. 'continue': no work is done, but the asset still materializes (an empty result, metadata `skipped: true`, `skip_reason: window_closed`), so the assets after it run -- RunMyJobs semantics, where a step whose window is closed is passed over and the chain goes on.",
       "required": false
+    },
+    "wildcard_folder": {
+      "type": "string",
+      "label": "Wildcard Folder",
+      "description": "Glob for the FOLDERS under source_url whose files are copied, e.g. '2026-*' or 'region=*/day=*'. Files inside matching folders are matched by wildcard ('*' when only wildcard_folder is set) and keep their path relative to source_url. Setting it turns on wildcard mode, like wildcard.",
+      "required": false
+    },
+    "wildcard_question_mark": {
+      "type": "string",
+      "enum": [
+        "exactly_one",
+        "zero_or_one"
+      ],
+      "label": "Wildcard Question Mark",
+      "description": "wildcard / wildcard_folder only. What '?' matches: 'exactly_one' (default, glob's meaning) or 'zero_or_one', so 'file?.csv' also matches file.csv (Azure Data Factory's wildcard meaning).",
+      "required": false,
+      "default": "exactly_one"
+    },
+    "modified_after": {
+      "type": "string",
+      "label": "Modified After",
+      "description": "wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC). With template_vars it may hold run-time values, e.g. '{ds}'.",
+      "required": false
+    },
+    "modified_before": {
+      "type": "string",
+      "label": "Modified Before",
+      "description": "wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive).",
+      "required": false
+    },
+    "copy_behavior": {
+      "type": "string",
+      "enum": [
+        "preserve",
+        "flatten",
+        "merge"
+      ],
+      "label": "Copy Behavior",
+      "description": "wildcard mode only. 'preserve' (default): each file lands at its relative path under dest_url. 'flatten': every file lands directly in dest_url under its own file name (two files sharing a name fail, unless flatten_name_conflict='rename'). 'merge': every matched file is combined, in path order, into the ONE file dest_url (bytes concatenated; with dest_format the rows are concatenated and written once). Not with mode='sync'.",
+      "required": false,
+      "default": "preserve"
+    },
+    "flatten_name_conflict": {
+      "type": "string",
+      "enum": [
+        "fail",
+        "rename"
+      ],
+      "label": "Flatten Name Conflict",
+      "description": "copy_behavior='flatten' only. 'fail' (default): fail when two matched files share a file name. 'rename': each file sharing a name becomes '<stem>_<8 hex chars of a hash of its relative path><ext>', stable across reruns. Files with a unique name keep it.",
+      "required": false,
+      "default": "fail"
+    },
+    "merge_skip_header_rows": {
+      "type": "boolean",
+      "label": "Merge Skip Header Rows",
+      "description": "copy_behavior='merge' without dest_format only. True: a header-aware merge of CSV-like text -- keep the first file's first line, drop the first line of every later file, and add a newline between files when one doesn't end with one. False (default): plain byte concatenation.",
+      "required": false,
+      "default": false
+    },
+    "dest_format": {
+      "type": "string",
+      "enum": [
+        "csv",
+        "jsonl",
+        "json",
+        "parquet",
+        "avro",
+        "orc"
+      ],
+      "label": "Dest Format",
+      "description": "Convert while copying: read each source file (source_format and the read options) and write it to dest_url in this format. 'avro' needs fastavro, 'parquet' / 'orc' need pyarrow. Unset (default): bytes are copied unchanged. Not with mode='sync' or text_mode.",
+      "required": false
+    },
+    "source_format": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "csv",
+        "tsv",
+        "json",
+        "jsonl",
+        "parquet",
+        "excel",
+        "avro",
+        "orc",
+        "feather"
+      ],
+      "label": "Source Format",
+      "description": "dest_format / dest_table only. Format of the source files; 'auto' (default) detects it from each file's extension (.csv, .tsv, .json, .jsonl/.ndjson, .parquet, .xlsx, .avro, .orc, .feather; a .gz/.bz2/.xz suffix is decompressed).",
+      "required": false,
+      "default": "auto"
+    },
+    "csv_delimiter": {
+      "type": "string",
+      "label": "CSV Delimiter",
+      "description": "dest_format / dest_table, csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv).",
+      "required": false
+    },
+    "csv_quotechar": {
+      "type": "string",
+      "label": "CSV Quotechar",
+      "description": "dest_format / dest_table, csv/tsv source only. Quote character (default '\"').",
+      "required": false
+    },
+    "csv_escapechar": {
+      "type": "string",
+      "label": "CSV Escapechar",
+      "description": "dest_format / dest_table, csv/tsv source only. Escape character for quote/delimiter characters inside a field.",
+      "required": false
+    },
+    "header_row": {
+      "type": "integer",
+      "label": "Header Row",
+      "description": "dest_format / dest_table, csv/tsv source only. Row holding the column names (0-indexed, default 0); null for no header row (columns named 0, 1, 2, ... or per headerless_column_prefix).",
+      "required": false,
+      "default": 0
+    },
+    "headerless_column_prefix": {
+      "type": "string",
+      "label": "Headerless Column Prefix",
+      "description": "dest_format / dest_table, csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ...; 'Prop_' gives Azure Data Factory's names for a headerless file.",
+      "required": false
+    },
+    "encoding": {
+      "type": "string",
+      "label": "Encoding",
+      "description": "dest_format / dest_table, csv/tsv/json/jsonl source only. Text encoding of the source files, e.g. 'utf-8', 'latin-1', 'cp1252' (default utf-8).",
+      "required": false
+    },
+    "null_value": {
+      "type": "string",
+      "label": "Null Value",
+      "description": "dest_format / dest_table, csv/tsv source only. Cell text read as null, e.g. '\\N' or 'NULL'.",
+      "required": false
+    },
+    "read_as_text": {
+      "type": "boolean",
+      "label": "Read As Text",
+      "description": "dest_format / dest_table, csv/tsv/json/jsonl source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
+      "required": false,
+      "default": false
+    },
+    "json_path_mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "column"
+        ]
+      },
+      "label": "JSON Path Mappings",
+      "description": "dest_format / dest_table, json/jsonl source only: per-column JSON paths, [{path, column}, ...]. Only the mapped columns are read, in this order. A path starting with '$' (\"$['Contact']['Email']\", '$.id') is read from the document root; any other path (\"['sku']\", 'price.amount') from the current element of collection_reference. Objects and arrays become JSON text.",
+      "required": false
+    },
+    "collection_reference": {
+      "type": "string",
+      "label": "Collection Reference",
+      "description": "With json_path_mappings: the array iterated for rows, e.g. \"$['orders']\" -- one row per element. Unset: one row per document (a file holding a top-level array is one document per element).",
+      "required": false
+    },
+    "dest_file_naming": {
+      "type": "string",
+      "label": "Dest File Naming",
+      "description": "dest_format in wildcard mode (preserve / flatten) only: how each output file is named. 'format_extension' (default): the source name with its extension (and any compression extension) replaced by dest_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the source name unchanged. An extension starting with '.', e.g. '.json': that extension instead of dest_format's.",
+      "required": false,
+      "default": "format_extension"
+    },
+    "dest_csv_delimiter": {
+      "type": "string",
+      "label": "Dest CSV Delimiter",
+      "description": "dest_format='csv' only. Column delimiter written (default ',').",
+      "required": false
+    },
+    "dest_csv_quotechar": {
+      "type": "string",
+      "label": "Dest CSV Quotechar",
+      "description": "dest_format='csv' only. Quote character written (default '\"').",
+      "required": false
+    },
+    "dest_csv_escapechar": {
+      "type": "string",
+      "label": "Dest CSV Escapechar",
+      "description": "dest_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled).",
+      "required": false
+    },
+    "dest_csv_quote_all": {
+      "type": "boolean",
+      "label": "Dest CSV Quote All",
+      "description": "dest_format='csv' only. Quote every field, not just the ones that need it.",
+      "required": false,
+      "default": false
+    },
+    "dest_csv_header": {
+      "type": "boolean",
+      "label": "Dest CSV Header",
+      "description": "dest_format='csv' only. Write the header row (default true).",
+      "required": false,
+      "default": true
+    },
+    "dest_csv_line_terminator": {
+      "type": "string",
+      "label": "Dest CSV Line Terminator",
+      "description": "dest_format='csv' only. Row separator: 'lf', 'crlf' or 'cr', or the literal characters. Unset: the OS default.",
+      "required": false
+    },
+    "dest_null_value": {
+      "type": "string",
+      "label": "Dest Null Value",
+      "description": "dest_format='csv' only. Text written for null cells (default: empty).",
+      "required": false
+    },
+    "dest_encoding": {
+      "type": "string",
+      "label": "Dest Encoding",
+      "description": "dest_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8).",
+      "required": false
+    },
+    "dest_json_date_format": {
+      "type": "string",
+      "enum": [
+        "epoch",
+        "iso"
+      ],
+      "label": "Dest JSON Date Format",
+      "description": "dest_format json/jsonl only. Datetimes as 'epoch' (milliseconds) or 'iso' (ISO-8601 text). Unset: pandas' default.",
+      "required": false
+    },
+    "dest_json_force_ascii": {
+      "type": "boolean",
+      "label": "Dest JSON Force Ascii",
+      "description": "dest_format json/jsonl only. True (default): non-ASCII characters are written as \\u escapes. False: written as UTF-8 text.",
+      "required": false,
+      "default": true
+    },
+    "dest_json_escape_slashes": {
+      "type": "boolean",
+      "label": "Dest JSON Escape Slashes",
+      "description": "dest_format json/jsonl only. True (default): '/' is written as '\\/' (pandas' behaviour). False: '/' is written as-is.",
+      "required": false,
+      "default": true
+    },
+    "dest_table": {
+      "type": "string",
+      "label": "Destination Table",
+      "description": "Table destination: load the source file(s) into this database table instead of copying them to dest_url. Each file is read with source_format and the read options; in wildcard mode every matched file's rows go in one load. Needs table_resource_key or table_url_env_var. Set this OR dest_url.",
+      "required": false
+    },
+    "table_schema": {
+      "type": "string",
+      "label": "Table Schema",
+      "description": "dest_table only. Schema of the table (default: the connection's default schema).",
+      "required": false
+    },
+    "table_resource_key": {
+      "type": "string",
+      "label": "Table Resource Key",
+      "description": "dest_table only. Key of a registered database resource to load into, e.g. a postgres_resource, duckdb_resource or sql_url_resource: its get_engine(), else an engine on its connection_string, else its get_connection() is used. Set this OR table_url_env_var.",
+      "required": false
+    },
+    "table_url_env_var": {
+      "type": "string",
+      "label": "Table URL Env Var",
+      "description": "dest_table only. Name of the env var holding the SQLAlchemy URL of the database (e.g. postgresql://..., sqlite:///..., duckdb:///...), read at run time. Set this OR table_resource_key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "table_if_exists": {
+      "type": "string",
+      "enum": [
+        "append",
+        "replace",
+        "fail",
+        "upsert"
+      ],
+      "label": "Table If Exists",
+      "description": "dest_table only. 'append' (default): add the rows (the table is created if missing). 'replace': drop and recreate the table from these rows. 'fail': fail if the table already exists. 'upsert': delete the table's rows whose table_upsert_keys match a loaded row, then insert, in one transaction (an idempotent reload of a partition or file).",
+      "required": false,
+      "default": "append"
+    },
+    "table_upsert_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list",
+      "label": "Table Upsert Keys",
+      "description": "table_if_exists='upsert' only (required then). Columns identifying a row, e.g. ['order_id'].",
+      "required": false
+    },
+    "table_column_mapping": {
+      "type": "object",
+      "ui:widget": "key-value",
+      "label": "Table Column Mapping",
+      "description": "dest_table only. Rename columns before loading: {file column: table column}. Other columns keep their names.",
+      "required": false
+    },
+    "table_pre_sql": {
+      "type": "string",
+      "label": "Table Pre SQL",
+      "description": "dest_table only. SQL run on the database right before the load, e.g. 'DELETE FROM staging.orders' or 'TRUNCATE TABLE staging.orders'.",
+      "required": false
+    },
+    "verify_manifest": {
+      "type": "object",
+      "label": "Verify Manifest",
+      "description": "File destinations only. Adds an asset check comparing the copied files with a manifest the sender wrote: a JSON list of {<file_field>: path, <hash_field>: hash} objects. Keys: path (required, the manifest's URL; read with the destination's storage options when on the destination's filesystem), hash_field (required), file_field (default 'file'; relative to dest_url in wildcard mode, else compared with dest_url's file name), hash_algorithm (default 'md5', any hashlib name), blocking (default true). Fails if a listed file is missing or its hash differs. With template_vars, path takes run-time values too.",
+      "required": false
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "Partition the asset: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static' or 'dynamic'. Put the partition in the paths with template_vars: true ({partition_key}, {partition_date}, {partition_<dimension>}).",
+      "required": false
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.",
+      "required": false
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "partition_type='static' only: the partition keys, as a list or a comma-separated string.",
+      "required": false
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "partition_type='dynamic' only: the DynamicPartitionsDefinition name.",
+      "required": false
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "description": "Multi-axis partitions: a list of {name, type, start, values, dynamic_partition_name, cron_schedule} dicts. Not with partition_type.",
+      "required": false
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. e.g. '0 0 * * 1-5' for weekdays only.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false,
+      "default": "%Y-%m-%d"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "0 (default): a time-based partition set only holds COMPLETED windows. 1: include the current, in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the time-based partitions (default UTC).",
+      "required": false
     }
   },
   "tags": [
     "infrastructure",
     "fsspec",
     "object-storage",
-    "copy"
+    "copy",
+    "database",
+    "load"
   ],
   "name": "ObjectStoreCopyAsset"
 }

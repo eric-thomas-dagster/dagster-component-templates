@@ -1178,7 +1178,8 @@ def _build_partitions_def(
 
 
 class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a
+    """Deprecated: use object_store_copy_asset (file_operation's directory operations stay supported here).
+    A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a
     warehouse table.
 
     ```yaml
@@ -1558,6 +1559,15 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Cloud Storage Copy Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.file_operation == "copy":
+            import warnings
+
+            warnings.warn(
+                "cloud_storage_copy_asset is deprecated: use object_store_copy_asset (source_url / dest_url, "
+                "dest_format for conversion, dest_table + table_* for a table; see its README's migration table).",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         component = self
         kinds = set(component.kinds) if component.kinds else {"cloud-storage"}
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]

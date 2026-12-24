@@ -73,13 +73,18 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'} |
+| `deps` | `List[str]` | — | Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset']) |
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or th… _(full docs in schema.json + component README)_ |
 | `description` | `str` | — | — |
 | `group_name` | `str` | `"ingestion"` | — |
 | `owners` | `List[str]` | — | — |
 | `kinds` | `List[str]` | — | — |
-| `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags to apply to the asset, e.g. {'domain': 'finance', 'tier': 'gold'} |
-| `deps` | `List[str]` | — | Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset']) |
-| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or th… _(full docs in schema.json + component README)_ |
+
+### Freshness
+
+| Field | Type | Default | Description |
+|---|---|---|---|
 | `freshness_max_lag_minutes` | `int` | — | Maximum acceptable lag in minutes before the asset is considered stale. |
 | `freshness_cron` | `str` | — | Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'. |
 
@@ -90,7 +95,6 @@ attributes:
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed', 'linear', or 'exponential'. |
-| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagst… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
@@ -106,6 +110,7 @@ attributes:
 |---|---|---|---|
 | `directory_path` | `str` | — | Directory path within the container to monitor (e.g. 'incoming/'). |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'; also used as the staging area for 'databricks'/'athena'. |
+| `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every file's rows are added to table_name). 'replace': ea… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -131,9 +136,9 @@ attributes:
 | `dataset_name` | `str` | — | Target dataset/schema in the destination. Defaults to the asset name. |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. |
+| `destination_file_format` | `str` | — | File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's d… _(full docs in schema.json + component README)_ |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results. Only used when destination='athena'. |
-| `persist_only` | `bool` | `True` | Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only) and return them as a DataFrame, so downstream assets can consume them through an IO manager. |
-| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it (here: 'append', every file's rows are added to table_name). 'replace': each arrived file replaces the table's contents (the CSV chunks of one file are appended after its first chunk). 'merge' needs a primary key on the resource. |
+| `persist_only` | `bool` | `true` | Default True: the asset persists every arrived file into the destination table and returns no DataFrame (a MaterializeResult). False: after loading, read this run's rows back from the destination (SQL destinations only)… _(full docs in schema.json + component README)_ |
 | `dedup_mode` | `Literal['skip_if_loaded', 'replace_file', 'none']` | `"skip_if_loaded"` | Rerun/duplicate safety. Every row is stamped with `_source_file` (the full 'adls://storage_account/container/path' URI), `_source_modified` (the file's last_modified, ISO string), `_source_size` (bytes), and `_loaded_at`… _(full docs in schema.json + component README)_ |
 | `on_schema_change` | `Literal['allow_all', 'allow_new_columns', 'block_all']` | `"allow_all"` | What to do when incoming data's shape differs from the destination table's established schema. 'allow_all' (default): accept any change. 'allow_new_columns': accept new columns, reject a column's data type changing. 'blo… _(full docs in schema.json + component README)_ |
 | `hash_columns` | `List[str]` | — | Column names to pseudonymize (salted SHA-256, hex-encoded) before the data reaches the destination -- same deterministic-hashing pattern dlt's own docs recommend for PII (https://dlthub.com/docs/general-usage/customising… _(full docs in schema.json + component README)_ |
@@ -147,5 +152,6 @@ attributes:
 | `archive_path` | `str` | — | Required when on_success='archive'. Directory path (within the same container) to move successfully-loaded files under. The rename this performs needs a hierarchical namespace (HNS/ADLS Gen2) enabled on the storage accou… _(full docs in schema.json + component README)_ |
 | `on_failure` | `Literal['leave', 'quarantine']` | `"leave"` | What to do to the file after a load fails for a FILE-CONTENT reason (can't parse, schema-contract rejection, the all-null sanity check). 'quarantine' renames it under quarantine_path -- a best-effort side action; the run… _(full docs in schema.json + component README)_ |
 | `quarantine_path` | `str` | — | Required when on_failure='quarantine'. Directory path (within the same container) to move failed files under. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)

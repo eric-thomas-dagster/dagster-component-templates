@@ -74,6 +74,7 @@ As a safety net independent of `write_disposition`, every table's readback is al
 | `kinds` | `List[str]` | — | Asset kinds for the Dagster catalog. Auto-inferred from destination and asset name if not set. |
 | `deps` | `List[str]` | — | Upstream asset keys this asset depends on (e.g. ['raw_orders', 'schema/asset']) |
 | `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in one run. 'multi_run' launches one run per partition (optionally capped via backfill_policy_max_partitions_per_run… _(full docs in schema.json + component README)_ |
+| `column_lineage` | `Dict[str, List[str]]` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or th… _(full docs in schema.json + component README)_ |
 
 ### Freshness
 
@@ -103,9 +104,7 @@ As a safety net independent of `write_disposition`, every table's readback is al
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
-| `column_lineage` | `str` | — | Column-level lineage, emitted as `dagster/column_lineage` metadata on every materialization: {output column: [upstream columns]}, e.g. {'revenue': ['price', 'quantity']}. The upstream asset is `upstream_asset_key`, or the only entry of `deps`; with several upstream assets, name each column '<asset_key>:<column>'. Ignored with a warning when no upstream asset can be resolved. |
-| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -126,6 +125,11 @@ As a safety net independent of `write_disposition`, every table's readback is al
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into one returned DataFrame tagged by a `_resource` column. 'multi_asset'… _(full docs in schema.json + component README)_ |
 | `file_extensions` | `str` | `".md,.txt,.rst"` | Comma-separated file-extension allowlist for the 'files' resource -- a repo's full tree can include thousands of irrelevant entries (source code, binaries, node_modules, lockfiles, ...); only paths ending in one of these… _(full docs in schema.json + component README)_ |
 | `path_prefix` | `str` | — | Scope the 'files' resource to paths starting with this prefix, e.g. 'docs/' to only fetch files under a docs directory. Unset (default): the whole tree. |
+| `files_source` | `Literal['api', 'archive']` | `"api"` | How 'files' are read. 'api' (default): the tree listing plus one Contents API call per file -- fine for a docs folder. 'archive': one tarball download of `ref`, filtered locally -- use it for a whole large repo (no per-f… _(full docs in schema.json + component README)_ |
+| `exclude_globs` | `List[str]` | — | 'files': skip paths matching any of these fnmatch patterns ('*' also matches '/'), e.g. ['*/tests/*', '*_tests/*', '*/test_*.py']. |
+| `max_file_bytes` | `int` | `200000` | Skip files larger than this many bytes (generated files, vendored data). None = no limit. |
+| `include_issue_comments` | `bool` | `false` | Append each issue's/PR's comments to its text, so answers in the discussion are searchable with the question. Read with GitHub's repo-wide comments listing (paginated, one pass), honoring issues_since. |
+| `max_comments_per_issue` | `int` | `50` | include_issue_comments: keep at most this many comments per issue, oldest first. |
 | `issue_state` | `Literal['open', 'closed', 'all']` | `"all"` | Filter 'issues'/'prs' by state (GitHub's 'state' param on GET .../issues). |
 | `issues_since` | `str` | — | Filter 'issues'/'prs' to items updated on or after this ISO 8601 timestamp (GitHub's 'since' param), e.g. '2024-01-01T00:00:00Z'. Unset: every item. |
 | `per_page` | `int` | `100` | Records fetched per API call for paginated resources ('issues'/'prs'). Default 100, GitHub's documented maximum. |
@@ -141,11 +145,13 @@ As a safety net independent of `write_disposition`, every table's readback is al
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations -- non-SQL destinations always emit MaterializeResult). |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars -- see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time. |
+| `destination_file_format` | `str` | — | File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's d… _(full docs in schema.json + component README)_ |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |
 | `include_preview_metadata` | `bool` | `true` | Include sample data preview in metadata |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'repos'. |
+| `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 
 [//]: # (FIELDS:END)
 

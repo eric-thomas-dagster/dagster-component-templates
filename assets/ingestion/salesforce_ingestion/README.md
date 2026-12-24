@@ -71,6 +71,12 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `password_env_var` | `str` | — | Env var holding the Salesforce password; read at run time. Alternative to password, so the secret never appears in YAML. |
 | `resource_key` | `str` | — | Optional resource key registered by a SalesforceResourceComponent. When set, credentials are read from that resource at run time instead of username/password/security_token above -- lets one Salesforce credential serve b… _(full docs in schema.json + component README)_ |
 
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `api_version` | `str` | — | Salesforce API version to call, as a quoted string like '43.0' or '62.0' (a leading 'v' is accepted) -- set it when a migrated pipeline (e.g. a StreamSets Salesforce origin) pinned a specific version. Unset (default): si… _(full docs in schema.json + component README)_ |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -113,7 +119,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -122,6 +128,7 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `where_clause` | `str` | — | Optional raw SOQL WHERE fragment (without the leading 'WHERE'), ANDed onto incremental_field's generated predicate when both are set, or used alone otherwise -- e.g. "Type = 'Customer'". Applied identically to every obje… _(full docs in schema.json + component README)_ |
 | `table_name_map` | `Dict[str, str]` | — | Override the destination table name for specific Salesforce objects, e.g. {'Account': 'raw_accounts'}. Keys are matched case-insensitively against `sf_objects`. dlt otherwise names each destination table after its lowerc… _(full docs in schema.json + component README)_ |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage (e.g. 's3://my-bucket/path', 'gs://my-bucket/path', 'az://my-container/path', or 'file:///local/path'). Required when destination='filesystem' (the final write target). Also… _(full docs in schema.json + component README)_ |
+| `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 ### Other
 
@@ -129,7 +136,6 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 |---|---|---|---|
 | `security_token` | `str` | — | Salesforce security token (from Settings > Personal Setup > Reset My Security Token). Required unless resource_key is set. |
 | `security_token_env_var` | `str` | — | Env var holding the Salesforce security token; read at run time. Alternative to security_token, so the secret never appears in YAML. |
-| `api_version` | `str` | — | Salesforce API version to call, as a quoted string like '43.0' or '62.0' (a leading 'v' is accepted) -- set it when a migrated pipeline (e.g. a StreamSets Salesforce origin) pinned a specific version. Unset (default): simple_salesforce's own default version, as before. |
 | `sf_objects` | `List[str]` | `['Account', 'Opportunity', 'Contact', 'Lead']` | Salesforce objects to extract -- any standard object (Account, Opportunity, Contact, Lead, Campaign, Task, Event, etc.) or custom object (append __c, e.g. MyObject__c). Fields are discovered per-object via Salesforce's d… _(full docs in schema.json + component README)_ |
 | `incremental_field` | `str` | — | Salesforce field name to load incrementally on (e.g. 'SystemModstamp', 'LastModifiedDate', or 'Id') -- the direct equivalent of a StreamSets Salesforce origin's stored-offset SOQL (`WHERE Id > '${OFFSET}' ORDER BY Id`)… _(full docs in schema.json + component README)_ |
 | `soql_query` | `str` | — | Raw, arbitrary SOQL query text containing a literal `${OFFSET}` placeholder token (e.g. "SELECT Id, Name, Amount FROM Opportunity WHERE Id > '${OFFSET}' ORDER BY Id") -- an ALTERNATIVE to sf_objects + where_clause + incr… _(full docs in schema.json + component README)_ |
@@ -147,13 +153,13 @@ Credentials come from env vars (`DESTINATION__<NAME>__CREDENTIALS__*`) or, for p
 | `persist_only` | `bool` | `false` | If True with destination set: emit a MaterializeResult and skip DataFrame return. If False: query the destination back into a DataFrame (only meaningful for SQL destinations — non-SQL destinations always emit MaterializeResult). |
 | `destination_credentials_url` | `str` | — | Inline connection string passed to dlt's destination factory. Useful when one Dagster project ingests into multiple accounts of the same destination type. If unset, dlt resolves credentials from env vars — see ../DESTINATIONS.md. |
 | `destination_credentials_env_var` | `str` | — | Alternative to destination_credentials_url: name of an env var holding the connection string. Resolved at run-time. |
+| `destination_file_format` | `str` | — | File type to write when destination='filesystem': 'csv', 'jsonl' or 'parquet' (parquet needs the pyarrow package). Files are then written uncompressed, one folder per table, so they open directly. Leave empty for dlt's d… _(full docs in schema.json + component README)_ |
 | `athena_query_result_bucket` | `str` | — | Optional S3 path where Athena writes query results (e.g. 's3://my-bucket/results/'). Only used when destination='athena'. May be omitted to use Athena-managed query results instead. |
 | `include_preview_metadata` | `bool` | `true` | Include sample data preview in metadata |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `pool` | `str` | — | Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
-| `write_disposition` | `str` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 
 [//]: # (FIELDS:END)
 

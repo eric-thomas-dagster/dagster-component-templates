@@ -1035,6 +1035,12 @@ def _embed_query(embedding_cfg: dict, query: str) -> List[float]:
     raise ValueError(f"unsupported embedding provider: {provider!r}")
 
 
+def _stored_text(fields: Optional[dict]) -> str:
+    """The passage in a stored record. context_engineering_pipeline keeps it under its text column, `chunk_text`."""
+    fields = fields or {}
+    return next((str(fields[k]) for k in ("text", "chunk_text", "document", "content") if fields.get(k)), "")
+
+
 def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[Dict[str, Any]]:
     """Run a vector search against a named retriever. Returns list of
     `{text, metadata, score}` dicts."""
@@ -1056,14 +1062,14 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
         from pinecone import Pinecone
         api_key = os.environ.get(retriever.get("api_key_env_var") or "PINECONE_API_KEY")
         pc = _store_client(retriever["connection"]) if retriever.get("connection") else Pinecone(api_key=api_key)
-        index = pc.Index(retriever["index_name"])
+        index = pc.Index(retriever.get("index_name") or retriever["collection_name"])
         r = index.query(
             vector=embedding, top_k=top_k, include_metadata=True,
             namespace=retriever.get("namespace"),
         )
         return [
-            {"text": m.get("metadata", {}).get("text", ""),
-             "metadata": m.get("metadata", {}),
+            {"text": _stored_text(m.get("metadata")),
+             "metadata": m.get("metadata") or {},
              "score": float(m.get("score", 0.0))}
             for m in r["matches"]
         ]
@@ -1081,7 +1087,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
             query=embedding, limit=top_k,
         ).points
         return [
-            {"text": (h.payload or {}).get("text", ""),
+            {"text": _stored_text(h.payload),
              "metadata": h.payload or {},
              "score": float(h.score)}
             for h in hits

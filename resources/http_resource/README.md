@@ -24,7 +24,7 @@ needs it. A caller whose every request already passes an absolute URL never need
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"http_resource"` | Key used to register this resource. Other components reference it via resource_key. |
-| `base_url` | `str` | — | Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it (and connection_uri_env_var) unse… _(full docs in schema.json + component README)_ |
+| `base_url` | `str` | — | Base URL for all requests, e.g. 'https://api.example.com/v1'. Optional: a caller whose every request already passes an absolute URL doesn't need this set at all -- in that case, leave it unset… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -43,7 +43,6 @@ needs it. A caller whose every request already passes an absolute URL never need
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_uri_env_var` | `str` | — | Env var holding an Airflow-style connection URI ('https://login:password@host:port/path?...') as an alternative to setting base_url/auth_* individually. base_url, if also set, wins; otherwise base_url is derived from the… _(full docs in schema.json + component README)_ |
 | `auth_header_env_var` | `str` | — | Env var containing a fully-formed Authorization header value, e.g. 'Bearer token123'. Mutually exclusive with auth_type. Genuinely optional: if this env var is not actually set in a given deployment, the resource proceed… _(full docs in schema.json + component README)_ |
 | `auth_header_name` | `str` | — | Header that auth_header_env_var's value is sent in. Default 'Authorization'. Set e.g. 'x-functions-key' (Azure Functions) or 'X-API-Key' for an API-key header; a non-Authorization header can be combined with auth_type (e… _(full docs in schema.json + component README)_ |
 | `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | Auth scheme, as an alternative to auth_header_env_var: none/basic/bearer/oauth2_client_credentials/oauth2_refresh_token/azure_managed_identity. azure_managed_identity gets a bearer token from azure-identity's DefaultAzur… _(full docs in schema.json + component README)_ |

@@ -390,6 +390,26 @@ def check_token_health(oauth_dir: str) -> Dict[str, Any]:
     return {"healthy": True, "message": "Token is valid."}
 
 
+def describe_upstream_tools(mcp_url: str, oauth_dir: str, token_endpoint: str, timeout_seconds: float = 20.0) -> Dict[str, Dict[str, Any]]:
+    """{tool: {description, schema, annotations}} as the hosted server gives them, so agents know what each tool is for and
+    which parameters it takes. Empty when it can't be asked: the tools still work, and a real problem shows on the first call."""
+    async def ask():
+        import anyio
+        from contextlib import AsyncExitStack
+        async with AsyncExitStack() as stack:
+            with anyio.fail_after(timeout_seconds):
+                session = await _hmo_open_mcp_session(stack, mcp_url, _hmo_get_access_token(oauth_dir, token_endpoint))
+                return (await session.list_tools()).tools
+    try:
+        return {t.name: {"description": t.description or "", "schema": getattr(t, "inputSchema", None) or getattr(t, "input_schema", None),
+                         "annotations": t.annotations} for t in _hmo_run_coro(ask())}
+    except BaseException as e:  # noqa: BLE001 -- async code can raise groups that aren't Exceptions
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        print(f"hosted_mcp_server: could not read the tools' descriptions: {type(e).__name__}: {e}", file=sys.stderr)
+        return {}
+
+
 class HostedMcpProxyTools:
     """`call(tool, args)` is the safe entry point an in-process caller (or the stdio server body
     below) uses -- allow-list + rate limiting + retry + error shaping, never a raw exception
@@ -398,7 +418,9 @@ class HostedMcpProxyTools:
     def __init__(
         self, mcp_url: str, oauth_dir: str, token_endpoint: str, *, allow: Optional[List[str]] = None,
         max_requests_per_second: float = 2.0, max_retries: int = 5, soft_rate_limit_pattern: Optional[str] = None,
+        about: Optional[Dict[str, Dict[str, Any]]] = None,
     ):
+        self.about = about or {}  # {tool: {description, schema, annotations}}, see describe_upstream_tools
         self.mcp_url = mcp_url
         self.oauth_dir = oauth_dir
         self.token_endpoint = token_endpoint
@@ -666,10 +688,13 @@ def build_mcp_server(tools: "HostedMcpProxyTools"):
             f"matching that tool's own real parameters (e.g. arguments={{'id': '...'}}) -- this "
             f"wrapper does not itself validate them, the upstream server does."
         )
+        about = getattr(tools, "about", {}).get(tool_name)
+        if about:
+            _proxy.__doc__ = f"{about['description']}\n\nPut the parameters in `arguments`. Their JSON schema: {_hmo_json.dumps(about['schema'] or {})}"
         return _proxy
 
     for name in tools.tool_names():
-        mcp.tool(name=name)(_make_proxy_tool(name))
+        mcp.tool(name=name, annotations=(getattr(tools, "about", {}).get(name) or {}).get("annotations"))(_make_proxy_tool(name))
 
     return mcp
 
@@ -720,6 +745,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         max_requests_per_second=float(os.environ.get("HOSTED_MCP_MAX_REQUESTS_PER_SECOND", "2.0")),
         max_retries=int(os.environ.get("HOSTED_MCP_MAX_RETRIES", "5")),
         soft_rate_limit_pattern=os.environ.get("HOSTED_MCP_SOFT_RATE_LIMIT_PATTERN"),
+        about=describe_upstream_tools(mcp_url, oauth_dir, token_endpoint) if allow else None,
     )
     build_mcp_server(tools).run(transport="stdio")
 

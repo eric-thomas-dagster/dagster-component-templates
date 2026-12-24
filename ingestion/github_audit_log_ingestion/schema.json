@@ -31,7 +31,7 @@
       "default": null,
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
-        "GitHubResource"
+        "GithubResource"
       ]
     },
     "token_env": {

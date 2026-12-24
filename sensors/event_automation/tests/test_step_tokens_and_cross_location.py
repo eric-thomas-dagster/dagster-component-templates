@@ -81,8 +81,12 @@ def test_monitor_all_code_locations_passed_to_run_status_sensor():
     trig = comp_mod.RunStatusTrigger(status="SUCCESS", job_name="upstream_job", monitor_all_code_locations=True)
     assert comp_mod._monitor_kwargs(trig) == {"monitor_all_code_locations": True}
     sensor = comp_mod._build_run_status_sensor(
-        "x", trig, [comp_mod.LaunchJobAction(job_name="downstream")], dg.DefaultSensorStatus.STOPPED)
+        "x", trig, [comp_mod.LogAction(message="hi")], dg.DefaultSensorStatus.STOPPED)
     assert isinstance(sensor, dg.RunStatusSensorDefinition)
+    # a launch_job polls run records instead (run_status_sensor can't target a job by name)
+    poll = comp_mod._build_run_status_sensor(
+        "x", trig, [comp_mod.LaunchJobAction(job_name="downstream")], dg.DefaultSensorStatus.STOPPED)
+    assert [t.job_name for t in poll.targets] == ["downstream"]
     dur = comp_mod.RunDurationTrigger(max_duration_seconds=5, monitor_all_code_locations=True)
     comp_mod._build_run_duration_sensor("d", dur, [], dg.DefaultSensorStatus.STOPPED)
 
@@ -115,3 +119,27 @@ def test_launch_job_if_running():
         rr = comp_mod._execute_action(queue, tokens, log, instance=inst)
     assert rr.tags[comp_mod.IF_RUNNING_TAG_KEY] == "nightly"
     assert comp_mod.LaunchJobAction(job_name="x").if_running == "allow"
+
+
+def test_polling_sensor_location_scope():
+    class Origin:
+        def __init__(self, loc):
+            self.location_name = loc
+
+    class Run:
+        def __init__(self, loc, job="j"):
+            self.remote_job_origin, self.job_name = Origin(loc), job
+
+    class Ctx:
+        code_location_origin = Origin("own")
+
+    own = comp_mod.RunStatusTrigger(status="SUCCESS")
+    assert comp_mod._run_in_watched_locations(Run("own"), own, Ctx())
+    assert not comp_mod._run_in_watched_locations(Run("other"), own, Ctx())
+    every = comp_mod.RunStatusTrigger(status="SUCCESS", monitor_all_code_locations=True)
+    assert comp_mod._run_in_watched_locations(Run("other"), every, Ctx())
+    named = comp_mod.RunStatusTrigger(status="SUCCESS", monitored_locations=["b"], monitored_jobs=[{"location": "c", "job": "j2"}])
+    assert comp_mod._run_in_watched_locations(Run("b"), named, Ctx())
+    assert comp_mod._run_in_watched_locations(Run("c", "j2"), named, Ctx())
+    assert not comp_mod._run_in_watched_locations(Run("c", "j"), named, Ctx())
+    assert not comp_mod._run_in_watched_locations(Run("own"), named, Ctx())

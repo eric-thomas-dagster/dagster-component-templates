@@ -192,9 +192,9 @@ The recommended pattern is a single `alerts_location` code location that observe
        job_name: downstream_job
    ```
 
-   Caveat: Dagster's run-status sensors can only launch a job they hold the definition of, so this
-   `launch_job` is refused at tick time (a warning at load says so); use a `materialize` action, or
-   an `asset_materialized` trigger, to launch the downstream work.
+   The `launch_job` target is resolved by name in the automation's own code location, so
+   `downstream_job` must be defined there (by an `asset_job` component, Python, ...); a sensor
+   can't launch a job in another code location.
 
 2. **Asset-selection *strings* only resolve against sibling assets** in the same defs folder. In a dedicated alerts location with no sibling assets, `asset_keys: "group:marts"` won't find anything. Options:
    - Use explicit lists: `asset_keys: [marts/orders, marts/customers]` — works cross-location because the event-log lookup is by raw key.
@@ -890,10 +890,12 @@ Each trigger's sensor declares what its RunRequests target (Dagster refuses a Ru
 sensor with no target at tick time, even though the definitions load): `materialize` actions make
 it target their assets, and a single `launch_job` makes it target that job by name -- so the job
 must exist in the same code location, and a misspelled `job_name` now fails at load instead of on
-every tick. A Dagster sensor can't target two different jobs by name, or a job next to assets, and a
-`run_status` / `run_duration` trigger can't target a job by name at all; those combinations log a
-warning at load -- split the actions across separate event_automation components, or use a
-`materialize` action.
+every tick. This includes `run_status` / `run_duration` triggers, so "run job B after job A" works
+with a job defined by another component (see the recipe under Common recipes): with a `launch_job`
+action those triggers build a plain sensor that targets the job by name and checks the run history
+every 30 seconds (the sensor's interval), instead of a Dagster run-status sensor. A Dagster sensor
+can't target two different jobs by name, or a job next to assets; those combinations log a warning
+at load -- split the actions across separate event_automation components.
 
 ```yaml
 - type: launch_job
@@ -1071,6 +1073,46 @@ run_queue:
 ```
 
 ## Common recipes
+
+### Run job B after job A
+
+Launch `job_b` each time `job_a` succeeds. Both jobs can come from other components in the same code
+location (here two `asset_job` components); the sensor targets `job_b` by name, and `dg check defs`
+fails with `targets job "..." which was not found` if the name is wrong.
+
+The trigger is checked on the sensor's interval (every 30 seconds), so `job_b` starts within about
+30 seconds of `job_a` finishing. Runs that finished before the sensor was first turned on are
+ignored, each `job_a` run launches `job_b` at most once (run key `<job_a run id>-job_b`), and runs
+the sensor launched itself never re-trigger it.
+
+```yaml
+# defs/job_a/defs.yaml
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: job_a
+  asset_keys: [raw_orders]
+---
+# defs/job_b/defs.yaml
+type: dagster_community_components.AssetJobComponent
+attributes:
+  job_name: job_b
+  asset_keys: [orders_report]
+---
+# defs/b_after_a/defs.yaml
+type: dagster_community_components.EventAutomationComponent
+attributes:
+  name: b_after_a
+  default_status: RUNNING
+  when:
+    - type: run_status
+      status: SUCCESS
+      job_name: job_a
+  then:
+    - type: launch_job
+      job_name: job_b
+```
+
+Add `if_running: skip` to the action to avoid stacking runs of `job_b` when `job_a` runs often.
 
 ### Alert-on-failure
 

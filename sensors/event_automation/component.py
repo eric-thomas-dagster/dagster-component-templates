@@ -2795,26 +2795,124 @@ def _sensor_target_kwargs(actions: List[Action], name: str, *, multi_asset: bool
 
 def _run_status_target_kwargs(actions: List[Action], name: str) -> Dict[str, Any]:
     """Target for a run_status_sensor, which only accepts job definitions (no job_name string, no
-    asset selection): materialize-only actions get an asset job over their keys; a launch_job can't
-    be targeted by name here, so it gets a warning (see _sensor_target_kwargs)."""
+    asset selection): materialize-only actions get an asset job over their keys. A single
+    launch_job never gets here: those triggers build a polling sensor (_build_run_poll_sensor)."""
     target = _sensor_target_kwargs(actions, name)
     if "asset_selection" in target:
         return {"request_job": dg.define_asset_job(name=f"{name}__materialize", selection=target["asset_selection"])}
-    if "job_name" in target:
-        import logging as _logging
-
-        _logging.getLogger(__name__).warning(
-            f"event_automation sensor {name!r}: a run-status trigger can't launch job "
-            f"{target['job_name']!r} by name (Dagster's run_status_sensor needs the job definition); "
-            "its RunRequests will be refused. Use a materialize action, or trigger the job from another sensor."
-        )
     return {}
+
+
+def _single_launch_job(actions: List[Action]) -> Optional[str]:
+    """The job name when the RunRequest-producing actions are exactly one launch_job (no
+    materialize); else None."""
+    jobs = {a.job_name for a in actions or [] if isinstance(a, LaunchJobAction)}
+    if len(jobs) == 1 and not any(isinstance(a, MaterializeAction) for a in actions or []):
+        return next(iter(jobs))
+    return None
+
+
+RUN_POLL_INTERVAL_SECONDS = 30  # same default interval as Dagster's run_status_sensor
+
+
+def _run_in_watched_locations(run, trigger, context) -> bool:
+    """The run-status sensor's location scope, for a polling sensor: monitor_all_code_locations ->
+    any; monitored_locations / monitored_jobs -> those; neither -> the sensor's own code location
+    (unknown outside a deployment, e.g. in tests -> any)."""
+    if getattr(trigger, "monitor_all_code_locations", False):
+        return True
+    origin = getattr(run, "remote_job_origin", None)
+    location = getattr(origin, "location_name", None)
+    if trigger.monitored_locations or trigger.monitored_jobs:
+        if location is None:
+            return False
+        if location in (trigger.monitored_locations or []):
+            return True
+        return any(m.location == location and m.job == run.job_name for m in trigger.monitored_jobs or [])
+    own = getattr(getattr(context, "code_location_origin", None), "location_name", None)
+    return own is None or location is None or location == own
+
+
+def _build_run_poll_sensor(name, trigger, actions, default_status, job_name, match):
+    """A run-status trigger whose action launches a job by name. Dagster's run_status_sensor only
+    takes job definitions, and a job defined by another component (asset_job, ...) isn't available
+    here, so instead this is a plain sensor targeting `job_name` (resolved when the code location
+    loads; an unknown name fails there) that polls run records updated since its cursor.
+
+    `match(record, since_ts)` returns (event_type, status, message) for a run that fires the
+    trigger, else None. The first tick only starts the cursor (runs before it are ignored, like
+    run_status_sensor). Each launched run's run_key is '<source run id>-<job>', so a source run
+    launches at most once."""
+    from datetime import datetime, timezone
+
+    def _ts(dt) -> float:
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
+
+    def _sensor_fn(context: dg.SensorEvaluationContext):
+        state = json.loads(context.cursor) if context.cursor else None
+        if not state:
+            context.update_cursor(json.dumps({"ts": time.time(), "ids": []}))
+            return dg.SkipReason("Watching runs from now on.")
+        since = float(state["ts"])
+        seen = list(state.get("ids") or [])
+        records = context.instance.get_run_records(
+            filters=dg.RunsFilter(updated_after=datetime.fromtimestamp(since, tz=timezone.utc)),
+            limit=200,
+            order_by="update_timestamp",
+            ascending=True,
+        )
+        new_ts = since
+        requests_out: List[dg.RunRequest] = []
+        for record in records:
+            new_ts = max(new_ts, _ts(record.update_timestamp))
+            run = record.dagster_run
+            if run.run_id in seen or (run.tags or {}).get("dagster/sensor_name") == name:
+                continue  # already handled, or a run this sensor launched
+            if not _run_in_watched_locations(run, trigger, context):
+                continue
+            if not _run_matches_filters(run, trigger.job_name, trigger.job_name_pattern, trigger.run_tags):
+                continue
+            fired = match(record, since)
+            if fired is None:
+                continue
+            event_type, status, message = fired
+            seen.append(run.run_id)
+            tokens = _default_tokens(event_type=event_type, run_id=run.run_id, status=status, message=message, **_run_tokens(run))
+            requests_out.extend(
+                _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+            )
+        context.update_cursor(json.dumps({"ts": new_ts, "ids": seen[-500:]}))
+        if requests_out:
+            return dg.SensorResult(run_requests=requests_out)
+        return dg.SkipReason("No matching runs.")
+
+    return dg.SensorDefinition(
+        name=name,
+        evaluation_fn=_sensor_fn,
+        job_name=job_name,
+        minimum_interval_seconds=RUN_POLL_INTERVAL_SECONDS,
+        default_status=default_status,
+    )
 
 
 def _build_run_status_sensor(
     name: str, trigger: RunStatusTrigger, actions: List[Action], default_status: dg.DefaultSensorStatus
 ) -> dg.SensorDefinition:
     status_enum = getattr(dg.DagsterRunStatus, trigger.status.upper())
+
+    launch_job = _single_launch_job(actions)
+    if launch_job is not None:
+        def _match(record, since):
+            run = record.dagster_run
+            if status_enum == dg.DagsterRunStatus.STARTED:
+                hit = record.start_time is not None and record.start_time > since
+            else:
+                hit = run.status == status_enum
+            if not hit:
+                return None
+            return f"run_{trigger.status.lower()}", trigger.status, f"Run {run.run_id} for {run.job_name} → {trigger.status}"
+
+        return _build_run_poll_sensor(name, trigger, actions, default_status, launch_job, _match)
 
     decorator_kwargs = {
         "name": name,
@@ -3061,6 +3159,24 @@ def _build_run_duration_sensor(
 ) -> dg.SensorDefinition:
     # Watch both SUCCESS + FAILURE terminal states; filter in the fn.
     terminal_statuses = [dg.DagsterRunStatus.SUCCESS, dg.DagsterRunStatus.FAILURE]
+
+    launch_job = _single_launch_job(actions)
+    if launch_job is not None:
+        def _match(record, since):
+            run = record.dagster_run
+            if run.status not in terminal_statuses:
+                return None
+            status = run.status.value
+            if trigger.on_status != "ANY" and status != trigger.on_status:
+                return None
+            if not (record.start_time and record.end_time):
+                return None
+            duration = float(record.end_time - record.start_time)
+            if duration <= trigger.max_duration_seconds:
+                return None
+            return "run_duration_exceeded", status, f"Run {run.run_id[:8]} took {duration:.1f}s (limit {trigger.max_duration_seconds}s)"
+
+        return _build_run_poll_sensor(name, trigger, actions, default_status, launch_job, _match)
 
     _target = _run_status_target_kwargs(actions, name)  # one asset job object shared by both sensors
     success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger), **_target}

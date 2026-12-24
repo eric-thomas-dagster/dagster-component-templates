@@ -51043,6 +51043,66 @@
       "summary": "Run every row of a DataFrame column through an LLM in parallel via LiteLLM, with cost tracking."
     },
     {
+      "id": "litellm_decisions",
+      "name": "Ask Questions About Each Row",
+      "category": "ai",
+      "description": "Ask questions about each row and get a yes/no, a choice or a score back, with how sure the model is. Uses a decision model, such as TypeSafe's Jev, through LiteLLM.",
+      "path": "assets/ai/litellm_decisions",
+      "tags": [
+        "ai",
+        "litellm",
+        "typesafe",
+        "classification",
+        "decisions"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/litellm_decisions/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/litellm_decisions/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/litellm_decisions/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/litellm_decisions/example.yaml",
+      "summary": "Ask yes/no, pick-one or rate-it questions about each row, and see how sure the AI is.",
+      "component_type": "dagster_community_components.LiteLLMDecisionsComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/litellm_decisions/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "litellm>=1.115.0",
+          "pandas>=1.3.0",
+          "tabulate"
+        ]
+      },
+      "first_added": "2026-12-24T23:19:43+00:00",
+      "icon": "CircleHelp",
+      "type": "dagster_community_components.LiteLLMDecisionsComponent",
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:litellm"
+      ],
+      "keywords": [
+        "typesafe",
+        "jev",
+        "decision model",
+        "classify",
+        "yes no",
+        "score",
+        "triage",
+        "llm"
+      ],
+      "builders": [
+        "agents_pipelines"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "The upstream rows plus, per question, a column with the answer (true/false, one of the options, or a number on the scale) and `<name>_confidence`; `decision_error` says why a row has no answer. Needs a decision model such as typesafe/jev-latest: chat models don't work here."
+      },
+      "validation": {
+        "level": "code"
+      }
+    },
+    {
       "id": "litellm_embedding_batch",
       "name": "Litellm Embedding Batch",
       "category": "ai",
@@ -94620,5 +94680,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1660
+  "total": 1661
 }

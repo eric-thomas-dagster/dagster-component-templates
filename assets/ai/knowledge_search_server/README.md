@@ -345,6 +345,9 @@ search, over at most `top_k * 4` candidates. Quarantined chunks are dropped befo
 | `embed_provider` | `Literal['sentence_transformers', 'openai', 'cohere', 'litel…` | `"sentence_transformers"` | Must match the embed provider the knowledge base was built with (the embed step's own provider). |
 | `embed_model` | `str` | — | Must match the embed model the knowledge base was built with (the embed step's own model). |
 | `embed_api_key_env_var` | `str` | — | Env var holding the embed provider's API key (openai/cohere/litellm). |
+| `embed_api_base` | `str` | — | Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own. |
+| `vector_store_resource_key` | `str` | — | Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match `provider`, and is used instead of connection_string and api_key_env_var. |
+| `embedding_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of embed_api_key_env_var and embed_api_base. |
 | `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API… _(full docs in schema.json + component README)_ |
 | `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `text_metadata_key` | `str` | `"chunk_text"` | Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store exclu… _(full docs in schema.json + component README)_ |
@@ -366,6 +369,6 @@ search, over at most `top_k * 4` candidates. Quarantined chunks are dropped befo
 | `share_events_table` | `str` | `"hitl_events"` | Promotion: the review site's events table (static_site hitl.events_table). |
 | `share_approvers` | `List[str]` | `list()` | Promotion: who may approve a share (emails or '@domain'); the person asking never can. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the KNOWLEDGE_SEARCH_RUN_ID env var set on the stdio MCP server (only when mcp_server_resource_key is also set) -- the calling agent component's own generic {run_id}/{tag.*} substitution resolves it to the r… _(full docs in schema.json + component README)_ |
-| `inspection_asset_name` | `str` | `"knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
+| `inspection_asset_name` | `str` | `"knowledge_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server. |
 
 [//]: # (FIELDS:END)

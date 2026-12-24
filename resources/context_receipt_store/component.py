@@ -4793,7 +4793,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
 # Lives in this same file (not a separate gateway.py) per this repo's own self-containment rule
 # (tests/test_self_contained.py: a component dir holds component.py + __init__.py, nothing else).
 
-def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> list[float]:
+def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_var: Optional[str], api_base: Optional[str] = None) -> list[float]:
     """Embeds ONE query string with the same provider/model an index was built with --
     mirrors `context_engineering_pipeline`'s own `_do_embed_raw` provider dispatch (single
     query, not batched, since a gateway answers one question at a time)."""
@@ -4805,14 +4805,17 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         except ImportError:
             raise ImportError("embed_provider='sentence_transformers' requires: pip install sentence-transformers")
         model_name = model or "all-MiniLM-L6-v2"
-        return SentenceTransformer(model_name).encode([query], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
+        loaded = _embed_query.__dict__.setdefault("loaded", {})  # loading it takes seconds, and a server answers many questions
+        if (SentenceTransformer, model_name) not in loaded:
+            loaded[SentenceTransformer, model_name] = SentenceTransformer(model_name)
+        return loaded[SentenceTransformer, model_name].encode([query], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
 
     if provider == "openai":
         try:
             import openai
         except ImportError:
             raise ImportError("embed_provider='openai' requires: pip install openai")
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"), **({"base_url": api_base} if api_base else {}))
         resp = client.embeddings.create(model=model or "text-embedding-3-small", input=[query])
         return resp.data[0].embedding
 
@@ -4831,7 +4834,7 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         except ImportError:
             raise ImportError("embed_provider='litellm' requires: pip install litellm")
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
-        resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key)
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key, **({"api_base": api_base} if api_base else {}))
         return resp.data[0]["embedding"]
 
     if provider == "voyage":
@@ -4918,7 +4921,15 @@ def _query_vector_store(
 
     if provider == "chromadb":
         import chromadb
-        client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
+        if "://" in (connection_string or ""):  # a server: https://host:port, with ?tenant=...&database=... for Chroma Cloud
+            from urllib.parse import parse_qsl, urlsplit
+            url = urlsplit(connection_string)
+            key = os.environ.get(api_key_env_var or "")
+            client = chromadb.HttpClient(
+                host=url.hostname, port=url.port or (443 if url.scheme == "https" else 8000), ssl=url.scheme == "https",
+                headers={"x-chroma-token": key} if key else {}, **dict(parse_qsl(url.query)))
+        else:
+            client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
         where = {scope["key"]: {"$in": list(scope["values"])}} if scope is not None and not scope.get("include_unscoped") else None
         res = collection.query(query_embeddings=[embedding], n_results=top_k, **({"where": where} if where else {}))
@@ -4946,14 +4957,33 @@ def _query_vector_store(
 
     if provider == "qdrant":
         from qdrant_client import QdrantClient
-        client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
+        where_ = connection_string or "localhost"
+        folder = "://" not in where_ and ("/" in where_ or "\\" in where_)
+        if folder:
+            import time
+            if not os.path.isdir(where_):
+                raise ValueError(f"KnowledgeSearch: there is no Qdrant folder at {where_!r}. Build the knowledge base first.")
+            for attempt in range(40):  # one program at a time can have the folder open, and each has it only briefly
+                try:
+                    client = QdrantClient(path=where_)
+                    break
+                except RuntimeError as e:
+                    if "already accessed" not in str(e) or attempt == 39:
+                        raise
+                    time.sleep(0.25)
+        else:
+            client = QdrantClient(url=where_, api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
         qfilter = None
         if scope is not None:
             from qdrant_client import models as qm
             should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
                 [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
             qfilter = qm.Filter(should=should)
-        hits = client.query_points(collection_name=collection_name, query=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {})).points
+        try:
+            hits = client.query_points(collection_name=collection_name, query=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {})).points
+        finally:
+            if folder:
+                client.close()
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
 
     if provider == "faiss":
@@ -5024,6 +5054,9 @@ def _query_vector_store(
             raise ImportError("provider='pgvector' requires: pip install 'psycopg[binary]'")
         url_var = api_key_env_var or "DATABASE_URL"
         url = os.environ.get(url_var)
+        login = {}
+        if (connection_string or "").startswith("postgres"):  # the address without its password, which is in the env var
+            url, login = connection_string, {"password": url} if url else {}
         if not url:
             raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
@@ -5043,7 +5076,7 @@ def _query_vector_store(
         one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {tbl}{where} ORDER BY distance LIMIT %s)")
         query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(url, **login) as conn:
             if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
                 tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
                 if not tables:

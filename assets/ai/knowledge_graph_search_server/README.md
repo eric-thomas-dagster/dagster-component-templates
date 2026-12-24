@@ -94,6 +94,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"knowledge_graph_search"` | Dagster resource key the in-process KnowledgeGraphSearchResource is registered under. |
+| `username` | `str` | — | neo4j: the username, when it isn't kept in an env var. |
 | `username_env_var` | `str` | — | neo4j/falkordb: env var holding the username. |
 | `password_env_var` | `str` | — | neo4j/falkordb: env var holding the password. |
 | `database` | `str` | `"neo4j"` | neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database). |
@@ -125,8 +126,10 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | `provider` | `Literal['networkx', 'postgres', 'neo4j', 'falkordb', 'sql_t…` | `"networkx"` | Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher throu… _(full docs in schema.json + component README)_ |
 | `path` | `str` | — | networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step). |
 | `uri` | `str` | — | neo4j only: bolt/neo4j connection URI. |
+| `graph_resource_key` | `str` | — | Name (resource_key) of the graph database connection to use, set up once in this project: Neo4j (also for Memgraph and ArcadeDB), FalkorDB or Postgres. It is used instead of the address and login here, and says which pro… _(full docs in schema.json + component README)_ |
 | `graph_name` | `str` | `"knowledge_graph"` | neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset. |
 | `max_results` | `int` | `50` | Cap on rows returned by search_entities/get_neighbors/top_entities. |
+| `postgres_url` | `str` | — | postgres only: the Postgres URL without its password, which is then read from password_env_var. Used instead of url_env_var. |
 | `postgres_refresh_seconds` | `int` | `60` | postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call. |
 | `sql_dialect` | `str` | — | sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'. |
 | `snowflake_account_env_var` | `str` | `"SNOWFLAKE_ACCOUNT"` | sql_tables + sql_dialect='snowflake_cortex': env var holding the Snowflake account identifier. |
@@ -140,7 +143,7 @@ those columns existed degrades to `null`/`[]` instead of an error.
 | `databricks_http_path` | `str` | — | sql_tables + sql_dialect='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>. |
 | `bigquery_project_id` | `str` | — | sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project. |
 | `lenses` | `Dict[str, List[str]]` | — | {lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphSearchResource's own field description. |
-| `inspection_asset_name` | `str` | `"knowledge_graph_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. |
+| `inspection_asset_name` | `str` | `"knowledge_graph_search_tools"` | Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server. |
 
 [//]: # (FIELDS:END)
 

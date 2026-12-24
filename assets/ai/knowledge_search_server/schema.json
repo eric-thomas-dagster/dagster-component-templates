@@ -96,6 +96,39 @@
       "default": null,
       "ui:widget": "env_var"
     },
+    "embed_api_base": {
+      "type": "string",
+      "label": "Embed Api Base",
+      "description": "Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own.",
+      "required": false,
+      "default": null
+    },
+    "vector_store_resource_key": {
+      "type": "string",
+      "label": "Vector Store Connection",
+      "description": "Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match `provider`, and is used instead of connection_string and api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ChromaResource",
+        "PineconeResource",
+        "QdrantResource",
+        "PostgresResource"
+      ]
+    },
+    "embedding_resource_key": {
+      "type": "string",
+      "label": "Embedding Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of embed_api_key_env_var and embed_api_base.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
+    },
     "text_metadata_key": {
       "type": "string",
       "label": "Text Metadata Key",
@@ -106,7 +139,7 @@
     "inspection_asset_name": {
       "type": "string",
       "label": "Inspection Asset Name",
-      "description": "Asset key for the inspection asset reporting this server's configured settings.",
+      "description": "Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server.",
       "required": false,
       "default": "knowledge_search_tools"
     },

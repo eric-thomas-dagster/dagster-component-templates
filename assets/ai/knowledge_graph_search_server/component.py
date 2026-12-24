@@ -113,7 +113,7 @@ def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List
         uri = cfg.get("uri")
         if not uri:
             raise ValueError(f"KnowledgeGraphSearch: provider={provider!r} requires `uri`.")
-        username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
+        username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else cfg.get("username")
         password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
         driver = _build_neo4j_driver(uri, username, password)
         configured_db = cfg.get("database")
@@ -519,6 +519,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     provider: Literal["networkx", "postgres", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
+    username: Optional[str] = Field(default=None, description="neo4j: the username, when it isn't kept in an env var.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
@@ -527,6 +528,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
     max_results: int = Field(default=50, description="Cap on rows returned by search_entities/get_neighbors/top_entities.")
     url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    postgres_url: Optional[str] = Field(default=None, description="postgres only: the Postgres URL without its password, which is then read from password_env_var. Used instead of url_env_var.")
     table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
     postgres_refresh_seconds: int = Field(default=60, description="postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call.")
     sql_dialect: Optional[str] = Field(default=None, description="sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'.")
@@ -578,7 +580,7 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
 
     def _cfg(self) -> dict:
         return {
-            "path": self.path, "uri": self.uri, "username_env_var": self.username_env_var,
+            "path": self.path, "uri": self.uri, "username": self.username, "username_env_var": self.username_env_var,
             "password_env_var": self.password_env_var, "database": self.database,
             "host": self.host, "port": self.port, "graph_name": self.graph_name,
         }
@@ -590,7 +592,14 @@ class KnowledgeGraphSearchResource(dg.ConfigurableResource):
             import time
             loaded = _POSTGRES_GRAPH_LOADED_AT.get(key)
             if key not in cache or loaded is None or time.monotonic() - loaded >= self.postgres_refresh_seconds:
-                cache[key] = _pg_graph_load({"url_env_var": self.url_env_var, "table_prefix": self.table_prefix}, self.graph_name)
+                where = {"url_env_var": self.url_env_var}
+                if self.postgres_url:
+                    from types import SimpleNamespace
+                    from urllib.parse import quote
+                    password = os.environ.get(self.password_env_var or "")
+                    login, _, rest = self.postgres_url.partition("@")
+                    where = {"connection": SimpleNamespace(connection_string=f"{login}:{quote(password, safe='')}@{rest}" if password else self.postgres_url)}
+                cache[key] = _pg_graph_load({**where, "table_prefix": self.table_prefix}, self.graph_name)
                 _POSTGRES_GRAPH_LOADED_AT[key] = time.monotonic()
             return cache[key]
         if key not in cache:
@@ -859,6 +868,126 @@ def _this_module_name() -> str:
     )
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+class _GraphSettings(dg.Model):
+    """What a graph database connection says, before it is put in this server's own terms."""
+
+    chosen: Optional[str] = None
+    uri: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = None
+    database: Optional[str] = None
+    username: Optional[str] = None
+    username_env_var: Optional[str] = None
+    password: Optional[str] = None
+    password_env_var: Optional[str] = None
+    sslmode: Optional[str] = None
+
+
+def _connected(component, context):
+    """The component with its connection's address and login in it. Never a secret: the password stays in its env var."""
+    from urllib.parse import quote
+
+    fields = [f for f in _GraphSettings.model_fields if f != "chosen"]
+    try:
+        c = _use_connection(_GraphSettings(chosen=component.graph_resource_key), context, {f: f for f in fields}, key="chosen")
+    except ValueError as e:
+        raise ValueError(str(e).replace("chosen=", "graph_resource_key=")) from e
+    if c.password and not c.password_env_var:
+        raise ValueError(f"The connection {component.graph_resource_key!r} has its password written in it. Put it in an environment variable (password_env_var) to use it here.")
+    provider = component.provider
+    if "provider" not in component.model_fields_set:  # the kind of connection says which store it is
+        provider = "neo4j" if c.uri else "postgres" if c.database else "falkordb"
+    login = {"provider": provider, "username": c.username, "username_env_var": c.username_env_var, "password_env_var": c.password_env_var}
+    if provider in ("neo4j", "memgraph", "arcadedb") and c.uri:
+        named = provider != "memgraph" and "database" not in component.model_fields_set and c.database
+        return component.model_copy(update={**login, "uri": c.uri, **({"database": c.database} if named else {})})
+    if provider == "falkordb" and c.host:
+        return component.model_copy(update={**login, "host": c.host, "port": c.port or 6379})
+    if provider == "postgres" and c.host and c.username:
+        url = f"postgresql://{quote(c.username, safe='')}@{c.host}:{c.port or 5432}/{c.database}?sslmode={c.sslmode or 'prefer'}"
+        return component.model_copy(update={**login, "postgres_url": url})
+    raise ValueError(f"graph_resource_key={component.graph_resource_key!r} is not a connection that provider={provider!r} can use.")
+
+
 class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers a `KnowledgeGraphSearchResource` (default key `knowledge_graph_search`) and,
     always, a small inspection asset reporting its settings. Run THIS FILE as the stdio MCP
@@ -877,6 +1006,8 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
     provider: Literal["networkx", "postgres", "neo4j", "falkordb", "sql_tables", "memgraph", "arcadedb"] = Field(default="networkx", description="Graph store the knowledge graph lives in. 'postgres' reads the two tables knowledge_graph_builder's write_graph provider='postgres' writes (<table_prefix>_nodes/_edges). 'memgraph'/'arcadedb' both speak Bolt+Cypher through the same neo4j driver as 'neo4j' -- confirmed live this session, same connection fields apply.")
     path: Optional[str] = Field(default=None, description="networkx only: local JSON file path (written by KnowledgeGraphBuilderComponent's write_graph step).")
     uri: Optional[str] = Field(default=None, description="neo4j only: bolt/neo4j connection URI.")
+    graph_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the graph database connection to use, set up once in this project: Neo4j (also for Memgraph and ArcadeDB), FalkorDB or Postgres. It is used instead of the address and login here, and says which provider it is when `provider` is left out.")
+    username: Optional[str] = Field(default=None, description="neo4j: the username, when it isn't kept in an env var.")
     username_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="neo4j/falkordb: env var holding the password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="neo4j", description="neo4j/memgraph/arcadedb: database name. Memgraph REJECTS any named database -- leave this at its default; arcadedb requires naming a database you already created (it has no default database).")
@@ -885,6 +1016,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
     graph_name: str = Field(default="knowledge_graph", description="neo4j/falkordb: the `graph` tag / FalkorDB graph key the builder wrote under. networkx: only used to name the default file path when `path` is unset.")
     max_results: int = Field(default=50, description="Cap on rows returned by search_entities/get_neighbors/top_entities.")
     url_env_var: Optional[str] = Field(default=None, description="postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.", json_schema_extra={"ui:widget": "env_var"})
+    postgres_url: Optional[str] = Field(default=None, description="postgres only: the Postgres URL without its password, which is then read from password_env_var. Used instead of url_env_var.")
     table_prefix: Optional[str] = Field(default=None, description="postgres only: the builder's write_graph table_prefix (reads <table_prefix>_nodes/_edges; default knowledge_graph; may be schema-qualified).")
     postgres_refresh_seconds: int = Field(default=60, description="postgres only: re-read the graph from Postgres when the in-memory copy is older than this many seconds, so a rebuilt graph shows up without restarting the server. 0 re-reads on every tool call.")
     sql_dialect: Optional[str] = Field(default=None, description="sql_tables only: 'snowflake_cortex', 'bigquery', or 'databricks' -- same 3 dialects as knowledge_graph_builder's own execution_mode='sql'.")
@@ -900,7 +1032,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
     databricks_http_path: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='databricks': SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/<id>.")
     bigquery_project_id: Optional[str] = Field(default=None, description="sql_tables + sql_dialect='bigquery': GCP project for the BQ job. Defaults to the ambient credentials' project.")
     lenses: Optional[Dict[str, List[str]]] = Field(default=None, description="{lens_name: [entity_schema type keys it includes]}. See KnowledgeGraphSearchResource's own field description.")
-    inspection_asset_name: str = Field(default="knowledge_graph_search_tools", description="Asset key for the inspection asset reporting this server's configured settings.")
+    inspection_asset_name: Optional[str] = Field(default="knowledge_graph_search_tools", description="Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
@@ -917,6 +1049,8 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
         return ComponentFormConfig(label="Knowledge Graph Search Server", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
+        if self.graph_resource_key:
+            self = _connected(self, context)
         if self.provider in ("neo4j", "memgraph", "arcadedb") and not self.uri:
             raise ValueError(f"KnowledgeGraphSearchServerComponent: provider={self.provider!r} requires `uri`.")
         if self.provider == "arcadedb" and (not self.database or self.database == "neo4j"):
@@ -929,10 +1063,10 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             if self.sql_dialect not in ("snowflake_cortex", "bigquery", "databricks"):
                 raise ValueError("KnowledgeGraphSearchServerComponent: provider='sql_tables' requires sql_dialect to be one of 'snowflake_cortex', 'bigquery', 'databricks'.")
         resource = KnowledgeGraphSearchResource(
-            provider=self.provider, path=self.path, uri=self.uri, username_env_var=self.username_env_var,
+            provider=self.provider, path=self.path, uri=self.uri, username=self.username, username_env_var=self.username_env_var,
             password_env_var=self.password_env_var, database=self.database, host=self.host, port=self.port,
             graph_name=self.graph_name, max_results=self.max_results,
-            url_env_var=self.url_env_var, table_prefix=self.table_prefix, postgres_refresh_seconds=self.postgres_refresh_seconds,
+            url_env_var=self.url_env_var, postgres_url=self.postgres_url, table_prefix=self.table_prefix, postgres_refresh_seconds=self.postgres_refresh_seconds,
             sql_dialect=self.sql_dialect, output_table=self.output_table,
             snowflake_account_env_var=self.snowflake_account_env_var, snowflake_user_env_var=self.snowflake_user_env_var,
             snowflake_password_env_var=self.snowflake_password_env_var, snowflake_database=self.snowflake_database,
@@ -957,11 +1091,15 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
             if self.provider == "postgres":
                 if self.url_env_var:
                     mcp_env["KNOWLEDGE_GRAPH_SEARCH_URL_ENV_VAR"] = self.url_env_var
+                if self.postgres_url:
+                    mcp_env["KNOWLEDGE_GRAPH_SEARCH_POSTGRES_URL"] = self.postgres_url
                 if self.table_prefix:
                     mcp_env["KNOWLEDGE_GRAPH_SEARCH_TABLE_PREFIX"] = self.table_prefix
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_POSTGRES_REFRESH_SECONDS"] = str(self.postgres_refresh_seconds)
             if self.uri:
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_URI"] = self.uri
+            if self.username:
+                mcp_env["KNOWLEDGE_GRAPH_SEARCH_USERNAME"] = self.username
             if self.username_env_var:
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_USERNAME_ENV_VAR"] = self.username_env_var
             if self.password_env_var:
@@ -989,6 +1127,7 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
                 mcp_env["KNOWLEDGE_GRAPH_SEARCH_LENSES"] = json.dumps(self.lenses)
             passthrough = [v for v in (
                 self.username_env_var, self.password_env_var,
+                (self.url_env_var or "DATABASE_URL") if self.provider == "postgres" and not self.postgres_url else None,
                 self.snowflake_account_env_var if self.provider == "sql_tables" else None,
                 self.snowflake_user_env_var if self.provider == "sql_tables" else None,
                 self.snowflake_password_env_var if self.provider == "sql_tables" else None,
@@ -1000,6 +1139,9 @@ class KnowledgeGraphSearchServerComponent(dg.Component, dg.Model, dg.Resolvable)
                 command=[sys.executable, "-m", _this_module_name()], env=mcp_env,
                 live_env_passthrough=passthrough,
             )
+
+        if not self.inspection_asset_name:
+            return Definitions(resources=resources)
 
         tags = dict(self.asset_tags or {})
         tags.setdefault("dagster-community/knowledge-graph-search", self.graph_name)
@@ -1140,6 +1282,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         provider=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PROVIDER", "networkx"),
         path=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PATH"),
         uri=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_URI"),
+        username=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_USERNAME"),
         username_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_USERNAME_ENV_VAR"),
         password_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_PASSWORD_ENV_VAR"),
         database=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_DATABASE", "neo4j"),
@@ -1148,6 +1291,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         graph_name=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_GRAPH_NAME", "knowledge_graph"),
         max_results=int(os.environ.get("KNOWLEDGE_GRAPH_SEARCH_MAX_RESULTS", "50")),
         url_env_var=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_URL_ENV_VAR"),
+        postgres_url=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_POSTGRES_URL"),
         table_prefix=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_TABLE_PREFIX"),
         postgres_refresh_seconds=int(os.environ.get("KNOWLEDGE_GRAPH_SEARCH_POSTGRES_REFRESH_SECONDS", "60")),
         sql_dialect=os.environ.get("KNOWLEDGE_GRAPH_SEARCH_SQL_DIALECT"),

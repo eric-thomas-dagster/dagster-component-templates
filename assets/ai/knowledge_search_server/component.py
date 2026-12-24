@@ -108,7 +108,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 # BEGIN knowledge-search core (copied verbatim from resources/context_receipt_store's
 # own _embed_query/_query_vector_store -- see tests/test_drift.py)
-def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> list[float]:
+def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_var: Optional[str], api_base: Optional[str] = None) -> list[float]:
     """Embeds ONE query string with the same provider/model an index was built with --
     mirrors `context_engineering_pipeline`'s own `_do_embed_raw` provider dispatch (single
     query, not batched, since a gateway answers one question at a time)."""
@@ -120,14 +120,17 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         except ImportError:
             raise ImportError("embed_provider='sentence_transformers' requires: pip install sentence-transformers")
         model_name = model or "all-MiniLM-L6-v2"
-        return SentenceTransformer(model_name).encode([query], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
+        loaded = _embed_query.__dict__.setdefault("loaded", {})  # loading it takes seconds, and a server answers many questions
+        if (SentenceTransformer, model_name) not in loaded:
+            loaded[SentenceTransformer, model_name] = SentenceTransformer(model_name)
+        return loaded[SentenceTransformer, model_name].encode([query], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
 
     if provider == "openai":
         try:
             import openai
         except ImportError:
             raise ImportError("embed_provider='openai' requires: pip install openai")
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"), **({"base_url": api_base} if api_base else {}))
         resp = client.embeddings.create(model=model or "text-embedding-3-small", input=[query])
         return resp.data[0].embedding
 
@@ -146,7 +149,7 @@ def _embed_query(query: str, provider: str, model: Optional[str], api_key_env_va
         except ImportError:
             raise ImportError("embed_provider='litellm' requires: pip install litellm")
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
-        resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key)
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=[query], api_key=api_key, **({"api_base": api_base} if api_base else {}))
         return resp.data[0]["embedding"]
 
     if provider == "voyage":
@@ -235,7 +238,15 @@ def _query_vector_store(
 
     if provider == "chromadb":
         import chromadb
-        client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
+        if "://" in (connection_string or ""):  # a server: https://host:port, with ?tenant=...&database=... for Chroma Cloud
+            from urllib.parse import parse_qsl, urlsplit
+            url = urlsplit(connection_string)
+            key = os.environ.get(api_key_env_var or "")
+            client = chromadb.HttpClient(
+                host=url.hostname, port=url.port or (443 if url.scheme == "https" else 8000), ssl=url.scheme == "https",
+                headers={"x-chroma-token": key} if key else {}, **dict(parse_qsl(url.query)))
+        else:
+            client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
         where = {scope["key"]: {"$in": list(scope["values"])}} if scope is not None and not scope.get("include_unscoped") else None
         res = collection.query(query_embeddings=[embedding], n_results=top_k, **({"where": where} if where else {}))
@@ -263,14 +274,33 @@ def _query_vector_store(
 
     if provider == "qdrant":
         from qdrant_client import QdrantClient
-        client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
+        where_ = connection_string or "localhost"
+        folder = "://" not in where_ and ("/" in where_ or "\\" in where_)
+        if folder:
+            import time
+            if not os.path.isdir(where_):
+                raise ValueError(f"KnowledgeSearch: there is no Qdrant folder at {where_!r}. Build the knowledge base first.")
+            for attempt in range(40):  # one program at a time can have the folder open, and each has it only briefly
+                try:
+                    client = QdrantClient(path=where_)
+                    break
+                except RuntimeError as e:
+                    if "already accessed" not in str(e) or attempt == 39:
+                        raise
+                    time.sleep(0.25)
+        else:
+            client = QdrantClient(url=where_, api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
         qfilter = None
         if scope is not None:
             from qdrant_client import models as qm
             should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
                 [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
             qfilter = qm.Filter(should=should)
-        hits = client.query_points(collection_name=collection_name, query=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {})).points
+        try:
+            hits = client.query_points(collection_name=collection_name, query=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {})).points
+        finally:
+            if folder:
+                client.close()
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
 
     if provider == "faiss":
@@ -341,6 +371,9 @@ def _query_vector_store(
             raise ImportError("provider='pgvector' requires: pip install 'psycopg[binary]'")
         url_var = api_key_env_var or "DATABASE_URL"
         url = os.environ.get(url_var)
+        login = {}
+        if (connection_string or "").startswith("postgres"):  # the address without its password, which is in the env var
+            url, login = connection_string, {"password": url} if url else {}
         if not url:
             raise ValueError(f"KnowledgeSearch: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         vec = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
@@ -360,7 +393,7 @@ def _query_vector_store(
         one = sql.SQL("(SELECT chunk_id, document, metadata, embedding <=> %s::vector AS distance FROM {tbl}{where} ORDER BY distance LIMIT %s)")
         query = (sql.SQL("SELECT * FROM (") + sql.SQL(" UNION ALL ").join(one.format(tbl=sql.Identifier(*t.split(".")), where=where) for t in tables)
                  + sql.SQL(") AS hits ORDER BY distance LIMIT %s"))
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(url, **login) as conn:
             if len(tables) > 1:  # a source not built yet (no table) is skipped rather than failing the whole search
                 tables = [t for t in tables if conn.execute("SELECT to_regclass(%s)", [t]).fetchone()[0] is not None]
                 if not tables:
@@ -1337,6 +1370,7 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with.")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with.")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
+    embed_api_base: Optional[str] = Field(default=None, description="Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own.")
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores (chromadb always has it via its own documents field regardless). Must match write_vector_store's own text_column if it was customized.")
     rerank_model: Optional[str] = Field(default=None, description="Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API -- then rerank_api_key_env_var must name that provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY). When set, the nearest chunks are re-ranked by relevance to the query and each returned chunk's score becomes the reranker's relevance score (higher is better).")
     rerank_api_key_env_var: str = Field(default="COHERE_API_KEY", description="Only used when rerank_model is set: env var holding the rerank provider's API key.")
@@ -1699,7 +1733,8 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
             self.api_key_env_var or ("PINECONE_API_KEY" if self.provider == "pinecone" else None),
             label="vector store API key",
         )
-        embedding = _embed_query(query, self.embed_provider, self.embed_model, self.embed_api_key_env_var)
+        embedding = _embed_query(query, self.embed_provider, self.embed_model, self.embed_api_key_env_var,
+                                 **({"api_base": self.embed_api_base} if self.embed_api_base else {}))
         # Over-fetch so quarantine filtering (below) doesn't silently shrink the result below the
         # caller's requested top_k -- the real reported bug: with 3 of the top 4 hits quarantined,
         # search(top_k=4) returned only 1 passage. _QUARANTINE_OVERSAMPLE mirrors vector_store_query's
@@ -1845,6 +1880,137 @@ def _this_module_name() -> str:
     )
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+class _StoreSettings(dg.Model):
+    """What a vector store or model connection says, before it is put in this server's own terms."""
+
+    chosen: Optional[str] = None
+    url: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = None
+    local_path: Optional[str] = None
+    tenant: Optional[str] = None
+    database: Optional[str] = None
+    username: Optional[str] = None
+    sslmode: Optional[str] = None
+    api_base: Optional[str] = None
+    api_key_env_var: Optional[str] = None
+    password_env_var: Optional[str] = None
+
+
+def _connection_settings(context, key: str, chosen: str) -> _StoreSettings:
+    fields = [f for f in _StoreSettings.model_fields if f != "chosen"]
+    try:
+        return _use_connection(_StoreSettings(chosen=chosen), context, {f: f for f in fields}, key="chosen")
+    except ValueError as e:
+        raise ValueError(str(e).replace("chosen=", f"{key}=")) from e
+
+
+def _store_settings(provider: str, c: _StoreSettings) -> Dict[str, Any]:
+    """connection_string and api_key_env_var for a connection. Never a secret: the password or key stays in its env var."""
+    from urllib.parse import quote, urlencode
+
+    def folder(path):
+        return path if "/" in path or "\\" in path else f"./{path}"
+
+    if provider == "chromadb":
+        if not c.host:
+            return {"connection_string": folder(c.local_path or "chroma_db")}
+        scheme, _, address = c.host.rpartition("://")
+        scope = {k: v for k, v in (("tenant", c.tenant), ("database", c.database)) if v}
+        where = f"{scheme or 'http'}://{address.rstrip('/')}" + (f":{c.port}" if c.port else "")
+        return {"connection_string": where + (f"?{urlencode(scope)}" if scope else ""), "api_key_env_var": c.api_key_env_var}
+    if provider == "qdrant":
+        where = c.url or (folder(c.local_path) if c.local_path else f"http://{c.host or 'localhost'}:{c.port or 6333}")
+        return {"connection_string": where, "api_key_env_var": c.api_key_env_var}
+    if provider == "pinecone":
+        return {"api_key_env_var": c.api_key_env_var}
+    if provider == "pgvector":
+        if not (c.host and c.username):
+            raise ValueError("provider='pgvector' needs a Postgres connection.")
+        return {"connection_string": f"postgresql://{quote(c.username, safe='')}@{c.host}:{c.port or 5432}/{c.database}?sslmode={c.sslmode or 'prefer'}",
+                "api_key_env_var": c.password_env_var}
+    raise ValueError(f"provider={provider!r} doesn't use a connection. Remove vector_store_resource_key, or change the provider.")
+
+
 class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers a `KnowledgeSearchResource` (default key `knowledge_search`) and, always,
     a small inspection asset reporting its settings. Run THIS FILE as the stdio MCP server
@@ -1906,6 +2072,9 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     embed_provider: Literal["sentence_transformers", "openai", "cohere", "litellm", "voyage"] = Field(default="sentence_transformers", description="Must match the embed provider the knowledge base was built with (the embed step's own provider).")
     embed_model: Optional[str] = Field(default=None, description="Must match the embed model the knowledge base was built with (the embed step's own model).")
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
+    embed_api_base: Optional[str] = Field(default=None, description="Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own.")
+    vector_store_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match `provider`, and is used instead of connection_string and api_key_env_var.")
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of embed_api_key_env_var and embed_api_base.")
     rerank_model: Optional[str] = Field(
         default=None,
         description=(
@@ -2015,7 +2184,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "produced. Set to null to never stamp a run id."
         ),
     )
-    inspection_asset_name: str = Field(default="knowledge_search_tools", description="Asset key for the inspection asset reporting this server's configured settings.")
+    inspection_asset_name: Optional[str] = Field(default="knowledge_search_tools", description="Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server.")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
     owners: Optional[List[str]] = Field(default=None, description="Asset owners.")
@@ -2058,6 +2227,13 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Knowledge Search Server', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> Definitions:
+        if self.vector_store_resource_key:
+            found = _connection_settings(context, "vector_store_resource_key", self.vector_store_resource_key)
+            self = self.model_copy(update=_store_settings(self.provider, found))
+        if self.embedding_resource_key:
+            found = _connection_settings(context, "embedding_resource_key", self.embedding_resource_key)
+            self = self.model_copy(update={"embed_api_key_env_var": found.api_key_env_var or self.embed_api_key_env_var,
+                                           "embed_api_base": found.api_base or self.embed_api_base})
         if self.provider == "s3vectors":
             if not self.vector_bucket_name:
                 raise ValueError("KnowledgeSearchServerComponent: provider='s3vectors' requires vector_bucket_name.")
@@ -2072,6 +2248,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
             embed_provider=self.embed_provider,
             embed_model=self.embed_model,
             embed_api_key_env_var=self.embed_api_key_env_var,
+            embed_api_base=self.embed_api_base,
             text_metadata_key=self.text_metadata_key,
             rerank_model=self.rerank_model,
             rerank_api_key_env_var=self.rerank_api_key_env_var,
@@ -2152,6 +2329,8 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                     mcp_env["KNOWLEDGE_SEARCH_RECEIPTS_SQL_TABLE_PREFIX"] = self.receipts_sql_table_prefix
             if self.embed_api_key_env_var:
                 mcp_env["KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"] = self.embed_api_key_env_var
+            if self.embed_api_base:
+                mcp_env["KNOWLEDGE_SEARCH_EMBED_API_BASE"] = self.embed_api_base
             if self.run_id_template:
                 mcp_env["KNOWLEDGE_SEARCH_RUN_ID"] = self.run_id_template
             if self.scope_metadata_key:
@@ -2186,6 +2365,9 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 # so the actual URL value must also be passed through here.
                 live_env_passthrough=[v for v in (self.api_key_env_var, self.embed_api_key_env_var, self.receipts_sql_url_env_var, self.remember_sql_url_env_var, self.scope_groups_sql_url_env_var, self.rerank_api_key_env_var if self.rerank_model else None) if v] + sql_connection_env_names,
             )
+
+        if not self.inspection_asset_name:
+            return Definitions(resources=resources)
 
         tags = dict(self.asset_tags or {})
         tags.setdefault("dagster-community/knowledge-search", self.knowledge_base or self.resource_key)
@@ -2529,7 +2711,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     """Env: KNOWLEDGE_SEARCH_COLLECTION_NAME (required), KNOWLEDGE_SEARCH_PROVIDER (default
     chromadb), KNOWLEDGE_SEARCH_CONNECTION_STRING, KNOWLEDGE_SEARCH_API_KEY_ENV_VAR,
     KNOWLEDGE_SEARCH_EMBED_PROVIDER (default sentence_transformers),
-    KNOWLEDGE_SEARCH_EMBED_MODEL, KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR,
+    KNOWLEDGE_SEARCH_EMBED_MODEL, KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR, KNOWLEDGE_SEARCH_EMBED_API_BASE,
     KNOWLEDGE_SEARCH_TEXT_METADATA_KEY (default chunk_text),
     KNOWLEDGE_SEARCH_VECTOR_BUCKET_NAME / KNOWLEDGE_SEARCH_AWS_REGION (provider=s3vectors),
     KNOWLEDGE_SEARCH_DEMO_MODE (default 0; provider=s3vectors only),
@@ -2571,6 +2753,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         embed_provider=os.environ.get("KNOWLEDGE_SEARCH_EMBED_PROVIDER", "sentence_transformers"),
         embed_model=os.environ.get("KNOWLEDGE_SEARCH_EMBED_MODEL"),
         embed_api_key_env_var=os.environ.get("KNOWLEDGE_SEARCH_EMBED_API_KEY_ENV_VAR"),
+        embed_api_base=os.environ.get("KNOWLEDGE_SEARCH_EMBED_API_BASE"),
         text_metadata_key=os.environ.get("KNOWLEDGE_SEARCH_TEXT_METADATA_KEY", "chunk_text"),
         rerank_model=os.environ.get("KNOWLEDGE_SEARCH_RERANK_MODEL") or None,
         rerank_api_key_env_var=os.environ.get("KNOWLEDGE_SEARCH_RERANK_API_KEY_ENV_VAR") or "COHERE_API_KEY",

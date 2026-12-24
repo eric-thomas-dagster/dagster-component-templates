@@ -3,7 +3,7 @@
   "name": "Spark Submit Resource",
   "category": "resource",
   "icon": "si:apachespark",
-  "description": "Register a SparkSubmitResource (run spark-submit as a reusable resource method) for use by other components -- the Airflow SparkSubmitOperator equivalent as an injectable resource.",
+  "description": "Register a SparkSubmitResource (run spark-submit as a reusable resource method) for use by other components.",
   "summary": "Run spark-submit jobs as a reusable resource.",
   "version": "1.0.0",
   "author": "Dagster Community",

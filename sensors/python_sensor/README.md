@@ -1,7 +1,7 @@
 # Python Sensor
 
-Wraps an arbitrary Python callable in a Dagster sensor — mirrors Airflow's `PythonSensor`
-(`mode: trigger`) and serves as the generic "discover items via a function" dynamic-task-mapping
+Wraps an arbitrary Python callable in a Dagster sensor — fires a run when the callable says so
+(`mode: trigger`) and serves as the generic "discover items via a function" dynamic fan-out
 source (`mode: discover_partitions`) for anything [`s3_monitor`](../s3_monitor/README.md) /
 [`gcs_monitor`](../gcs_monitor/README.md) / [`adls_monitor`](../adls_monitor/README.md) /
 [`filesystem_monitor`](../filesystem_monitor/README.md) / [`sql_monitor`](../sql_monitor/README.md)
@@ -50,7 +50,7 @@ what to run) differing only in cardinality.
 
 [//]: # (FIELDS:END)
 
-## `mode: trigger` — Airflow's PythonSensor
+## `mode: trigger` — fire a run when the callable says so
 
 The callable returns:
 - a bool — fire (if truthy) with no payload,
@@ -103,3 +103,7 @@ No extra pip dependency — the callable itself may need its own.
 - [`s3_monitor`](../s3_monitor/README.md) / [`sql_monitor`](../sql_monitor/README.md) — the same dynamic-partition mechanism for a storage prefix / SQL table specifically
 - [`event_automation`](../event_automation/README.md) — "another job/asset's run status" and 30+ other trigger types
 - [`conditional_asset`](https://dagster-component-ui.vercel.app/c/conditional_asset) — for a single-run conditional branch/short-circuit, not a recurring poll
+
+## Migrating from Airflow
+
+- `PythonSensor` → `mode: trigger`; dynamic task mapping over discovered items → `mode: discover_partitions`.

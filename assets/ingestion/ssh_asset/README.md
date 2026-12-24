@@ -29,7 +29,7 @@ Same names and semantics as `shell_command_asset`:
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -334,3 +334,7 @@ it asks for is free, then takes it all at once. A dry run, or a closed run windo
     locks: {gl_ledger: exclusive}    # shared | exclusive
     timeout_seconds: 3600            # unset: wait forever; past it the step fails
 ```
+
+## Migrating from Airflow
+
+- `SSHOperator` → this component; `depends_on_past` → `depends_on_past`.

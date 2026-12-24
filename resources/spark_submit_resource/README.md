@@ -1,7 +1,6 @@
 # Spark Submit Resource
 
-Register a `SparkSubmitResource` for use by any op or asset you write -- the
-Airflow `SparkSubmitOperator` equivalent exposed as an injectable resource
+Register a `SparkSubmitResource` for use by any op or asset you write -- exposed as an injectable resource
 method, `submit(...)`, rather than baked into a single pre-built asset
 component. Requires a `spark-submit` binary on PATH (or
 `spark_submit_binary` pointed at one).
@@ -50,7 +49,7 @@ def my_asset(spark: SparkSubmitResource):
 
 ## `SparkSubmitResource.submit(...)` arguments
 
-`application` (required), `master`, `master_env_var` (Airflow connection-based
+`application` (required), `master`, `master_env_var` (environment-variable
 alternative to the literal `master`, e.g. `<CONN_ID>_MASTER` -- `master`, if
 also set, wins), `deploy_mode` (`client`|`cluster`),
 `class_name`, `name`, `driver_memory`, `executor_memory`, `num_executors`,
@@ -80,3 +79,7 @@ completion.
 
 Returns `{"exit_code", "command", "stdout_preview"}`, plus `"submission_id"`/
 `"driver_state"` when `wait_for_cluster_completion=True` was honored.
+
+## Migrating from Airflow
+
+- `SparkSubmitOperator` → this resource; the Spark connection → `master` or `master_env_var`.

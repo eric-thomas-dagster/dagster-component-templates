@@ -1398,7 +1398,7 @@ failed) or is a cheap no-op pass-through once the plan finished early. The last 
 writes the step's result in the exact same shape shown above, so nothing downstream needs to know which mode
 built it.
 
-This is modeled directly on Apache Airflow's AIP-113 ("Planner Task"): a fixed, declared shape (the round
+This is a planner-task design: a fixed, declared shape (the round
 chain's length), with the *content* of each round decided at run time by the planner. `inputs: {port: {from:
 task_id}}` on a planned task (the planner's own JSON can include this, reusing this component's existing
 named-port convention — the same `{from: step_id}` shape documented under "Typed named inputs" below, one level

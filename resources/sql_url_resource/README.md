@@ -1,8 +1,8 @@
 # SQL URL Resource
 
 Register a `SQLUrlResource` (connect via a single SQLAlchemy connection URL, dialect-agnostic)
-for use by other components -- the "SQL by URL" shape Airflow's generic SQL hooks/connections
-typically use (a single connection string/URI), as opposed to this repo's per-dialect
+for use by other components -- the "SQL by URL" shape
+(a single connection string/URI), as opposed to this repo's per-dialect
 resources (`mssql_resource`, `doris_resource`, `db2_resource`, ...) which each build a
 connection string from separate host/database/user/password fields.
 
@@ -18,7 +18,7 @@ has on the Postgres, Snowflake, Databricks SQL and Redshift resources. The defau
 `none_if_no_result_set=True` to keep `None` (no result set) apart from `[]` (zero rows) with `fetch_dicts=True`: the
 same flag and meaning as on the Postgres, Snowflake and Databricks SQL resources.
 
-`insert_rows` keeps its Airflow-shaped signature `(table, rows, target_fields=None, replace=False,
+`insert_rows` keeps its DB-API-hook signature `(table, rows, target_fields=None, replace=False,
 commit_every=1000)` and adds keyword-only `schema` and `create_table`. `rows` may now be a list of dicts (or a
 DataFrame): columns are the keys in first-seen order (a missing key is NULL; dicts and lists are bound as JSON text),
 and the INSERT is built with SQLAlchemy Core, which quotes identifiers as the dialect needs. `create_table=True`
@@ -92,8 +92,7 @@ def my_asset(sql_url_resource: SQLUrlResource):
 `execute()` works for both SELECTs (returns the matched rows as dicts, `[]` if none
 matched) and DDL/DML (commits, returns `None` -- not `[]` -- since there's no result set
 at all). This `None`-vs-`[]` distinction lets a caller tell "ran fine, wasn't a query"
-apart from "was a query, found nothing" (matching Airflow's `DbApiHook.run(...,
-handler=fetch_all_handler)`), and is determined from SQLAlchemy's own
+apart from "was a query, found nothing", and is determined from SQLAlchemy's own
 `CursorResult.returns_rows`, not guessed from the SQL text. **This is a breaking change**
 from earlier versions of this resource, which returned `[]` for both cases: code that does
 `if resource.execute(...):` or iterates the result (`for row in (result or [])`) is

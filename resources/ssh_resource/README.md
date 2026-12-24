@@ -1,8 +1,8 @@
 # SSH Resource
 
 Register an `SSHResource` (run a command over a real `paramiko` SSH connection, returning
-stdout/stderr/exit code) for use by other components, ops, or assets -- the reusable
-operator logic behind the Airflow `SSHOperator` equivalent, injectable into any op/asset
+stdout/stderr/exit code) for use by other components, ops, or assets -- reusable
+SSH command logic, injectable into any op/asset
 rather than locked inside the single-purpose `ssh_asset`.
 
 Reuses `ssh_asset`'s exact auth convention: `host_env_var`/`username_env_var` required;
@@ -67,3 +67,7 @@ def my_asset(ssh_resource) -> None:
     if result["exit_code"] != 0:
         raise RuntimeError(f"command failed: {result['stderr']}")
 ```
+
+## Migrating from Airflow
+
+- `SSHOperator` / `SSHHook` → this resource (or `ssh_asset`).

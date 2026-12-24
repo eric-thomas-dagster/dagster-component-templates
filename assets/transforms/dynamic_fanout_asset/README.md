@@ -63,8 +63,7 @@ one-item case in a list: `items_from: [single_item]`). Mutually exclusive with
 
 ## `items_from_assets` — items from several upstream assets (`XComArg.concat()`)
 
-Airflow's `a.concat(b, c)` feeds one `.expand()` with the items of several upstream tasks.
-`items_from_assets` does the same: each listed asset's materialized value is a list of items,
+`items_from_assets` feeds one fan-out with the items of several upstream assets: each listed asset's materialized value is a list of items,
 and the lists are concatenated **in the listed order**:
 
 ```yaml
@@ -104,8 +103,7 @@ and `item_arg` apply only to `process_callable_path`.
 
 ## `skip_on_empty` — skip, don't materialize `[]`, on an empty list
 
-Airflow skips mapped tasks on an empty upstream list, and (under the default trigger rule) the
-tasks below them. `skip_on_empty: true` does the same: with no items, no process steps and no
+`skip_on_empty: true` skips the fan-out, and the steps below it, on an empty upstream list: with no items, no process steps and no
 collect step run, the asset is not materialized, and downstream assets are skipped. The default
 (`false`) keeps materializing `[]` (or `collect([])`). Mutually exclusive with `fail_on_empty`.
 
@@ -167,3 +165,7 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 
 - [`dynamic_fanout_job`](../../../jobs/dynamic_fanout_job) — the job-lineage sibling (same runtime shape, produces a `@dg.job` instead of an asset).
 - [`llm_multi_path_router`](../../ai/llm_multi_path_router) — domain-specific router agent that uses the same fan-out pattern internally when in `fanout_mode`.
+
+## Migrating from Airflow
+
+- `.expand()` → this component; `a.concat(b, c)` → `items_from_assets`; Airflow's skip of mapped tasks on an empty list → `skip_on_empty: true`.

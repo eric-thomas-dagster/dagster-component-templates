@@ -143,7 +143,7 @@ The sister components ship with the same asset / op / sensor / schedule surface,
 
 Designed for the **hybrid** shape — IWS keeps owning the batch that only IWS can own (z/OS JCL, mainframe wrappers, legacy calendars), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not an IWS killer. If you're doing a full migration off IWS, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps IWS in the loop.
+Not an IWS killer. If you're doing a full migration off IWS, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps IWS in the loop.
 
 ## Two instances in one project
 

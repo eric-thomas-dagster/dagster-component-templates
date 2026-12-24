@@ -3,7 +3,7 @@
   "name": "EMR Resource",
   "category": "resource",
   "icon": "si:amazonaws",
-  "description": "Register an EmrResource (submit-step-and-wait on an AWS EMR cluster) for use by other components -- the Airflow EmrAddStepsOperator + EmrStepSensor equivalent as an injectable resource method.",
+  "description": "Register an EmrResource (submit-step-and-wait on an AWS EMR cluster) for use by other components, as an injectable resource method.",
   "summary": "Submit and wait on AWS EMR cluster steps.",
   "version": "1.0.0",
   "author": "Dagster Community",

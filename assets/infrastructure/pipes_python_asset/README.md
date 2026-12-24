@@ -20,7 +20,7 @@ Confirmed real gap before building: this repo's two existing Pipes components (`
 
 **With `script_path`, the script must call `dagster_pipes.open_dagster_pipes()` itself** and report back via `context.report_asset_materialization(...)` — same convention as `ecs_pipes_asset`/`modal_pipes_asset`. This is an *existing* script you wrote.
 
-**With `callable_path` instead**, you give this component a real, importable top-level function (`module.path:function_name` — not pickled, not a closure) and it auto-generates the `open_dagster_pipes()` wrapper for you: it calls your function with the Pipes `extras` unpacked as keyword arguments and reports its return value as materialization metadata — no hand-written script, no `dagster_pipes` import in your own code. This is the Airflow `@task.external_python`/`@task.virtualenv` equivalent for a bare function, the way those decorators work directly over a plain callable instead of a separate file.
+**With `callable_path` instead**, you give this component a real, importable top-level function (`module.path:function_name` — not pickled, not a closure) and it auto-generates the `open_dagster_pipes()` wrapper for you: it calls your function with the Pipes `extras` unpacked as keyword arguments and reports its return value as materialization metadata — no hand-written script, no `dagster_pipes` import in your own code.
 
 ```python
 # scripts/extract_features.py
@@ -32,7 +32,7 @@ with open_dagster_pipes() as pipes:
     pipes.report_asset_materialization(metadata={"rows": 12345})
 ```
 
-## `mode: "virtualenv"` — Airflow's `@task.virtualenv`
+## `mode: "virtualenv"` — run in a fresh virtualenv
 
 ```yaml
 mode: virtualenv
@@ -45,7 +45,7 @@ reuse_venv: true                               # default: skip rebuilding if req
 
 Builds a real virtualenv via the standard library's `venv.create()`, installs `dagster-pipes` (always, so the script can actually import it) plus `requirements`. A hash of the requirements list is tracked in the venv (`.requirements_hash`); with `reuse_venv: true` (default), an unchanged requirements list skips rebuilding on the next run — an unpinned or changed list rebuilds.
 
-## `mode: "external_python"` — Airflow's `@task.external_python`
+## `mode: "external_python"` — run with an existing Python interpreter
 
 ```yaml
 mode: external_python
@@ -75,7 +75,7 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy`; a retry re-runs the script (and, in `mode='virtualenv'`, may rebuild the venv if `reuse_venv=False`).
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. `PipesSubprocessClient.run()` has no native timeout, and the spawned child process is NOT terminated on timeout (this component has no handle on its internal `Popen` object) -- it's left running until it exits on its own.
 
@@ -166,3 +166,7 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 dagster
 dagster-pipes
 ```
+
+## Migrating from Airflow
+
+- `@task.virtualenv` → `mode: "virtualenv"`; `@task.external_python` → `mode: "external_python"`; with `callable_path` either works over a bare function, as the decorators do; `pool` → `pool`.

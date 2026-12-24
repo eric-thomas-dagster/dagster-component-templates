@@ -1,6 +1,6 @@
 # Dataproc Job
 
-Run one Google Cloud Dataproc job as a Dagster asset: the Airflow `DataprocSubmitJobOperator` (PySpark, Spark, Spark SQL, Hive or Pig job on a cluster) and `DataprocCreateBatchOperator` (Dataproc Serverless batch). The Google calls go through the `DataprocResource` from `resources/dataproc_resource`, registered in the same code location under `resource_key`, so credentials are configured once.
+Run one Google Cloud Dataproc job as a Dagster asset: a PySpark, Spark, Spark SQL, Hive or Pig job on a cluster, or a Dataproc Serverless batch. The Google calls go through the `DataprocResource` from `resources/dataproc_resource`, registered in the same code location under `resource_key`, so credentials are configured once.
 
 ```yaml
 type: dagster_community_components.DataprocJobAssetComponent
@@ -40,12 +40,12 @@ Metadata: `mode`, `job_type`, `project_id`, `region`, `cluster_name` / `batch_id
 
 Not included: partitions and `{ds}`-style templating of `args`.
 
-## `template_vars` and partitions (Airflow `{{ ds }}`)
+## `template_vars` and partitions
 
 With `template_vars: true`, run-time names written `{name}` are filled into `args`, `query_list`,
 `script_variables` and `properties` / `labels` values, and into `main_python_file_uri`,
 `main_jar_file_uri` and `query_file_uri`: `{ds}`, `{ds_nodash}`, `{ts:%H}`, `{partition_key}`,
-`{data_interval_start}`, `{run_id}` ... (Airflow's `{{ ds }}` is written `{ds}`). The `partition_*` and
+`{data_interval_start}`, `{run_id}` ... (single braces: `{ds}`, not `{{ ds }}`). The `partition_*` and
 `backfill_policy` fields are the same as on `spark_submit_asset` / `hive_query_asset`, so the job can share
 a partitioned schedule; `{ds}` is then the partition's date.
 
@@ -60,7 +60,7 @@ a partitioned schedule; `{ds}` is then the partition's date.
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -175,3 +175,7 @@ depends_on_past: true
 dagster
 google-cloud-dataproc
 ```
+
+## Migrating from Airflow
+
+- `DataprocSubmitJobOperator` (cluster job) and `DataprocCreateBatchOperator` (Serverless batch) → this component; `{{ ds }}` → `{ds}` with `template_vars`; `depends_on_past` → `depends_on_past`.

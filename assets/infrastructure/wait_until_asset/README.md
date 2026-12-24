@@ -1,8 +1,7 @@
 # WaitUntilAsset
 
-Hold a single Dagster step open until a condition becomes true — Airflow's sensor-mode
-operators (`PythonSensor`, `BashSensor`, `FileSensor`, `TimeSensor`, `TimeDeltaSensor`), which
-poll *inside* one task rather than starting a separate run.
+Hold a single Dagster step open until a condition becomes true (a Python callable, a command, a
+file or object, an HTTP check, a time of day or a delay), polling *inside* one step rather than starting a separate run.
 
 This is a different shape from `python_sensor`/`*_monitor`/`event_automation`: those react
 from *outside* a run and start a *new* one. This component *is* the step itself, blocking the
@@ -67,11 +66,10 @@ identity, `az login`, `AZURE_*` env vars). `azure_match_mode` works like the S3/
 has at least one item and `child_items: false` waits until it exists and is empty, like ADF's
 `childItems`. `minimum_size` (bytes) applies to files, and also works with `file_exists`.
 
-## `return_check_value` — the check's value becomes the asset value (Airflow's `PokeReturnValue`)
+## `return_check_value` — the check's value becomes the asset value
 
 With `condition: callable` and `return_check_value: true`, the value the callable returns when the
-condition is met is stored as this asset's value, so downstream assets receive it as an input
-(Airflow's `PokeReturnValue(is_done=..., xcom_value=...)`, which pushes `xcom_value` to XCom).
+condition is met is stored as this asset's value, so downstream assets receive it as an input.
 The callable may return:
 
 | Return | Done when | Asset value |
@@ -98,7 +96,7 @@ concurrency pool, to cap how many waits hold run workers at once.
 
 ## `retry_exit_code` — a designated "not ready yet" exit code
 
-Airflow's `BashSensor` distinguishes "keep polling" from "fail now" by a specific exit code.
+A command can tell "keep polling" from "fail now" by a specific exit code.
 Without `retry_exit_code` set, ANY non-zero exit fails the run immediately (no polling). With
 it set, that one specific code keeps polling; every other non-zero code still fails immediately:
 
@@ -119,7 +117,7 @@ started executing.
 
 `fail` (default): raises and fails the run. `skip`: a real Dagster structural skip — the output
 is optional and is not yielded on timeout, so this asset and every asset downstream of it are
-skipped, not materialized (Airflow's `soft_fail`).
+skipped, not materialized.
 
 ## Op (step) name
 
@@ -142,7 +140,7 @@ schedule tick (else now, UTC). Default `false`: strings are used as written.
 
 Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
 run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
-`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+`template_vars/interval_cron` / `template_vars/interval_timezone` (a data interval from the
 schedule's cron); see shell_command_asset's README for the full table.
 
 ```yaml
@@ -324,3 +322,8 @@ requests
 `'s3_key_exists'`, `google-cloud-storage` only for `'gcs_object_exists'`, and `requests`
 only for `'http_ok'` — the other conditions (`callable`, `shell_exit_zero`, `file_exists`,
 `time_of_day`, `delay`) need none of them.
+
+## Migrating from Airflow
+
+- Sensor-mode `PythonSensor`, `BashSensor`, `FileSensor`, `TimeSensor` and `TimeDeltaSensor` → this component's conditions.
+- `PokeReturnValue(is_done=..., xcom_value=...)` → `return_check_value: true`; `BashSensor`'s retry exit code → `retry_exit_code`; `soft_fail` → the `skip` timeout behaviour.

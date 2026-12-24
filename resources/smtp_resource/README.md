@@ -66,8 +66,7 @@ context.resources.smtp_resource.send_email(
 `mime_subtype` overrides the top-level multipart Content-Type subtype
 `send_email` otherwise auto-infers (`alternative` once `html_body` is set,
 `mixed` once `attachments` are added) -- set it to `"related"` for an HTML
-email embedding inline images via Content-ID references, matching Airflow's
-SMTP hook's own `mime_subtype` parameter. Requires `html_body` or
+email embedding inline images via Content-ID references. Requires `html_body` or
 `attachments` to already make the message multipart; raises `ValueError`
 otherwise.
 

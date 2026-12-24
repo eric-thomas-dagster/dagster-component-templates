@@ -1,6 +1,6 @@
 # K8sJobAsset
 
-Wraps `dagster-k8s`'s `execute_k8s_job` to launch a Kubernetes Job on materialization, wait for completion, and surface stdout/stderr in the Dagster run log. Useful for compute that needs to run in-cluster (training jobs, batch jobs, anything containerized) — the Airflow `KubernetesPodOperator` equivalent.
+Wraps `dagster-k8s`'s `execute_k8s_job` to launch a Kubernetes Job on materialization, wait for completion, and surface stdout/stderr in the Dagster run log. Useful for compute that needs to run in-cluster (training jobs, batch jobs, anything containerized).
 
 ## Fixed: `env_vars` is a dict here, a list of strings to `execute_k8s_job`
 
@@ -178,3 +178,7 @@ attributes:
 dagster
 dagster-k8s
 ```
+
+## Migrating from Airflow
+
+- `KubernetesPodOperator` → this component.

@@ -1,6 +1,6 @@
 # Discord Resource
 
-Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components, ops, or assets. Mirrors Airflow's `discord_webhook` provider -- the direct analog of Slack's incoming-webhook path, since Discord has no bot-token "post as this app" equivalent as simple as `chat.postMessage` for a plain webhook integration.
+Register a DiscordPostResource (post messages to a Discord channel via an incoming webhook) for use by other components, ops, or assets. The direct analog of Slack's incoming-webhook path, since Discord has no bot-token "post as this app" equivalent as simple as `chat.postMessage` for a plain webhook integration.
 
 ## Installation
 
@@ -69,3 +69,7 @@ export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/123456789/abcdefg"
 ## Example
 
 See `example.yaml` in this directory.
+
+## Migrating from Airflow
+
+- The `discord_webhook` provider → this resource.

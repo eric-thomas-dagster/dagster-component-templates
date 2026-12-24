@@ -147,7 +147,7 @@ The [`controlm_integration`](../controlm_integration/README.md) and [`runmyjobs_
 
 Designed for the **transition-phase** shape — Jenkins keeps owning what it already runs (CI builds, legacy jobs), Dagster owns the new pipelines, and both are visible from the same Dagster UI. As you migrate individual jobs off Jenkins, just delete the corresponding YAML entry.
 
-For a **full migration**, the destination shape is usually assets + Airflow-proxy + dbt / sql_transform / warehouse_workspace components — you don't keep a Jenkins wrapper around forever.
+For a **full migration**, the destination shape is usually assets + `shell_command_asset` + dbt / sql_transform / warehouse_workspace components — you don't keep a Jenkins wrapper around forever.
 
 ## Two instances in one project
 

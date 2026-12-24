@@ -1,7 +1,6 @@
 # Dataflow Resource
 
-Register a `DataflowResource` for use by any op or asset you write -- the
-Airflow `DataflowTemplatedJobStartOperator` equivalent exposed as injectable
+Register a `DataflowResource` for use by any op or asset you write -- exposed as injectable
 resource methods, `launch_classic_template_and_wait(...)`/
 `launch_flex_template_and_wait(...)`, rather than baked into a single
 pre-built asset component.
@@ -97,3 +96,7 @@ launch, no polling).
 ## Cleanup
 
 Each method closes its Dataflow client's gRPC channel as soon as it is done with it, on success and on error.
+
+## Migrating from Airflow
+
+- `DataflowTemplatedJobStartOperator` → this resource.

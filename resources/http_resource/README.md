@@ -3,8 +3,7 @@
 Register an HTTP resource (base URL + auth: raw header, basic, bearer, OAuth2
 client-credentials, or OAuth2 refresh-token) with retry-with-backoff, a one-shot `request()`
 helper, and a `paginate()` helper for `hasNext`/`nextUrl`-style APIs, for use by
-other components -- the reusable operator logic behind the Airflow `SimpleHttpOperator`
-equivalent, injectable into any op/asset rather than tied to one pre-built asset shape.
+other components -- reusable HTTP call logic, injectable into any op/asset rather than tied to one pre-built asset shape.
 
 **Cleanup:** the resource's own helper methods share one HTTP session (connection reuse), closed in `teardown_after_execution` when the run ends, even if a step fails. Bearer tokens are re-applied on each call, so a refreshed token is used. `get_session()` still returns a new session that the caller owns.
 
@@ -210,3 +209,7 @@ The return value is a list (as before) with extra attributes: `.pages` holds one
   2xx) stops pagination without raising; its status code stays on `result.pages[-1]`.
 - `flatten=False` -- a page whose items are a list is appended as one element (a list of
   pages) instead of being extended into the result.
+
+## Migrating from Airflow
+
+- `SimpleHttpOperator` / `HttpHook` → this resource.

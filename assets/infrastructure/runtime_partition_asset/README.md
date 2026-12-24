@@ -154,7 +154,7 @@ see [`partition_window_sensor`](https://dagster-component-ui.vercel.app/c/partit
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on the executing asset's own step if it fails. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -168,7 +168,7 @@ see [`partition_window_sensor`](https://dagster-component-ui.vercel.app/c/partit
 | `kwargs` | `Dict[str, Any]` | — | Static keyword arguments passed to the callable. |
 | `inputs` | `Dict[str, str]` | — | {name: upstream_asset_key}. Each entry's value is loaded via the IO manager and bound to a parameter of that name if the callable's signature declares one (TaskFlow-style) -- same shape as python_callable_asset's `inputs`. |
 | `report_value_as_metadata` | `bool` | `true` | If true, the callable's returned payload is recorded as `value` metadata on the reported materialization (via dg.MetadataValue.text/json as appropriate) -- best-effort; non-JSON-serializable payloads are stringified. Set… _(full docs in schema.json + component README)_ |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

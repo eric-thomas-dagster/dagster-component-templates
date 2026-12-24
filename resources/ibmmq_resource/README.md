@@ -1,10 +1,8 @@
 # IBM MQ Resource
 
 Registers an [IBM MQ](https://www.ibm.com/products/mq) resource (`put_message`/`get_message`,
-via [`pymqi`](https://github.com/dsuch/pymqi)) in your Dagster project -- the Dagster
-equivalent of Airflow's `apache-airflow-providers-ibm-mq` (`MQHook`). IBM MQ is still
-widely used in banking/finance/insurance and other large-enterprise shops, many of which
-are exactly the ones migrating off Airflow.
+via [`pymqi`](https://github.com/dsuch/pymqi)) in your Dagster project. IBM MQ is still
+widely used in banking/finance/insurance and other large-enterprise shops.
 
 ## A real constraint, stated up front
 
@@ -99,3 +97,7 @@ docker run -d --name mq-dev -p 1414:1414 -p 9443:9443 \
 
 Ships a default app channel `DEV.APP.SVRCONN`, queue manager `QM1`, and a test queue
 `DEV.QUEUE.1` -- matching this component's own field defaults.
+
+## Migrating from Airflow
+
+- `MQHook` (`apache-airflow-providers-ibm-mq`) → this resource.

@@ -1,6 +1,6 @@
 # ScopedSetupTeardown
 
-Registers a Dagster resource with real setup/teardown lifecycle hooks — the Airflow setup/teardown task pattern equivalent. Any asset or op that declares `required_resource_keys={resource_key}` gets `setup` run once before it, and `teardown` run once after — **even if that asset/op fails**. `teardown` does **not** run if `setup` itself fails (Dagster's own documented contract).
+Registers a Dagster resource with real setup/teardown lifecycle hooks. Any asset or op that declares `required_resource_keys={resource_key}` gets `setup` run once before it, and `teardown` run once after — **even if that asset/op fails**. `teardown` does **not** run if `setup` itself fails (Dagster's own documented contract).
 
 Confirmed real gap before building: no resource anywhere in this repo overrides `teardown_after_execution`. Verified live (a real `dg.materialize()` run with a deliberately failing asset, before writing this component) that `ConfigurableResource.setup_for_execution`/`.teardown_after_execution` behave exactly as Dagster's own docstring promises — nothing invented here, just wrapped in a reusable component.
 
@@ -24,7 +24,7 @@ def close_tunnel(tunnel):
     tunnel.stop()
 ```
 
-`setup`'s return value is handed to `teardown` as its one positional argument **if teardown's own signature declares a parameter** — a teardown declared with no parameters is just called with none. This is in-process value passing (both run inside the same Dagster process, during one resource's lifetime), simpler than Airflow's cross-task XCom indirection for the same pattern.
+`setup`'s return value is handed to `teardown` as its one positional argument **if teardown's own signature declares a parameter** — a teardown declared with no parameters is just called with none. This is in-process value passing (both run inside the same Dagster process, during one resource's lifetime).
 
 ## Shell commands
 
@@ -80,3 +80,7 @@ Any number of assets/ops can declare the same `resource_key` — Dagster initial
 ```
 dagster
 ```
+
+## Migrating from Airflow
+
+- Setup/teardown tasks → this resource; `setup`'s return value goes straight to `teardown`, no XCom needed.

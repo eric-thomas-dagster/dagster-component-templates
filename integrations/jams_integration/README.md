@@ -141,7 +141,7 @@ A shop running two or three schedulers can present a single Dagster pane of glas
 
 Designed for the **hybrid** shape — JAMS keeps owning the batch that only JAMS can own (Windows-centric workflows, SQL Server Agent wrappers, PowerShell chains, legacy on-prem scheduling), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not a JAMS killer. If you're doing a full migration off JAMS, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps JAMS in the loop.
+Not a JAMS killer. If you're doing a full migration off JAMS, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps JAMS in the loop.
 
 ## Two instances in one project
 

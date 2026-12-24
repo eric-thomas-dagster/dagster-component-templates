@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.HttpFileDownloadAssetComponent",
-  "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy, Airflow HttpToS3Operator); template_vars and dry_run.",
+  "description": "Download a URL over HTTP(S) (method, headers, query, body, timeout, server certificate check, optional http_resource auth) and stream the response bytes to any fsspec path -- local, s3://, gs://, az://, sftp:// -- as a Dagster asset (ADF HttpServer copy); template_vars and dry_run.",
   "summary": "Download a URL and stream the response to any fsspec destination.",
   "category": "infrastructure",
   "icon": "Download",

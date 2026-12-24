@@ -1,6 +1,6 @@
 # FTP Resource
 
-Registers an FTP (or FTPS) resource for reading and writing files over the legacy FTP protocol in your Dagster project. The Airflow `apache-airflow-providers-ftp` (`FTPHook`/`FTPSHook`) analog — distinct from `sftp_resource`, which is SFTP-over-SSH, a different protocol.
+Registers an FTP (or FTPS) resource for reading and writing files over the legacy FTP protocol in your Dagster project. Distinct from `sftp_resource`, which is SFTP-over-SSH, a different protocol.
 
 ## Install
 
@@ -69,3 +69,7 @@ Plain FTP sends the username, password, and all file data in cleartext. Set `use
 ## Walkthrough demo
 
 Validated end-to-end against a real self-hosted FTP server (`delfer/alpine-ftp-server`, a native-arm64 Docker image) in dev: upload, list, `file_exists` (both present and absent paths), download (byte-identical content), and delete were all confirmed against real file-transfer operations, not mocks.
+
+## Migrating from Airflow
+
+- `FTPHook` / `FTPSHook` (`apache-airflow-providers-ftp`) → this resource.

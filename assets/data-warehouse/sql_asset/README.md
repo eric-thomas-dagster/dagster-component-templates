@@ -66,7 +66,7 @@ parameters: {cutoff: "2026-01-01"}
 named_parameters: true
 ```
 
-## `template_vars` — the run's partition / date in the SQL (Airflow's `{{ ds }}`)
+## `template_vars` — the run's partition / date in the SQL
 
 Off by default (the SQL runs exactly as written). Turn it on with a partitioned asset:
 
@@ -89,10 +89,10 @@ keep `{name}` for identifiers (table / schema names), which can't be bound. Expl
 win over a template value of the same name.
 
 Write run-time values as single-brace `{name}`. Dagster renders every component string through
-Jinja when the YAML **loads**, so Airflow's `{{ ds }}` would already be gone (rendered to an empty
+Jinja when the YAML **loads**, so a `{{ ds }}` would already be gone (rendered to an empty
 string) by the time the run starts; `{ds}` survives to run time.
 
-| Airflow | Here | Value |
+| Airflow macro (when migrating) | Here | Value |
 |---|---|---|
 | `{{ ds }}` | `{ds}` | `YYYY-MM-DD` of the logical date (the start of the run's partition window) |
 | `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
@@ -114,13 +114,13 @@ string) by the time the run starts; `{ds}` survives to run time.
   and shell expansion `${ds}` are left exactly as written (no `str.format`).
 - **Unpartitioned run:** `ds`/`ts` come from the schedule tick (the run's
   `dagster/scheduled_execution_time` tag), else the current UTC time, and `data_interval_start ==
-  data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
-  asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
+  data_interval_end`. That is the tick's own date, not the previous interval -- partition the
+  asset (or use `{prev_ds}`) for previous-interval semantics. A `{partition_*}` name in an unpartitioned
   run fails the run with a clear error instead of running with an empty value.
-- **Pinning the logical date / Airflow 2 intervals (unpartitioned runs):** the run tag
+- **Pinning the logical date / cron data intervals (unpartitioned runs):** the run tag
   `template_vars/logical_date` (ISO date or datetime) overrides the schedule tick, e.g. to rerun a past
   business date by hand. The run tags `template_vars/interval_cron` (+ `template_vars/interval_timezone`,
-  default UTC) reproduce Airflow 2's data interval: `data_interval_end` is the tick,
+  default UTC) set a cron data interval: `data_interval_end` is the tick,
   `data_interval_start` the cron's previous tick, and `ds` / `ts` / `logical_date` = `data_interval_start`.
   Set them through `cron_schedule`'s `tags`, e.g. `tags: {"template_vars/interval_cron": "30 4 * * 1-5"}`.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
@@ -529,3 +529,7 @@ instead needs whatever driver that resource already requires (e.g. `psycopg2-bin
 ## See also
 
 - [`database_query`](https://dagster-component-ui.vercel.app/c/database_query) — read-only SELECT-to-DataFrame source asset (SQLAlchemy URL based)
+
+## Migrating from Airflow
+
+- `{{ ds }}` and other macros in SQL → `template_vars` (table above); `depends_on_past` → `depends_on_past`.

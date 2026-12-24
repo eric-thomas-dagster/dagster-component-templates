@@ -40,7 +40,7 @@ SendGrid's `send_email` wraps its real `POST /v3/mail/send` transactional endpoi
 
 ## Attachments, HTML, Cc/Bcc
 
-`attachment_paths` reads local files at materialization time, guessing MIME type from the extension. `html_body` sends a `multipart/alternative` message alongside the plain-text `body`; set `html_body` with no `body` for an HTML-only email (Airflow `EmailOperator(html_content=...)` with no plain text). At least one of `body` / `html_body` must resolve. `bcc` recipients receive the message but are never added as a header, same as any real BCC.
+`attachment_paths` reads local files at materialization time, guessing MIME type from the extension. `html_body` sends a `multipart/alternative` message alongside the plain-text `body`; set `html_body` with no `body` for an HTML-only email. At least one of `body` / `html_body` must resolve. `bcc` recipients receive the message but are never added as a header, same as any real BCC.
 
 ## `run_window`, `pool`, `dry_run`
 
@@ -86,10 +86,10 @@ attributes:
 ```
 
 Write run-time values as single-brace `{name}`. Dagster renders every component string through
-Jinja when the YAML **loads**, so Airflow's `{{ ds }}` would already be gone (rendered to an empty
+Jinja when the YAML **loads**, so a `{{ ds }}` would already be gone (rendered to an empty
 string) by the time the run starts; `{ds}` survives to run time.
 
-| Airflow | Here | Value |
+| Airflow macro (when migrating) | Here | Value |
 |---|---|---|
 | `{{ ds }}` | `{ds}` | `YYYY-MM-DD` of the logical date (the start of the run's partition window) |
 | `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
@@ -111,13 +111,13 @@ string) by the time the run starts; `{ds}` survives to run time.
   and shell expansion `${ds}` are left exactly as written (no `str.format`).
 - **Unpartitioned run:** `ds`/`ts` come from the schedule tick (the run's
   `dagster/scheduled_execution_time` tag), else the current UTC time, and `data_interval_start ==
-  data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
-  asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
+  data_interval_end`. That is the tick's own date, not the previous interval -- partition the
+  asset (or use `{prev_ds}`) for previous-interval semantics. A `{partition_*}` name in an unpartitioned
   run fails the run with a clear error instead of running with an empty value.
-- **Pinning the logical date / Airflow 2 intervals (unpartitioned runs):** the run tag
+- **Pinning the logical date / cron data intervals (unpartitioned runs):** the run tag
   `template_vars/logical_date` (ISO date or datetime) overrides the schedule tick, e.g. to rerun a past
   business date by hand. The run tags `template_vars/interval_cron` (+ `template_vars/interval_timezone`,
-  default UTC) reproduce Airflow 2's data interval: `data_interval_end` is the tick,
+  default UTC) set a cron data interval: `data_interval_end` is the tick,
   `data_interval_start` the cron's previous tick, and `ds` / `ts` / `logical_date` = `data_interval_start`.
   Set them through `cron_schedule`'s `tags`, e.g. `tags: {"template_vars/interval_cron": "30 4 * * 1-5"}`.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
@@ -129,7 +129,7 @@ The standard partition fields (`partition_type`, `partition_start`, `partition_v
 `partition_cron_schedule`, `partition_end_offset`, `partition_timezone`, `dynamic_partition_name`,
 `partition_dimensions`, `backfill_policy`) make the email asset itself partitioned. Dagster refuses a
 partitioned schedule over only unpartitioned assets ("There is no PartitionsDefinition shared by all
-the provided assets"), so a ds-partitioned Airflow DAG made of email / dbt / trigger tasks needs this.
+the provided assets"), so a daily-partitioned pipeline of email / dbt / trigger steps needs this.
 With `template_vars`, `{ds}` / `{partition_key}` are then the asset's own partition. Default: unpartitioned.
 
 ```yaml
@@ -213,7 +213,7 @@ attributes:
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -316,3 +316,7 @@ depends_on_past: true
 - [`smtp_send_asset`](../smtp_send_asset/) — bulk per-row/digest email campaigns
 - [`email_approval_gate`](../../ai/email_approval_gate/) — human-in-the-loop approval over email, not a plain send
 - [`sendgrid_contact_upsert`](../../reverse_etl/sendgrid_contact_upsert/) — bulk marketing contact upsert, not transactional send
+
+## Migrating from Airflow
+
+- `EmailOperator` → this component (`html_content` with no plain text → `html_body` without `body`); `{{ ds }}` → `template_vars`; `depends_on_past` → `depends_on_past`.

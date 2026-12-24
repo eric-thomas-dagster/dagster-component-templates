@@ -218,11 +218,11 @@
               "linear",
               "exponential"
             ],
-            "description": "exponential waits as Airflow's retry_exponential_backoff: between retry_delay * 2**(try-1) and twice that, at most 24 h."
+            "description": "exponential waits between retry_delay * 2**(try-1) and twice that, at most 24 h."
           },
           "max_retry_delay_seconds": {
             "type": "number",
-            "description": "Airflow max_retry_delay: the longest wait between attempts (caps fixed, linear and exponential)."
+            "description": "The longest wait between attempts (caps fixed, linear and exponential)."
           },
           "execution_timeout_seconds": {
             "type": "number",

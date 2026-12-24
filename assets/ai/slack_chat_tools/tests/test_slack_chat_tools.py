@@ -364,3 +364,27 @@ def test_mcp_server_resource_key_omits_enable_canvas_env_by_default(mod):
     component = mod.SlackChatToolsComponent(mcp_server_resource_key="slack_chat_mcp")
     cfg = component.build_defs(None).resources["slack_chat_mcp"].model_dump()
     assert "SLACK_CHAT_TOOLS_ENABLE_CANVAS" not in cfg["env"]
+
+
+# --- signing in with a Slack connection ------------------------------------------------
+
+def test_a_connections_token_reaches_both_ways_of_running_the_tools(mod, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    (tmp_path / "defs" / "team").mkdir(parents=True)
+    (tmp_path / "defs" / "team" / "defs.yaml").write_text(
+        "type: x.SlackResourceComponent\nattributes:\n  resource_key: team\n  token_env_var: TEAM_TOKEN\n", encoding="utf-8")
+    monkeypatch.setenv("TEAM_TOKEN", "xoxb-team")
+    monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    step = mod.SlackChatToolsComponent(connection_resource_key="team", mcp_server_resource_key="mcp")
+    resources = step.build_defs(SimpleNamespace(path=tmp_path / "defs" / "step")).resources
+    assert resources["slack_chat_tools"].resource_fn(None).bot_token_env_var == "TEAM_TOKEN"
+
+    # the separate process gets the token, and the name of the variable it's in
+    env = resources["mcp"].model_dump()["env"]
+    assert env["TEAM_TOKEN"] == "xoxb-team"
+    started = []
+    monkeypatch.setattr(mod, "build_mcp_server", lambda tools: started.append(tools) or SimpleNamespace(run=lambda **_k: None))
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    mod.main()
+    assert started[0].bot_token_env_var == "TEAM_TOKEN"

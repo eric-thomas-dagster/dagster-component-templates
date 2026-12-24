@@ -1,9 +1,6 @@
 # HDFS Resource
 
-Register an HDFS resource for reading and writing files over **WebHDFS** -- the
-Dagster equivalent of Airflow's `apache-airflow-providers-apache-hdfs`
-(`WebHDFSHook`). Hadoop HDFS is still common in on-prem/legacy big-data shops,
-exactly the kind migrating off Airflow.
+Register an HDFS resource for reading and writing files over **WebHDFS**. Hadoop HDFS is still common in on-prem/legacy big-data shops.
 
 Talks to HDFS via its WebHDFS REST API rather than a native Hadoop client --
 confirmed against Apache's own WebHDFS reference doc and validated end-to-end
@@ -31,8 +28,8 @@ DataNode's own hostname (e.g. its real server hostname, or a container
 hostname in a Dockerized cluster) -- whatever machine runs this resource needs
 real network access to resolve and reach BOTH the NameNode and every DataNode
 by that hostname, not just the NameNode's own URL. This is a standard HDFS
-client requirement (the same constraint Airflow's own `WebHDFSHook` and the
-native `hdfs` CLI have), not specific to this resource.
+client requirement (the same constraint any WebHDFS client, including the
+native `hdfs` CLI, has), not specific to this resource.
 
 ## Install
 
@@ -96,3 +93,7 @@ def read_legacy_hdfs_export(context, hdfs_resource) -> None:
         context.log.info(f"{f['pathSuffix']}: {f['length']} bytes")
     hdfs_resource.download_file("/exports/legacy_system/latest.csv", "/tmp/latest.csv")
 ```
+
+## Migrating from Airflow
+
+- `WebHDFSHook` (`apache-airflow-providers-apache-hdfs`) → this resource.

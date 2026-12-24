@@ -94,14 +94,14 @@ Alternatively, set `resource_key` to the key of a registered `SnowflakeResourceC
 (`resources/snowflake_resource`) and skip the inline `*_env_var` fields entirely — useful
 when another component already registers the same Snowflake credentials.
 
-## `pool` — Dagster's native concurrency pool (Airflow's `pool`)
+## `pool` — Dagster's native concurrency pool
 
 Set `pool: <name>` to share a fixed number of concurrent slots (e.g. warehouse concurrency
-limits) across every asset/op using the same pool name — the direct analog of Airflow's `pool`.
+limits) across every asset/op using the same pool name.
 The slot count itself is configured at the deployment level (`dagster.yaml`'s
 `concurrency: pools:`, or the Dagster+ UI), not on this component.
 
-For an Airflow trigger-rule equivalent (`automation_condition`) instead of a slot limit, see
+For trigger-rule style conditions (`automation_condition`) instead of a slot limit, see
 [`automation_condition_applicator`](https://dagster-component-ui.vercel.app/c/automation_condition_applicator)
 — it attaches a named preset to any asset by selection, so there's no separate
 `automation_condition` field needed here.
@@ -116,3 +116,7 @@ snowflake-connector-python>=3.0.0
 
 - [`snowflake_workspace`](https://dagster-component-ui.vercel.app/c/snowflake_workspace) — multi-entity auto-discovery
 - [`snowflake_task_execute_asset`](https://dagster-community-components-cli/c/snowflake_task_execute_asset) — sibling for tasks
+
+## Migrating from Airflow
+
+- Airflow's `pool` → `pool`; trigger rules → `automation_condition_applicator` presets.

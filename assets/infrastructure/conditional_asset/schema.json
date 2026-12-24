@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ConditionalAssetComponent",
-  "description": "Branch / short-circuit as a Dagster asset -- the Airflow ShortCircuitOperator / BranchPythonOperator equivalent.",
+  "description": "Branch / short-circuit as a Dagster asset: a Python callable decides which declared branch runs, or whether downstream assets run at all.",
   "summary": "Branch or short-circuit a pipeline based on a condition.",
   "category": "infrastructure",
   "icon": "GitBranch",

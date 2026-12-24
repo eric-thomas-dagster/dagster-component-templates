@@ -2,8 +2,7 @@
 
 Register a `NiFiResource` for driving [Apache NiFi](https://nifi.apache.org)'s real REST API
 (`/nifi-api/`) directly -- start/stop a process group's components and read its real
-queue/throughput status from a Dagster asset/op body. The Airflow
-`apache-airflow-providers-apache-nifi`-equivalent action, not itself an asset.
+queue/throughput status from a Dagster asset/op body. A reusable action, not itself an asset.
 
 **Not the same thing as `external_snowflake_openflow_flow` / `snowflake_openflow_status_sensor`.**
 Those two are Snowflake-specific: they poll Snowflake's own `SNOWFLAKE.TELEMETRY.EVENTS` table for
@@ -90,3 +89,7 @@ def trigger_nifi_flow(context, nifi_resource) -> None:
     nifi_resource.start_process_group()
     context.log.info("Started all components in the root process group")
 ```
+
+## Migrating from Airflow
+
+- `apache-airflow-providers-apache-nifi` operators → this resource.

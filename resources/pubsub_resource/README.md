@@ -2,7 +2,7 @@
 
 Register a reusable Google Cloud Pub/Sub topic/subscription lifecycle helper (create/delete, idempotent) for use by other components
 
-An Airflow Operator is reusable action code (parameterized, callable from any task), which maps to a Dagster `ConfigurableResource`, not to an asset (which models persistent, lineage-tracked data). This resource is the Airflow `PubSubCreateTopicOperator` / `PubSubDeleteTopicOperator` / `PubSubCreateSubscriptionOperator` / `PubSubDeleteSubscriptionOperator` equivalent — call its methods from your own op or asset when you want the lifecycle action to participate in your pipeline, instead of installing a dedicated asset per lifecycle action.
+Topic and subscription lifecycle actions are reusable action code (parameterized, callable from any step), which maps to a Dagster `ConfigurableResource`, not to an asset (which models persistent, lineage-tracked data) — call its methods from your own op or asset when you want the lifecycle action to participate in your pipeline, instead of installing a dedicated asset per lifecycle action.
 
 ## Installation
 
@@ -92,3 +92,7 @@ export GCP_SERVICE_ACCOUNT_JSON_PATH="/path/to/service-account.json"
 ```
 
 If `credentials_env_var` is unset, Application Default Credentials are used.
+
+## Migrating from Airflow
+
+- `PubSubCreateTopicOperator` / `PubSubDeleteTopicOperator` / `PubSubCreateSubscriptionOperator` / `PubSubDeleteSubscriptionOperator` → this resource's methods.

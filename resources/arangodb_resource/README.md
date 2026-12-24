@@ -7,8 +7,7 @@ instance (a real collection, a real `INSERT`, a real `FOR ... RETURN` query), no
 from docs alone.
 
 ArangoDB is a multi-model database -- document, graph, and key-value data in one engine,
-queried with a single language (AQL) regardless of which model a given query touches. This
-is the Airflow `ArangoDBHook`/`AQLOperator` equivalent.
+queried with a single language (AQL) regardless of which model a given query touches.
 
 ## Method
 
@@ -86,3 +85,7 @@ attributes:
 ## Cleanup
 
 `execute_aql()` reads all rows, then closes its `ArangoClient` (HTTP session) before returning, on success and on error.
+
+## Migrating from Airflow
+
+- `ArangoDBHook` / `AQLOperator` → this resource.

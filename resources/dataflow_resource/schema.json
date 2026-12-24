@@ -3,7 +3,7 @@
   "name": "Dataflow Resource",
   "category": "resource",
   "icon": "si:googlecloud",
-  "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components -- the Airflow DataflowTemplatedJobStartOperator equivalent as an injectable resource.",
+  "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components, as an injectable resource.",
   "summary": "Launch and poll Google Cloud Dataflow jobs.",
   "version": "1.0.0",
   "author": "Dagster Community",

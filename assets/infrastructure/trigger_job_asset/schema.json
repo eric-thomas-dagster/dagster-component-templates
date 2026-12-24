@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TriggerJobAssetComponent",
-  "description": "An asset that synchronously launches another Dagster job with config and waits for it to finish -- the Airflow TriggerDagRunOperator equivalent, Dagster-to-Dagster.",
+  "description": "An asset that synchronously launches another Dagster job with config and waits for it to finish.",
   "summary": "Launch another Dagster job with config and wait for it to finish.",
   "category": "infrastructure",
   "icon": "Play",

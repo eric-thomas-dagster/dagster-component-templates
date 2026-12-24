@@ -2,7 +2,7 @@
 
 Register an `AthenaResource` (Amazon Athena query + poll logic) for use by other components, ops, or assets.
 
-This is the Airflow `AthenaOperator`'s real action -- `start_query_execution` + a poll loop to a terminal
+This is the query action -- `start_query_execution` + a poll loop to a terminal
 state via `get_query_execution` -- extracted as a reusable `ConfigurableResource` rather than baked into a
 dedicated asset. Call `run_query_and_wait(...)` from your own op or asset to run a query as a step in your
 pipeline.
@@ -62,3 +62,7 @@ Request it by `resource_key` the same way any other resource-providing component
 attributes:
   resource_key: athena_resource
 ```
+
+## Migrating from Airflow
+
+- `AthenaOperator` → this resource.

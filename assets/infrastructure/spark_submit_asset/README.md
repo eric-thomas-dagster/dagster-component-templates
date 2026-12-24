@@ -1,6 +1,6 @@
 # Spark Submit
 
-Run `spark-submit` as a Dagster asset: the Airflow `SparkSubmitOperator` for a Spark cluster reached through a local Spark install (YARN, a standalone `spark://` master, a `k8s://` master URL or `local[*]`). To call spark-submit from your own Python asset use `spark_submit_resource`; for Livy use `spark_livy_batch_asset`; for Dataproc use `dataproc_job_asset`.
+Run `spark-submit` as a Dagster asset, for a Spark cluster reached through a local Spark install (YARN, a standalone `spark://` master, a `k8s://` master URL or `local[*]`). To call spark-submit from your own Python asset use `spark_submit_resource`; for Livy use `spark_livy_batch_asset`; for Dataproc use `dataproc_job_asset`.
 
 ```yaml
 type: dagster_community_components.SparkSubmitAssetComponent
@@ -20,7 +20,7 @@ attributes:
 `spark-submit --master ... --deploy-mode ... --class ... --name ... <sizing> --packages a,b --jars ... --py-files ... --files ... --archives ... --conf k=v ... <extra_args> <application> <application_args>`
 
 - `conf` entries become one `--conf key=value` each. List fields (`packages`, `jars`, `py_files`, `files`, `archives`, `repositories`, `exclude_packages`) are comma-joined; a comma-separated string works too.
-- `master_env_var` reads the master URL from an env var when `master` is unset (the Airflow connection's host).
+- `master_env_var` reads the master URL from an env var when `master` is unset.
 - `spark_home` runs `$SPARK_HOME/bin/spark-submit` and exports `SPARK_HOME`; `spark_submit_binary` names another executable. `env` adds environment variables (`HADOOP_CONF_DIR`, `PYSPARK_PYTHON`, `JAVA_HOME`, ...).
 - Kerberos: `principal` + `keytab`, or `proxy_user` (not both).
 - Output is streamed into the Dagster log. A non-zero exit code (other than `success_exit_codes`) fails the asset; `timeout_seconds` kills spark-submit and fails it.
@@ -31,7 +31,7 @@ Metadata: `spark_submit_command` (with `--conf` values whose key contains passwo
 
 Not included: partitions and `{ds}`-style templating of `application_args`.
 
-## `template_vars` and partitions (Airflow `{{ ds }}`)
+## `template_vars` and partitions
 
 `template_vars: true` substitutes run-time values into `application`, `application_args`, `conf` values,
 `env` values, `name` and `extra_args`:
@@ -49,20 +49,20 @@ attributes:
     spark.app.run_id: "{run_id}"
 ```
 
-Write run-time values as single-brace `{name}` -- Airflow's `{{ ds }}` is `{ds}` (Dagster renders
+Write run-time values as single-brace `{name}` -- `{ds}`, not `{{ ds }}` (Dagster renders
 `{{ ... }}` through Jinja when the YAML loads, so double braces are gone before the run starts). Names:
 `{ds}`, `{ds_nodash}`, `{ts}`, `{ts_nodash}`, `{logical_date}`, `{data_interval_start}`,
 `{data_interval_end}`, `{prev_ds}` / `{next_ds}` (+ `_nodash`), `{run_id}`, and on a partitioned run
 `{partition_key}`, `{partition_date}`, `{partition_start}`, `{partition_end}`, `{partition_<dimension>}`.
 Any date/time name takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`
-(Airflow's `{{ logical_date.strftime("%H") }}`). Only these names are replaced; other braces and shell
+(any strftime pattern). Only these names are replaced; other braces and shell
 `${VAR}` are left alone. An unpartitioned run's `ds` is its schedule tick (else now, UTC) and a
 `{partition_*}` name fails it. Quote a YAML value that starts with `{` (`"{ds}"`), or YAML reads it as a
 mapping.
 
 Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
 run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
-`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+`template_vars/interval_cron` / `template_vars/interval_timezone` (a data interval from the
 schedule's cron); see shell_command_asset's README for the full table.
 
 The standard partition fields (`partition_type`, `partition_start`, `partition_values`,
@@ -99,7 +99,7 @@ A dry run renders the command even when `master_env_var` is unset: `--master` is
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -247,3 +247,7 @@ dagster
 ```
 
 plus a Spark install with `spark-submit` (no Python package needed).
+
+## Migrating from Airflow
+
+- `SparkSubmitOperator` → this component; the Spark connection's host → `master` or `master_env_var`; `{{ ds }}` → `{ds}` with `template_vars`; `depends_on_past` → `depends_on_past`.

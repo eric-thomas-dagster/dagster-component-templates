@@ -135,7 +135,7 @@ The [`runmyjobs_integration`](../runmyjobs_integration/README.md) and [`controlm
 
 Designed for the **hybrid** shape — Rundeck keeps owning the runbook automation and node-fleet orchestration that only Rundeck can own (SSH fan-out, script libraries, ACL-gated ops runbooks), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not a Rundeck killer. If you're doing a full migration off Rundeck, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps Rundeck in the loop.
+Not a Rundeck killer. If you're doing a full migration off Rundeck, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps Rundeck in the loop.
 
 ## Two instances in one project
 

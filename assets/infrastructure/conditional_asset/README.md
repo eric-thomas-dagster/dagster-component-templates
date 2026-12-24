@@ -1,6 +1,6 @@
 # ConditionalAsset
 
-Branch / short-circuit as a Dagster asset — the Airflow `ShortCircuitOperator` / `BranchPythonOperator` equivalent.
+Branch / short-circuit as a Dagster asset: a Python callable decides which declared branch runs, or whether downstream assets run at all.
 
 Built on a real, native Dagster mechanism, verified with live `dg.materialize()` runs before this component was written, not assumed: a `@dg.multi_asset` output declared `AssetOut(is_required=False)` that the compute function chooses not to `yield` causes **every downstream step depending on it to skip** (`STEP_SKIPPED`, not a failure) — cascading through arbitrarily long chains, while the run as a whole still succeeds.
 
@@ -24,7 +24,7 @@ def has_new_data() -> bool:
 
 ## `mode: "branch"`
 
-The callable returns the name of one of the statically-declared `branches` (or a list of them, below) — mirroring Airflow's `BranchPythonOperator`: the *set* of possible branches is always known at authoring time; only which one runs is dynamic. Only the chosen branch's asset materializes; every other branch (and everything depending on it) skips.
+The callable returns the name of one of the statically-declared `branches` (or a list of them, below): the *set* of possible branches is always known at authoring time; only which one runs is dynamic. Only the chosen branch's asset materializes; every other branch (and everything depending on it) skips.
 
 ```yaml
 type: dagster_community_components.ConditionalAssetComponent
@@ -60,8 +60,7 @@ If `choose_region` picks `"eu"`, `regions/us_processing` never materializes that
 
 ### Following several branches: return a list
 
-Like Airflow's `BranchPythonOperator`, whose callable may return a task id **or a list of task
-ids**, the callable may return a list of branch names: every named branch materializes and the
+The callable may also return a list of branch names: every named branch materializes and the
 rest skip. Order is kept, duplicates are dropped, and an empty list skips every branch. Each
 listed branch's asset value is its branch name (use a single `(name, payload)` tuple when one
 branch needs a payload). A name not in `branches` fails the step.
@@ -72,8 +71,8 @@ def choose_regions(order_data):
 ```
 
 The decision asset stores `{"chosen": ["us", "eu"]}` by default; with `decision_value: result`
-it stores exactly what the callable returned (`["us", "eu"]`, or `"us"` for a string return),
-matching the value Airflow keeps in XCom. Its `chosen_branch` metadata is the comma-joined list
+it stores exactly what the callable returned (`["us", "eu"]`, or `"us"` for a string return).
+Its `chosen_branch` metadata is the comma-joined list
 and `chosen_branch_count` the number followed.
 
 ## `inputs` — feeding the decision callable
@@ -116,7 +115,7 @@ when some of its upstream branches were skipped or failed. Instead of Dagster's 
 propagation, every decorated step always actually runs and returns a `StepOutcome` marker
 describing what happened, so the next step can inspect its upstreams' states and decide for
 itself — the same shape as the converter's own `af_gate`/`af_guard`/`af_finish` runtime helper
-(~150 generated lines) for branch/short-circuit/join/cleanup/alert translated from Airflow
+(~150 generated lines) for branch/short-circuit/join/cleanup/alert translated from
 trigger rules.
 
 ```python
@@ -131,7 +130,7 @@ def extract_region(region):
     return fetch(region)
 
 @dg.op
-@af_guard(rule="one_success")   # Airflow TriggerRule name -- runs if at least one upstream succeeded
+@af_guard(rule="one_success")   # trigger-rule name -- runs if at least one upstream succeeded
 def merge(us, eu):
     return combine(us, eu)
 
@@ -142,7 +141,7 @@ def done(merged):
 ```
 
 - **`af_gate()`** — wraps one step. `AfSkip` inside the function → `StepOutcome(state='skipped')`; any other exception → `'failed'`; a normal return → `'success'` (value preserved). If an upstream input is itself a non-success `StepOutcome`, the function is never called at all (`'upstream_failed'`/`'upstream_skipped'`).
-- **`af_guard(rule=...)`** — a join/rejoin step. `rule` is an Airflow TriggerRule name: `all_success` (default), `all_failed`, `all_done`, `one_failed`, `one_success`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`. Rule satisfied → runs with the real unwrapped upstream values. Not satisfied → the function never runs and this step becomes `'skipped'` — but it still actually ran at the Dagster level, which is what makes the rejoin possible.
+- **`af_guard(rule=...)`** — a join/rejoin step. `rule` is a trigger-rule name: `all_success` (default), `all_failed`, `all_done`, `one_failed`, `one_success`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`. Rule satisfied → runs with the real unwrapped upstream values. Not satisfied → the function never runs and this step becomes `'skipped'` — but it still actually ran at the Dagster level, which is what makes the rejoin possible.
 - **`af_finish()`** — the pipeline's last step. Always runs; raises `dg.Failure` (a real run failure) if anything anywhere in the upstream lineage failed — even through a guard whose rule let it proceed (e.g. `one_success`). A guard letting a run continue doesn't erase the fact that something failed; `af_finish` is what turns that back into a real failed run at the end.
 
 Each `StepOutcome` carries the FULL upstream `issues` lineage, not just its own direct inputs' states — a join that proceeds under `one_success` still passes the other branch's failure forward for `af_finish` to catch, instead of silently losing it.
@@ -151,7 +150,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI). Applies to the whole decision op (both the gate and, in branch mode, every branch).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI). Applies to the whole decision op (both the gate and, in branch mode, every branch).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for the decision op.
 - `timeout_seconds` — bounds how long this step waits for the decision callable, via a background-thread wrapper. The callable may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
@@ -211,3 +210,8 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 ```
 dagster
 ```
+
+## Migrating from Airflow
+
+- `ShortCircuitOperator` → `mode: "short_circuit"`; `BranchPythonOperator` → `mode: "branch"`. A list return follows several branches, as `BranchPythonOperator` does with a list of task ids, and the stored value matches what Airflow keeps in XCom.
+- `af_guard(rule=...)` takes Airflow `TriggerRule` names; `pool` is Airflow's `pool`.

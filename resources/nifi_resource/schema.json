@@ -3,7 +3,7 @@
   "name": "NiFi Resource",
   "category": "resource",
   "icon": "Workflow",
-  "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status, the reusable Airflow-NiFi-operator-equivalent action, not itself an asset.",
+  "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status; a reusable action, not itself an asset.",
   "summary": "Start, stop, and check the status of Apache NiFi process groups from other components.",
   "version": "1.0.0",
   "author": "Dagster Community",

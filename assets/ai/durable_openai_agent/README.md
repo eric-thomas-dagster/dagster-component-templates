@@ -7,12 +7,9 @@ calls — or re-fire hosted tool side effects — that already completed.
 
 ## Why
 
-OpenAI's own docs list Airflow (via `apache-airflow-providers-common-ai`'s `run_durably_sync`)
-as a preferred way to run Agents SDK agents durably. The actual mechanism: a replay journal
-keyed by a fingerprint of each LLM call. On a retry, any call whose fingerprint is already
+Agents SDK agents run durably with a replay journal keyed by a fingerprint of each LLM call. On a retry, any call whose fingerprint is already
 journaled is served from the journal instead of hitting the API again — only the first
-genuinely new call (and everything after it) actually runs. That's a generic pattern, not an
-Airflow-only trick, so it's ported here onto Dagster's own `retry_policy` using the SDK's
+genuinely new call (and everything after it) actually runs. That pattern is built here onto Dagster's own `retry_policy` using the SDK's
 public `agents.models.interface.Model` extension point, with the journal stored as a plain
 JSON file.
 

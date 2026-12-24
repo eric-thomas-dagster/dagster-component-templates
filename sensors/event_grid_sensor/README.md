@@ -8,7 +8,7 @@ from the event.
 
 ## Purpose
 
-- Replace ADF storage-event triggers and Airflow/other schedulers' Event Grid hooks.
+- Replace ADF storage-event triggers and other schedulers' Event Grid hooks.
 - React to Blob Storage events (`Microsoft.Storage.BlobCreated`, `BlobDeleted`, ...) or any
   custom Event Grid topic.
 - Understands both the Event Grid schema (`eventType`, `eventTime`, `topic`) and CloudEvents

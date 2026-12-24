@@ -1,8 +1,8 @@
 # BigQuery DDL Resource
 
-Reusable BigQuery dataset/table lifecycle + scalar value-check actions, exposed as a Dagster `ConfigurableResource` -- the Airflow `BigQueryCreateEmptyDatasetOperator` / `BigQueryDeleteDatasetOperator` / `BigQueryCreateEmptyTableOperator` / `BigQueryDeleteTableOperator` / `BigQueryCheckOperator` / `BigQueryValueCheckOperator` equivalent.
+Reusable BigQuery dataset/table lifecycle + scalar value-check actions, exposed as a Dagster `ConfigurableResource`.
 
-An Airflow Operator is reusable action code, not itself a data asset -- this resource models that directly as callable methods any op or asset can use, rather than a dedicated asset per operator. Distinct from [`bigquery_resource`](../bigquery_resource/README.md), which just registers the official `dagster_gcp.BigQueryResource` (a raw client, no DDL/check convenience methods).
+These are reusable actions, not data assets -- this resource models them as callable methods any op or asset can use, rather than a dedicated asset per operator. Distinct from [`bigquery_resource`](../bigquery_resource/README.md), which just registers the official `dagster_gcp.BigQueryResource` (a raw client, no DDL/check convenience methods).
 
 ## Installation
 
@@ -75,7 +75,7 @@ def my_asset(context: dg.AssetExecutionContext):
 - `delete_table(dataset_id, table_id)`.
 - `recreate_table(dataset_id, table_id, table_schema, **ensure_kwargs)` -- drop then re-create fresh.
 - `run_value_check(query, expected_value, *, comparison="equal", tolerance=None, query_params=None)` -- returns `{actual_value, passed, rendered_query}`; raises `dg.Failure` if the query returns no rows. The caller decides whether `passed=False` should raise.
-- `run_job_configuration(configuration, *, wait_for_completion=True, poll_timeout_seconds=None)` -- the Airflow `BigQueryInsertJobOperator` equivalent: a raw-job-configuration passthrough escape hatch for load/copy/extract/query job types this resource's typed methods above don't cover. `configuration` matches BigQuery's own REST API job "configuration" shape directly (exactly what `BigQueryInsertJobOperator(configuration=...)` takes):
+- `run_job_configuration(configuration, *, wait_for_completion=True, poll_timeout_seconds=None)` -- a raw-job-configuration passthrough escape hatch for load/copy/extract/query job types this resource's typed methods above don't cover. `configuration` matches BigQuery's own REST API job "configuration" shape directly (the same shape `BigQueryInsertJobOperator(configuration=...)` takes):
 
   ```python
   ddl.run_job_configuration({
@@ -102,3 +102,7 @@ export GOOGLE_APPLICATION_CREDENTIALS="your-secret-here"
 ## Cleanup
 
 The helper methods reuse one `bigquery.Client` per resource and close it when the run ends, even on failure.
+
+## Migrating from Airflow
+
+- `BigQueryCreateEmptyDatasetOperator` / `BigQueryDeleteDatasetOperator` / `BigQueryCreateEmptyTableOperator` / `BigQueryDeleteTableOperator` / `BigQueryCheckOperator` / `BigQueryValueCheckOperator` / `BigQueryInsertJobOperator` → this resource's methods.

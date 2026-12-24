@@ -2,8 +2,7 @@
 
 Download one URL over HTTP(S) and write the response body, byte for byte, to any fsspec path
 (local, `s3://`, `gs://`, `az://` / `abfs://`, `sftp://`, ...) as a Dagster asset. ADF's Copy
-activity with an HttpServer source and a binary sink; Airflow's `HttpToS3Operator` /
-`HttpToGCSOperator`. The response is streamed in `chunk_size_bytes` chunks, never held in memory
+activity with an HttpServer source and a binary sink. The response is streamed in `chunk_size_bytes` chunks, never held in memory
 whole, so large files are fine.
 
 A downstream asset (a reformat, `sql_asset` load, ...) reads the file from `dest_url`.
@@ -135,3 +134,7 @@ attributes:
 
 `requests`, `fsspec`, plus the fsspec driver for a non-local `dest_url` (`s3fs`, `gcsfs`, `adlfs`,
 `paramiko`).
+
+## Migrating from Airflow
+
+- `HttpToS3Operator` / `HttpToGCSOperator` → this component with an `s3://` or `gs://` destination.

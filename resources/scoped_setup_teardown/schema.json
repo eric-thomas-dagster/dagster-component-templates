@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ScopedSetupTeardownComponent",
-  "description": "Registers a Dagster resource with real setup/teardown lifecycle hooks -- the Airflow setup/teardown task pattern equivalent.",
+  "description": "Registers a Dagster resource with real setup/teardown lifecycle hooks: setup runs before each asset or op that uses it, teardown after, even if that step fails.",
   "summary": "Run a resource's setup and teardown lifecycle hooks around a step.",
   "category": "resource",
   "icon": "Sliders",

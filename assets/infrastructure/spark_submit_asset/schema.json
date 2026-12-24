@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SparkSubmitAssetComponent",
-  "description": "Run spark-submit (application, class, master, deploy mode, conf, packages, jars, py files, application args) as a Dagster asset; non-zero exit fails it. Airflow SparkSubmitOperator.",
+  "description": "Run spark-submit (application, class, master, deploy mode, conf, packages, jars, py files, application args) as a Dagster asset; non-zero exit fails it.",
   "summary": "Run spark-submit as a Dagster asset.",
   "category": "infrastructure",
   "icon": "si:apachespark",

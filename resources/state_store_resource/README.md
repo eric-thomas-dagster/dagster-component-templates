@@ -2,7 +2,7 @@
 
 Register a StateStoreResource (persistent get/set/delete/clear key-value state, with optional per-key TTL) for use by other components, ops, or assets -- a step that needs a value to survive a crash or retry within the same run.
 
-Loosely modeled on Airflow 3.3+'s `task_state_store`/`asset_state_store` (get/set/delete/clear, an optional per-key retention, and the real guarantee that state survives worker crashes and task retries within the same run). This is **not** a byte-for-byte port: Airflow auto-scopes every key to one task instance (dag_id/run_id/task_id/map_index) and persists it in its own metadata database. Dagster has no equivalent auto-scoping hook, so this resource uses a **flat key namespace** instead -- you build your own key, e.g. `f"{context.run_id}:{context.op_handle}"` for per-attempt isolation, or a fixed key to deliberately share state across runs.
+A key-value state store: get/set/delete/clear, an optional per-key retention, and the real guarantee that state survives worker crashes and task retries within the same run. Keys are a **flat namespace** -- you build your own key, e.g. `f"{context.run_id}:{context.op_handle}"` for per-attempt isolation, or a fixed key to deliberately share state across runs.
 
 ## Installation
 
@@ -79,3 +79,7 @@ def my_asset(context, state_store_resource: StateStoreResource):
 ## Walkthrough demo
 
 For a live end-to-end demo (`durable_openai_agent`'s replay journal, backed by this resource instead of a plain local path -- including a raw dump of the real entries this resource stores), see [`durable_openai_agent_state_store.md`](https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/durable_openai_agent_state_store.md).
+
+## Migrating from Airflow
+
+- Airflow 3.3+'s `task_state_store` / `asset_state_store` → this resource. Airflow scopes every key to one task instance (dag_id/run_id/task_id/map_index) and keeps it in its metadata database; here keys are flat, so build the scope into the key.

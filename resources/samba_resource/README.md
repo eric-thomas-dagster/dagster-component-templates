@@ -1,6 +1,6 @@
 # Samba Resource
 
-Registers a Samba/SMB (Windows file share) resource for file transfer in your Dagster project -- the equivalent of Airflow's `apache-airflow-providers-samba` `SambaHook`.
+Registers a Samba/SMB (Windows file share) resource for file transfer in your Dagster project.
 
 ## Install
 
@@ -74,4 +74,8 @@ def my_asset(context, samba_resource: SambaResource):
 
 ## Why smbprotocol, not pysmb
 
-Airflow's own `SambaHook` wraps `pysmb`, which only speaks legacy SMB1/2. This component uses `smbprotocol` instead -- a modern, actively maintained SMB2/3 implementation -- since SMB1 is disabled by default on current Windows Server and Samba installs. Validated for real against a self-hosted `dperson/samba` container: upload, list, download (byte-identical), and delete all round-tripped correctly over the real wire protocol.
+This component uses `smbprotocol` (not `pysmb`, which only speaks legacy SMB1/2) -- a modern, actively maintained SMB2/3 implementation -- since SMB1 is disabled by default on current Windows Server and Samba installs. Validated for real against a self-hosted `dperson/samba` container: upload, list, download (byte-identical), and delete all round-tripped correctly over the real wire protocol.
+
+## Migrating from Airflow
+
+- `SambaHook` (`apache-airflow-providers-samba`) → this resource. `SambaHook` wraps `pysmb` (SMB1/2); this resource speaks SMB2/3.

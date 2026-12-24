@@ -138,7 +138,7 @@ The [`controlm_integration`](../controlm_integration/README.md) sister component
 
 Designed for the **hybrid** shape — RunMyJobs keeps owning the batch that only RMJ can own (SAP process chains, mainframe wrappers, legacy scheduling), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps RMJ in the loop.
+Not a RunMyJobs killer. If you're doing a full migration off RMJ, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps RMJ in the loop.
 
 ## Two instances in one project
 

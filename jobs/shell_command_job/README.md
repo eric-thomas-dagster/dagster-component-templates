@@ -4,7 +4,7 @@ Run a shell command as a Dagster job (no asset materialized) — for cleanup, ma
 
 ## Retries
 
-`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op, so a failing (non-zero exit with `fail_on_nonzero`) or timed-out command is re-run -- Airflow's `retries`, `retry_delay` and `retry_exponential_backoff`. Same field names as the asset components.
+`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op, so a failing (non-zero exit with `fail_on_nonzero`) or timed-out command is re-run. Same field names as the asset components.
 
 ## Dependencies
 (none)
@@ -65,3 +65,7 @@ behind the scenes.
 
 ## See also
 - [Schema](schema.json) · [Example config](example.yaml)
+
+## Migrating from Airflow
+
+- `retries` / `retry_delay` / `retry_exponential_backoff` → the `retry_policy_*` fields.

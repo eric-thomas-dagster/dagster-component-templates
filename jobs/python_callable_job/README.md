@@ -1,8 +1,8 @@
 # PythonCallableJobComponent
 
-Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equivalent.
+Run an arbitrary Python callable as a Dagster job.
 
-## Params (Airflow `params` / `dag_run.conf`)
+## Params (run-time parameters)
 
 `params` sets defaults; each run can override them in the launchpad or run config. The callable gets the merged dict as the keyword argument `params` (next to `kwargs`), provided its signature declares `params` or `**kwargs`; a callable without either fails the run with a clear message when params are set. With no `params` field and no run params, nothing extra is passed, as before.
 
@@ -24,7 +24,7 @@ ops:
 
 ## Retries
 
-`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op -- Airflow's `retries`, `retry_delay` and `retry_exponential_backoff`. Same field names as the asset components.
+`retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op. Same field names as the asset components.
 
 ## Dependencies
 (none)
@@ -83,9 +83,13 @@ plus an optional schedule. Lineage graph stays clean; the work happens
 behind the scenes.
 
 The job has a single op, named `<job_name>_op` unless you set `op_name` -- e.g. to keep
-the Airflow task id when migrating a `PythonOperator` (`op_name: extract_orders`). It must
+an existing task name (`op_name: extract_orders`). It must
 be a valid Dagster name (letters, digits, underscores); a `-` or `.` in a task id is rejected
 with a clear error.
 
 ## See also
 - [Schema](schema.json) · [Example config](example.yaml)
+
+## Migrating from Airflow
+
+- `PythonOperator` → this component; `params` / `dag_run.conf` → Params; the task id → `op_name`; `retries` / `retry_delay` / `retry_exponential_backoff` → the `retry_policy_*` fields.

@@ -37,7 +37,7 @@ Metadata: `host`, `statement_count`, `statements`, `duration_seconds`, plus the 
 
 Not included: partitions. `params` is the place for run-specific values; another change adds `{ds}`-style templating to the SQL components.
 
-## `template_vars` and partitions (Airflow `{{ ds }}`)
+## `template_vars` and partitions
 
 `template_vars: true` substitutes run-time values into the HiveQL (`hql` or the `hql_file` text), `params`
 values and `hiveconf` values, before Hive's own `${name}` / `${hivevar:name}` / `${hiveconf:name}`
@@ -58,20 +58,20 @@ attributes:
     ds: "{ds}"
 ```
 
-Write run-time values as single-brace `{name}` -- Airflow's `{{ ds }}` is `{ds}` (Dagster renders
+Write run-time values as single-brace `{name}` -- `{ds}`, not `{{ ds }}` (Dagster renders
 `{{ ... }}` through Jinja when the YAML loads, so double braces are gone before the run starts). Names:
 `{ds}`, `{ds_nodash}`, `{ts}`, `{ts_nodash}`, `{logical_date}`, `{data_interval_start}`,
 `{data_interval_end}`, `{prev_ds}` / `{next_ds}` (+ `_nodash`), `{run_id}`, and on a partitioned run
 `{partition_key}`, `{partition_date}`, `{partition_start}`, `{partition_end}`, `{partition_<dimension>}`.
 Any date/time name takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`
-(Airflow's `{{ logical_date.strftime("%H") }}`). Only these names are replaced; other braces and shell
+(any strftime pattern). Only these names are replaced; other braces and shell
 `${VAR}` are left alone. An unpartitioned run's `ds` is its schedule tick (else now, UTC) and a
 `{partition_*}` name fails it. Quote a YAML value that starts with `{` (`"{ds}"`), or YAML reads it as a
 mapping.
 
 Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
 run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
-`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+`template_vars/interval_cron` / `template_vars/interval_timezone` (a data interval from the
 schedule's cron); see shell_command_asset's README for the full table.
 
 The standard partition fields (`partition_type`, `partition_start`, `partition_values`,
@@ -84,7 +84,7 @@ job with other partitioned assets; `{ds}` is then its own partition. Default: un
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -185,3 +185,7 @@ pyhive[hive]
 ```
 
 (`pip install impyla` instead of PyHive for `driver: impyla`.)
+
+## Migrating from Airflow
+
+- `{{ ds }}` → `{ds}` with `template_vars: true`; `depends_on_past` → `depends_on_past`.

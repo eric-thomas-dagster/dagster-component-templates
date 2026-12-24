@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.IbmMqResourceComponent",
-  "description": "Register an IBM MQ resource (put_message/get_message via pymqi) for use by other components, ops, or assets -- the Dagster equivalent of apache-airflow-providers-ibm-mq's MQHook. Requires IBM MQ's own licensed C client libraries to actually run (see README/component docstring); validated via mocked tests, not a live queue manager.",
+  "description": "Register an IBM MQ resource (put_message/get_message via pymqi) for use by other components, ops, or assets. Requires IBM MQ's own licensed C client libraries to actually run (see README/component docstring); validated via mocked tests, not a live queue manager.",
   "summary": "Put and get messages on an IBM MQ queue for other components.",
   "category": "resource",
   "icon": "Mail",

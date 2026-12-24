@@ -2,7 +2,7 @@
 
 Send, receive or delete files over FTP / FTPS as a Dagster asset, through the registry's
 `ftp_resource` (`FTPResource`, Python's stdlib `ftplib`). The SSIS FTP Task (`Send files`,
-`Receive files`, `Delete remote files`) and Airflow's `FTPFileTransmitOperator`.
+`Receive files`, `Delete remote files`) equivalent.
 
 For SFTP (SSH) use `object_store_copy_asset` with an `sftp://` URL, or `sftp_to_database_asset`.
 
@@ -117,3 +117,7 @@ attributes:
 ## Requirements
 
 No extra package: `ftplib` is in the Python standard library. Needs an `ftp_resource`.
+
+## Migrating from Airflow
+
+- `FTPFileTransmitOperator` → this component.

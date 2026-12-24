@@ -136,7 +136,7 @@ A shop running any combination can present a single Dagster pane of glass over a
 
 Designed for the **hybrid** shape — ActiveBatch keeps owning the batch that only ActiveBatch can own (Windows service orchestration, SQL Agent proxies, legacy scheduling, ERP job chains), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not an ActiveBatch killer. If you're doing a full migration off ActiveBatch, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps ActiveBatch in the loop.
+Not an ActiveBatch killer. If you're doing a full migration off ActiveBatch, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps ActiveBatch in the loop.
 
 ## Two instances in one project
 

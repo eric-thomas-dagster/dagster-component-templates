@@ -35,10 +35,10 @@ attributes:
 
 Not included: partitions and `{ds}`-style templating of `vars`. Pass run-specific values through `vars` with Dagster env templating, or wrap `dbt_command_resource` in your own partitioned asset.
 
-## `template_vars` and partitions (Airflow `{{ ds }}`)
+## `template_vars` and partitions
 
 `template_vars: true` substitutes run-time values into `vars`, `macro_args`, `select`, `exclude`,
-`extra_args` and `env` values -- Airflow's `dbt run --vars '{"ds": "{{ ds }}"}'` becomes:
+`extra_args` and `env` values -- `dbt run --vars '{"ds": "<run date>"}'` becomes:
 
 ```yaml
 attributes:
@@ -53,20 +53,20 @@ attributes:
     run_hour: "{logical_date:%H}"
 ```
 
-Write run-time values as single-brace `{name}` -- Airflow's `{{ ds }}` is `{ds}` (Dagster renders
+Write run-time values as single-brace `{name}` -- `{ds}`, not `{{ ds }}` (Dagster renders
 `{{ ... }}` through Jinja when the YAML loads, so double braces are gone before the run starts). Names:
 `{ds}`, `{ds_nodash}`, `{ts}`, `{ts_nodash}`, `{logical_date}`, `{data_interval_start}`,
 `{data_interval_end}`, `{prev_ds}` / `{next_ds}` (+ `_nodash`), `{run_id}`, and on a partitioned run
 `{partition_key}`, `{partition_date}`, `{partition_start}`, `{partition_end}`, `{partition_<dimension>}`.
 Any date/time name takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`
-(Airflow's `{{ logical_date.strftime("%H") }}`). Only these names are replaced; other braces and shell
+(any strftime pattern). Only these names are replaced; other braces and shell
 `${VAR}` are left alone. An unpartitioned run's `ds` is its schedule tick (else now, UTC) and a
 `{partition_*}` name fails it. Quote a YAML value that starts with `{` (`"{ds}"`), or YAML reads it as a
 mapping.
 
 Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
 run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
-`template_vars/interval_cron` / `template_vars/interval_timezone` (Airflow 2 data interval from the
+`template_vars/interval_cron` / `template_vars/interval_timezone` (a data interval from the
 schedule's cron); see shell_command_asset's README for the full table.
 
 The standard partition fields (`partition_type`, `partition_start`, `partition_values`,
@@ -207,3 +207,7 @@ dagster
 ```
 
 plus the dbt CLI and your adapter (e.g. `pip install dbt-core dbt-snowflake`) in the code location's environment.
+
+## Migrating from Airflow
+
+- `dbt run --vars '{"ds": "{{ ds }}"}'` → `vars: {ds: "{ds}"}` with `template_vars: true`; `depends_on_past` → `depends_on_past`.

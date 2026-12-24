@@ -2,7 +2,7 @@
 
 > **🔑 API key required.** This component calls an LLM provider via `litellm`. Set `OPENAI_API_KEY` for OpenAI (default `model: gpt-4o`), or point `api_key_env_var` at a different provider's key and change `model` accordingly.
 
-Introspects a source and target database schema and has an LLM narrate what changed in plain English -- tables/columns added or removed, type/nullability/primary-key changes. The Dagster equivalent of Astronomer's Airflow `@task.llm_schema_compare`.
+Introspects a source and target database schema and has an LLM narrate what changed in plain English -- tables/columns added or removed, type/nullability/primary-key changes.
 
 ## Purpose
 

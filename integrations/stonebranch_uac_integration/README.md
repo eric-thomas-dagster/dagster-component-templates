@@ -142,7 +142,7 @@ A shop running two or three of these can present a single Dagster pane of glass 
 
 Designed for the **hybrid** shape — Stonebranch UAC keeps owning the batch that only UAC can own (Universal Agent mainframe wrappers, cross-platform file transfers, legacy scheduling with FTP/SFTP/z/OS agents), Dagster owns the cloud/analytics/AI pipeline, both share a single Dagster UI with correct lineage.
 
-Not a Stonebranch UAC killer. If you're doing a full migration off UAC, the `airflow_dag_proxy` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps UAC in the loop.
+Not a Stonebranch UAC killer. If you're doing a full migration off UAC, the `shell_command_asset` / `sql_transform` / `snowflake_workspace` patterns fit better — this component keeps UAC in the loop.
 
 ## Two instances in one project
 

@@ -3,7 +3,7 @@
 Register a `RedshiftDataApiResource` (Redshift Data API execute + poll logic) for use by other components,
 ops, or assets.
 
-This is the Airflow `RedshiftDataOperator`'s real action -- `execute_statement` + a poll loop to a terminal
+This is the statement action -- `execute_statement` + a poll loop to a terminal
 state via `describe_statement` -- extracted as a reusable `ConfigurableResource` rather than baked into a
 dedicated asset. Call `execute_and_wait(...)` from your own op or asset to run a statement as a step in
 your pipeline.
@@ -69,3 +69,7 @@ Request it by `resource_key` the same way any other resource-providing component
 attributes:
   resource_key: redshift_data_api_resource
 ```
+
+## Migrating from Airflow
+
+- `RedshiftDataOperator` → this resource.

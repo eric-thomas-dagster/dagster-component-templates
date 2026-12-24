@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.WaitUntilAssetComponent",
-  "description": "Hold a single Dagster step open until a condition becomes true -- Airflow's sensor-mode operators (PythonSensor, BashSensor, FileSensor, TimeSensor, TimeDeltaSensor).",
+  "description": "Hold a single Dagster step open until a condition becomes true (a Python callable, a command, a file or object, an HTTP check, a time of day or a delay), polling inside the step.",
   "summary": "Hold a step open until a condition becomes true.",
   "category": "infrastructure",
   "icon": "Clock",

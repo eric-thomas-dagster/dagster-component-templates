@@ -23,8 +23,8 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB â€” not a l
 | `sensor_name` | `str` | Unique name for this sensor |
 | `host` | `str` | MySQL host |
 | `username` | `str` | MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges |
-| `server_id` | `int` | Unique integer (1 to 2^32-1) this sensor presents to the MySQL server as a replication client id. Must not collide with any other replica or binlog consumer connected to this server -- including another instance of this… _(full docs in schema.json + component README)_ |
-| `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching… _(full docs in schema.json + component README)_ |
+| `server_id` | `int` | Unique integer (1 to 2^32-1) this sensor presents to the MySQL server as a replication client id. Must not collide with any other replica or binlog consumer connected to this server -- including another instance of thisâ€¦ _(full docs in schema.json + component README)_ |
+| `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matchingâ€¦ _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to trigger when changes are detected |
 
 ### Connection
@@ -33,8 +33,8 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB â€” not a l
 |---|---|---|---|
 | `port` | `int` | `3306` | MySQL port |
 | `resource_key` | `str` | â€” | Name (resource_key) of a MySQL connection in this project (a mysql_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
-| `password_env_var` | `str` | — | Environment variable holding the MySQL password |
-| `database` | `str` | — | Which MySQL schema/database to track. Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-schema YAML config and its persisted binlog/… _(full docs in schema.json + component README)_ |
+| `password_env_var` | `str` | â€” | Environment variable holding the MySQL password |
+| `database` | `str` | â€” | Which MySQL schema/database to track. Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-schema YAML config and its persisted binlog/â€¦ _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
@@ -47,23 +47,23 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB â€” not a l
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `source_asset_key` | `str` | — | Optional asset key to receive an AssetObservation on every tick that yields changes. Metadata includes database, tables, event_count, inserts, updates, deletes, log_file, log_pos. |
+| `source_asset_key` | `str` | â€” | Optional asset key to receive an AssetObservation on every tick that yields changes. Metadata includes database, tables, event_count, inserts, updates, deletes, log_file, log_pos. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `ssl_disabled` | `bool` | `false` | Disable TLS for the binlog connection. Default False (TLS required); set True only for trusted local networks. |
-| `databases` | `List[str]` | — | MySQL schemas/databases to track from one sensor instance (e.g. ['sales', 'marketing']) -- one sensor watching several schemas, instead of one sensor per schema. MySQL's own binlog-protocol `only_tables` filter matches b… _(full docs in schema.json + component README)_ |
+| `databases` | `List[str]` | â€” | MySQL schemas/databases to track from one sensor instance (e.g. ['sales', 'marketing']) -- one sensor watching several schemas, instead of one sensor per schema. MySQL's own binlog-protocol `only_tables` filter matches bâ€¦ _(full docs in schema.json + component README)_ |
 | `ignore_table_patterns` | `List[str]` | `list()` | Patterns of tables to leave out, in the same syntax as table_patterns (bare 'audit_*' or schema-qualified 'sales.tmp_%'; '%' and '*' are wildcards). A table matching both lists is ignored. StreamSets' Ignore Tables. Default: none. |
-| `initial_offset` | `str` | — | Where to start on the first tick (no stored cursor yet), in place of on_first_run. position_mode 'binlog': a binlog 'file:position' such as 'mysql-bin.000042:1543'. position_mode 'gtid': a GTID set such as '3E11FA47-71CA… _(full docs in schema.json + component README)_ |
-| `batch_transport` | `str` | `"run_config"` | How a tick's batch reaches the run. 'run_config' (default): the events go inline in run_config, with datetime / Decimal / bytes values coerced to strings. 'parquet': the sensor writes the batch as Parquet files under bat… _(full docs in schema.json + component README)_ |
-| `batch_path` | `str` | — | Directory the 'parquet' transport writes batches under: a local path or an fsspec URL (s3://bucket/cdc, gs://..., abfs://...) that both the sensor and the run can read. Each batch goes to <batch_path>/<sensor_name>/<batc… _(full docs in schema.json + component README)_ |
-| `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Protects a single run from an enormous backlog (e.g. first run against a server with da… _(full docs in schema.json + component README)_ |
-| `position_mode` | `str` | `"binlog"` | 'binlog' (default) -- resume from a stored binlog file+position. 'gtid' -- resume from a stored GTID set via the server's auto-position mechanism. Requires gtid_mode=ON and enforce_gtid_consistency=ON on the MySQL server… _(full docs in schema.json + component README)_ |
-| `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical binlog and start capturing changes from the server's CURRENT position on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows (e.g. this regi… _(full docs in schema.json + component README)_ |
+| `initial_offset` | `str` | â€” | Where to start on the first tick (no stored cursor yet), in place of on_first_run. position_mode 'binlog': a binlog 'file:position' such as 'mysql-bin.000042:1543'. position_mode 'gtid': a GTID set such as '3E11FA47-71CAâ€¦ _(full docs in schema.json + component README)_ |
+| `batch_transport` | `str` | `"run_config"` | How a tick's batch reaches the run. 'run_config' (default): the events go inline in run_config, with datetime / Decimal / bytes values coerced to strings. 'parquet': the sensor writes the batch as Parquet files under batâ€¦ _(full docs in schema.json + component README)_ |
+| `batch_path` | `str` | â€” | Directory the 'parquet' transport writes batches under: a local path or an fsspec URL (s3://bucket/cdc, gs://..., abfs://...) that both the sensor and the run can read. Each batch goes to <batch_path>/<sensor_name>/<batcâ€¦ _(full docs in schema.json + component README)_ |
+| `max_events_per_tick` | `int` | â€” | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Protects a single run from an enormous backlog (e.g. first run against a server with daâ€¦ _(full docs in schema.json + component README)_ |
+| `position_mode` | `str` | `"binlog"` | 'binlog' (default) -- resume from a stored binlog file+position. 'gtid' -- resume from a stored GTID set via the server's auto-position mechanism. Requires gtid_mode=ON and enforce_gtid_consistency=ON on the MySQL serverâ€¦ _(full docs in schema.json + component README)_ |
+| `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical binlog and start capturing changes from the server's CURRENT position on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows (e.g. this regiâ€¦ _(full docs in schema.json + component README)_ |
 | `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
-| `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
+| `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emitâ€¦ _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

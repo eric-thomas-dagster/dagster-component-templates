@@ -11,8 +11,7 @@ Works with any SQLAlchemy-compatible database: **PostgreSQL**, **MySQL**, **SQL 
 ## Dynamic task mapping from a SQL query
 
 Set `partition_mode: dynamic_partition` (or `both`) to register each new row as a dynamic
-partition instead of just embedding it in `run_config` — the SQL-query equivalent of Airflow's
-`.expand()` over a query result (mirrors the same mechanism `s3_monitor`/`gcs_monitor`/
+partition instead of just embedding it in `run_config` — a fan-out over a query result (mirrors the same mechanism `s3_monitor`/`gcs_monitor`/
 `adls_monitor`/`filesystem_monitor` already use for file-prefix discovery). Lets you track every
 processed row and re-run any specific one on demand from the UI. `dynamic_partition_keep_days`
 prunes partitions older than N days the same way the file-prefix sensors do.

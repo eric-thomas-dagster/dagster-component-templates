@@ -1,6 +1,6 @@
 # TriggerJobAsset
 
-An asset that launches another Dagster job (or an ad-hoc asset selection) with config — the Airflow `TriggerDagRunOperator` equivalent, Dagster-to-Dagster. `wait=True` (default) waits for it to finish; `wait=False` fires it in the background and returns immediately.
+An asset that launches another Dagster job (or an ad-hoc asset selection) with config. `wait=True` (default) waits for it to finish; `wait=False` fires it in the background and returns immediately.
 
 Two related components in this repo cover adjacent but different cases — this one fills the real gap between them:
 
@@ -14,7 +14,7 @@ Two related components in this repo cover adjacent but different cases — this 
 
 Verified against this repo's own `assets/ai/dagster_workflow_tools` component before writing anything: `dagster.execute_job` (a real, documented, synchronous, out-of-process execution entrypoint) with a `ReconstructableJob` built via `dagster._core.definitions.reconstruct.build_reconstructable_job` is the correct mechanism for `wait=True`. `instance.submit_run` — the obvious candidate for fire-and-forget — needs a live `BaseWorkspaceRequestContext` that a running op does not have; that's a confirmed architectural gap in Dagster itself (documented in `dagster_workflow_tools`'s own docstring), not something this component works around.
 
-## `wait: false` — fire-and-forget (Airflow's `wait_for_completion=False`)
+## `wait: false` — fire-and-forget
 
 Confirmed live, not guessed: `execute_job` itself is just `instance.create_run_for_job(...)` (synchronous, returns a real run_id immediately, before any step has executed) followed by `dagster._core.execution.api.execute_run(...)` (the actual, slower execution). `wait=False` splits those two steps: it creates the run synchronously (so you get a real `triggered_run_id` back right away) and executes it in a background thread, returning without waiting. No `instance.submit_run`/workspace context needed at all.
 
@@ -49,7 +49,7 @@ Every triggered run is tagged `dagster-community/triggered-by=<this asset's key>
 
 ## `template_vars` — compute the triggered run's partition at run time
 
-Airflow's `TriggerDagRunOperator(logical_date="{{ ds }}")`. With `template_vars: true`,
+With `template_vars: true`,
 `partition_key`, `run_config` (string values, recursively) and `tags` are rendered from the
 current run when the job is triggered -- `"{partition_key}"` for the same key, `"{prev_ds}"` for
 the previous day:
@@ -69,10 +69,10 @@ This asset is unpartitioned: put it in a partitioned job and the values are that
 The triggered key is recorded as `triggered_partition_key` metadata.
 
 Write run-time values as single-brace `{name}`. Dagster renders every component string through
-Jinja when the YAML **loads**, so Airflow's `{{ ds }}` would already be gone (rendered to an empty
+Jinja when the YAML **loads**, so a `{{ ds }}` would already be gone (rendered to an empty
 string) by the time the run starts; `{ds}` survives to run time.
 
-| Airflow | Here | Value |
+| Airflow macro (when migrating) | Here | Value |
 |---|---|---|
 | `{{ ds }}` | `{ds}` | `YYYY-MM-DD` of the logical date (the start of the run's partition window) |
 | `{{ ds_nodash }}` | `{ds_nodash}` | `YYYYMMDD` |
@@ -94,19 +94,19 @@ string) by the time the run starts; `{ds}` survives to run time.
   and shell expansion `${ds}` are left exactly as written (no `str.format`).
 - **Unpartitioned run:** `ds`/`ts` come from the schedule tick (the run's
   `dagster/scheduled_execution_time` tag), else the current UTC time, and `data_interval_start ==
-  data_interval_end`. That is the tick's own date, not Airflow's "previous interval" -- partition the
-  asset (or use `{prev_ds}`) for Airflow's exact semantics. A `{partition_*}` name in an unpartitioned
+  data_interval_end`. That is the tick's own date, not the previous interval -- partition the
+  asset (or use `{prev_ds}`) for previous-interval semantics. A `{partition_*}` name in an unpartitioned
   run fails the run with a clear error instead of running with an empty value.
-- **Pinning the logical date / Airflow 2 intervals (unpartitioned runs):** the run tag
+- **Pinning the logical date / cron data intervals (unpartitioned runs):** the run tag
   `template_vars/logical_date` (ISO date or datetime) overrides the schedule tick, e.g. to rerun a past
   business date by hand. The run tags `template_vars/interval_cron` (+ `template_vars/interval_timezone`,
-  default UTC) reproduce Airflow 2's data interval: `data_interval_end` is the tick,
+  default UTC) set a cron data interval: `data_interval_end` is the tick,
   `data_interval_start` the cron's previous tick, and `ds` / `ts` / `logical_date` = `data_interval_start`.
   Set them through `cron_schedule`'s `tags`, e.g. `tags: {"template_vars/interval_cron": "30 4 * * 1-5"}`.
 - A partition key that isn't time-based but reads as a date (`2026-01-03`, `20260103`,
   `2026-01-03-05:00`) is used as the logical date.
 
-## `conf` — Airflow's `TriggerDagRunOperator(conf=...)`
+## `conf` — config for the triggered run
 
 `conf` is a dict the triggered run receives as config of the ops or assets named in `conf_to`
 (the target tasks that read `dag_run.conf`). It is merged into `run_config` as
@@ -164,7 +164,7 @@ attributes:
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for THIS trigger asset's own step. A retry re-triggers the downstream job again (`dagster.execute_job` has no retry of its own).
 - `timeout_seconds` — bounds how long THIS step waits, via a background-thread wrapper. `dagster.execute_job` has no native timeout, and the triggered run is NOT terminated on timeout -- it keeps running until it finishes on its own.
 
@@ -172,7 +172,7 @@ attributes:
 
 ### depends_on_past
 
-`depends_on_past: true` is Airflow's `depends_on_past` on a time-partitioned asset: the asset
+`depends_on_past: true` (time-partitioned assets only): the asset
 depends on its own previous partition (`TimeWindowPartitionMapping(-1, -1)`), so a backfill runs the
 partitions in order, and a partition whose previous partition is not materialized fails before doing
 any work. The definition's first partition goes ahead. Static, dynamic and multi partitions are
@@ -266,3 +266,8 @@ depends_on_past: true
 ```
 dagster
 ```
+
+## Migrating from Airflow
+
+- `TriggerDagRunOperator` (Dagster-to-Dagster) → this component: `wait_for_completion=False` → `wait: false`; `conf=...` → `conf`; `logical_date="{{ ds }}"` → `template_vars: true` with `partition_key: "{ds}"`.
+- To trigger a DAG in an external Airflow, use `jobs/airflow_trigger_job`.

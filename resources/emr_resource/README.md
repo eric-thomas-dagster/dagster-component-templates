@@ -1,7 +1,6 @@
 # EMR Resource
 
-Register an `EmrResource` for use by any op or asset you write -- the Airflow
-`EmrAddStepsOperator` + `EmrStepSensor` equivalent exposed as an injectable
+Register an `EmrResource` for use by any op or asset you write -- exposed as an injectable
 resource method, `submit_step_and_wait(...)`, rather than baked into a single
 pre-built asset component.
 
@@ -66,9 +65,8 @@ unless `fail_on_step_failure=False`.
 
 ## `EmrResource.submit_steps_and_wait(...)` arguments
 
-Submits **multiple** steps in a single `add_job_flow_steps` call -- the
-Airflow `EmrAddStepsOperator` equivalent, which adds its whole step list in
-one request rather than one call per step (`submit_step_and_wait`, singular,
+Submits **multiple** steps in a single `add_job_flow_steps` call -- the whole
+step list in one request rather than one call per step (`submit_step_and_wait`, singular,
 adds exactly one step per call).
 
 `steps` (required, non-empty list of `{step_name, action_on_failure?, jar?,
@@ -107,3 +105,7 @@ Raises `RuntimeError` if the cluster terminates with errors while waiting.
 Returns `{"cluster_id"}` immediately when `wait_for_termination=False`, or
 `{"cluster_id", "state"}` once the cluster reaches `TERMINATED` or
 `TERMINATED_WITH_ERRORS`.
+
+## Migrating from Airflow
+
+- `EmrAddStepsOperator` + `EmrStepSensor` → this resource.

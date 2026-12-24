@@ -88,8 +88,8 @@ dict `{name: DataFrame}`. `feedback_on_max_iterations`: `warn` (default), `fail`
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
-- `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for the asset. See "What this does NOT do" above for how this differs from a real Airflow gate's per-iteration retry.
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for the asset. See "What this does NOT do" above for how this differs from per-iteration retry.
 - `timeout_seconds` — bounds how long this step waits for the **whole loop** (every iteration, not just one), via a background-thread wrapper. The underlying call may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
 ## See also

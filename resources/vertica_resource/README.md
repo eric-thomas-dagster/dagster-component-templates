@@ -2,8 +2,6 @@
 
 Register a Vertica columnar analytics database resource for use by other components.
 
-Airflow equivalent: `apache-airflow-providers-vertica`'s `VerticaOperator` / `VerticaHook`.
-
 ## Installation
 
 ```
@@ -93,3 +91,7 @@ not exist" for both) -- Vertica's own `vertica-containers` repo states that buil
 one-node CE container requires "a licensed Vertica RPM or DEB file," not a free anonymous
 download. If you have access to a real Vertica instance (CE or otherwise), this component should
 work as documented, but that live path is unproven here.
+
+## Migrating from Airflow
+
+- `VerticaOperator` / `VerticaHook` (`apache-airflow-providers-vertica`) → this resource.

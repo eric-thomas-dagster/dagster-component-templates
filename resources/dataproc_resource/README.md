@@ -2,7 +2,7 @@
 
 Register a `DataprocResource` (Google Cloud Dataproc cluster lifecycle + job submission) for use by other components.
 
-A Dataproc cluster or job isn't data with lineage -- it's a reusable, parameterized action, the Airflow Dataproc provider's `DataprocCreateClusterOperator`/`DataprocDeleteClusterOperator`/`DataprocSubmitJobOperator` equivalent. This is a resource you inject into your own op/asset code, not a dedicated asset component -- call `ensure_cluster()`/`delete_cluster()`/`submit_job_and_wait()` from wherever you need Dataproc orchestration.
+A Dataproc cluster or job isn't data with lineage -- it's a reusable, parameterized action. This is a resource you inject into your own op/asset code, not a dedicated asset component -- call `ensure_cluster()`/`delete_cluster()`/`submit_job_and_wait()` from wherever you need Dataproc orchestration.
 
 ## Installation
 
@@ -60,7 +60,7 @@ def train_job(context: dg.AssetExecutionContext, dataproc_resource):
 
 `create_batch_and_wait(project_id, region, batch_id, batch_config, timeout_seconds=3600, log=None)` -- the `DataprocCreateBatchOperator` equivalent: creates a Dataproc Serverless batch workload (ephemeral, Google-managed compute -- no cluster to create first) and waits for it to finish. `batch_config` is the real `google.cloud.dataproc_v1.Batch` message shape passed straight through, e.g. `{"pyspark_batch": {"main_python_file_uri": "gs://bucket/job.py", "args": [...]}, "runtime_config": {"version": "2.1"}}` -- exactly one of `pyspark_batch`/`spark_batch`/`spark_r_batch`/`spark_sql_batch` must be set. Returns `{"batch_id", "state"}` once terminal; raises `RuntimeError` on `FAILED`/`CANCELLED`.
 
-`run_on_ephemeral_cluster(project_id, region, cluster_name, job_type, job_config, cluster_config=None, ...)` -- create a cluster, run one job on it and always delete the cluster afterwards (the Airflow create-cluster / submit-job / delete-cluster with `trigger_rule="all_done"` pattern). `ephemeral_cluster(project_id, region, cluster_name, cluster_config=None, ...)` is the same as a context manager for several jobs:
+`run_on_ephemeral_cluster(project_id, region, cluster_name, job_type, job_config, cluster_config=None, ...)` -- create a cluster, run one job on it and always delete the cluster afterwards (the create-cluster / submit-job / always-delete-cluster pattern). `ephemeral_cluster(project_id, region, cluster_name, cluster_config=None, ...)` is the same as a context manager for several jobs:
 
 ```python
 with dataproc_resource.ephemeral_cluster(project, region, f"etl-{context.run_id[:8]}", {"num_workers": 2}):
@@ -83,3 +83,7 @@ Omit `gcp_credentials_env_var` to use Application Default Credentials instead.
 ## Cleanup
 
 The helper methods reuse one Dataproc client per client kind and region, and close every client's gRPC channel when the run ends, even on failure.
+
+## Migrating from Airflow
+
+- `DataprocCreateClusterOperator` / `DataprocDeleteClusterOperator` / `DataprocSubmitJobOperator` → this resource; create / submit / delete with `trigger_rule="all_done"` → `run_on_ephemeral_cluster`.

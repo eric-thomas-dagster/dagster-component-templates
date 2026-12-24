@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RuntimePartitionAssetComponent",
-  "description": "An asset whose partition key is chosen while it runs, not before -- Airflow's PartitionedAtRuntime.",
+  "description": "An asset whose partition key is chosen while it runs, not before.",
   "summary": "Choose an asset's partition key while it runs, not before.",
   "category": "infrastructure",
   "icon": "GitBranch",
@@ -149,7 +149,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {

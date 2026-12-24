@@ -397,17 +397,9 @@ class LinkedInAdsIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-resource ingestion component in this "
-            "repo): one asset, keyed `asset_name`, covering every resource in `resources` (across "
-            "every account in `account_ids`) as a single unit -- rows from every resource/account "
-            "combination are unioned into one returned DataFrame tagged by a `_resource_type` "
-            "column. 'multi_asset': each resource TYPE in `resources` (e.g. 'campaigns', "
-            "'analytics') is instead its own independently-materializable asset, keyed "
-            "`{asset_name}_{resource}`, covering every account in `account_ids` for that resource "
-            "type -- select just the resource type(s) you want; materializing several together "
-            "still batches them through one shared dlt pipeline call (one Dagster step), not "
-            "parallel execution. Opt into 'multi_asset' when you want to select/retry/schedule "
-            "individual resource types separately."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a "
+            "separate table for each kind of data, which you can run and schedule on its own."
         ),
     )
 

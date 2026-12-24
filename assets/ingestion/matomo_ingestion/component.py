@@ -408,15 +408,9 @@ class MatomoIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-resource ingestion component in this "
-            "repo): one asset, keyed `asset_name`, covering every report in `reports` as a "
-            "single unit -- rows from every report are unioned into one returned DataFrame "
-            "tagged by a `_resource_type` column. 'multi_asset': each report in `reports` is "
-            "instead its own independently-materializable asset, keyed `{asset_name}_{report}` "
-            "(report name lowercased) -- select just the report(s) you want; materializing "
-            "several together still batches them through one shared dlt pipeline call (one "
-            "Dagster step), not parallel per-report execution. Opt into 'multi_asset' when you "
-            "want to select/retry/schedule individual reports separately."
+            "Whether everything goes into one table or each report gets its own. 'single': one table, with a "
+            "column (`_resource_type`) saying which report each row is. 'multi_asset': a separate table for "
+            "each report, which you can run and schedule on its own."
         ),
     )
 

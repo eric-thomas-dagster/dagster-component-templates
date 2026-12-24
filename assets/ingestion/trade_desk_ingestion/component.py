@@ -170,11 +170,9 @@ class TradeDeskIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default): one asset, keyed `asset_name`, covering every resource in "
-            "`resources` as a single unit -- rows from every resource are unioned into one "
-            "returned DataFrame tagged by a `_resource_type` column. 'multi_asset': each "
-            "resource in `resources` is instead its own independently-materializable asset, "
-            "keyed `{asset_name}_{resource}`."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a "
+            "separate table for each kind of data, which you can run and schedule on its own."
         ),
     )
     hash_columns: Optional[List[str]] = Field(

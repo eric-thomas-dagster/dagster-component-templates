@@ -548,19 +548,9 @@ class HotjarIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-resource ingestion component in this "
-            "repo): one asset, keyed `asset_name`, covering every resource in `resources` as a "
-            "single unit -- rows from every resource are unioned into one returned DataFrame "
-            "tagged by a `_resource_type` column. 'multi_asset': each resource listed in "
-            "`resources` is instead its own independently-materializable asset, keyed "
-            "`{asset_name}_{resource}` -- select just the resource(s) you want; materializing "
-            "several together still batches them through one shared dlt pipeline call (one "
-            "Dagster step), not parallel per-resource execution. A dependent resource "
-            "('survey_details'/'survey_responses') still implicitly pulls 'surveys' into the "
-            "underlying dlt pipeline (needed for the resolve chain) even when 'surveys' isn't "
-            "itself one of the selected assets -- it just isn't surfaced as its own asset unless "
-            "'surveys' is also listed in `resources`. Opt into 'multi_asset' when you want to "
-            "select/retry/schedule individual resources separately."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a "
+            "separate table for each kind of data, which you can run and schedule on its own."
         ),
     )
 

@@ -49,12 +49,27 @@
       "ui:widget": "textarea",
       "x-dagster-widget": "column"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Postgres connection to use, set up once in this project. Used instead of database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "PostgresResource"
+      ]
+    },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
       "description": "Env var containing a PostgreSQL connection string compatible with psycopg2 and the pgvector extension (e.g. ``postgresql://user:pass@host:5432/db``).",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "target_table": {
       "type": "string",

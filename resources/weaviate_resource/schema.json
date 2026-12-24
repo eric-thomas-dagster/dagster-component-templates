@@ -19,7 +19,7 @@
     "url": {
       "type": "string",
       "label": "URL",
-      "description": "Weaviate instance URL, e.g. 'https://my-cluster.weaviate.network' or 'http://localhost:8080'",
+      "description": "Weaviate instance URL for cloud or local, e.g. 'https://my-cluster.weaviate.cloud' or 'http://localhost:8080'. Empty means a Weaviate on this machine.",
       "required": false,
       "default": null
     },
@@ -32,10 +32,17 @@
       "ui:widget": "env_var"
     },
     "connection_params": {
-      "description": "Weaviate connection parameters dict passed to weaviate.connect_to_custom()",
+      "description": "Settings for weaviate.connect_to_custom(), for a server the other settings can't describe: http_host, http_port, http_secure, grpc_host, grpc_port, grpc_secure.",
       "type": "string",
       "label": "Connection Params",
       "required": false
+    },
+    "grpc_port": {
+      "type": "integer",
+      "label": "gRPC Port",
+      "description": "gRPC port of a Weaviate server of your own.",
+      "required": false,
+      "default": 50051
     }
   },
   "tags": [

@@ -571,7 +571,7 @@ Every field name and step shape here is meant to be as readable for a human anal
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -590,6 +590,9 @@ Every field name and step shape here is meant to be as readable for a human anal
 | `execution_mode` | `str` | `"python"` | 'python' (default): pulls rows into a DataFrame and calls chunk/classify/embed as Python/API calls -- works with every provider, but data leaves the database and the corpus must fit in memory (bound it with max_source_ro… _(full docs in schema.json + component README)_ |
 | `sql_dialect` | `str` | — | Required when execution_mode='sql'. One of: 'snowflake_cortex', 'bigquery', 'databricks'. Selects which warehouse-native AI SQL functions to emit. |
 | `incremental` | `bool` | `true` | execution_mode='sql' only (ignored in python mode, which has embed `reuse_from`). Re-use the embeddings and categories already in `output_table` instead of paying the warehouse AI function for the whole corpus on every r… _(full docs in schema.json + component README)_ |
+| `vector_store_resource_key` | `str` | — | Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match the provider of the write_vector_store step, and is used instead of i… _(full docs in schema.json + component README)_ |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by the classify and enrich steps, and to write question/answer chunks. Its key and address are used instead of api_key_env_var. |
+| `embedding_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by the embed step. Its key and address are used instead of api_key_env_var. |
 | `emit_data_version` | `bool` | `true` | Emit a content-derived Dagster data version (hash of every chunk id + content hash + the build recipe). Dagster's default data version derives from the asset's code version and its inputs' data versions, so it changes on… _(full docs in schema.json + component README)_ |
 | `stamp_provenance` | `bool` | `true` | Write source_asset_key, source_version (the emitted data version), source_partition, source_id, chunk_id, content_hash and embedding_model onto every chunk in the vector store, so a retrieval gateway can build receipts d… _(full docs in schema.json + component README)_ |
 | `per_step_ops` | `bool` | `false` | When True, emit each configured step as its own @dg.op inside one op graph instead of folding the whole chain into a single @asset -- one visible, individually re-executable-on-failure asset node per step (chunk/classify… _(full docs in schema.json + component README)_ |

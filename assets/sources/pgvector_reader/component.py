@@ -305,6 +305,7 @@ class PgvectorReaderComponent(Component, Model, Resolvable):
         description="Pre-computed embedding vector for search"
     )
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Postgres connection to use, set up once in this project. Used instead of database_url_env_var.")
     database_url_env_var: str = Field(
         default="DATABASE_URL",
         description="Environment variable containing the PostgreSQL connection URL",
@@ -524,6 +525,7 @@ class PgvectorReaderComponent(Component, Model, Resolvable):
         preview_rows = self.preview_rows
         query_text = self.query_text
         query_embedding = self.query_embedding
+        resource_key = self.resource_key
         database_url_env_var = self.database_url_env_var
         table_name = self.table_name
         embedding_column = self.embedding_column
@@ -626,7 +628,7 @@ class PgvectorReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(required_resource_keys={model_connection} if model_connection else None, retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+        @asset(required_resource_keys={k for k in (resource_key, model_connection) if k}, retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"pgvector similarity search on {table_name}"),
             partitions_def=partitions_def,
@@ -648,7 +650,8 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("sqlalchemy is required: pip install sqlalchemy psycopg2-binary pgvector")
 
-            engine = sqlalchemy.create_engine(_require_env(database_url_env_var))
+            engine = sqlalchemy.create_engine(
+                getattr(context.resources, resource_key).connection_string if resource_key else _require_env(database_url_env_var))
 
             vec = query_embedding
             if query_text and not vec:

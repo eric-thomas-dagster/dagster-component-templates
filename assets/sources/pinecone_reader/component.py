@@ -297,6 +297,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
 
     index_name: str = Field(description="Pinecone index to query")
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Pinecone connection to use, set up once in this project. Used instead of api_key_env_var.")
     api_key_env_var: str = Field(
         default="PINECONE_API_KEY",
         description="Environment variable containing Pinecone API key",
@@ -537,6 +538,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         index_name = self.index_name
+        resource_key = self.resource_key
         api_key_env_var = self.api_key_env_var
         query_vector = self.query_vector
         query_text = self.query_text
@@ -642,7 +644,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(required_resource_keys={model_connection} if model_connection else None, retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+        @asset(required_resource_keys={k for k in (resource_key, model_connection) if k}, retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"Pinecone similarity search on index {index_name}"),
             partitions_def=partitions_def,
@@ -664,7 +666,7 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("pinecone-client is required: pip install pinecone-client")
 
-            pc = Pinecone(api_key=_require_env(api_key_env_var))
+            pc = getattr(context.resources, resource_key).get_client() if resource_key else Pinecone(api_key=_require_env(api_key_env_var))
             index = pc.Index(index_name)
 
             vec = query_vector

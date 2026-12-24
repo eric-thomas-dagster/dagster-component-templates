@@ -428,8 +428,21 @@
       "description": "Infers embed_model from this asset's own last materialization metadata (the `embedding_model` key context_engineering_pipeline/vector_store_writer already promote to top-level metadata), so an ad-hoc retrieval test doesn't need to repeat a model name that asset already recorded -- only applied when embed_model is itself unset. Best-effort: silently skipped if the asset has no materialization yet or no such key. Does NOT infer provider/connection_string/collection_name -- those aren't stamped as asset metadata today and must still be set explicitly.",
       "required": false
     },
+    "pinecone_resource_key": {
+      "type": "string",
+      "label": "Pinecone Connection",
+      "description": "Name (resource_key) of the Pinecone connection to use, set up once in this project. Used when provider is 'pinecone', instead of api_key.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "PineconeResource"
+      ]
+    },
     "chroma_resource_key": {
-      "x-dagster-resource-type": ["ChromaResource"],
+      "x-dagster-resource-type": [
+        "ChromaResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Chroma Resource Key",
@@ -437,7 +450,9 @@
       "required": false
     },
     "qdrant_resource_key": {
-      "x-dagster-resource-type": ["QdrantResource"],
+      "x-dagster-resource-type": [
+        "QdrantResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Qdrant Resource Key",

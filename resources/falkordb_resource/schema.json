@@ -1,0 +1,56 @@
+{
+  "component_type": "dagster_community_components.FalkorDBResourceComponent",
+  "name": "FalkorDB Resource",
+  "description": "Set up one FalkorDB login and use it in every component that talks to FalkorDB, through its resource_key.",
+  "summary": "Share one FalkorDB login with other components.",
+  "category": "resource",
+  "icon": "AccountTree",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "falkordb_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "falkordb_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Address of the FalkorDB server, e.g. 'localhost'.",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Port of the FalkorDB server.",
+      "required": false,
+      "default": 6379
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the FalkorDB username, if it asks for one.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the FalkorDB password, if it asks for one.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "falkordb",
+    "graph",
+    "database"
+  ]
+}

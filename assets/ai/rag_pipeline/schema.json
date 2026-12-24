@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RAGPipelineComponent",
-  "description": "RAG pipeline — retrieve, (optional) rerank, generate. Two shapes: (1) legacy monolithic (embed → retrieve → generate hardcoded to chromadb/pinecone + openai/anthropic) — set `vector_store_provider`+`collection_name`+`llm_provider`+`llm_model`. (2) Ops mode (opt-in via `steps:`) — chain of named ops (`retrieve` / `hybrid_search` / `rerank` / `expand_query` / `generate`) with reusable `personas:` / `retrievers:` / `rerankers:` blocks, LiteLLM for generation, Voyage/Cohere reranking, BM25+vector hybrid search via RRF, HyDE query expansion, and reasoning + prompt caching support.",
+  "description": "RAG pipeline \u2014 retrieve, (optional) rerank, generate. Two shapes: (1) legacy monolithic (embed \u2192 retrieve \u2192 generate hardcoded to chromadb/pinecone + openai/anthropic) \u2014 set `vector_store_provider`+`collection_name`+`llm_provider`+`llm_model`. (2) Ops mode (opt-in via `steps:`) \u2014 chain of named ops (`retrieve` / `hybrid_search` / `rerank` / `expand_query` / `generate`) with reusable `personas:` / `retrievers:` / `rerankers:` blocks, LiteLLM for generation, Voyage/Cohere reranking, BM25+vector hybrid search via RRF, HyDE query expansion, and reasoning + prompt caching support.",
   "summary": "Run a retrieve-rerank-generate RAG pipeline, from a simple setup to a configurable op chain.",
   "category": "ai",
   "icon": "Sparkles",
@@ -41,6 +41,47 @@
       "description": "Ops mode only. Named reusable LLM sub-configs. Each entry: `{provider, model, api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, reasoning_effort, thinking_budget, prompt_caching}`. Reference from any step via `persona: <name>`; explicit inline fields ALWAYS win. Applies to `generate`, `expand_query`, `refine` ops.",
       "required": false
     },
+    "vector_store_resource_key": {
+      "type": "string",
+      "label": "Vector Store Connection",
+      "description": "Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, Weaviate, or Postgres for pgvector. Used by every retriever that has no resource_key of its own, instead of the address and login in it.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ChromaResource",
+        "PineconeResource",
+        "QdrantResource",
+        "PostgresResource",
+        "WeaviateResource"
+      ]
+    },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used to write the answers and expand the questions. Its key and address are used instead of api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
+    },
+    "embedding_resource_key": {
+      "type": "string",
+      "label": "Embedding Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
+    },
     "retrievers": {
       "type": "object",
       "label": "Retrievers",
@@ -56,8 +97,10 @@
     "steps": {
       "type": "array",
       "label": "Steps",
-      "items": {"type": "object"},
-      "description": "Opt-in ops-based mode. When set, replaces the legacy monolithic behavior with a chain of named ops. Each: `{id, op, ...op-specific}`. Supported ops: `retrieve` (vector search), `hybrid_search` (BM25 + vector via RRF), `rerank` (Voyage/Cohere reranker over prior-step docs), `expand_query` (HyDE — LLM writes a hypothetical answer to embed), `generate` (final answer using retrieved docs). Steps read from prior steps via `source: <id>` (docs), `query_source: <id>` (query text), or default to most recent. Every op supports `persona: <name>` where applicable.",
+      "items": {
+        "type": "object"
+      },
+      "description": "Opt-in ops-based mode. When set, replaces the legacy monolithic behavior with a chain of named ops. Each: `{id, op, ...op-specific}`. Supported ops: `retrieve` (vector search), `hybrid_search` (BM25 + vector via RRF), `rerank` (Voyage/Cohere reranker over prior-step docs), `expand_query` (HyDE \u2014 LLM writes a hypothetical answer to embed), `generate` (final answer using retrieved docs). Steps read from prior steps via `source: <id>` (docs), `query_source: <id>` (query text), or default to most recent. Every op supports `persona: <name>` where applicable.",
       "required": false
     },
     "query_prompt_template": {

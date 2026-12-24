@@ -299,7 +299,7 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
             should = ([qm.FieldCondition(key=scope["key"], match=qm.MatchAny(any=list(scope["values"])))] if scope.get("values") else []) + (
                 [qm.IsEmptyCondition(is_empty=qm.PayloadField(key=scope["key"]))] if scope.get("include_unscoped") else [])
             qfilter = qm.Filter(should=should)
-        hits = client.search(collection_name=collection_name, query_vector=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {}))
+        hits = client.query_points(collection_name=collection_name, query=embedding, limit=top_k, **({"query_filter": qfilter} if qfilter else {})).points
         return [{"id": h.id, "metadata": h.payload or {}, "document": None, "score": h.score} for h in hits]
     if provider == "faiss":
         import faiss
@@ -1242,6 +1242,8 @@ def _psycopg_url(url: str) -> str:
 
 def _pg_graph_url(cfg):
     import os
+    if cfg.get("connection"):
+        return _psycopg_url(cfg["connection"].connection_string)
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:

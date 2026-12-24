@@ -97,7 +97,7 @@ def test_pinecone_provider_mocked_sdk(mod, monkeypatch):
 def test_qdrant_provider_mocked_sdk(mod):
     fake_hit = MagicMock(id="c1", score=0.8, payload={"chunk_id": "c1", "source_id": "doc-1", "source_asset_key": "docs_kb", "chunk_text": "hi"})
     fake_client = MagicMock()
-    fake_client.search.return_value = [fake_hit]
+    fake_client.query_points.return_value.points = [fake_hit]
 
     with patch("qdrant_client.QdrantClient", return_value=fake_client), patch.object(mod, "_embed_query", return_value=[0.1, 0.2, 0.3]):
         resource = mod.KnowledgeSearchResource(provider="qdrant", collection_name="kb")

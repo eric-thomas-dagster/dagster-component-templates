@@ -6,6 +6,7 @@ pre-computed embeddings, returning results as a DataFrame.
 
 from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Optional, Union
+import contextlib
 import pandas as pd
 from dagster import (
     AssetExecutionContext,
@@ -261,6 +262,7 @@ class ChromadbReaderComponent(Component, Model, Resolvable):
 
     collection_name: str = Field(description="ChromaDB collection to query")
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Chroma connection to use, set up once in this project. Used instead of persist_directory, and the way to read from a Chroma server.")
     persist_directory: Optional[str] = Field(
         default=None,
         description="Local path to persistent ChromaDB directory (None = in-memory)"
@@ -471,6 +473,7 @@ class ChromadbReaderComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         collection_name = self.collection_name
+        resource_key = self.resource_key
         persist_directory = self.persist_directory
         query_texts = self.query_texts
         query_embeddings = self.query_embeddings
@@ -574,6 +577,7 @@ class ChromadbReaderComponent(Component, Model, Resolvable):
 
         _where_template = where  # unsubstituted value; the asset body rebinds where per partition
         @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+            required_resource_keys={resource_key} if resource_key else None,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"ChromaDB query on collection {collection_name}"),
             partitions_def=partitions_def,
@@ -595,24 +599,27 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("chromadb is required: pip install chromadb")
 
-            if persist_directory:
-                client = chromadb.PersistentClient(path=persist_directory)
+            if resource_key:
+                chroma = getattr(context.resources, resource_key).get_client()
+            elif persist_directory:
+                chroma = contextlib.nullcontext(chromadb.PersistentClient(path=persist_directory))
             else:
-                client = chromadb.Client()
+                chroma = contextlib.nullcontext(chromadb.Client())
 
-            collection = client.get_collection(collection_name)
+            with chroma as client:
+                collection = client.get_collection(collection_name)
 
-            include_fields = include or ["documents", "metadatas", "distances"]
+                include_fields = include or ["documents", "metadatas", "distances"]
 
-            context.log.info(f"Querying ChromaDB collection '{collection_name}' for top {n_results} results per query")
+                context.log.info(f"Querying ChromaDB collection '{collection_name}' for top {n_results} results per query")
 
-            results = collection.query(
-                query_texts=query_texts,
-                query_embeddings=query_embeddings,
-                n_results=n_results,
-                where=where,
-                include=include_fields,
-            )
+                results = collection.query(
+                    query_texts=query_texts,
+                    query_embeddings=query_embeddings,
+                    n_results=n_results,
+                    where=where,
+                    include=include_fields,
+                )
 
             rows = []
             ids_list = results["ids"]

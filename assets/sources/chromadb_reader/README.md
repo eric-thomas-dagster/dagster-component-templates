@@ -17,6 +17,12 @@ The `ChromadbReaderComponent` connects to a local persistent or in-memory Chroma
 | `asset_name` | `str` | Name of the asset to create |
 | `collection_name` | `str` | ChromaDB collection to query |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Chroma connection to use, set up once in this project. Used instead of persist_directory, and the way to read from a Chroma server. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

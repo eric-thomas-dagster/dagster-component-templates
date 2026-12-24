@@ -374,6 +374,57 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
+# BEGIN store connection (inlined per component; keep copies identical, see tests/test_store_connections.py)
+_STORE_TYPES = {
+    "chromadb": "ChromaResource", "pinecone": "PineconeResource", "qdrant": "QdrantResource", "weaviate": "WeaviateResource",
+    "pgvector": "PostgresResource", "postgres": "PostgresResource", "falkordb": "FalkorDBResource",
+    "neo4j": "Neo4jResource", "memgraph": "Neo4jResource", "arcadedb": "Neo4jResource",
+}
+
+
+def _store(context, resource_key, provider):
+    """The connection chosen in resource_key, checked against the store that the settings name."""
+    if not resource_key:
+        return None
+    connection = getattr(context.resources, resource_key)
+    names = {c.__name__ for c in type(connection).__mro__}
+    wanted = _STORE_TYPES.get(provider)
+    if wanted is None:
+        raise ValueError(f"{provider!r} doesn't use a connection. Remove {resource_key!r}, or change the provider.")
+    if wanted not in names and names & set(_STORE_TYPES.values()):
+        raise ValueError(f"{provider!r} needs a {wanted} connection, but {resource_key!r} is a {type(connection).__name__}.")
+    return connection
+
+
+def _store_client(connection):
+    """The client of a Chroma, Qdrant or Pinecone connection."""
+    client = connection.get_client()
+    return client.__enter__() if hasattr(client, "__enter__") and hasattr(client, "gen") else client
+# END store connection
+
+
 class RAGPipelineComponent(Component, Model, Resolvable):
     """One YAML, whole RAG pipeline — retrieve, (optional) rerank, generate.
 
@@ -580,13 +631,18 @@ class RAGPipelineComponent(Component, Model, Resolvable):
             "AgenticPipelineComponent."
         ),
     )
+    vector_store_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, Weaviate, or Postgres for pgvector. Used by every retriever that has no resource_key of its own, instead of the address and login in it.")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used to write the answers and expand the questions. Its key and address are used instead of api_key_env_var.")
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of api_key_env_var.")
     retrievers: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
         description=(
             "Named reusable vector-store configs (ops mode only). Each "
             "entry declares `{kind: chromadb|pinecone|qdrant|pgvector|"
             "weaviate|bigquery|snowflake, collection_name / index_name, "
-            "connection / path / url, embedding: {provider, model, "
+            "resource_key (a connection set up once in this project, instead of the "
+            "store's own address and login; default: vector_store_resource_key), "
+            "path / url, embedding: {provider, model, "
             "api_key_env_var}}`. `kind: bigquery`/`snowflake` query a plain "
             "warehouse table's embedding column directly (the kind to point "
             "at `context_engineering_pipeline`'s SQL-mode `output_table`) "
@@ -832,6 +888,7 @@ def _rag_completion(
     reasoning_effort: Optional[str] = None,
     thinking_budget: Optional[int] = None,
     prompt_caching: bool = False,
+    login: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Thin LiteLLM wrapper; returns
     {"content": str, "usage": {...}, "cost_usd": float, "latency_ms": int,
@@ -874,6 +931,7 @@ def _rag_completion(
         kwargs["api_key"] = _require_env(api_key_env_var)
     if api_base_env_var and os.environ.get(api_base_env_var):
         kwargs["api_base"] = _require_env(api_base_env_var)
+    kwargs.update(login or {})  # from a model connection
     if reasoning_effort is not None and (is_openai_ish or is_gemini):
         kwargs["reasoning_effort"] = reasoning_effort
     if thinking_budget is not None:
@@ -943,10 +1001,15 @@ def _embed_query(embedding_cfg: dict, query: str) -> List[float]:
     """Embed a single query using the retriever's declared embedding provider."""
     provider = (embedding_cfg or {}).get("provider", "openai")
     model = (embedding_cfg or {}).get("model", "text-embedding-3-small")
-    api_key = os.environ.get((embedding_cfg or {}).get("api_key_env_var") or "OPENAI_API_KEY")
+    login = (embedding_cfg or {}).get("login") or {}  # from a model connection
+    api_key = login.get("api_key") or os.environ.get((embedding_cfg or {}).get("api_key_env_var") or "OPENAI_API_KEY")
 
     if provider == "openai":
-        client = _make_openai_client(api_key)
+        if login:
+            import openai
+            client = openai.OpenAI(api_key=api_key, base_url=login.get("api_base"))
+        else:
+            client = _make_openai_client(api_key)
         return client.embeddings.create(model=model, input=[query]).data[0].embedding
     if provider == "voyage":
         try:
@@ -978,7 +1041,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
     kind = retriever.get("kind")
     if kind == "chromadb":
         import chromadb
-        client = chromadb.PersistentClient(path=retriever.get("path") or "./chroma_db")
+        client = _store_client(retriever["connection"]) if retriever.get("connection") else chromadb.PersistentClient(path=retriever.get("path") or "./chroma_db")
         collection = client.get_collection(name=retriever["collection_name"])
         results = collection.query(query_embeddings=[embedding], n_results=top_k)
         docs = []
@@ -992,7 +1055,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
     if kind == "pinecone":
         from pinecone import Pinecone
         api_key = os.environ.get(retriever.get("api_key_env_var") or "PINECONE_API_KEY")
-        pc = Pinecone(api_key=api_key)
+        pc = _store_client(retriever["connection"]) if retriever.get("connection") else Pinecone(api_key=api_key)
         index = pc.Index(retriever["index_name"])
         r = index.query(
             vector=embedding, top_k=top_k, include_metadata=True,
@@ -1009,11 +1072,14 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
         url_env = retriever.get("url_env_var")
         url = os.environ.get(url_env) if url_env else retriever.get("url")
         api_key = os.environ.get(retriever.get("api_key_env_var") or "QDRANT_API_KEY")
-        client = QdrantClient(url=url, api_key=api_key) if url else QdrantClient(path=retriever.get("path") or "./qdrant_db")
-        hits = client.search(
+        if retriever.get("connection"):
+            client = _store_client(retriever["connection"])
+        else:
+            client = QdrantClient(url=url, api_key=api_key) if url else QdrantClient(path=retriever.get("path") or "./qdrant_db")
+        hits = client.query_points(
             collection_name=retriever["collection_name"],
-            query_vector=embedding, limit=top_k,
-        )
+            query=embedding, limit=top_k,
+        ).points
         return [
             {"text": (h.payload or {}).get("text", ""),
              "metadata": h.payload or {},
@@ -1025,7 +1091,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
         # column names {content_column, embedding_column, metadata_column?}.
         import psycopg2
         conn_env = retriever.get("connection_env_var") or "PGVECTOR_URL"
-        conn = psycopg2.connect(_require_env(conn_env))
+        conn = retriever["connection"].get_connection() if retriever.get("connection") else psycopg2.connect(_require_env(conn_env))
         try:
             table = retriever["table"]
             emb_col = retriever.get("embedding_column", "embedding")
@@ -1050,22 +1116,30 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
         finally:
             conn.close()
     if kind == "weaviate":
+        import contextlib
+
         import weaviate
-        url_env = retriever.get("url_env_var") or "WEAVIATE_URL"
-        client = weaviate.Client(url=_require_env(url_env))
-        class_name = retriever["collection_name"]
-        result = (client.query
-                  .get(class_name, [retriever.get("content_property", "text")])
-                  .with_near_vector({"vector": embedding})
-                  .with_limit(top_k)
-                  .with_additional(["distance"])
-                  .do())
-        objs = result.get("data", {}).get("Get", {}).get(class_name, [])
+        from weaviate.classes.query import MetadataQuery
+
+        if retriever.get("connection"):
+            opened = retriever["connection"].get_client()
+        else:
+            from urllib.parse import urlsplit
+            address = _require_env(retriever.get("url_env_var") or "WEAVIATE_URL")
+            url = urlsplit(address if "://" in address else f"http://{address}")
+            secure = url.scheme == "https"
+            opened = contextlib.closing(weaviate.connect_to_custom(
+                http_host=url.hostname, http_port=url.port or (443 if secure else 8080), http_secure=secure,
+                grpc_host=url.hostname, grpc_port=int(retriever.get("grpc_port") or 50051), grpc_secure=secure,
+            ))
         content_prop = retriever.get("content_property", "text")
+        with opened as client:
+            found = client.collections.get(retriever["collection_name"]).query.near_vector(
+                near_vector=embedding, limit=top_k, return_metadata=MetadataQuery(distance=True))
         return [
-            {"text": o.get(content_prop, ""), "metadata": o,
-             "score": 1.0 - float(o.get("_additional", {}).get("distance", 0.0))}
-            for o in objs
+            {"text": o.properties.get(content_prop, ""), "metadata": dict(o.properties),
+             "score": 1.0 - float(o.metadata.distance or 0.0)}
+            for o in found.objects
         ]
     if kind == "snowflake":
         # Brute-force only. Snowflake's VECTOR_COSINE_SIMILARITY / VECTOR_L2_DISTANCE /
@@ -1429,16 +1503,32 @@ def _shadow_label(shadow: Dict[str, Any]) -> str:
     return shadow.get("label") or shadow["retriever"]
 
 
+def _connect_retriever(retriever: dict, comp: "RAGPipelineComponent", context) -> dict:
+    """The retriever's settings with its connections in them. Its own resource_key goes before the pipeline's."""
+    if comp.embedding_resource_key:
+        login = _model_login(context, comp.embedding_resource_key)
+        retriever = {**retriever, "embedding": {**(retriever.get("embedding") or {}), "login": login}}
+    key = retriever.get("resource_key")
+    if not key and retriever.get("kind") in _STORE_TYPES:
+        key = comp.vector_store_resource_key
+    return {**retriever, "connection": _store(context, key, retriever.get("kind"))} if key else retriever
+
+
+def _pipeline_connections(comp: "RAGPipelineComponent") -> set:
+    keys = {comp.llm_resource_key, comp.embedding_resource_key, comp.vector_store_resource_key}
+    return {k for k in keys | {r.get("resource_key") for r in (comp.retrievers or {}).values()} if k}
+
+
 def _search_with_shadow(step: dict, state: Dict[str, Any], comp: "RAGPipelineComponent", context,
                         query: str, k: int) -> Tuple[List[Dict[str, Any]], bool]:
     """Embed + vector-search for a retrieve/hybrid step. For a query picked for the shadow split, and a step that uses
     the live retriever being replaced, search the candidate retriever (with its own embedding config) instead; if the
     candidate fails, log and fall back to the live retriever. Returns (docs, served_by_candidate)."""
     shadow = (comp.receipts or {}).get("shadow")
-    live = _resolve_retriever(step["retriever"], comp.retrievers)
+    live = _connect_retriever(_resolve_retriever(step["retriever"], comp.retrievers), comp, context)
     if shadow and state.get("__shadow__") and step["retriever"] == _shadow_replaces(shadow, comp.steps):
         try:
-            cand = _resolve_retriever(shadow["retriever"], comp.retrievers)
+            cand = _connect_retriever(_resolve_retriever(shadow["retriever"], comp.retrievers), comp, context)
             return _vector_search(cand, _embed_query(cand.get("embedding") or {}, query), k), True
         except Exception as exc:
             context.log.warning(f"shadow: candidate retriever {shadow['retriever']!r} failed ({type(exc).__name__}: {exc}); "
@@ -1871,6 +1961,7 @@ def _do_expand_query(step: dict, state: Dict[str, Any], comp: "RAGPipelineCompon
         user_prompt=prompt,
         api_key_env_var=step.get("api_key_env_var"),
         api_base_env_var=step.get("api_base_env_var"),
+        login=_model_login(context, comp.llm_resource_key) if comp.llm_resource_key else None,
         temperature=float(step.get("temperature", 0.3)),
         max_tokens=int(step.get("max_tokens", 300)),
         reasoning_effort=step.get("reasoning_effort"),
@@ -1916,6 +2007,7 @@ def _do_generate(step: dict, state: Dict[str, Any], comp: "RAGPipelineComponent"
         user_prompt=prompt,
         api_key_env_var=step.get("api_key_env_var"),
         api_base_env_var=step.get("api_base_env_var"),
+        login=_model_login(context, comp.llm_resource_key) if comp.llm_resource_key else None,
         temperature=float(step.get("temperature", 0.0)),
         max_tokens=int(step.get("max_tokens", 2048)),
         reasoning_effort=step.get("reasoning_effort"),
@@ -2145,7 +2237,7 @@ def _build_ops_mode(comp: "RAGPipelineComponent") -> Definitions:
         retry_policy=_retry_policy,
         ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
         deps=[AssetKey.from_user_string(k) for k in (comp.deps or [])],
-        required_resource_keys={"io_manager"} | ({comp.receipts["resource_key"]} if comp.receipts else set()),   # io_manager: the single_run pre-check
+        required_resource_keys={"io_manager"} | _pipeline_connections(comp) | ({comp.receipts["resource_key"]} if comp.receipts else set()),   # io_manager: the single_run pre-check
     )
     def _rag_ops_asset(context: AssetExecutionContext, upstream: pd.DataFrame) -> pd.DataFrame:
         fs: Dict[str, str] = {"step": "prepare"}

@@ -835,7 +835,7 @@ def _review_df():
 def _patch_fixed_cosine_scores(monkeypatch, mod, scores: dict):
     """scores: {frozenset({name_a, name_b}): cosine_score}. _embed_texts is patched to pass
     each canonical name straight through as its own "vector" so _cosine can look it up."""
-    monkeypatch.setattr(mod, "_embed_texts", lambda texts, provider, model, api_key_env_var: list(texts))
+    monkeypatch.setattr(mod, "_embed_texts", lambda texts, *_: list(texts))
     monkeypatch.setattr(mod, "_cosine", lambda a, b: scores[frozenset([a, b])])
 
 

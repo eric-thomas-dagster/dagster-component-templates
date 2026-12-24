@@ -5,8 +5,13 @@
   "category": "ai",
   "icon": "Edit",
   "x-dagster-io": {
-    "inputs": { "type": "none" },
-    "outputs": { "type": "none", "description": "Registers a resource + (optionally) an MCP server resource, plus a small inspection asset." }
+    "inputs": {
+      "type": "none"
+    },
+    "outputs": {
+      "type": "none",
+      "description": "Registers a resource + (optionally) an MCP server resource, plus a small inspection asset."
+    }
   },
   "attributes": {
     "resource_key": {
@@ -29,7 +34,14 @@
       "default": "networkx",
       "label": "Provider",
       "description": "Graph store to write into. 'sql_tables' is not supported -- see module docstring.",
-      "enum": ["networkx", "postgres", "neo4j", "falkordb", "memgraph", "arcadedb"],
+      "enum": [
+        "networkx",
+        "postgres",
+        "neo4j",
+        "falkordb",
+        "memgraph",
+        "arcadedb"
+      ],
       "ui:widget": "select"
     },
     "path": {
@@ -117,7 +129,9 @@
     },
     "owners": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "label": "Owners",
       "description": "Asset owners.",
       "required": false,

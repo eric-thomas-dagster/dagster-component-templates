@@ -15,15 +15,17 @@ Register a dagster-chroma ChromaResource for use by other components
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"chroma_resource"` | Key used to register this resource. Other components reference it via resource_key. |
-| `host` | `str` | — | Chroma server host for HTTP client mode, e.g. 'localhost' |
-| `port` | `int` | `8000` | Chroma server port |
-| `api_key_env_var` | `str` | — | Environment variable holding the Chroma API key |
+| `host` | `str` | — | Address of a Chroma server, e.g. 'localhost' or 'https://api.trychroma.com'. Leave empty for a folder on this machine. |
+| `port` | `int` | — | Port of the Chroma server. Chroma Cloud and other https addresses use 443. Empty means 8000, or 443 for https. |
+| `api_key_env_var` | `str` | — | Environment variable holding the API key, for Chroma Cloud or a server that asks for one. |
+| `database` | `str` | — | Chroma Cloud database. Leave empty for a server of your own. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `local_path` | `str` | — | Local path for persistent client mode (omit host/port for local) |
+| `local_path` | `str` | — | Folder that holds the Chroma data, when there is no server. Empty means './chroma_db'. |
+| `tenant` | `str` | — | Chroma Cloud tenant. Leave empty for a server of your own. |
 
 [//]: # (FIELDS:END)
 

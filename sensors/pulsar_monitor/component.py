@@ -45,6 +45,7 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
     sensor_name: str = Field(description="Unique name for this sensor")
 
     service_url: str = Field(
+        default="",
         description="Pulsar service URL (e.g., 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651')"
     )
 
@@ -86,9 +87,10 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -102,6 +104,8 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Pulsar Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.service_url):
+            raise ValueError("pulsar_monitor: choose a connection (resource_key) or fill in service_url.")
         sensor_name = self.sensor_name
         service_url = self.service_url
         topic = self.topic
@@ -132,6 +136,9 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
         )
         def pulsar_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors an Apache Pulsar topic for new messages."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import os
 
             try:
@@ -143,7 +150,7 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
 
             # Build auth if JWT token is provided
             auth = None
-            if jwt_token_env_var:
+            if jwt_token_env_var and connection is None:
                 token = os.environ.get(jwt_token_env_var)
                 if not token:
                     return SensorResult(
@@ -164,7 +171,7 @@ class PulsarMonitorSensorComponent(Component, Model, Resolvable):
             run_requests = []
 
             try:
-                client = pulsar.Client(service_url, authentication=auth)
+                client = pulsar.Client(service_url, authentication=auth) if connection is None else connection.get_client()
                 consumer = client.subscribe(
                     topic=topic,
                     subscription_name=subscription_name,

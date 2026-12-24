@@ -18,10 +18,11 @@
       "required": true
     },
     "namespace": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Namespace",
       "description": "Azure Event Hubs namespace (without .servicebus.windows.net)",
-      "required": true
+      "required": false
     },
     "eventhub_name": {
       "type": "string",
@@ -74,10 +75,10 @@
       "default": 300
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": ["EventHubsResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key. Only used when create_observation_sensor=True.",
+      "description": "Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

@@ -1,0 +1,66 @@
+{
+  "component_type": "dagster_community_components.EventHubsResourceComponent",
+  "name": "Azure Event Hubs Resource",
+  "description": "Set up one Azure Event Hubs login and use it in every component that talks to Azure Event Hubs, through its resource_key.",
+  "summary": "Share one Azure Event Hubs login with other components.",
+  "category": "resource",
+  "icon": "Radar",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "eventhubs_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "eventhubs_resource"
+    },
+    "connection_string_env_var": {
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Environment variable holding the Event Hubs connection string. Use this, or the namespace below.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "fully_qualified_namespace": {
+      "type": "string",
+      "label": "Namespace",
+      "description": "Event Hubs namespace, e.g. 'mynamespace' or 'mynamespace.servicebus.windows.net'. Signs in with the service principal below, or with the Azure identity Dagster runs as.",
+      "required": false,
+      "default": null
+    },
+    "tenant_id_env_var": {
+      "type": "string",
+      "label": "Tenant ID Env Var",
+      "description": "Environment variable holding the Entra tenant ID, to sign in as a service principal. Needs the client ID and secret too.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client ID Env Var",
+      "description": "Environment variable holding the service principal's client ID.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Environment variable holding the service principal's client secret.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "azure",
+    "eventhubs",
+    "streaming"
+  ]
+}

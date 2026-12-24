@@ -69,9 +69,10 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -112,6 +113,9 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
         )
         def kinesis_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors a Kinesis stream for new records."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import base64
 
             try:
@@ -128,7 +132,7 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                     context.log.warning("Could not parse cursor, starting fresh")
 
             try:
-                client = boto3.client("kinesis", region_name=region_name)
+                client = boto3.client("kinesis", region_name=region_name) if connection is None else connection.get_client()
             except Exception as e:
                 context.log.error(f"Failed to create Kinesis client: {e}")
                 return SensorResult(skip_reason=f"Failed to create Kinesis client: {e}")
@@ -192,7 +196,7 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                                             "partition_key": partition_key,
                                             "data_b64": data_b64,
                                             "arrival_timestamp": arrival_timestamp.isoformat(),
-                                            "region": region_name or "",
+                                            "region": getattr(connection, "region_name", region_name) or "",
                                         }
                                     }
                                 },

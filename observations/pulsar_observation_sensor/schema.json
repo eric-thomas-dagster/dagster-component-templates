@@ -24,10 +24,11 @@
       "required": true
     },
     "service_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Service Url",
       "description": "Pulsar service URL",
-      "required": true
+      "required": false
     },
     "topic": {
       "type": "string",
@@ -58,10 +59,10 @@
       "default": 300
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": ["PulsarResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key.",
+      "description": "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

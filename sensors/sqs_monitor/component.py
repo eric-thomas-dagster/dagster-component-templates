@@ -71,9 +71,10 @@ class SQSMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of an SQS connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -114,13 +115,16 @@ class SQSMonitorSensorComponent(Component, Model, Resolvable):
         )
         def sqs_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that polls an SQS queue for new messages."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             try:
                 import boto3
             except ImportError:
                 return SensorResult(skip_reason="boto3 is not installed. Run: pip install boto3")
 
             try:
-                sqs = boto3.client("sqs", region_name=region_name)
+                sqs = boto3.client("sqs", region_name=region_name) if connection is None else connection.get_client()
             except Exception as e:
                 context.log.error(f"Failed to create SQS client: {e}")
                 return SensorResult(skip_reason=f"Failed to create SQS client: {e}")

@@ -21,17 +21,17 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalRabbitmqAsset to observe |
-| `host` | `str` | RabbitMQ host |
 | `queue_name` | `str` | RabbitMQ queue name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | RabbitMQ host |
 | `port` | `int` | `5672` | AMQP port |
 | `username_env_var` | `str` | — | Env var with username |
 | `password_env_var` | `str` | — | Env var with password |
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works… _(full docs in schema.json + component README)_ |
 
 ### Other
 

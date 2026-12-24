@@ -58,10 +58,10 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": ["KinesisResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. ",
+      "description": "Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

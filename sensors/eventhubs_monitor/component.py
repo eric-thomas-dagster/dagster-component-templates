@@ -81,9 +81,10 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of "
+            "the connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -125,6 +126,9 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
         )
         def eventhubs_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that monitors an Azure Event Hub for new events."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import os
 
             try:
@@ -143,31 +147,34 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
                 except json.JSONDecodeError:
                     context.log.warning("Could not parse cursor, starting from beginning")
 
-            # Build client
-            try:
+            def open_client():
+                if connection is not None:
+                    return connection.get_consumer_client(eventhub_name, consumer_group=consumer_group)
                 if connection_string_env_var:
-                    conn_str = os.environ.get(connection_string_env_var)
-                    if not conn_str:
-                        return SensorResult(
-                            skip_reason=f"Environment variable '{connection_string_env_var}' is not set"
-                        )
-                    client = EventHubConsumerClient.from_connection_string(
-                        conn_str=conn_str,
+                    return EventHubConsumerClient.from_connection_string(
+                        conn_str=os.environ[connection_string_env_var],
                         consumer_group=consumer_group,
                         eventhub_name=eventhub_name,
                     )
-                else:
-                    if not fully_qualified_namespace:
-                        return SensorResult(
-                            skip_reason="Either connection_string_env_var or fully_qualified_namespace must be provided"
-                        )
-                    from azure.identity import DefaultAzureCredential
-                    client = EventHubConsumerClient(
-                        fully_qualified_namespace=fully_qualified_namespace,
-                        eventhub_name=eventhub_name,
-                        consumer_group=consumer_group,
-                        credential=DefaultAzureCredential(),
+                from azure.identity import DefaultAzureCredential
+                return EventHubConsumerClient(
+                    fully_qualified_namespace=fully_qualified_namespace,
+                    eventhub_name=eventhub_name,
+                    consumer_group=consumer_group,
+                    credential=DefaultAzureCredential(),
+                )
+
+            if connection is None:
+                if connection_string_env_var and not os.environ.get(connection_string_env_var):
+                    return SensorResult(
+                        skip_reason=f"Environment variable '{connection_string_env_var}' is not set"
                     )
+                if not (connection_string_env_var or fully_qualified_namespace):
+                    return SensorResult(
+                        skip_reason="Either connection_string_env_var or fully_qualified_namespace must be provided"
+                    )
+            try:
+                client = open_client()
             except Exception as e:
                 context.log.error(f"Failed to create Event Hubs client: {e}")
                 return SensorResult(skip_reason=f"Failed to create Event Hubs client: {e}")
@@ -182,24 +189,34 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
                     starting_position = cursor_data.get(partition_id, "@earliest")
 
                     events_collected = []
+                    failures = []
+                    # receive() only returns once its client is closed, so each partition gets its own.
+                    reader = open_client()
 
                     def on_event(partition_context, event):
-                        events_collected.append((partition_context, event))
-                        if len(events_collected) >= max_events_per_partition:
-                            raise StopIteration
+                        if event is not None:  # None: nothing new within max_wait_time
+                            events_collected.append((partition_context, event))
+                        if event is None or len(events_collected) >= max_events_per_partition:
+                            reader.close()
+
+                    def on_error(partition_context, error):
+                        failures.append(error)
+                        reader.close()
 
                     try:
-                        client.receive(
+                        reader.receive(
                             on_event=on_event,
+                            on_error=on_error,
                             partition_id=partition_id,
                             starting_position=starting_position,
                             max_wait_time=5,
                         )
-                    except StopIteration:
-                        pass
                     except Exception as e:
-                        context.log.error(f"Error reading partition {partition_id}: {e}")
-                        continue
+                        failures.append(e)
+                    finally:
+                        reader.close()
+                    if failures:
+                        context.log.error(f"Error reading partition {partition_id}: {failures[0]}")
 
                     for partition_ctx, event in events_collected:
                         body = event.body_as_str(encoding="utf-8") if event.body else ""

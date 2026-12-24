@@ -89,9 +89,10 @@ class ServiceBusMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a Service Bus connection in this project. Its login is used instead of "
+            "the connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -134,6 +135,9 @@ class ServiceBusMonitorSensorComponent(Component, Model, Resolvable):
         )
         def servicebus_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that polls an Azure Service Bus queue or topic subscription."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             try:
                 from azure.servicebus import ServiceBusClient
             except ImportError:
@@ -150,7 +154,9 @@ class ServiceBusMonitorSensorComponent(Component, Model, Resolvable):
 
             # Build client
             try:
-                if connection_string_env_var:
+                if connection is not None:
+                    sb_client = connection.get_client()
+                elif connection_string_env_var:
                     conn_str = os.environ.get(connection_string_env_var)
                     if not conn_str:
                         return SensorResult(

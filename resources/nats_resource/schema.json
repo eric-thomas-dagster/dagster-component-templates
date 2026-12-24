@@ -1,0 +1,81 @@
+{
+  "component_type": "dagster_community_components.NATSResourceComponent",
+  "name": "NATS Resource",
+  "description": "Set up one NATS login and use it in every component that talks to NATS, through its resource_key.",
+  "summary": "Share one NATS login with other components.",
+  "category": "resource",
+  "icon": "favicon:nats.io",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "nats_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "nats_resource"
+    },
+    "servers": {
+      "type": "string",
+      "label": "Servers",
+      "description": "NATS server addresses, separated by commas, e.g. 'nats://localhost:4222'.",
+      "required": true
+    },
+    "credentials_env_var": {
+      "type": "string",
+      "label": "Credentials Env Var",
+      "description": "Environment variable holding the path of a NATS .creds file, or the text of one.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "jwt_env_var": {
+      "type": "string",
+      "label": "JWT Env Var",
+      "description": "Environment variable holding a NATS user JWT. Needs the NKey seed too.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "nkey_env_var": {
+      "type": "string",
+      "label": "NKey Seed Env Var",
+      "description": "Environment variable holding a NATS NKey seed.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the NATS username.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the NATS password.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Token Env Var",
+      "description": "Environment variable holding a NATS token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "nats",
+    "jetstream",
+    "messaging"
+  ]
+}

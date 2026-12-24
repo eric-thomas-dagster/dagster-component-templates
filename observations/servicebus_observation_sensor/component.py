@@ -9,13 +9,20 @@ from pydantic import Field
 class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalServiceBusAsset to observe")
-    namespace: str = Field(description="Azure Service Bus namespace")
+    namespace: str = Field(default="", description="Azure Service Bus namespace")
     queue_name: Optional[str] = Field(default=None, description="Queue name (queue_name OR topic_name)")
     topic_name: Optional[str] = Field(default=None, description="Topic name")
     subscription_name: Optional[str] = Field(default=None, description="Subscription name (for topics)")
     connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
-    resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (resource_key) of a Service Bus connection in this project. Its login is used instead of "
+            "the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
+    )
 
     emit_materialization: bool = Field(
         default=True,
@@ -38,6 +45,8 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
         return ComponentFormConfig(label='Service Bus Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.namespace):
+            raise ValueError("servicebus_observation_sensor: choose a connection (resource_key) or fill in namespace.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -53,8 +62,9 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
         def _sb_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -74,8 +84,8 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
                 return SensorResult(skip_reason="azure-servicebus not installed")
 
             try:
-                if resource_key:
-                    mgmt = getattr(context.resources, resource_key)
+                if connection is not None:
+                    mgmt = connection.get_admin_client()
                 elif _self.connection_string_env_var:
                     import os
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
@@ -89,7 +99,7 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
             except Exception as e:
                 return SensorResult(skip_reason=f"Connect failed: {e}")
 
-            metadata = {"namespace": _self.namespace}
+            metadata = {"namespace": _self.namespace or getattr(connection, "fully_qualified_namespace", "")}
             try:
                 if _self.queue_name:
                     props = mgmt.get_queue_runtime_properties(_self.queue_name)

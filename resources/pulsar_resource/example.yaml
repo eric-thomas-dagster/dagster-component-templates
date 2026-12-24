@@ -1,0 +1,6 @@
+type: dagster_community_components.PulsarResourceComponent
+attributes:
+  resource_key: pulsar_resource
+  service_url: pulsar+ssl://pulsar.example.com:6651
+  admin_url: https://pulsar.example.com:8443
+  jwt_token_env_var: PULSAR_TOKEN

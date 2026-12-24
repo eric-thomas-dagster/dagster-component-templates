@@ -1,0 +1,8 @@
+type: dagster_community_components.MQTTResourceComponent
+attributes:
+  resource_key: mqtt_resource
+  broker_host: mqtt.example.com
+  broker_port: 8883
+  use_tls: true
+  username_env_var: MQTT_USERNAME
+  password_env_var: MQTT_PASSWORD

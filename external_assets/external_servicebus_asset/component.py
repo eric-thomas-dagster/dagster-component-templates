@@ -173,7 +173,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    namespace: str = Field(description="Azure Service Bus namespace")
+    namespace: str = Field(default="", description="Azure Service Bus namespace")
     queue_name: Optional[str] = Field(default=None, description="Queue name (use queue_name OR topic_name)")
     topic_name: Optional[str] = Field(default=None, description="Topic name (use topic_name + subscription_name)")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -207,7 +207,11 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a Service Bus connection in this project. Its login is used instead of "
+            "the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -278,6 +282,8 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Service Bus Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.namespace):
+            raise ValueError("external_servicebus_asset: choose a connection (resource_key) or fill in namespace.")
         source = self.queue_name or self.topic_name or "unknown"
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -292,7 +298,7 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
         spec = dg.AssetSpec(
             key=dg.AssetKey.from_user_string(self.asset_key),
             group_name=self.group_name,
-            description=self.description or f"Service Bus {self.namespace}/{source}",
+            description=self.description or "Service Bus " + f"{self.namespace}/{source}".lstrip("/"),
             kinds={"servicebus", "azure", "queue"},
             metadata={
                 "namespace": self.namespace,
@@ -322,13 +328,14 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _sb_obs(context: dg.SensorEvaluationContext):
+        def _sb_obs(context: dg.SensorEvaluationContext, **_resources):
             import json as _json
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -349,7 +356,9 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason="azure-servicebus not installed")
 
             try:
-                if _self.connection_string_env_var:
+                if connection is not None:
+                    mgmt = connection.get_admin_client()
+                elif _self.connection_string_env_var:
                     import os
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
                     mgmt = ServiceBusAdministrationClient.from_connection_string(conn_str)
@@ -362,7 +371,7 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Connect failed: {e}")
 
-            metadata = {"namespace": _self.namespace}
+            metadata = {"namespace": _self.namespace or getattr(connection, "fully_qualified_namespace", "")}
             try:
                 if _self.queue_name:
                     props = mgmt.get_queue_runtime_properties(_self.queue_name)

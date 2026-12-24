@@ -17,7 +17,6 @@ This sensor fetches messages from a durable JetStream consumer on each evaluatio
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `servers` | `str` | Comma-separated NATS server URLs (e.g., 'nats://localhost:4222') |
 | `stream_name` | `str` | JetStream stream name |
 | `consumer_name` | `str` | Durable JetStream consumer name. Must be pre-created on the server. |
 | `job_name` | `str` | Name of the job to trigger when messages are detected |
@@ -26,7 +25,7 @@ This sensor fetches messages from a durable JetStream consumer on each evaluatio
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of a NATS connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 
@@ -39,6 +38,7 @@ This sensor fetches messages from a durable JetStream consumer on each evaluatio
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `servers` | `str` | — | Comma-separated NATS server URLs (e.g., 'nats://localhost:4222') |
 | `subject_filter` | `str` | — | Optional subject filter to scope which messages are processed |
 | `max_messages_per_poll` | `int` | `100` | Maximum number of messages to fetch per evaluation |
 | `fetch_timeout_seconds` | `float` | `5.0` | Seconds to wait for messages during each fetch call |

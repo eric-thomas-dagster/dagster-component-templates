@@ -43,7 +43,7 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
 
     sensor_name: str = Field(description="Unique name for this sensor")
 
-    host: str = Field(description="RabbitMQ broker hostname or IP address")
+    host: str = Field(default="", description="RabbitMQ broker hostname or IP address")
 
     queue_name: str = Field(description="Name of the RabbitMQ queue to monitor")
 
@@ -79,9 +79,10 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -95,6 +96,8 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Rabbit MQ Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.host):
+            raise ValueError("rabbitmq_monitor: choose a connection (resource_key) or fill in host.")
         sensor_name = self.sensor_name
         host = self.host
         queue_name = self.queue_name
@@ -126,35 +129,40 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
         )
         def rabbitmq_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that polls a RabbitMQ queue for new messages."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import os
+            import ssl
 
             try:
                 import pika
             except ImportError:
                 return SensorResult(skip_reason="pika is not installed. Run: pip install pika")
 
-            # Resolve credentials
-            username = os.environ.get(username_env_var, "guest") if username_env_var else "guest"
-            password = os.environ.get(password_env_var, "guest") if password_env_var else "guest"
+            if connection is None:
+                # Resolve credentials
+                username = os.environ.get(username_env_var, "guest") if username_env_var else "guest"
+                password = os.environ.get(password_env_var, "guest") if password_env_var else "guest"
 
-            credentials = pika.PlainCredentials(username, password)
-            params = pika.ConnectionParameters(
-                host=host,
-                port=port,
-                virtual_host=virtual_host,
-                credentials=credentials,
-                ssl_options=pika.SSLOptions() if use_tls else None,
-                connection_attempts=2,
-                retry_delay=1,
-            )
+                credentials = pika.PlainCredentials(username, password)
+                params = pika.ConnectionParameters(
+                    host=host,
+                    port=port,
+                    virtual_host=virtual_host,
+                    credentials=credentials,
+                    ssl_options=pika.SSLOptions(ssl.create_default_context(), host) if use_tls else None,
+                    connection_attempts=2,
+                    retry_delay=1,
+                )
 
             run_requests = []
             channel = None
-            connection = None
+            opened = None
 
             try:
-                connection = pika.BlockingConnection(params)
-                channel = connection.channel()
+                opened = pika.BlockingConnection(params) if connection is None else connection.get_connection()
+                channel = opened.channel()
 
                 for _ in range(max_messages_per_poll):
                     method_frame, properties, body = channel.basic_get(
@@ -192,11 +200,11 @@ class RabbitMQMonitorSensorComponent(Component, Model, Resolvable):
                     channel.basic_ack(delivery_tag=delivery_tag)
 
             except Exception as e:
-                context.log.error(f"Error polling RabbitMQ queue '{queue_name}' on {host}: {e}")
+                context.log.error(f"Error polling RabbitMQ queue '{queue_name}' on {getattr(connection, 'host', host)}: {e}")
                 return SensorResult(skip_reason=f"Error polling RabbitMQ: {e}")
             finally:
-                if connection and not connection.is_closed:
-                    connection.close()
+                if opened and not opened.is_closed:
+                    opened.close()
 
             if run_requests:
                 context.log.info(f"Received {len(run_requests)} message(s) from RabbitMQ queue '{queue_name}'")

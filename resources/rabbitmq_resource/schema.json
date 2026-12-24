@@ -1,0 +1,70 @@
+{
+  "component_type": "dagster_community_components.RabbitMQResourceComponent",
+  "name": "RabbitMQ Resource",
+  "description": "Set up one RabbitMQ login and use it in every component that talks to RabbitMQ, through its resource_key.",
+  "summary": "Share one RabbitMQ login with other components.",
+  "category": "resource",
+  "icon": "si:rabbitmq",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "rabbitmq_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "rabbitmq_resource"
+    },
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "description": "Address of the RabbitMQ server, e.g. 'rabbitmq.example.com'.",
+      "required": true
+    },
+    "port": {
+      "type": "integer",
+      "label": "Port",
+      "description": "Port of the RabbitMQ server: usually 5672, or 5671 with TLS.",
+      "required": false,
+      "default": 5672
+    },
+    "virtual_host": {
+      "type": "string",
+      "label": "Virtual Host",
+      "description": "RabbitMQ virtual host.",
+      "required": false,
+      "default": "/"
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the RabbitMQ username. Leave empty for 'guest'.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the RabbitMQ password. Leave empty for 'guest'.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "use_tls": {
+      "type": "boolean",
+      "label": "Use TLS",
+      "description": "Whether to connect over TLS.",
+      "required": false,
+      "default": false
+    }
+  },
+  "tags": [
+    "resource",
+    "rabbitmq",
+    "queue",
+    "messaging"
+  ]
+}

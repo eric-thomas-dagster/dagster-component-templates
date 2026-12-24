@@ -15,7 +15,6 @@ This sensor creates a durable subscription on a Pulsar topic and receives messag
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `service_url` | `str` | Pulsar service URL (e.g., 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651') |
 | `topic` | `str` | Pulsar topic name (e.g., 'persistent://public/default/my-topic') |
 | `subscription_name` | `str` | Durable subscription name. Pulsar tracks the position per subscription. |
 | `job_name` | `str` | Name of the job to trigger when messages are detected |
@@ -24,7 +23,7 @@ This sensor creates a durable subscription on a Pulsar topic and receives messag
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 
@@ -37,6 +36,7 @@ This sensor creates a durable subscription on a Pulsar topic and receives messag
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `service_url` | `str` | — | Pulsar service URL (e.g., 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651') |
 | `subscription_type` | `str` | `"Shared"` | Subscription type: Exclusive, Shared, Failover, or Key_Shared |
 | `max_messages_per_poll` | `int` | `100` | Maximum number of messages to consume per evaluation |
 | `receive_timeout_ms` | `int` | `5000` | Milliseconds to wait for each message before stopping the poll |

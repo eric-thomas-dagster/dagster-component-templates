@@ -21,19 +21,19 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalNatsAsset to observe |
-| `servers` | `str` | Comma-separated NATS server URLs |
 | `stream_name` | `str` | JetStream stream name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of a NATS connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `servers` | `str` | — | Comma-separated NATS server URLs |
 | `credentials_env_var` | `str` | — | Env var with path to NATS .creds file |
 | `check_interval_seconds` | `int` | `300` | Seconds between health checks |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |

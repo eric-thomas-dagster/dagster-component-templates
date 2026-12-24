@@ -21,19 +21,19 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalMqttAsset to observe |
-| `broker_host` | `str` | MQTT broker hostname |
 | `topic` | `str` | MQTT topic to subscribe to |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of an MQTT connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `broker_host` | `str` | — | MQTT broker hostname |
 | `broker_port` | `int` | `1883` | MQTT broker port |
 | `connect_timeout_seconds` | `float` | `5.0` | Seconds to wait for connection |
 | `check_interval_seconds` | `int` | `300` | Seconds between health checks |

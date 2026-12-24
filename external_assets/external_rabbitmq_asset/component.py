@@ -173,7 +173,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    host: str = Field(description="RabbitMQ host")
+    host: str = Field(default="", description="RabbitMQ host")
     queue_name: str = Field(description="RabbitMQ queue name")
     virtual_host: str = Field(default="/", description="RabbitMQ virtual host")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -212,7 +212,11 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -283,6 +287,8 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Rabbitmq Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.host):
+            raise ValueError("external_rabbitmq_asset: choose a connection (resource_key) or fill in host.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -296,7 +302,7 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
         spec = dg.AssetSpec(
             key=dg.AssetKey.from_user_string(self.asset_key),
             group_name=self.group_name,
-            description=self.description or f"RabbitMQ queue {self.host}/{self.queue_name}",
+            description=self.description or "RabbitMQ queue " + f"{self.host}/{self.queue_name}".lstrip("/"),
             kinds={"rabbitmq", "queue", "messaging"},
             metadata={
                 "host": self.host,
@@ -326,13 +332,14 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _rabbit_obs(context: dg.SensorEvaluationContext):
+        def _rabbit_obs(context: dg.SensorEvaluationContext, **_resources):
             import json as _json
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -357,13 +364,16 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
             password = os.environ.get(_self.password_env_var, "guest") if _self.password_env_var else "guest"
 
             try:
-                creds = pika.PlainCredentials(username, password)
-                params = pika.ConnectionParameters(
-                    host=_self.host, port=_self.port,
-                    virtual_host=_self.virtual_host, credentials=creds,
-                    socket_timeout=5,
-                )
-                conn = pika.BlockingConnection(params)
+                if connection is not None:
+                    conn = connection.get_connection(socket_timeout=5)
+                else:
+                    creds = pika.PlainCredentials(username, password)
+                    params = pika.ConnectionParameters(
+                        host=_self.host, port=_self.port,
+                        virtual_host=_self.virtual_host, credentials=creds,
+                        socket_timeout=5,
+                    )
+                    conn = pika.BlockingConnection(params)
                 ch = conn.channel()
             except Exception as e:
                 return dg.SensorResult(skip_reason=f"Connect failed: {e}")
@@ -380,7 +390,7 @@ class ExternalRabbitmqAsset(dg.Component, dg.Model, dg.Resolvable):
                 "message_count": message_count,
                 "consumer_count": consumer_count,
                 "queue_name": _self.queue_name,
-                "host": _self.host,
+                "host": getattr(connection, "host", _self.host),
             }
             return dg.SensorResult(asset_events=[_event_cls(
                 asset_key=dg.AssetKey.from_user_string(_self.asset_key),

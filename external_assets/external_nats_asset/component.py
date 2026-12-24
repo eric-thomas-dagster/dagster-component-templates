@@ -181,7 +181,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalNatsAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    servers: str = Field(description="Comma-separated NATS server URLs")
+    servers: str = Field(default="", description="Comma-separated NATS server URLs")
     stream_name: str = Field(description="JetStream stream name")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     description: Optional[str] = Field(default=None, description="Human-readable description")
@@ -210,7 +210,11 @@ class ExternalNatsAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a NATS connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -281,6 +285,8 @@ class ExternalNatsAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Nats Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.servers):
+            raise ValueError("external_nats_asset: choose a connection (resource_key) or fill in servers.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -322,8 +328,9 @@ class ExternalNatsAsset(dg.Component, dg.Model, dg.Resolvable):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -346,15 +353,17 @@ class ExternalNatsAsset(dg.Component, dg.Model, dg.Resolvable):
 
             async def _get_stream_info():
                 import nats as nats_lib
-                servers = [s.strip() for s in _self.servers.split(",")]
-                kwargs = {"servers": servers}
-                if _self.credentials_env_var:
-                    creds_path = os.environ.get(_self.credentials_env_var)
-                    if creds_path:
-                        kwargs["credentials"] = creds_path
+                if connection is not None:
+                    kwargs = connection.connect_options()
+                else:
+                    kwargs = {"servers": [s.strip() for s in _self.servers.split(",")]}
+                    if _self.credentials_env_var:
+                        creds_path = os.environ.get(_self.credentials_env_var)
+                        if creds_path:
+                            kwargs["user_credentials"] = creds_path
                 nc = await nats_lib.connect(**kwargs)
                 js = nc.jetstream()
-                info = await js.find_stream(_self.stream_name)
+                info = await js.stream_info(_self.stream_name)
                 state = info.state
                 result = {
                     "messages": state.messages,

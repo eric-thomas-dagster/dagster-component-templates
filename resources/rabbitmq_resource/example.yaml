@@ -1,0 +1,8 @@
+type: dagster_community_components.RabbitMQResourceComponent
+attributes:
+  resource_key: rabbitmq_resource
+  host: rabbitmq.example.com
+  port: 5671
+  use_tls: true
+  username_env_var: RABBITMQ_USERNAME
+  password_env_var: RABBITMQ_PASSWORD

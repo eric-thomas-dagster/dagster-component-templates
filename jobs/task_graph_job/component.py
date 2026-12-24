@@ -1500,7 +1500,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 yield dg.Output(_envelope(state, None, **extra), f"to_{_flat_name(c)}")
             for k in keys:
                 yield dg.Output(_envelope(state, None, key=k, **extra), k)
-            yield dg.Output(_envelope(state, None, **extra), "result", metadata=md)
+            yield dg.Output(_envelope(state, None, **extra), "result", metadata={**md, "airflow/task_id": sid})
 
         decision = _decide(step["trigger_rule"], states)
         if decision != "run":
@@ -1657,6 +1657,66 @@ def _mixed_executor(base=None):
         return out
 
     return base.configured(_force, config_schema=base.config_schema.as_field())
+
+
+class _LeafRunStateExecutor(dg.Executor):
+    """Wraps the job's executor and fails the run the way Airflow decides a DAG run's state: from
+    its leaf tasks. A step that ends `upstream_failed` (or declares `failed`) under a non-default
+    trigger rule still ends a successful Dagster step, so without this a run whose last task never
+    ran would succeed. Needed only where a failure doesn't fail the run by itself: a teardown that
+    fails (Airflow ignores that failure) with tasks after it. `leaves` are Airflow's effective leaf
+    tasks: those with nothing downstream but teardowns, teardowns themselves not counted."""
+
+    def __init__(self, inner, job_name: str, leaves: List[str]):
+        self._inner = inner
+        self._job_name = job_name
+        self._leaves = set(leaves)
+
+    @property
+    def retries(self):
+        return self._inner.retries
+
+    @property
+    def step_dependency_config(self):
+        return self._inner.step_dependency_config
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def execute(self, plan_context, execution_plan):
+        bad: Dict[str, str] = {}
+        for event in self._inner.execute(plan_context, execution_plan):
+            if event.is_successful_output:
+                data = event.step_output_data
+                md = getattr(data, "metadata", None) or {}
+                tid = md.get("airflow/task_id")
+                tid = getattr(tid, "value", tid)
+                st = md.get("airflow/state")
+                st = getattr(st, "value", st)
+                if data.output_name == "result" and tid in self._leaves and st in ("failed", "upstream_failed"):
+                    bad[tid] = st
+            yield event
+        if bad:
+            raise dg.Failure(
+                description=(
+                    f"[{self._job_name}] the run fails as the Airflow DAG run would: leaf task(s) "
+                    + ", ".join(f"{t} ended {s}" for t, s in sorted(bad.items()))
+                ),
+                metadata={"airflow/leaf_states": dg.MetadataValue.json(bad)},
+            )
+
+
+def _leaf_run_state_executor(base, job_name: str, leaves: List[str]):
+    def _create(init_context):
+        return _LeafRunStateExecutor(base.executor_creation_fn(init_context), job_name, leaves)
+
+    return dg.ExecutorDefinition(
+        name=base.name,
+        config_schema=base.config_schema.as_field(),
+        requirements=base.get_requirements,
+        executor_creation_fn=_create,
+        description="The default executor, failing the run when a leaf task ends failed / upstream_failed (Airflow's DAG run state).",
+    )
 
 
 class _DagCallbackExecutor(dg.Executor):
@@ -1907,6 +1967,18 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def uses_non_default_rules(self) -> bool:
         return any(s["trigger_rule"] != "all_success" for s in self.steps)
 
+    def effective_leaves(self) -> List[str]:
+        """Airflow's leaf tasks for the DAG run state (`DagRun.tis_for_dagrun_state`): tasks with
+        nothing downstream but teardowns, a teardown itself not counting (Airflow ignores a teardown's
+        failure unless on_failure_fail_dagrun, which this component doesn't model)."""
+        down: Dict[str, List[str]] = {s["id"]: [] for s in self.steps}
+        for s in self.steps:
+            for d in set(s["depends_on"]):
+                down[d].append(s["id"])
+        td = {s["id"] for s in self.steps if s.get("teardown")}
+        leaves = [i for i in down if i not in td and all(c in td for c in down[i])]
+        return leaves or [i for i in down if not down[i]]
+
     def failure_tolerant_steps(self) -> List[str]:
         """Steps that must be able to run after an upstream failed: `all_done`, and `one_success`
         with several upstreams (one failed, another succeeded). Only these need the executor's
@@ -2099,9 +2171,13 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         job_kwargs: Dict[str, Any] = {}
         executor = None
+        # A failed teardown doesn't fail the run (as in Airflow); a task after it then ends
+        # upstream_failed while its step succeeds, so the run state comes from the leaf tasks.
+        if any(s.get("teardown") and any(s["id"] in set(o["depends_on"]) for o in self.steps) for s in self.steps):
+            executor = _leaf_run_state_executor(dg.multi_or_in_process_executor, self.job_name, self.effective_leaves())
         if self.on_success_callback or self.on_failure_callback:
             executor = _dag_callback_executor(
-                dg.multi_or_in_process_executor, self.job_name,
+                executor or dg.multi_or_in_process_executor, self.job_name,
                 self.on_success_callback, self.on_failure_callback, defaults,
             )
         if tolerant_steps:

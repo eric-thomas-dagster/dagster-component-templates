@@ -944,6 +944,45 @@ def test_teardown_defaults_to_all_done_and_runs_after_a_failure():
     assert r.airflow_state("cleanup") == "success"
 
 
+@pytest.mark.parametrize("executor", ["in_process", "multiprocess"])
+def test_a_failing_teardown_with_a_task_after_it_fails_the_run(executor):
+    """setup_teardown_csv_methods: `end` after a failed teardown ends upstream_failed, and Airflow
+    fails the DAG run because that leaf task did not succeed."""
+    r = run([
+        py("work", "give", kwargs={"value": 2}),
+        py("cleanup", "boom", ["work"], teardown=True),
+        py("end", "give", ["cleanup"], kwargs={"value": 3}),
+    ], executor)
+    assert not r.success
+    assert r.airflow_state("cleanup") == "failed"
+    assert r.airflow_state("end") == "upstream_failed"
+
+
+def test_a_task_after_a_failed_teardown_with_all_done_keeps_the_run_green():
+    r = run([
+        py("work", "give", kwargs={"value": 2}),
+        py("cleanup", "boom", ["work"], teardown=True),
+        py("end", "give", ["cleanup"], kwargs={"value": 3}, trigger_rule="all_done"),
+    ])
+    assert r.success
+    assert r.airflow_state("end") == "success"
+
+
+def test_effective_leaves_skip_teardowns():
+    c = component([
+        py("setup", "give", kwargs={"value": 1}),
+        py("work", "give", ["setup"], kwargs={"value": 2}),
+        py("cleanup", "give", ["work"], kwargs={"value": 3}, teardown=True),
+    ])
+    assert c.effective_leaves() == ["work"]
+    c = component([
+        py("work", "give", kwargs={"value": 2}),
+        py("cleanup", "give", ["work"], kwargs={"value": 3}, teardown=True),
+        py("end", "give", ["cleanup"], kwargs={"value": 3}),
+    ])
+    assert c.effective_leaves() == ["work", "end"]   # work: only a teardown after it
+
+
 
 # ---- bench12 gaps: Airflow retry waits, callable bash_command, dag_run.run_after ---------------------
 

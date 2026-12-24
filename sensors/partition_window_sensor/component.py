@@ -163,6 +163,15 @@ class PartitionWindowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     max_downstream_keys: Optional[int] = Field(default=None, description="mode='fan_out', window_type in ('day','week','month') only (required then): how many downstream keys to fan out to (Airflow's max_downstream_keys, e.g. 7 for a week of daily runs).")
     direction: Literal["forward", "backward"] = Field(default="forward", description="mode='fan_out', window_type in ('day','week','month') only: 'forward' (Airflow Window.Direction.FORWARD, the default) fans out to keys AT AND AFTER the upstream key's anchor; 'backward' fans out to keys ENDING AT it.")
 
+    process_existing: bool = Field(
+        default=True,
+        description=(
+            "True (default): the first evaluation treats every upstream partition that already exists as "
+            "new and requests runs for it. False: the first evaluation only records what already exists "
+            "(and windows already complete), so runs start only for partitions materialized after the "
+            "sensor first runs -- an Airflow asset-scheduled DAG only reacts to asset events after it exists."
+        ),
+    )
     minimum_interval_seconds: int = Field(default=30, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="stopped", description="'running' or 'stopped'.")
 
@@ -204,12 +213,23 @@ class PartitionWindowSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _partition_window_sensor(sensor_context: dg.SensorEvaluationContext):
             materialized = sensor_context.instance.get_materialized_partitions(upstream_key)
+            first = not sensor_context.cursor
             state = _load_cursor(sensor_context)
 
             if component.mode == "rollup":
                 run_requests, state = _evaluate_rollup(component, materialized, state)
             else:
                 run_requests, state = _evaluate_fan_out(component, materialized, state)
+            if first and not component.process_existing:
+                if run_requests:
+                    sensor_context.log.info(
+                        f"first evaluation: {len(run_requests)} run(s) for partitions that already existed "
+                        "recorded as handled, not requested (process_existing: false)"
+                    )
+                return dg.SensorResult(
+                    run_requests=[], cursor=json.dumps(state),
+                    skip_reason="first evaluation: existing upstream partitions recorded (process_existing: false).",
+                )
 
             return dg.SensorResult(
                 run_requests=run_requests,

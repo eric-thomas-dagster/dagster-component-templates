@@ -387,6 +387,12 @@ skips. `ti.map_index` is the instance's index. A mapped step can't be a branch o
 defaults to `all_done`), and when it fails on its last attempt the run doesn't fail for it, as in
 Airflow: the step records `airflow/state: failed` and the error, and logs the error.
 
+The run's outcome follows Airflow's rule for a DAG run: its leaf tasks, not counting teardowns
+(a task with only teardowns after it counts as a leaf). So when a task after a failed teardown ends
+`upstream_failed`, its step still succeeds and records that state, and the run then fails with a
+message naming the leaf task, as the Airflow DAG run would. A teardown that is the last task fails
+nothing.
+
 ## Params
 
 `params` sets defaults. Override them per run in the launchpad or run config; run values replace the

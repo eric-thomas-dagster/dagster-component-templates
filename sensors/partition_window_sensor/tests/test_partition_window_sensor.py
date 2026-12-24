@@ -223,3 +223,29 @@ def test_fan_out_does_not_refire_already_seen_upstream_keys(mod, instance):
 
     result2 = tick(sensor, instance, cursor=result.cursor)
     assert not result2.run_requests
+
+
+# --- process_existing: false (Airflow reacts only to asset events after the DAG exists) ---------
+
+def test_process_existing_false_skips_partitions_present_at_the_first_tick(mod, instance):
+    component = _comp(
+        mod, mode="fan_out", window_type="week", max_downstream_keys=7,
+        upstream_key_format="%Y-%m-%d", downstream_key_format="%Y-%m-%d", process_existing=False,
+    )
+    sensor = sensor_of(component)
+    materialize_partitions(instance, "up/thing", ["2026-03-02", "2026-03-09"])
+    first = tick(sensor, instance)
+    assert not first.run_requests and first.cursor
+
+    materialize_partitions(instance, "up/thing", ["2026-03-16"])
+    second = tick(sensor, instance, cursor=first.cursor)
+    assert sorted(rr.partition_key for rr in second.run_requests) == [f"2026-03-{d}" for d in range(16, 23)]
+
+
+def test_process_existing_false_rollup_marks_complete_windows_handled(mod, instance):
+    component = _comp(mod, mode="rollup", window_type="segment", segment_keys=["us", "eu"], process_existing=False)
+    sensor = sensor_of(component)
+    materialize_partitions(instance, "up/thing", ["us", "eu"])
+    first = tick(sensor, instance)
+    assert not first.run_requests
+    assert not tick(sensor, instance, cursor=first.cursor).run_requests

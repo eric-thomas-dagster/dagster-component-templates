@@ -22,6 +22,25 @@ ops:
       params: {env: prod}
 ```
 
+## Partitions
+
+Set `partition_type` (and its fields: `partition_start`, `partition_values`, `dynamic_partition_name`,
+`partition_cron_schedule`, `partition_dimensions`, ... the same fields as the library's asset components)
+to partition the job. A callable that declares `partition_key` (or `**kwargs`) gets the run's key;
+when the job isn't partitioned a declared `partition_key` is None.
+
+```yaml
+attributes:
+  job_name: refresh_region
+  callable_path: mypkg.jobs:refresh
+  partition_type: static
+  partition_values: [us, eu, apac]
+```
+
+With `schedule` on a time-partitioned job, each tick runs the newest partition that has ended by then
+(a daily job scheduled `0 6 * * *` runs yesterday's partition). A schedule on static, dynamic or multi
+partitions is refused at load: use a sensor to choose the key.
+
 ## Retries
 
 `retry_policy_max_retries`, `retry_policy_delay_seconds` (default 1), `retry_policy_backoff` (`fixed` default, `linear`, `exponential`) and `retry_policy_jitter` (`full` / `plus_minus`) define a Dagster `RetryPolicy` on the job's op. Same field names as the asset components.
@@ -44,13 +63,26 @@ ops:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `params` | `Dict[str, Any]` | — | Default params for the callable. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Overri… _(full docs in schema.json + component README)_ |
+| `params` | `Dict[str, Any]` | — | Default params for the callable. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Override them per run in the launchpad or run con… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | Dagster job tags |
+
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition the job: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'dynamic' or 'multi'. Unset: not partitioned. Each run is then for one partition key (the launchpad asks for it). |
+| `partition_start` | `str` | — | First partition, ISO date (e.g. '2024-01-01'). Required for the time-based types. |
+| `partition_cron_schedule` | `str` | — | With partition_type 'cron': the cron expression of the partition windows, e.g. '0 0 * * 1' for weeks starting Monday. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | With partition_type 'cron': strftime format of the partition keys, e.g. '%Y-%m-%dT%H:%M:%S'. |
+| `partition_end_offset` | `int` | `0` | Time-based types: 0 holds only finished windows (today's daily partition appears tomorrow); 1 adds the current one. |
+| `partition_timezone` | `str` | — | Time-based types: IANA timezone of the windows (default UTC). |
+| `partition_values` | `Union[str, List[str]]` | — | With partition_type 'static' (or 'multi'): the keys, as a list or a comma-separated string. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several axes instead of the flat fields: a list of {name, type, start, values, dynamic_partition_name, cron_schedule, fmt}. |
 
 ### Retry policy
 
@@ -72,6 +104,7 @@ ops:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `dynamic_partition_name` | `str` | — | With partition_type 'dynamic': the name of the dynamic partition set, e.g. 'regions'. |
 | `kwargs` | `dict` | — | Keyword arguments passed to the callable |
 | `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. 'extract_orders'). Unset (default): '<job_name>_op', as before. |
 

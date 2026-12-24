@@ -626297,6 +626297,21 @@
           "default": null,
           "title": "Params"
         },
+        "show_loggers": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Show Loggers"
+        },
         "steps": {
           "anyOf": [
             {
@@ -626354,6 +626369,7 @@
         "params",
         "on_success_callback",
         "on_failure_callback",
+        "show_loggers",
         "steps"
       ],
       "x-app-managed": true

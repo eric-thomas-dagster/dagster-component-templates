@@ -60,6 +60,7 @@ attributes:
 | `ti.xcom_pull(dag_id=..., task_ids=..., include_prior_dates=True)` / `run_id=...` | the same call: reads another run's step (below) |
 | `.partial(...).expand(x=[...])` (dynamic task mapping) | `expand: {x: [...]}` or `expand: {x: upstream_id}` |
 | `as_teardown()` / `@teardown` | `teardown: true` |
+| `logging.getLogger("airflow.task")` output in the task log | shown in the step's stdout by default (`show_loggers`, below) |
 
 ## Steps
 
@@ -277,6 +278,14 @@ values in `kwargs` (nested in lists and dicts too) the same way.
 
 `airflow_context_env: true` on a command step exports `AIRFLOW_CTX_DAG_ID`, `AIRFLOW_CTX_TASK_ID`,
 `AIRFLOW_CTX_LOGICAL_DATE` (the `ts` above), `AIRFLOW_CTX_TRY_NUMBER` and `AIRFLOW_CTX_DAG_RUN_ID`.
+
+## Logs of Python loggers
+
+A python step's `print` output is in its compute log. Records a callable logs through Python's `logging`
+are not, unless something configures that logger: Airflow does this for `airflow.task`, Dagster does not.
+So while a python step runs, records of the loggers in `show_loggers` (default `["airflow.task"]`) at
+INFO and up are written to its stdout as `LEVEL - message`. Add more names to show other loggers, or set
+`show_loggers: []` to show none.
 
 ## Callbacks
 

@@ -13,6 +13,7 @@ import importlib
 import inspect
 import itertools
 import json
+import logging
 import math
 import os
 import re
@@ -1153,7 +1154,7 @@ def _run_command(step: dict, base_dir: str, params: dict, upstream: Dict[str, An
 
 
 def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
-                mapped: Optional[Dict[str, Any]] = None, actx=None) -> Any:
+                mapped: Optional[Dict[str, Any]] = None, actx=None, show_loggers=()) -> Any:
     fn = _load_callable(step["callable_path"])
     call_kwargs = dict(step.get("kwargs") or {})
     if step.get("render_template"):
@@ -1183,11 +1184,52 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
         )
     context.log.info(f"[{step['id']}] calling {step['callable_path']}({sorted(call_kwargs)})")
     try:
-        return fn(**call_kwargs)
+        with _showing_loggers(show_loggers):
+            return fn(**call_kwargs)
     except Exception as e:
         if type(e).__name__ in _SKIP_EXCEPTION_NAMES:
             raise _Skipped(str(e) or type(e).__name__) from e
         raise
+
+
+class _StdoutHandler(logging.Handler):
+    """Writes each record to whatever sys.stdout is at emit time (the step's captured compute log)."""
+
+    def emit(self, record):
+        try:
+            sys.stdout.write(self.format(record) + "\n")
+            sys.stdout.flush()
+        except Exception:
+            self.handleError(record)
+
+
+class _showing_loggers:
+    """While a python step runs, records of the named Python loggers (INFO and up) go to the step's stdout, the way
+    a scheduler's task log shows them. Python drops INFO records of an unconfigured logger, so its level is lowered to
+    INFO for the call when it would drop them; both the handler and the level are put back afterwards."""
+
+    def __init__(self, names):
+        self.names = [n for n in (names or ()) if n]
+        self.saved = []
+
+    def __enter__(self):
+        for name in self.names:
+            logger = logging.getLogger(name)
+            handler = _StdoutHandler(logging.INFO)
+            handler.setFormatter(logging.Formatter("%(levelname)s - %(message)s"))
+            level = logger.level
+            if logger.getEffectiveLevel() > logging.INFO:
+                logger.setLevel(logging.INFO)
+            logger.addHandler(handler)
+            self.saved.append((logger, handler, level))
+        return self
+
+    def __exit__(self, *exc):
+        for logger, handler, level in reversed(self.saved):
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+        self.saved = []
+        return False
 
 
 AIRFLOW_CONTEXT_KEYS = frozenset({
@@ -1410,10 +1452,10 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                 def run_one(i, combo):
                     actx()["ti"].map_index = i
                     s2 = dict(step, kwargs={**(step.get("kwargs") or {}), **combo})
-                    return _run_python(s2, params, values, context, mapped, actx)
+                    return _run_python(s2, params, values, context, mapped, actx, plan.get("show_loggers", ()))
                 value = _run_mapped(step, _expand_lists(values, keyvals), run_one, context)
             else:
-                value = _run_python(step, params, values, context, mapped, actx)
+                value = _run_python(step, params, values, context, mapped, actx, plan.get("show_loggers", ()))
             followed: List[str] = []
             mapping: Dict[str, Any] = {}
             if is_branch:
@@ -1886,6 +1928,14 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Job-level (DAG-level) callback(s) called with a context dict when the run fails.",
     )
+    show_loggers: List[str] = Field(
+        default_factory=lambda: ["airflow.task"],
+        description=(
+            "Python loggers whose records (INFO and up) a python step writes to its stdout, the run's compute log, "
+            "while it runs. Code ported from Airflow logs through `airflow.task`, which Dagster shows only when "
+            "configured. An empty list shows none."
+        ),
+    )
     steps: List[Dict[str, Any]] = Field(
         description=(
             "The tasks. Each: id (dots = task groups), type command|python, command or "
@@ -2085,6 +2135,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         nested = self.task_groups_nested()
         steps = {s["id"]: s for s in self.steps}
         plan = _plan(self.steps, mixed)
+        plan["show_loggers"] = list(self.show_loggers or [])
         wiring = plan["wiring"]
         # require_upstream_step_success=false only where some step must run after a failure; then
         # (and only then) a fan-in join needs the private readiness hook.

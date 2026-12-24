@@ -59,6 +59,26 @@
       "required": false,
       "default": null
     },
+    "graph_resource_key": {
+      "type": "string",
+      "label": "Graph Connection",
+      "description": "Name (resource_key) of the graph database connection to use, set up once in this project: Neo4j (also for Memgraph and ArcadeDB), FalkorDB or Postgres. It is used instead of the address and login here, and says which provider it is when `provider` is left out.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "Neo4jResource",
+        "FalkorDBResource",
+        "PostgresResource"
+      ]
+    },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "neo4j: the username, when it isn't kept in an env var.",
+      "required": false,
+      "default": null
+    },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
@@ -111,6 +131,13 @@
       "description": "postgres only: env var holding the Postgres URL (default DATABASE_URL). Same value as the builder's write_graph step.",
       "ui:widget": "env_var"
     },
+    "postgres_url": {
+      "type": "string",
+      "label": "Postgres Url",
+      "description": "postgres only: the Postgres URL without its password, which is then read from password_env_var. Used instead of url_env_var.",
+      "required": false,
+      "default": null
+    },
     "table_prefix": {
       "type": "string",
       "label": "Table Prefix",
@@ -126,7 +153,7 @@
       "type": "string",
       "default": "knowledge_graph_search_tools",
       "label": "Inspection Asset Name",
-      "description": "Asset key for the inspection asset reporting this server's configured settings."
+      "description": "Asset key for the inspection asset reporting this server's configured settings. null for none, when only agents use this server."
     },
     "group_name": {
       "type": "string",

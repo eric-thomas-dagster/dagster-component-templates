@@ -16,7 +16,8 @@ MANIFEST = {c["path"]: c for c in json.loads((ROOT / "manifest.json").read_text(
 
 def _calls():
     """{component folder, and its setting when that isn't resource_key: (class name, its settings map, what else the call says)}.
-    The alerts sign in their `slack` block instead of the step itself: tests/test_slack_functions.py."""
+    The alerts sign in their `slack` block instead of the step itself: tests/test_slack_functions.py. The knowledge search
+    servers put a store's settings in their own terms first: tests/test_search_server_connections.py."""
     out = {}
     for path in MANIFEST:
         file = ROOT / path / "component.py"
@@ -27,7 +28,7 @@ def _calls():
             build = next((f for f in getattr(cls, "body", []) if isinstance(f, ast.FunctionDef) and f.name == "build_defs"), None)
             if isinstance(cls, ast.ClassDef) and build:
                 calls = [n for n in ast.walk(build) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_use_connection"]
-                assert calls or "# BEGIN slack alert" in text, path
+                assert calls or "# BEGIN slack alert" in text or "class _StoreSettings" in text or "class _GraphSettings" in text, path
                 for nth, call in enumerate(calls):
                     options = {"required": [], "key": "resource_key", **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}
                     out[path if not nth else f"{path}:{options['key']}"] = (cls.name, ast.literal_eval(call.args[2]), options, build, call, nth)

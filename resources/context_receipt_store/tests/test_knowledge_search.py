@@ -152,7 +152,7 @@ def test_pinecone_provider_mocked_sdk():
 def test_qdrant_provider_mocked_sdk():
     fake_hit = MagicMock(id="c1", score=0.8, payload={"chunk_id": "c1", "source_asset_key": "docs", "source_version": "v1", "source_code_version": "cv1", "text": "hi"})
     fake_client = MagicMock()
-    fake_client.search.return_value = [fake_hit]
+    fake_client.query_points.return_value = MagicMock(points=[fake_hit])
 
     with patch("qdrant_client.QdrantClient", return_value=fake_client), \
          patch.object(gateway, "_embed_query", return_value=[0.1, 0.2, 0.3]):

@@ -61,6 +61,26 @@
       "ui:widget": "checkbox",
       "description": "Default False (back-compat): an artifact that failed verification always fails the gate, period. True: the gate also passes a run whose LATEST artifact honestly reports it could not verify -- `no_definition_reason` is set AND `numbers_cited` is empty -- even if that artifact's own verdict is otherwise 'failure' (e.g. missing context_commit). An artifact that states ANY number is never covered by this escape hatch and is still held to full verification; this only ever lets an honest 'I could not verify this' reply through, never an unverified NUMBER."
     },
+    "ledger_resource_key": {
+      "type": "string",
+      "label": "Ledger Connection",
+      "description": "Name (resource_key) of the database connection to use, set up once in this project. The ledger is kept there, instead of in ledger or ledger_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "Db2Resource",
+        "DorisResource",
+        "MssqlResource",
+        "OracleResource",
+        "PostgresResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "StarRocksResource",
+        "TeradataResource",
+        "TimescaleDBResource"
+      ]
+    },
     "ledger": {
       "type": "string",
       "label": "Ledger",
@@ -99,6 +119,20 @@
       "label": "Context Sha Source",
       "description": "{kind: file|env|command|github, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. github: {repo ('owner/name'), ref? (branch/tag/sha, default HEAD), token_env_var?} -- resolves ref's current commit sha via the GitHub REST API (GET /repos/{repo}/commits/{ref}). Unset: context_is_current is skipped (passes).",
       "required": false
+    },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. The judges sign in with it instead of with their own api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "AnthropicResource",
+        "GeminiResource",
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
     },
     "judge_verifiers": {
       "type": "array",

@@ -97,12 +97,15 @@ A plausible future direction: log each memory write as its own receipt event (e.
 | `content_column` | `str` | `"content"` | Column holding each turn's message text. |
 | `metadata_column` | `str` | — | Optional column holding a JSON object (or JSON string) of extra metadata to attach -- the first non-null value in each group is used. |
 | `infer` | `bool` | `true` | Passed to Mem0's add(infer=...). true (default) runs fact extraction over the messages; false stores the raw messages verbatim with no extraction LLM call. |
+| `vector_store_resource_key` | `str` | — | Name (resource_key) of the vector store connection to use, set up once in this project. Memories are kept there. Other settings, such as the collection name, still come from vector_store. |
 | `vector_store` | `Dict[str, Any]` | — | Mem0 vector_store config, e.g. {provider: qdrant, config: {host: localhost, port: 6333}}. Unset = Mem0's own on-disk default. |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its login is used instead of the key in llm, which still names the provider (OpenAI if empty) and the model. |
 | `llm` | `Dict[str, Any]` | — | Mem0 llm config (used for fact extraction when infer=true), e.g. {provider: openai, config: {model: gpt-5-mini}}. Unset = Mem0's own default -- requires OPENAI_API_KEY. |
+| `embedding_resource_key` | `str` | — | Name (resource_key) of the embedding model connection to use, set up once in this project. Its login is used instead of the key in embedder, which still names the model. |
 | `embedder` | `Dict[str, Any]` | — | Mem0 embedder config, e.g. {provider: openai, config: {model: text-embedding-3-small}}. Unset = Mem0's own default. |
 | `validate_search` | `bool` | `false` | After writing, run one Mem0 search() as a smoke check -- catches a silently-broken vector-store/embedder config. Emits a non-blocking (WARN) asset check. |
 | `validate_search_query` | `str` | — | Query text for the validate_search smoke check. Required when validate_search=true. |
-| `demo_mode` | `bool` | `true` | Form memories against a local JSON-file-backed fake instead of a real Mem0/LLM/embedder stack. Set false for a real configuration. |
+| `demo_mode` | `bool` | `true` | Form memories against a local JSON-file-backed fake instead of a real Mem0/LLM/embedder stack. Set false for a real configuration. Choosing a connection also turns it off, unless this is set to true. |
 | `demo_store_path` | `str` | — | Path to the local JSON file demo_mode reads/writes. Unset = './{asset_name}_agent_memory_demo.json'. |
 | `dynamic_partition_name` | `str` | — | — |
 | `backfill_policy_max_partitions_per_run` | `int` | — | — |

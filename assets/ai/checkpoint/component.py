@@ -532,7 +532,7 @@ class _SqlCheckpointLedger:
 def _open_ledger(ledger: str, ledger_options: Optional[Dict[str, Any]] = None):
     """The ledger for a location: a SQLAlchemy URL (postgresql://..., sqlite:///...) opens the SQL ledger,
     anything else the fsspec one."""
-    if _is_sql_ledger(ledger):
+    if ledger in _SQL_ENGINES or _is_sql_ledger(ledger):
         return _SqlCheckpointLedger(ledger, ledger_options)
     return _CheckpointLedger(ledger, ledger_options)
 
@@ -548,6 +548,18 @@ def _resolve_ledger_location(ledger: Optional[str], ledger_url_env_var: Optional
             raise RuntimeError(f"CheckpointComponent: env var {ledger_url_env_var!r} (ledger_url_env_var) is not set.")
         return value
     raise RuntimeError("CheckpointComponent: set ledger or ledger_url_env_var.")
+
+
+def _connected_ledger(connection) -> str:
+    """The database address of a connection. Its engine is kept, so anything its address leaves out still applies."""
+    if hasattr(connection, "get_engine"):
+        engine = connection.get_engine()
+        url = engine.url.render_as_string(hide_password=False)
+        _SQL_ENGINES.setdefault(url, engine)
+        return url
+    if isinstance(getattr(connection, "connection_string", None), str):
+        return connection.connection_string
+    raise TypeError(f"A {type(connection).__name__} connection can't hold the ledger.")
 
 
 # ── Verifiers (inlined; shared by the MCP submit tool AND the Dagster assets/gate check -- the
@@ -1236,7 +1248,7 @@ def _verify_judge(
     try:
         resp = completion(
             model=model, messages=[{"role": "user", "content": prompt}],
-            api_key=os.environ.get(api_key_env_var) if api_key_env_var else None,
+            **(spec.get("login") or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}),
         )
         tally.add_response(resp)
         raw = resp.choices[0].message.content.strip()
@@ -1688,6 +1700,28 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     )
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
     """The answer-artifact / checkpoint gate for a data-answering agent. See module docstring for
     the full design (store shape, verifiers, three-part asset structure, blocking gate).
@@ -1771,6 +1805,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    ledger_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the database connection to use, set up once in this project. The ledger is kept there, instead of in ledger or ledger_url_env_var.")
     ledger: Optional[str] = Field(default=None, description="Where the artifact ledger lives: an fsspec URL for the ledger root (e.g. 's3://bucket/prefix', or a local path), or a SQLAlchemy database URL (postgresql://..., sqlite:///...) for a SQL ledger (tables created on first use). Required unless ledger_url_env_var is set.")
     ledger_url_env_var: Optional[str] = Field(default=None, description="Name of an env var holding the ledger location (same forms as `ledger`), read at run time: the way to point the ledger at a database (e.g. a Postgres URL with a password) without putting the URL in YAML. Used when `ledger` is unset. The MCP server resource reads the same env var.", json_schema_extra={"ui:widget": "env_var"})
     ledger_options: Optional[Dict[str, Any]] = Field(default=None, description="Extra fsspec storage_options (endpoint_url, key/secret, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically (s3fs itself ignores a top-level region_name). For a SQL ledger: table_prefix (default 'checkpoint'), schema, engine_kwargs.")
@@ -1825,6 +1860,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="{kind: file|env|command|github, ...}. file: {path (fsspec URL), json_key?}. env: {env_var}. command: {command (list or str), cwd?} -- stdout is the current context sha. github: {repo ('owner/name'), ref? (branch/tag/sha, default HEAD), token_env_var?} -- resolves ref's current commit sha via the GitHub REST API (GET /repos/{repo}/commits/{ref}). Unset: context_is_current is skipped (passes).",
     )
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. The judges sign in with it instead of with their own api_key_env_var.")
     judge_verifiers: Optional[List[JudgeVerifierSpec]] = Field(default=None, description="Extra pluggable judge verifiers alongside the 5 built-in deterministic ones.")
     judge_enabled: bool = Field(
         default=True,
@@ -1909,8 +1945,13 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         asset_name = self.asset_name
-        if not self.ledger and not self.ledger_url_env_var:
-            raise ValueError("CheckpointComponent: ledger (or ledger_url_env_var) is required.")
+        if not (self.ledger or self.ledger_url_env_var or self.ledger_resource_key):
+            raise ValueError("CheckpointComponent: ledger (or ledger_url_env_var, or ledger_resource_key) is required.")
+        if self.mcp_server_resource_key and not (self.ledger or self.ledger_url_env_var):
+            raise ValueError(
+                "CheckpointComponent: the tool server that mcp_server_resource_key adds runs as a program of its own, which "
+                "can't use a connection. Set ledger_url_env_var to the same database as well."
+            )
         if not self.gated_asset_keys:
             raise ValueError("CheckpointComponent: gated_asset_keys (or the legacy gated_asset_key) needs at least one asset.")
         if not self.gated_tool_patterns:
@@ -1930,7 +1971,13 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
         _ledger_cfg, _ledger_env = self.ledger, self.ledger_url_env_var
 
-        def _ledger_url() -> str:
+        ledger_resource_key, llm_resource_key = self.ledger_resource_key, self.llm_resource_key
+        ledger_keys = {ledger_resource_key} if ledger_resource_key else set()
+        judge_keys = {llm_resource_key} if llm_resource_key and self.judge_enabled and self.judge_verifiers else set()
+
+        def _ledger_url(context) -> str:
+            if ledger_resource_key:
+                return _connected_ledger(getattr(context.resources, ledger_resource_key))
             return _resolve_ledger_location(_ledger_cfg, _ledger_env)
 
         ledger_options = self.ledger_options
@@ -1944,6 +1991,11 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
         gated_tool_patterns = list(self.gated_tool_patterns)
         allow_unverified_when_honest = self.allow_unverified_when_honest
         severities = _resolve_severities(self.verifier_severity, judge_specs)
+
+        def _judges(context) -> List[Dict[str, Any]]:
+            if not judge_keys:
+                return judge_specs
+            return [{**j, "login": _model_login(context, llm_resource_key)} for j in judge_specs]
 
         verifier_names = list(_BUILT_IN_VERIFIER_NAMES) + [j["name"] for j in judge_specs]
 
@@ -1967,18 +2019,20 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             key=artifact_key, partitions_def=partitions_def, group_name=self.group_name,
             description=self.description or f"Answer artifact for {asset_name} -- re-verified against the live current context on every materialization.",
             owners=self.owners or None, tags=tags, deps=upstream_keys, check_specs=check_specs,
+            required_resource_keys={*ledger_keys, *judge_keys},
         )
         def _artifact_asset(context: dg.AssetExecutionContext):
             artifact_id = context.partition_key
-            store = _open_ledger(_ledger_url(), ledger_options)
+            store = _open_ledger(_ledger_url(context), ledger_options)
             entry = store.get(artifact_id)
             artifact = entry["artifact"]
             verdicts, current_sha = _verify_all(
                 artifact, metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
                 reproduction_source=reproduction_source,
-                context_sha_source=context_sha_source, judge_verifiers=judge_specs,
+                context_sha_source=context_sha_source,
+                judge_verifiers=_judges(context),
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                ledger=_ledger_url(), ledger_options=ledger_options, log=context.log.warning,
+                ledger=_ledger_url(context), ledger_options=ledger_options, log=context.log.warning,
             )
             flavor_now = _compute_flavor(verdicts, severities)
             accepted_now = flavor_now != "failure"
@@ -2019,10 +2073,11 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             key=accepted_key, partitions_def=partitions_def, group_name=self.group_name,
             description=f"Downstream re-emission of {asset_name}_artifact -- only reached once every blocking verifier on the artifact has passed (Dagster's own blocking-check semantics halt this step otherwise).",
             owners=self.owners or None, tags=tags, deps=[artifact_key],
+            required_resource_keys=ledger_keys,
         )
         def _accepted_asset(context: dg.AssetExecutionContext):
             artifact_id = context.partition_key
-            store = _open_ledger(_ledger_url(), ledger_options)
+            store = _open_ledger(_ledger_url(context), ledger_options)
             entry = store.get(artifact_id)
             context.add_output_metadata({
                 "artifact_id": dg.MetadataValue.text(artifact_id),
@@ -2035,9 +2090,10 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             minimum_interval_seconds=self.sensor_minimum_interval_seconds,
             default_status=dg.DefaultSensorStatus.RUNNING,
             asset_selection=dg.AssetSelection.assets(artifact_key, accepted_key),
+            required_resource_keys=ledger_keys,
         )
         def _checkpoint_sensor(context: dg.SensorEvaluationContext):
-            store = _open_ledger(_ledger_url(), ledger_options)
+            store = _open_ledger(_ledger_url(context), ledger_options)
             all_ids = store.list_ids()
             known = set(context.instance.get_dynamic_partitions(partitions_name))
             new_ids = [i for i in all_ids if i not in known]
@@ -2091,12 +2147,12 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             candidates.sort(key=lambda pair: pair[0])
             return candidates[-1]
 
-        def _accepted_artifact_ids_for_run(run_id: str, log) -> Tuple[List[str], bool]:
+        def _accepted_artifact_ids_for_run(run_id: str, context) -> Tuple[List[str], bool]:
             """Returns (accepted_artifact_ids, honest_unverified) -- the latter True only when the
             gate passed via `allow_unverified_when_honest`'s honest-but-unverified escape hatch
             (item 15), so the gate's own description can say so plainly instead of claiming full
             verification happened."""
-            store = _open_ledger(_ledger_url(), ledger_options)
+            store = _open_ledger(_ledger_url(context), ledger_options)
             latest = _latest_entry_for_run(run_id, store)
             if latest is None:
                 return [], False
@@ -2104,9 +2160,9 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
             verdicts, _ = _verify_all(
                 entry["artifact"], metric_definitions=metric_definitions, metric_definitions_source=metric_definitions_source,
                 reproduction_source=reproduction_source,
-                context_sha_source=context_sha_source, judge_verifiers=judge_specs,
+                context_sha_source=context_sha_source, judge_verifiers=_judges(context),
                 verifier_severity=verifier_severity, judge_enabled=judge_enabled,
-                ledger=_ledger_url(), ledger_options=ledger_options, log=log,
+                ledger=_ledger_url(context), ledger_options=ledger_options, log=context.log.warning,
             )
             # An artifact counts as accepted for gate purposes the same way it would materialize:
             # flavor != 'failure' -- a warning-severity verifier failing (e.g. the judge) never
@@ -2126,6 +2182,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
 
             @dg.asset_check(
                 asset=gated_key, name=f"{asset_name}_checkpoint_gate", blocking=True,
+                required_resource_keys={*ledger_keys, *judge_keys},
                 description=(
                     "Fails unless this run has an accepted checkpoint artifact."
                     if mode == "always_require_artifact"
@@ -2143,7 +2200,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                 run_id = rec.run_id
 
                 if mode == "always_require_artifact":
-                    accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context.log.warning)
+                    accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context)
                     passed = bool(accepted_ids)
                     description = (
                         f"accepted artifact(s) for run {run_id}: {accepted_ids}"
@@ -2163,7 +2220,7 @@ class CheckpointComponent(dg.Component, dg.Model, dg.Resolvable):
                         passed=True, description="no gated tool call in this run; no artifact required",
                         metadata={"run_id": run_id, "gated_calls": 0},
                     )
-                accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context.log.warning)
+                accepted_ids, honest_unverified = _accepted_artifact_ids_for_run(run_id, context)
                 passed = bool(accepted_ids)
                 description = (
                     f"{len(matched)} gated tool call(s) in run {run_id}; "

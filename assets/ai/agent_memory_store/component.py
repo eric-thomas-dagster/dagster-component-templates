@@ -202,6 +202,79 @@ class _DemoMemoryClient:
         return {"results": matches}
 
 
+# BEGIN store connection (inlined per component; keep copies identical, see tests/test_store_connections.py)
+_STORE_TYPES = {
+    "chromadb": "ChromaResource", "pinecone": "PineconeResource", "qdrant": "QdrantResource", "weaviate": "WeaviateResource",
+    "pgvector": "PostgresResource", "postgres": "PostgresResource", "falkordb": "FalkorDBResource",
+    "neo4j": "Neo4jResource", "memgraph": "Neo4jResource", "arcadedb": "Neo4jResource",
+}
+
+
+def _store(context, resource_key, provider):
+    """The connection chosen in resource_key, checked against the store that the settings name."""
+    if not resource_key:
+        return None
+    connection = getattr(context.resources, resource_key)
+    names = {c.__name__ for c in type(connection).__mro__}
+    wanted = _STORE_TYPES.get(provider)
+    if wanted is None:
+        raise ValueError(f"{provider!r} doesn't use a connection. Remove {resource_key!r}, or change the provider.")
+    if wanted not in names and names & set(_STORE_TYPES.values()):
+        raise ValueError(f"{provider!r} needs a {wanted} connection, but {resource_key!r} is a {type(connection).__name__}.")
+    return connection
+
+
+def _store_client(connection):
+    """The client of a Chroma, Qdrant or Pinecone connection."""
+    client = connection.get_client()
+    return client.__enter__() if hasattr(client, "__enter__") and hasattr(client, "gen") else client
+# END store connection
+
+
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
+_MEMORY_STORES = {"ChromaResource": "chroma", "QdrantResource": "qdrant", "PineconeResource": "pinecone", "PostgresResource": "pgvector"}
+
+
+def _shared_store(connection, vector_store: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Mem0's vector_store settings, signed in with a connection. Mem0's name for the store follows from the connection."""
+    kind = next((name for c in type(connection).__mro__ for name in [_MEMORY_STORES.get(c.__name__)] if name), None)
+    named = (vector_store or {}).get("provider") or kind
+    if kind is None or named != kind:
+        raise ValueError(f"A {type(connection).__name__} connection can't be used for the vector store {named!r}.")
+    login = {"connection_string": connection.connection_string} if kind == "pgvector" else {"client": _store_client(connection)}
+    return {"provider": kind, "config": {**((vector_store or {}).get("config") or {}), **login}}
+
+
+def _shared_model(login: Dict[str, Any], settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Mem0's llm or embedder settings, signed in with a model connection. Mem0 uses OpenAI unless told otherwise."""
+    provider = (settings or {}).get("provider") or "openai"
+    if provider == "litellm":
+        raise ValueError("Mem0's 'litellm' provider can't be given a key. Use 'openai' (also for a LiteLLM proxy) or the model's own provider.")
+    signed = {"api_key": login.get("api_key"), f"{provider}_base_url": login.get("api_base")}
+    return {"provider": provider, "config": {**((settings or {}).get("config") or {}), **{k: v for k, v in signed.items() if v}}}
+
+
 class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     """Form long-term agent memory from a DataFrame of conversation turns via
     Mem0, grouped per user/session.
@@ -233,8 +306,11 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
     metadata_column: Optional[str] = Field(default=None, description="Optional column holding a JSON object (or JSON string) of extra metadata to attach -- the first non-null value in each group is used.")
     infer: bool = Field(default=True, description="Passed to Mem0's add(infer=...). true (default) runs fact extraction over the messages; false stores the raw messages verbatim with no extraction LLM call.")
 
+    vector_store_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the vector store connection to use, set up once in this project. Memories are kept there. Other settings, such as the collection name, still come from vector_store.")
     vector_store: Optional[Dict[str, Any]] = Field(default=None, description="Mem0 vector_store config, e.g. {provider: qdrant, config: {host: localhost, port: 6333}}. Unset = Mem0's own on-disk default.")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its login is used instead of the key in llm, which still names the provider (OpenAI if empty) and the model.")
     llm: Optional[Dict[str, Any]] = Field(default=None, description="Mem0 llm config (used for fact extraction when infer=true), e.g. {provider: openai, config: {model: gpt-5-mini}}. Unset = Mem0's own default -- requires OPENAI_API_KEY.")
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the embedding model connection to use, set up once in this project. Its login is used instead of the key in embedder, which still names the model.")
     embedder: Optional[Dict[str, Any]] = Field(default=None, description="Mem0 embedder config, e.g. {provider: openai, config: {model: text-embedding-3-small}}. Unset = Mem0's own default.")
 
     validate_search: bool = Field(default=False, description="After writing, run one Mem0 search() as a smoke check -- catches a silently-broken vector-store/embedder config. Emits a non-blocking (WARN) asset check.")
@@ -242,7 +318,7 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
 
     demo_mode: bool = Field(
         default=True,
-        description="Form memories against a local JSON-file-backed fake instead of a real Mem0/LLM/embedder stack. Set false for a real configuration.",
+        description="Form memories against a local JSON-file-backed fake instead of a real Mem0/LLM/embedder stack. Set false for a real configuration. Choosing a connection also turns it off, unless this is set to true.",
     )
     demo_store_path: Optional[str] = Field(default=None, description="Path to the local JSON file demo_mode reads/writes. Unset = './{asset_name}_agent_memory_demo.json'.")
 
@@ -280,8 +356,13 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("AgentMemoryStoreComponent: validate_search_query is required when validate_search=true.")
         return self
 
-    def _get_client(self):
-        if self.demo_mode:
+    def _connections(self) -> set:
+        """The connections in use: none in demo mode, which is on unless a connection is chosen or it is set to false."""
+        chosen = {k for k in (self.vector_store_resource_key, self.llm_resource_key, self.embedding_resource_key) if k}
+        return set() if self.demo_mode and "demo_mode" in self.model_fields_set else chosen
+
+    def _get_client(self, context=None):
+        if self.demo_mode and not self._connections():
             path = self.demo_store_path or f"./{self.asset_name}_agent_memory_demo.json"
             return _DemoMemoryClient(path)
         config: Dict[str, Any] = {}
@@ -291,6 +372,12 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
             config["llm"] = self.llm
         if self.embedder:
             config["embedder"] = self.embedder
+        if self.vector_store_resource_key:
+            config["vector_store"] = _shared_store(getattr(context.resources, self.vector_store_resource_key), self.vector_store)
+        if self.llm_resource_key:
+            config["llm"] = _shared_model(_model_login(context, self.llm_resource_key), self.llm)
+        if self.embedding_resource_key:
+            config["embedder"] = _shared_model(_model_login(context, self.embedding_resource_key), self.embedder)
         return _build_memory_client(config or None)
 
     @classmethod
@@ -335,6 +422,7 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy_obj,
             check_specs=check_specs,
             ins={"upstream": dg.AssetIn(key=upstream_key)},
+            required_resource_keys=self._connections(),
         )
         def _agent_memory_store_asset(context: dg.AssetExecutionContext, upstream: Any):
             if hasattr(upstream, "value") and hasattr(upstream, "metadata"):
@@ -344,7 +432,7 @@ class AgentMemoryStoreComponent(dg.Component, dg.Model, dg.Resolvable):
                 upstream = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
             df = upstream
 
-            client = component._get_client()
+            client = component._get_client(context)
             group_cols = [component.user_id_column]
             if component.agent_id_column:
                 group_cols.append(component.agent_id_column)

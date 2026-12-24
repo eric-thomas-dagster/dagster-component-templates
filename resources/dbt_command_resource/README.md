@@ -4,9 +4,10 @@ Register a `DbtCommandResource` (run an arbitrary `dbt` CLI command) for use by 
 in this code location -- the reusable dbt action. This component only registers the resource;
 it does not materialize anything on its own.
 
-This module is the one dbt CLI implementation in the library: `dbt_command_asset` and
-`dbt_run_job` call its `build_dbt_args` / `run_dbt_process` / `run_dbt_in_process` /
-`summarise_dbt_artifact` functions. Besides the arguments below, `.run(...)` takes `profile`,
+This module holds the library's dbt CLI implementation (`build_dbt_args` / `run_dbt_process` /
+`run_dbt_in_process` / `summarise_dbt_artifact`), inlined byte-for-byte into `dbt_command_asset`
+and `dbt_run_job` so each component.py stays standalone (tests/test_dbt_cli_drift.py keeps the
+three copies identical). Besides the arguments below, `.run(...)` takes `profile`,
 `selector`, `macro` + `macro_args` (run-operation), `fail_fast`, `threads`, `dbt_executable` and
 `use_dbt_runner` (in-process dbtRunner), all off by default; failing nodes come back as
 `dbt_problems`.

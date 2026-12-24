@@ -1,13 +1,11 @@
-"""dbt_command_asset builds and runs dbt through the shared implementation in
-resources/dbt_command_resource (the same code DbtCommandResource.run uses)."""
-import pathlib
+"""dbt_command_asset uses the inlined "shared dbt CLI" block (identical to
+resources/dbt_command_resource's copy; see tests/test_dbt_cli_drift.py) and loads no other file."""
 
 
-def test_loads_the_sibling_resource_module(mod):
-    cli = mod._dbt_cli()
-    expected = pathlib.Path(mod.__file__).resolve().parents[3] / "resources" / "dbt_command_resource" / "component.py"
-    assert pathlib.Path(cli.__file__).resolve() == expected
-    assert hasattr(cli, "DbtCommandResource")
+def test_shared_functions_are_inlined(mod):
+    for name in ("build_dbt_args", "run_dbt_process", "run_dbt_in_process", "summarise_dbt_artifact"):
+        assert callable(getattr(mod, name))
+        assert getattr(mod, name).__module__ == mod.__name__
 
 
 def test_args_match_the_shared_builder(mod):

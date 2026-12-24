@@ -1,5 +1,5 @@
-"""dbt_run_job runs dbt through the shared DbtCommandResource implementation
-(resources/dbt_command_resource). subprocess.Popen is faked: no dbt install needed."""
+"""dbt_run_job runs dbt through the inlined shared dbt CLI block (same code as
+resources/dbt_command_resource). subprocess.Popen is faked: no dbt install needed."""
 import importlib.util
 import json
 import os
@@ -66,7 +66,7 @@ def test_job_uses_shared_dbt_implementation(project):
     assert cmd[cmd.index("--target") + 1] == "prod"
     assert "--full-refresh" in cmd
     assert json.loads(cmd[cmd.index("--vars") + 1]) == {"day": "2026-01-01"}
-    assert mod._dbt_cli().DbtCommandResource.__name__ == "DbtCommandResource"
+    assert mod.build_dbt_args.__module__ == mod.__name__  # inlined, no other file loaded
 
 
 def test_source_runs_source_freshness(project):

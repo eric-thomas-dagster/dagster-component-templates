@@ -1,6 +1,6 @@
 # dbt Command
 
-Run one `dbt <command>` as one Dagster asset. The whole invocation is a single node in the asset graph. For one Dagster asset per dbt model use `enriched_dbt_project` (dagster-dbt); for dbt Cloud jobs use `dbt_cloud_trigger_job`; to call dbt from your own Python asset use `dbt_command_resource`. Building, running and summarising the dbt command is shared code with `dbt_command_resource` and `dbt_run_job` (this component loads `resources/dbt_command_resource/component.py`), so all three run dbt the same way.
+Run one `dbt <command>` as one Dagster asset. The whole invocation is a single node in the asset graph. For one Dagster asset per dbt model use `enriched_dbt_project` (dagster-dbt); for dbt Cloud jobs use `dbt_cloud_trigger_job`; to call dbt from your own Python asset use `dbt_command_resource`. Building, running and summarising the dbt command is the same inlined code as in `dbt_command_resource` and `dbt_run_job` (kept identical by tests/test_dbt_cli_drift.py), so all three run dbt the same way.
 
 ```yaml
 type: dagster_community_components.DbtCommandAssetComponent

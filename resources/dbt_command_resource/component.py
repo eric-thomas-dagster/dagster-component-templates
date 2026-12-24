@@ -9,9 +9,10 @@ pattern.
 
 This module is also the ONE dbt CLI implementation in the library: the module-level
 `build_dbt_args`, `run_dbt_process`, `run_dbt_in_process` and `summarise_dbt_artifact`
-functions are what `DbtCommandResource.run`, `assets/infrastructure/dbt_command_asset` and
-`jobs/dbt_run_job` all call (the other two load this file as a sibling), so argument
-building, output streaming, timeouts and run_results.json parsing live in one place.
+functions (the "shared dbt CLI" block) are inlined byte-for-byte into
+`assets/infrastructure/dbt_command_asset` and `jobs/dbt_run_job` (kept identical by
+tests/test_dbt_cli_drift.py), so argument building, output streaming, timeouts and
+run_results.json parsing behave the same in all three while each component.py stays standalone.
 
 Runs `dbt <command> --project-dir <dir> [--profiles-dir ...] [--target ...]
 [--select ...] [--exclude ...] [--full-refresh] [--vars ...]` via
@@ -229,10 +230,17 @@ def _parse_run_results(
     return {k: summary[k] for k in ("node_count", "status_counts", "elapsed_seconds")}
 
 
-# --------------------------------------------------------------------------
-# The shared dbt CLI implementation (used by DbtCommandResource.run, dbt_command_asset and
-# dbt_run_job). Keep these signatures stable: the other two components call them.
-# --------------------------------------------------------------------------
+# BEGIN shared dbt CLI (inlined per component; keep copies identical — see tests/test_dbt_cli_drift.py)
+# The one dbt CLI implementation, inlined into resources/dbt_command_resource,
+# assets/infrastructure/dbt_command_asset and jobs/dbt_run_job so each component.py works on its own.
+import json  # noqa: E402,F401,F811
+import os  # noqa: E402,F401,F811
+import subprocess  # noqa: E402,F401,F811
+import sys  # noqa: E402,F401,F811
+import threading  # noqa: E402,F401,F811
+from typing import Any, Dict, List, Optional  # noqa: E402,F401,F811
+
+import dagster as dg  # noqa: E402,F401,F811
 
 _PROBLEM_STATUSES = ("error", "fail", "runtime error", "warn")
 
@@ -420,6 +428,7 @@ def run_dbt_in_process(args: List[str], env_overrides: Optional[Dict[str, str]] 
         "stderr": "",
         "timed_out": False,
     }
+# END shared dbt CLI
 
 
 class DbtCommandResource(dg.ConfigurableResource):

@@ -1,6 +1,30 @@
 # S3UploadFileAsset
 
-Upload a local file to S3 as a Dagster asset — mirrors Airflow's `LocalFilesystemToS3Operator` / `S3Hook.load_file`.
+## Deprecated
+
+Use `object_store_copy_asset`: a local path as `source_url` is an upload, to S3 or any other store. Existing
+`s3_upload_file_asset` definitions keep working and log a `DeprecationWarning`. The equivalent:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: upload_report
+  source_url: "data/report.csv"              # local_path
+  dest_url: "s3://my-bucket/reports/report.csv"
+  overwrite: false                           # replace: false (this component's default)
+  compression: gzip                          # gzip: true
+  dest_write_options:
+    ContentEncoding: gzip                    # what gzip: true also set
+    ServerSideEncryption: "aws:kms"          # server_side_encryption
+    SSEKMSKeyId: "{{ env.KMS_KEY_ID }}"      # sse_kms_key_id
+    acl: bucket-owner-full-control           # acl_policy
+    ContentType: text/csv                    # anything from extra_args
+```
+
+`resource_key` (an `aws_s3_resource`) has no equivalent; pass credentials in `dest_storage_options` or
+`dest_storage_options_env_vars`.
+
+Upload a local file to S3 as a Dagster asset.
 
 ```yaml
 type: dagster_community_components.S3UploadFileAssetComponent
@@ -10,7 +34,7 @@ attributes:
   replace: true
 ```
 
-`replace: false` (the default, matching `S3Hook.load_file`'s own documented contract) checks whether the destination already exists via `head_object` (a 404 means "doesn't exist yet") and **fails clearly** if it does, before ever touching `upload_file`. `replace: true` always uploads, overwriting any existing object.
+`replace: false` (the default) checks whether the destination already exists via `head_object` (a 404 means "doesn't exist yet") and **fails clearly** if it does, before ever touching `upload_file`. `replace: true` always uploads, overwriting any existing object.
 
 Destination accepts either a single `s3://bucket/key` URL (`dest_s3_url`), or `bucket`+`key` separately. `extra_args` is passed straight through to boto3's `upload_file(ExtraArgs=...)` (e.g. `{"ACL": "private", "ContentType": "text/csv"}`).
 
@@ -18,7 +42,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient S3/network errors.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying boto3 call may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
@@ -76,14 +100,14 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 |---|---|---|---|
 | `dest_s3_url` | `str` | — | Destination object as 's3://bucket/key'. Set this or bucket+key. |
 | `key` | `str` | — | Destination object key. Set with bucket, or use dest_s3_url instead. |
-| `replace` | `bool` | `false` | False (default, matches S3Hook.load_file): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object. |
+| `replace` | `bool` | `false` | False (default): fail clearly if the destination key already exists, checked via head_object before uploading. True: always upload, overwriting any existing object. |
 | `gzip` | `bool` | `false` | Gzip-compress the file before uploading (a temp copy, local_path itself is never modified) and set ContentEncoding: gzip on the object so a gzip-aware downstream reader (or a browser) decompresses it transparently. |
 | `server_side_encryption` | `Literal['AES256', 'aws:kms']` | — | Sets ExtraArgs['ServerSideEncryption'] -- boto3's own real PutObject enum ('AES256' for SSE-S3, 'aws:kms' for SSE-KMS; pair with sse_kms_key_id for a specific key). |
 | `sse_kms_key_id` | `str` | — | Sets ExtraArgs['SSEKMSKeyId']. Only meaningful with server_side_encryption='aws:kms' -- the KMS key id/ARN/alias to encrypt with (omit to use the bucket's default KMS key). |
 | `acl_policy` | `Literal['private', 'public-read', 'public-read-write', 'aut…` | — | Sets ExtraArgs['ACL'] -- one of boto3's own real PutObject canned-ACL values. |
 | `extra_args` | `Dict[str, Any]` | — | Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ContentType': 'text/csv'}. Merged with (and wins any key in common with) gzip/server_side_encryption/sse_kms_key_id/acl_policy above. |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

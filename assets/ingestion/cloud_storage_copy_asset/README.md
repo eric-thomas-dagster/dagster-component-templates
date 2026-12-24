@@ -2,6 +2,8 @@
 
 A generic "Copy activity" stand-in: moves data from one cloud-storage (or local) path to another, or into a warehouse table -- the same shape as Azure Data Factory's Copy activity's most common pairs (file-to-file across blob/ADLS/S3/GCS, and file-to-database), without being tied to one specific cloud or one specific sink.
 
+For a plain byte copy, upload or bucket sync between two stores (with per-side storage options, SFTP/FTP, `mode: sync`, compression, S3 ACL / encryption settings, run windows and dated file names), use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). Use this component for format conversion (`copy_mode: dataframe`), loading a table (`sink_table`), merge / flatten, directory operations and `verify_manifest`.
+
 ## Two modes
 
 - **`copy_mode: binary`** (default) -- a raw byte-stream copy, no parsing at all. Matches ADF's default `Binary` dataset type, which is how most real file-to-file Copy activities actually run: preserve the bytes exactly, no schema, works for any file type. Fast and format-agnostic.

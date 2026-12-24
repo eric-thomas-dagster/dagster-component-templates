@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsCopyAssetComponent",
-  "description": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's GCSToGCSOperator (single object) and GCSSynchronizeBucketsOperator (prefix/bucket sync).",
-  "summary": "Copy or sync objects between GCS locations as a Dagster asset.",
+  "description": "Deprecated: use `object_store_copy_asset`. Copy GCS object(s) as a Dagster asset: one object, or every object under a prefix (a sync).",
+  "summary": "Deprecated: use `object_store_copy_asset`. Copy or sync objects between GCS locations.",
   "category": "infrastructure",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {
@@ -77,7 +77,7 @@
     "allow_overwrite": {
       "type": "boolean",
       "label": "Allow Overwrite",
-      "description": "mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.",
+      "description": "mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites the destination.",
       "required": false,
       "default": false
     },

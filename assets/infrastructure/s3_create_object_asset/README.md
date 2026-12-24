@@ -1,7 +1,6 @@
 # S3CreateObjectAsset
 
-Write a literal string/bytes value to an S3 object as a Dagster asset — mirrors Airflow's
-`S3CreateObjectOperator`.
+Write a literal string/bytes value to an S3 object as a Dagster asset.
 
 ```yaml
 type: dagster_community_components.S3CreateObjectAssetComponent
@@ -16,7 +15,7 @@ attributes:
 
 Verified against the real boto3 `put_object` signature before building anything: `put_object`
 itself always overwrites with no existence check (S3 PUT is unconditional). `replace: false`
-(default, matching `S3CreateObjectOperator`'s own default) is enforced the same way
+(the default) is enforced the same way
 `s3_upload_file_asset` already does it: a `head_object` existence check runs first, and the
 asset fails clearly if the destination key already exists. Set `replace: true` to always
 write, overwriting any existing object.
@@ -32,7 +31,7 @@ data_asset_key: upstream_asset  # the upstream's materialized value (str or byte
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient S3/network errors.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying boto3 call may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
@@ -75,7 +74,7 @@ data_asset_key: upstream_asset  # the upstream's materialized value (str or byte
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient S3/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -91,10 +90,10 @@ data_asset_key: upstream_asset  # the upstream's materialized value (str or byte
 | `data_asset_key` | `str` | — | Upstream asset key whose materialized value (str or bytes) is written as the object body. Set this or data (not both). |
 | `dest_s3_url` | `str` | — | Destination object as 's3://bucket/key'. Set this or bucket+key. |
 | `key` | `str` | — | Destination object key. Set with bucket, or use dest_s3_url instead. |
-| `replace` | `bool` | `false` | False (default, matches S3CreateObjectOperator): fail clearly if the destination key already exists, checked via head_object before writing. True: always write, overwriting any existing object. |
+| `replace` | `bool` | `false` | False (default): fail clearly if the destination key already exists, checked via head_object before writing. True: always write, overwriting any existing object. |
 | `content_type` | `str` | — | Passed as put_object(ContentType=...). |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

@@ -1,6 +1,6 @@
 # ObjectStoreCopyAsset
 
-Copy a file/object from one object store to a possibly DIFFERENT one as a Dagster asset — `s3_copy_object_asset` and `gcs_copy_asset` are each single-scheme (S3→S3, GCS→GCS only); this one copies across any two [fsspec](https://filesystem-spec.readthedocs.io/) URLs (`s3://`, `gs://`, `az://`/`abfs://`, `file://`/a plain local path, or a read-only `https://` source).
+Copy, upload or sync files between any two [fsspec](https://filesystem-spec.readthedocs.io/) URLs as a Dagster asset — the same store or two different ones (`s3://`, `gs://`, `az://`/`abfs://`, `file://`/a plain local path, or a read-only `https://` source).
 
 ```yaml
 type: dagster_community_components.ObjectStoreCopyAssetComponent
@@ -35,8 +35,44 @@ attributes:
 
 - `wildcard` (with optional `recursive`) makes `source_url` and `dest_url` directories and copies every matching file to the same relative path (mget/mput). Without it, one object is copied, as before.
 - `after_transfer` acts on each source file once EVERY file was copied (a failed copy leaves all sources in place): `delete`, `rename` (appends `after_transfer_suffix`, default `.done`), or `archive` (moves it under `archive_url`, on the source filesystem with the source storage options). Default `none`.
-- `dry_run: true` lists what would be copied, as metadata and in the log, and reads, writes, deletes and renames nothing.
+- `dry_run: true` lists what would be copied, as metadata and in the log, and writes, deletes and renames nothing (with `mode: sync` it still compares files to report what would change).
 - FTPS: `ftp://` with `source_storage_options: {tls: true}` (or `dest_storage_options`). Plain FTP needs no extra package; `sftp://` needs `paramiko`.
+
+## Single objects, uploads and sync
+
+- One object: leave `wildcard` unset; `source_url` and `dest_url` are the two objects.
+- Upload a local file: a plain local path (or `file://...`) as `source_url`. `overwrite: false` fails instead of replacing an existing destination.
+- `mode: sync` makes the destination match the source. A destination file with the same size and MD5 is skipped (the MD5 comes from the store's listing where it has one, such as a GCS `md5Hash` or a single-part S3 ETag; otherwise the file is read). With `wildcard`, destination files matching the same pattern that have no source file are deleted, unless `delete_extra: false` (an additive sync). With `overwrite: false`, an existing destination file that differs is left alone instead of failing the run.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: mirror_exports
+  source_url: "gs://exports/daily/"
+  dest_url: "s3://backup/exports/daily/"
+  wildcard: "*"
+  recursive: true
+  mode: sync            # skip identical files, delete files gone from the source
+```
+
+## S3 / GCS write settings and compression
+
+`dest_write_options` is passed to the destination filesystem's `open(path, "wb", **options)`, so per-object settings work without a provider-specific component. On S3 (s3fs) that is a canned ACL (`acl`) or any PutObject parameter; on GCS (gcsfs) `content_type` and `metadata`. To apply S3 settings to every request, put them in `dest_storage_options` as `s3_additional_kwargs` instead. `compression: gzip` (or `bz2`, `xz`) compresses each file as it is written; the destination name is used as written.
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: upload_orders
+  source_url: "/data/exports/orders.csv"
+  dest_url: "s3://landing/orders/orders.csv.gz"
+  overwrite: false
+  compression: gzip
+  dest_write_options:
+    acl: bucket-owner-full-control
+    ServerSideEncryption: "aws:kms"
+    SSEKMSKeyId: "{{ env.ORDERS_KMS_KEY_ID }}"
+    ContentType: text/csv
+```
 
 ## Credentials from env vars: `source_storage_options_env_vars` / `dest_storage_options_env_vars`
 
@@ -168,6 +204,7 @@ Only the scheme(s) you actually use need their driver installed:
 |---|---|---|---|
 | `source_storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically. |
 | `source_storage_options_env_vars` | `Dict[str, str]` | — | Credentials for the SOURCE without putting them in YAML: maps an fsspec storage_option key to the NAME of the env var holding its value, e.g. {'password': 'SFTP_PASSWORD'} or {'key': 'AWS_ACCESS_KEY_ID', 'secret': 'AWS_S… _(full docs in schema.json + component README)_ |
+| `mode` | `Literal['copy', 'sync']` | `"copy"` | 'copy' (default): copy every matched file, as before. 'sync': make the destination match the source -- a destination file that already has the same size and MD5 checksum is skipped (the checksum comes from the store's li… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -185,8 +222,11 @@ Only the scheme(s) you actually use need their driver installed:
 | `after_transfer` | `Literal['none', 'delete', 'rename', 'archive']` | `"none"` | What to do with each source file once EVERY file was copied: 'none' (default) leaves it, 'delete' removes it, 'rename' renames it in place by appending after_transfer_suffix, 'archive' moves it under archive_url (same re… _(full docs in schema.json + component README)_ |
 | `after_transfer_suffix` | `str` | `".done"` | after_transfer='rename' only. Suffix appended to each source file name. |
 | `archive_url` | `str` | — | after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'. |
-| `dry_run` | `bool` | `false` | List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything. |
-| `overwrite` | `bool` | `true` | If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). |
+| `dry_run` | `bool` | `false` | List what would be copied (and the after_transfer action) without writing, deleting or renaming anything. With mode='sync' it still compares source and destination files, to report what it would copy, skip and delete. |
+| `overwrite` | `bool` | `true` | mode='copy': if false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). mode='sync': if f… _(full docs in schema.json + component README)_ |
+| `delete_extra` | `bool` | `true` | mode='sync' with wildcard only. True (default): delete destination files that match wildcard (and recursive) under dest_url but have no source file -- a full mirror. False: keep them -- an additive sync that only adds and updates files. |
+| `compression` | `Literal['gzip', 'bz2', 'xz']` | — | Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination name is used as written (in wildcard mode each file keeps its relative name), so put the extension in dest_url yourself. On S… _(full docs in schema.json + component README)_ |
+| `dest_write_options` | `Dict[str, Any]` | — | Extra keyword arguments for opening each destination file for writing (the destination filesystem's open(path, 'wb', **options)). Per-object settings go here: on S3 (s3fs) a canned ACL ({acl: bucket-owner-full-control})… _(full docs in schema.json + component README)_ |
 | `chunk_size_bytes` | `int` | `8 * 1024 * 1024` | Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size. |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- nothing is copied, and real downstream dependents sk… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |
@@ -194,6 +234,7 @@ Only the scheme(s) you actually use need their driver installed:
 | `run_window_holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD', e.g. company shutdown days). Together with run_window_holiday_calendar's dates they make 'business_day', 'first_business_day' and 'last_business_day' skip holidays, and are what the 'holi… _(full docs in schema.json + component README)_ |
 | `run_window_holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
 | `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
+| `resource_gate` | `Dict[str, Any]` | — | Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this step runs (several units, several resources, shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate… _(full docs in schema.json + component README)_ |
 | `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

@@ -3292,7 +3292,7 @@
   },
   "ADLSToDatabaseAssetComponent": {
     "deps_missing": false,
-    "doc": "Read a file from ADLS Gen2 and write it to a database table.\n\n    Triggered by adls_monitor passing container/blob_name via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.ADLSToDatabaseAssetComponent\n        attributes:\n          asset_name: adls_orders_ingest\n          connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING\n          database_url_env_var: DATABASE_URL\n          table_name: raw_orders\n          file_format: parquet\n        ```\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (see the README's Deprecated section).\n\n    Read a file from ADLS Gen2 and write it to a database table.\n\n    Triggered by adls_monitor passing container/blob_name via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.ADLSToDatabaseAssetComponent\n        attributes:\n          asset_name: adls_orders_ingest\n          connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING\n          database_url_env_var: DATABASE_URL\n          table_name: raw_orders\n          file_format: parquet\n        ```\n    ",
     "module": "dagster_community_components.assets.ingestion.adls_to_database_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -96719,7 +96719,7 @@
   },
   "CloudStorageCopyAssetComponent": {
     "deps_missing": false,
-    "doc": "Deprecated: use object_store_copy_asset (file_operation's directory operations stay supported here).\n    A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a\n    warehouse table.\n\n    ```yaml\n    type: dagster_community_components.CloudStorageCopyAssetComponent\n    attributes:\n      asset_key: copy/orders_blob_to_adls\n      source_path: s3://raw-bucket/orders/{partition_key}.parquet\n      sink_path: abfss://landing@acct.dfs.core.windows.net/orders/{partition_key}.parquet\n      partition_type: daily\n      partition_start: \"2024-01-01\"\n    ```\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (create_directory: its operation='create_directory';\n    delete_directory / delete_directory_contents: fsspec_delete_asset).\n    A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another, or into a\n    warehouse table.\n\n    ```yaml\n    type: dagster_community_components.CloudStorageCopyAssetComponent\n    attributes:\n      asset_key: copy/orders_blob_to_adls\n      source_path: s3://raw-bucket/orders/{partition_key}.parquet\n      sink_path: abfss://landing@acct.dfs.core.windows.net/orders/{partition_key}.parquet\n      partition_type: daily\n      partition_start: \"2024-01-01\"\n    ```\n    ",
     "module": "dagster_community_components.assets.ingestion.cloud_storage_copy_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -225187,7 +225187,7 @@
           "type": "string"
         },
         "namespace": {
-          "description": "Azure Event Hubs namespace",
+          "default": "",
           "title": "Namespace",
           "type": "string"
         },
@@ -225212,7 +225212,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "namespace",
         "eventhub_name"
       ],
       "title": "Event Hubs Observation Sensor",
@@ -225226,6 +225225,116 @@
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "EventHubsResource": {
+    "deps_missing": false,
+    "doc": "Azure Event Hubs login.",
+    "module": "dagster_community_components.resources.eventhubs_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "EventHubsResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Azure Event Hubs connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.eventhubs_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret Env Var",
+          "ui:widget": "env_var"
+        },
+        "connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection String Env Var",
+          "ui:widget": "env_var"
+        },
+        "fully_qualified_namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fully Qualified Namespace"
+        },
+        "resource_key": {
+          "default": "eventhubs_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "tenant_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Id Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "Azure Event Hubs Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "connection_string_env_var",
+        "fully_qualified_namespace",
+        "tenant_id_env_var",
+        "client_id_env_var",
+        "client_secret_env_var"
       ],
       "x-app-managed": true
     },
@@ -230232,7 +230341,7 @@
           "title": "Group Name"
         },
         "namespace": {
-          "description": "Azure Event Hubs namespace (without .servicebus.windows.net)",
+          "default": "",
           "title": "Namespace",
           "type": "string"
         },
@@ -230372,7 +230481,6 @@
       },
       "required": [
         "asset_key",
-        "namespace",
         "eventhub_name"
       ],
       "title": "External Event Hubs Asset",
@@ -232082,7 +232190,7 @@
           "type": "string"
         },
         "broker_host": {
-          "description": "MQTT broker hostname",
+          "default": "",
           "title": "Broker Host",
           "type": "string"
         },
@@ -232323,7 +232431,6 @@
       },
       "required": [
         "asset_key",
-        "broker_host",
         "topic"
       ],
       "title": "External Mqtt Asset",
@@ -232592,7 +232699,7 @@
           "title": "Sensor Name"
         },
         "servers": {
-          "description": "Comma-separated NATS server URLs",
+          "default": "",
           "title": "Servers",
           "type": "string"
         },
@@ -232604,7 +232711,6 @@
       },
       "required": [
         "asset_key",
-        "servers",
         "stream_name"
       ],
       "title": "External Nats Asset",
@@ -233339,7 +233445,7 @@
           "title": "Sensor Name"
         },
         "service_url": {
-          "description": "Pulsar service URL",
+          "default": "",
           "title": "Service Url",
           "type": "string"
         },
@@ -233351,7 +233457,6 @@
       },
       "required": [
         "asset_key",
-        "service_url",
         "topic"
       ],
       "title": "External Pulsar Asset",
@@ -233474,7 +233579,7 @@
           "title": "Group Name"
         },
         "host": {
-          "description": "RabbitMQ host",
+          "default": "",
           "title": "Host",
           "type": "string"
         },
@@ -233662,7 +233767,6 @@
       },
       "required": [
         "asset_key",
-        "host",
         "queue_name"
       ],
       "title": "External Rabbitmq Asset",
@@ -234413,7 +234517,7 @@
           "title": "Group Name"
         },
         "namespace": {
-          "description": "Azure Service Bus namespace",
+          "default": "",
           "title": "Namespace",
           "type": "string"
         },
@@ -234588,8 +234692,7 @@
         }
       },
       "required": [
-        "asset_key",
-        "namespace"
+        "asset_key"
       ],
       "title": "External Service Bus Asset",
       "type": "object",
@@ -267351,7 +267454,7 @@
   },
   "GCSToDatabaseAssetComponent": {
     "deps_missing": false,
-    "doc": "Read a file from GCS and write it to a database table.\n\n    Triggered by gcs_monitor passing bucket/object_name via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GCSToDatabaseAssetComponent\n        attributes:\n          asset_name: gcs_events_ingest\n          credentials_env_var: GOOGLE_APPLICATION_CREDENTIALS\n          database_url_env_var: DATABASE_URL\n          table_name: raw_events\n          file_format: parquet\n        ```\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (see the README's Deprecated section).\n\n    Read a file from GCS and write it to a database table.\n\n    Triggered by gcs_monitor passing bucket/object_name via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GCSToDatabaseAssetComponent\n        attributes:\n          asset_name: gcs_events_ingest\n          credentials_env_var: GOOGLE_APPLICATION_CREDENTIALS\n          database_url_env_var: DATABASE_URL\n          table_name: raw_events\n          file_format: parquet\n        ```\n    ",
     "module": "dagster_community_components.assets.ingestion.gcs_to_database_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -343849,6 +343952,115 @@
       "tags": []
     }
   },
+  "KinesisResource": {
+    "deps_missing": false,
+    "doc": "AWS Kinesis login.",
+    "module": "dagster_community_components.resources.kinesis_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "KinesisResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a AWS Kinesis connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.kinesis_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "aws_access_key_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Access Key Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_secret_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Secret Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_session_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Session Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "endpoint_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Url"
+        },
+        "region_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region Name"
+        },
+        "resource_key": {
+          "default": "kinesis_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "title": "AWS Kinesis Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "region_name",
+        "aws_access_key_id_env_var",
+        "aws_secret_access_key_env_var",
+        "aws_session_token_env_var",
+        "endpoint_url"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "KinesisToDatabaseAssetComponent": {
     "deps_missing": false,
     "doc": "Read records from a Kinesis Data Stream and write them to a database table.\n\n    Triggered by kinesis_monitor passing shard_id/sequence_number via run_config,\n    or run on a schedule to read all shards.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.KinesisToDatabaseAssetComponent\n        attributes:\n          asset_name: kinesis_events_ingest\n          stream_name: my-stream\n          database_url_env_var: DATABASE_URL\n          table_name: raw_events\n          max_records: 10000\n          region_name: us-east-1\n        ```\n    ",
@@ -381990,7 +382202,7 @@
       "additionalProperties": false,
       "properties": {
         "broker_host": {
-          "description": "MQTT broker hostname or IP address",
+          "default": "",
           "title": "Broker Host",
           "type": "string"
         },
@@ -382139,7 +382351,6 @@
       },
       "required": [
         "sensor_name",
-        "broker_host",
         "topic",
         "job_name"
       ],
@@ -382161,6 +382372,110 @@
         "minimum_interval_seconds",
         "resource_key",
         "default_status"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "MQTTResource": {
+    "deps_missing": false,
+    "doc": "MQTT login.",
+    "module": "dagster_community_components.resources.mqtt_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "MQTTResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a MQTT connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.mqtt_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "broker_host": {
+          "description": "Address of the MQTT broker, e.g. 'mqtt.example.com'.",
+          "title": "Broker Host",
+          "type": "string"
+        },
+        "broker_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1883,
+          "title": "Broker Port"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "mqtt_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "use_tls": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Use Tls"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "broker_host"
+      ],
+      "title": "MQTT Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "broker_host",
+        "broker_port",
+        "username_env_var",
+        "password_env_var",
+        "use_tls"
       ],
       "x-app-managed": true
     },
@@ -407084,7 +407399,7 @@
           "type": "string"
         },
         "broker_host": {
-          "description": "MQTT broker hostname",
+          "default": "",
           "title": "Broker Host",
           "type": "string"
         },
@@ -407162,7 +407477,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "broker_host",
         "topic"
       ],
       "title": "Mqtt Observation Sensor",
@@ -411096,7 +411410,7 @@
           "type": "string"
         },
         "servers": {
-          "description": "Comma-separated NATS server URLs (e.g., 'nats://localhost:4222')",
+          "default": "",
           "title": "Servers",
           "type": "string"
         },
@@ -411120,7 +411434,6 @@
       },
       "required": [
         "sensor_name",
-        "servers",
         "stream_name",
         "consumer_name",
         "job_name"
@@ -411142,6 +411455,140 @@
         "minimum_interval_seconds",
         "resource_key",
         "default_status"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "NATSResource": {
+    "deps_missing": false,
+    "doc": "NATS login.",
+    "module": "dagster_community_components.resources.nats_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "NATSResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a NATS connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.nats_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "credentials_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Credentials Env Var",
+          "ui:widget": "env_var"
+        },
+        "jwt_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jwt Env Var",
+          "ui:widget": "env_var"
+        },
+        "nkey_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nkey Env Var",
+          "ui:widget": "env_var"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "nats_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "servers": {
+          "description": "NATS server addresses, separated by commas, e.g. 'nats://localhost:4222'.",
+          "title": "Servers",
+          "type": "string"
+        },
+        "token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "servers"
+      ],
+      "title": "NATS Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "servers",
+        "credentials_env_var",
+        "jwt_env_var",
+        "nkey_env_var",
+        "username_env_var",
+        "password_env_var",
+        "token_env_var"
       ],
       "x-app-managed": true
     },
@@ -412506,7 +412953,7 @@
           "type": "string"
         },
         "servers": {
-          "description": "Comma-separated NATS server URLs",
+          "default": "",
           "title": "Servers",
           "type": "string"
         },
@@ -412519,7 +412966,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "servers",
         "stream_name"
       ],
       "title": "Nats Observation Sensor",
@@ -424942,6 +425388,40 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
         "chunk_size_bytes": {
           "anyOf": [
             {
@@ -424965,6 +425445,27 @@
           ],
           "default": null,
           "title": "Collection Reference"
+        },
+        "column_lineage": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column Lineage"
         },
         "compression": {
           "anyOf": [
@@ -425326,6 +425827,24 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dtype_mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dtype Mapping"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -425349,6 +425868,18 @@
           ],
           "default": null,
           "title": "Encoding"
+        },
+        "fail_if_directory_exists": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Fail If Directory Exists"
         },
         "flatten_name_conflict": {
           "anyOf": [
@@ -425424,6 +425955,69 @@
           ],
           "default": null,
           "title": "Headerless Column Prefix"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Preview Metadata"
+        },
+        "json_lines": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "auto",
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Json Lines"
+        },
+        "json_native_types": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Json Native Types"
+        },
+        "json_orient": {
+          "anyOf": [
+            {
+              "enum": [
+                "records",
+                "split",
+                "index",
+                "columns",
+                "values",
+                "table"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Json Orient"
         },
         "json_path_mappings": {
           "anyOf": [
@@ -425560,6 +426154,22 @@
           "default": "skip_downstream",
           "title": "On Window Closed"
         },
+        "operation": {
+          "anyOf": [
+            {
+              "enum": [
+                "copy",
+                "create_directory"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "copy",
+          "title": "Operation"
+        },
         "overwrite": {
           "anyOf": [
             {
@@ -425613,6 +426223,18 @@
           ],
           "default": null,
           "title": "Partition Cron Schedule"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
         },
         "partition_dimensions": {
           "anyOf": [
@@ -425730,6 +426352,22 @@
           "default": null,
           "title": "Pre Command"
         },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 25,
+          "ge": 1,
+          "le": 500,
+          "title": "Preview Rows"
+        },
         "read_as_text": {
           "anyOf": [
             {
@@ -425753,6 +426391,30 @@
           ],
           "default": false,
           "title": "Recursive"
+        },
+        "redshift_copy_options": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redshift Copy Options"
+        },
+        "redshift_iam_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redshift Iam Role"
         },
         "resource_gate": {
           "anyOf": [
@@ -425811,6 +426473,18 @@
           ],
           "default": null,
           "title": "Retry Policy Max Retries"
+        },
+        "row_delimiter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row Delimiter"
         },
         "run_window": {
           "anyOf": [
@@ -425890,6 +426564,55 @@
           "default": null,
           "title": "Run Window Only On"
         },
+        "sftp_known_hosts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sftp Known Hosts"
+        },
+        "sheet_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet Name"
+        },
+        "source_compression": {
+          "anyOf": [
+            {
+              "enum": [
+                "gzip",
+                "bz2",
+                "xz",
+                "zip",
+                "zstd"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Compression"
+        },
         "source_format": {
           "anyOf": [
             {
@@ -425949,9 +426672,16 @@
           "title": "Source Storage Options Env Vars"
         },
         "source_url": {
-          "description": "Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.",
-          "title": "Source Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Url"
         },
         "table_column_mapping": {
           "anyOf": [
@@ -425988,6 +426718,22 @@
           ],
           "default": "append",
           "title": "Table If Exists"
+        },
+        "table_load_method": {
+          "anyOf": [
+            {
+              "enum": [
+                "insert",
+                "redshift_copy"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "insert",
+          "title": "Table Load Method"
         },
         "table_pre_sql": {
           "anyOf": [
@@ -426153,13 +426899,14 @@
         }
       },
       "required": [
-        "asset_name",
-        "source_url"
+        "asset_name"
       ],
       "title": "Object Store Copy Asset",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "operation",
+        "fail_if_directory_exists",
         "source_url",
         "dest_url",
         "source_storage_options",
@@ -426200,6 +426947,16 @@
         "encoding",
         "null_value",
         "read_as_text",
+        "source_compression",
+        "row_delimiter",
+        "dtype_mapping",
+        "json_orient",
+        "json_lines",
+        "json_native_types",
+        "sheet_name",
+        "partition_date_column",
+        "include_preview_metadata",
+        "preview_rows",
         "json_path_mappings",
         "collection_reference",
         "dest_file_naming",
@@ -426222,6 +426979,11 @@
         "table_upsert_keys",
         "table_column_mapping",
         "table_pre_sql",
+        "table_load_method",
+        "redshift_iam_role",
+        "redshift_copy_options",
+        "column_lineage",
+        "sftp_known_hosts",
         "verify_manifest",
         "partition_type",
         "partition_start",
@@ -426232,6 +426994,8 @@
         "partition_cron_fmt",
         "partition_end_offset",
         "partition_timezone",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
         "group_name",
         "description",
         "deps",
@@ -485275,7 +486039,7 @@
           "type": "string"
         },
         "service_url": {
-          "description": "Pulsar service URL (e.g., 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651')",
+          "default": "",
           "title": "Service Url",
           "type": "string"
         },
@@ -485297,7 +486061,6 @@
       },
       "required": [
         "sensor_name",
-        "service_url",
         "topic",
         "subscription_name",
         "job_name"
@@ -485407,7 +486170,7 @@
           "type": "string"
         },
         "service_url": {
-          "description": "Pulsar service URL",
+          "default": "",
           "title": "Service Url",
           "type": "string"
         },
@@ -485420,7 +486183,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "service_url",
         "topic"
       ],
       "title": "Pulsar Observation Sensor",
@@ -485435,6 +486197,83 @@
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PulsarResource": {
+    "deps_missing": false,
+    "doc": "Apache Pulsar login.",
+    "module": "dagster_community_components.resources.pulsar_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PulsarResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Apache Pulsar connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.pulsar_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "admin_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Admin Url"
+        },
+        "jwt_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jwt Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "pulsar_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "service_url": {
+          "description": "Pulsar service address, e.g. 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651'.",
+          "title": "Service Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service_url"
+      ],
+      "title": "Apache Pulsar Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "service_url",
+        "admin_url",
+        "jwt_token_env_var"
       ],
       "x-app-managed": true
     },
@@ -497986,7 +498825,7 @@
           "type": "string"
         },
         "host": {
-          "description": "RabbitMQ broker hostname or IP address",
+          "default": "",
           "title": "Host",
           "type": "string"
         },
@@ -498099,7 +498938,6 @@
       },
       "required": [
         "sensor_name",
-        "host",
         "queue_name",
         "job_name"
       ],
@@ -498119,6 +498957,116 @@
         "minimum_interval_seconds",
         "resource_key",
         "default_status"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "RabbitMQResource": {
+    "deps_missing": false,
+    "doc": "RabbitMQ login.",
+    "module": "dagster_community_components.resources.rabbitmq_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "RabbitMQResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a RabbitMQ connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.rabbitmq_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "Address of the RabbitMQ server, e.g. 'rabbitmq.example.com'.",
+          "title": "Host",
+          "type": "string"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5672,
+          "title": "Port"
+        },
+        "resource_key": {
+          "default": "rabbitmq_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "use_tls": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Use Tls"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        },
+        "virtual_host": {
+          "default": "/",
+          "title": "Virtual Host",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "RabbitMQ Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "host",
+        "port",
+        "virtual_host",
+        "username_env_var",
+        "password_env_var",
+        "use_tls"
       ],
       "x-app-managed": true
     },
@@ -498743,7 +499691,7 @@
           "title": "Emit Materialization"
         },
         "host": {
-          "description": "RabbitMQ host",
+          "default": "",
           "title": "Host",
           "type": "string"
         },
@@ -498816,7 +499764,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "host",
         "queue_name"
       ],
       "title": "Rabbitmq Observation Sensor",
@@ -522614,7 +523561,7 @@
   },
   "S3ToDatabaseAssetComponent": {
     "deps_missing": false,
-    "doc": "\n    Component for loading files from S3 into a database table.\n\n    This component is designed to work with sensors that pass S3 file information\n    via run_config. It reads the file from S3, processes it, and writes to a database.\n\n    Works with CSV, JSON, and Parquet files.\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (see the README's Deprecated section).\n\n    Component for loading files from S3 into a database table.\n\n    This component is designed to work with sensors that pass S3 file information\n    via run_config. It reads the file from S3, processes it, and writes to a database.\n\n    Works with CSV, JSON, and Parquet files.\n    ",
     "module": "dagster_community_components.assets.ingestion.s3_to_database_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -523889,7 +524836,7 @@
   },
   "SFTPToDatabaseAssetComponent": {
     "deps_missing": false,
-    "doc": "Download a file from SFTP and write it to a database table.\n\n    Triggered by sftp_monitor passing remote_path/filename via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SFTPToDatabaseAssetComponent\n        attributes:\n          asset_name: sftp_orders_ingest\n          host_env_var: SFTP_HOST\n          username_env_var: SFTP_USERNAME\n          password_env_var: SFTP_PASSWORD\n          database_url_env_var: DATABASE_URL\n          table_name: raw_orders\n          file_format: csv\n        ```\n    ",
+    "doc": "Deprecated: use object_store_copy_asset (see the README's Deprecated section).\n\n    Download a file from SFTP and write it to a database table.\n\n    Triggered by sftp_monitor passing remote_path/filename via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SFTPToDatabaseAssetComponent\n        attributes:\n          asset_name: sftp_orders_ingest\n          host_env_var: SFTP_HOST\n          username_env_var: SFTP_USERNAME\n          password_env_var: SFTP_PASSWORD\n          database_url_env_var: DATABASE_URL\n          table_name: raw_orders\n          file_format: csv\n        ```\n    ",
     "module": "dagster_community_components.assets.ingestion.sftp_to_database_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -526183,6 +527130,115 @@
         "region_name",
         "resource_key",
         "default_status"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "SQSResource": {
+    "deps_missing": false,
+    "doc": "AWS SQS login.",
+    "module": "dagster_community_components.resources.sqs_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "SQSResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a AWS SQS connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.sqs_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "aws_access_key_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Access Key Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_secret_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Secret Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_session_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Session Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "endpoint_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Url"
+        },
+        "region_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region Name"
+        },
+        "resource_key": {
+          "default": "sqs_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "title": "AWS SQS Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "region_name",
+        "aws_access_key_id_env_var",
+        "aws_secret_access_key_env_var",
+        "aws_session_token_env_var",
+        "endpoint_url"
       ],
       "x-app-managed": true
     },
@@ -546764,7 +547820,7 @@
           "title": "Emit Materialization"
         },
         "namespace": {
-          "description": "Azure Service Bus namespace",
+          "default": "",
           "title": "Namespace",
           "type": "string"
         },
@@ -546824,8 +547880,7 @@
       },
       "required": [
         "sensor_name",
-        "asset_key",
-        "namespace"
+        "asset_key"
       ],
       "title": "Service Bus Observation Sensor",
       "type": "object",
@@ -546840,6 +547895,116 @@
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "ServiceBusResource": {
+    "deps_missing": false,
+    "doc": "Azure Service Bus login.",
+    "module": "dagster_community_components.resources.servicebus_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "ServiceBusResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Azure Service Bus connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.servicebus_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret Env Var",
+          "ui:widget": "env_var"
+        },
+        "connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection String Env Var",
+          "ui:widget": "env_var"
+        },
+        "fully_qualified_namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fully Qualified Namespace"
+        },
+        "resource_key": {
+          "default": "servicebus_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "tenant_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Id Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "Azure Service Bus Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "connection_string_env_var",
+        "fully_qualified_namespace",
+        "tenant_id_env_var",
+        "client_id_env_var",
+        "client_secret_env_var"
       ],
       "x-app-managed": true
     },

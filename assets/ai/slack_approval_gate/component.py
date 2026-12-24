@@ -253,58 +253,209 @@ def _extract_upstream_text(upstream: Any) -> str:
 _SLACK_STATE_SUFFIX = ".slack_state.json"
 
 
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+# END slack functions
+
+
+# BEGIN slack login (inlined per component; keep copies identical, see tests/test_slack_functions.py)
 def _get_slack_client(bot_token_env_var: str):
-    """Deferred import so anything can load the component; only fails at
-    actual runtime if the SDK isn't installed."""
+    import os
+
     try:
         from slack_sdk import WebClient
     except ImportError as e:
-        raise ImportError(
-            "slack_approval_gate requires slack_sdk: pip install 'slack_sdk>=3.0'"
-        ) from e
-
+        raise ImportError("Slack steps need slack_sdk: pip install 'slack_sdk>=3.0'") from e
     token = os.environ.get(bot_token_env_var)
     if not token:
         raise RuntimeError(
-            f"Slack bot token env var {bot_token_env_var!r} not set. "
-            f"Create a bot at https://api.slack.com/apps with the "
-            f"`chat:write` + `reactions:read` + `reactions:write` scopes, "
-            f"install to your workspace, and export the `xoxb-...` token."
+            f"Slack bot token env var {bot_token_env_var!r} not set. Create an app at https://api.slack.com/apps with the scopes "
+            "this component's README lists, install it to your workspace, invite it to the channel, and put its `xoxb-...` token there."
         )
     return WebClient(token=token)
 
 
-def _post_slack_message(
-    client, channel: str, text: str, approve_emoji: str, reject_emoji: str, ping_users: List[str],
-) -> Dict[str, Any]:
-    """Post + seed with approve/reject reactions so voters see the buttons."""
-    pings = " ".join(f"<@{u}>" for u in ping_users) + " " if ping_users else ""
-    body = f"{pings}{text}"
-    resp = client.chat_postMessage(channel=channel, text=body)
-    if not resp.get("ok"):
-        raise RuntimeError(f"Slack chat_postMessage failed: {resp.get('error')}")
-    message_ts = resp["ts"]
-    channel_id = resp["channel"]
+def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
+    """The connection's functions, signed in with the token in this variable. A sensor has a minute per tick, so it waits less."""
+    signed_in = _get_slack_client(bot_token_env_var)
+    slack = SlackFunctions()
+    slack.longest_wait, slack.get_client = longest_wait, lambda: signed_in
+    return slack
+# END slack login
 
-    # Seed with approve + reject reactions so voters see the buttons
+
+def _post_slack_message(
+    slack, channel: str, text: str, approve_emoji: str, reject_emoji: str, ping_users: List[str],
+    event_payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Post, with approve/reject reactions so voters see the buttons. `event_payload` rides along unseen, see below."""
+    pings = " ".join(f"<@{u}>" for u in ping_users) + " " if ping_users else ""
+    metadata = {"event_type": _APPROVAL_EVENT_TYPE, "event_payload": event_payload} if event_payload is not None else None
+    posted = slack.post_message(channel, f"{pings}{text}", metadata=metadata)
+    message_ts, channel_id = posted["ts"], posted["channel"]
     for emoji in (approve_emoji, reject_emoji):
         try:
-            client.reactions_add(channel=channel_id, timestamp=message_ts, name=emoji)
-        except Exception:  # noqa: BLE001
-            # Emoji may not exist in the workspace; not fatal.
+            slack.add_reaction(channel_id, message_ts, emoji)
+        except Exception:  # noqa: BLE001 -- the emoji may not exist in the workspace; people can still add it themselves
             pass
-
     return {"message_ts": message_ts, "channel_id": channel_id}
-
-
-def _fetch_reactions(client, channel_id: str, message_ts: str) -> Dict[str, List[str]]:
-    """Return {emoji_name: [user_id, ...]} for the message."""
-    resp = client.reactions_get(channel=channel_id, timestamp=message_ts)
-    if not resp.get("ok"):
-        raise RuntimeError(f"Slack reactions_get failed: {resp.get('error')}")
-    message = resp.get("message", {})
-    reactions = message.get("reactions", []) or []
-    return {r["name"]: r.get("users", []) for r in reactions}
 
 
 def _classify_votes(
@@ -323,14 +474,6 @@ def _classify_votes(
     return {"approve": approvers, "reject": rejecters}
 
 
-def _lookup_bot_user_id(client) -> Optional[str]:
-    try:
-        auth = client.auth_test()
-        return auth.get("user_id")
-    except Exception:  # noqa: BLE001
-        return None
-
-
 # ── correlation_mode='message_metadata': no sidecar file at all ───────
 # `chat.postMessage`'s own `metadata` parameter (`{event_type, event_payload}`) is invisible in
 # the Slack UI but round-trips through `conversations.history(include_all_metadata=true)` under
@@ -342,66 +485,32 @@ def _lookup_bot_user_id(client) -> Optional[str]:
 _APPROVAL_EVENT_TYPE = "dagster_approval_v1"
 
 
-def _post_slack_message_with_metadata(
-    client, channel: str, text: str, approve_emoji: str, reject_emoji: str, ping_users: List[str],
-    event_payload: Dict[str, Any],
-) -> Dict[str, Any]:
-    pings = " ".join(f"<@{u}>" for u in ping_users) + " " if ping_users else ""
-    body = f"{pings}{text}"
-    resp = client.chat_postMessage(
-        channel=channel, text=body,
-        metadata={"event_type": _APPROVAL_EVENT_TYPE, "event_payload": event_payload},
-    )
-    if not resp.get("ok"):
-        raise RuntimeError(f"Slack chat_postMessage failed: {resp.get('error')}")
-    message_ts = resp["ts"]
-    channel_id = resp["channel"]
-    for emoji in (approve_emoji, reject_emoji):
-        try:
-            client.reactions_add(channel=channel_id, timestamp=message_ts, name=emoji)
-        except Exception:  # noqa: BLE001
-            pass
-    return {"message_ts": message_ts, "channel_id": channel_id}
-
-
-def _iter_approval_metadata_messages(client, channel: str, lookback_hours: float):
+def _iter_approval_metadata_messages(slack, channel: str, lookback_hours: float):
     """Yields {message_ts, payload} for every dagster_approval_v1-tagged message in `channel`
-    within the last `lookback_hours` -- paginated via conversations.history's own cursor."""
+    within the last `lookback_hours`."""
     import time as _time
-    oldest = str(_time.time() - lookback_hours * 3600)
-    cursor = None
-    while True:
-        kwargs: Dict[str, Any] = {"channel": channel, "oldest": oldest, "include_all_metadata": True, "limit": 200}
-        if cursor:
-            kwargs["cursor"] = cursor
-        resp = client.conversations_history(**kwargs)
-        if not resp.get("ok"):
-            raise RuntimeError(f"Slack conversations_history failed: {resp.get('error')}")
-        for m in resp.get("messages", []) or []:
-            meta = m.get("metadata") or {}
-            if meta.get("event_type") != _APPROVAL_EVENT_TYPE:
-                continue
+
+    for m in slack.iter_channel(channel, oldest=str(_time.time() - lookback_hours * 3600), include_all_metadata=True):
+        meta = m.get("metadata") or {}
+        if meta.get("event_type") == _APPROVAL_EVENT_TYPE:
             yield {"message_ts": m["ts"], "payload": meta.get("event_payload") or {}}
-        cursor = (resp.get("response_metadata") or {}).get("next_cursor")
-        if not cursor:
-            return
 
 
-def _find_existing_approval_message(client, channel: str, safe_key: str, lookback_hours: float) -> Optional[Dict[str, Any]]:
+def _find_existing_approval_message(slack, channel: str, safe_key: str, lookback_hours: float) -> Optional[Dict[str, Any]]:
     """Search recent channel history for a still-open approval message already posted for
     `safe_key` -- makes (re-)materializing the posting asset idempotent with no local file,
     using Slack itself as the source of truth for "have I already posted this"."""
-    for item in _iter_approval_metadata_messages(client, channel, lookback_hours):
+    for item in _iter_approval_metadata_messages(slack, channel, lookback_hours):
         if item["payload"].get("safe_key") == safe_key:
             return item
     return None
 
 
-def _scan_pending_approval_messages(client, channel: str, lookback_hours: float, skip_ts: set) -> List[Dict[str, Any]]:
+def _scan_pending_approval_messages(slack, channel: str, lookback_hours: float, skip_ts: set) -> List[Dict[str, Any]]:
     """All still-open approval messages in the channel (within the lookback window), excluding
     any `message_ts` already known-resolved per the sensor's own cursor."""
     return [
-        item for item in _iter_approval_metadata_messages(client, channel, lookback_hours)
+        item for item in _iter_approval_metadata_messages(slack, channel, lookback_hours)
         if item["message_ts"] not in skip_ts
     ]
 
@@ -998,10 +1107,10 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                     return state
 
-                client = _get_slack_client(bot_token_env_var)
-                bot_user_id = _lookup_bot_user_id(client)
+                slack = _slack(bot_token_env_var)
+                bot_user_id = slack.bot_user_id()
                 posted = _post_slack_message(
-                    client, slack_channel, body, approve_emoji, reject_emoji, ping_users,
+                    slack, slack_channel, body, approve_emoji, reject_emoji, ping_users,
                 )
                 state = {
                     "message_ts": posted["message_ts"],
@@ -1039,8 +1148,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             # correlation_mode == "message_metadata": no sidecar file. Slack itself is the
             # source of truth for "have I already posted this" -- search recent history for a
             # still-open approval message for this safe_key before posting a new one.
-            client = _get_slack_client(bot_token_env_var)
-            existing = _find_existing_approval_message(client, slack_channel, safe_key, history_lookback_hours)
+            slack = _slack(bot_token_env_var)
+            existing = _find_existing_approval_message(slack, slack_channel, safe_key, history_lookback_hours)
             if existing:
                 context.log.info(
                     f"[slack_approval] partition {raw_key!r} already posted "
@@ -1070,8 +1179,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             if run_request_forward_tags:
                 run_tags = context.run.tags
                 event_payload["forward_tags"] = {k: str(run_tags[k]) for k in run_request_forward_tags if k in run_tags}
-            posted = _post_slack_message_with_metadata(
-                client, slack_channel, body, approve_emoji, reject_emoji, ping_users, event_payload,
+            posted = _post_slack_message(
+                slack, slack_channel, body, approve_emoji, reject_emoji, ping_users, event_payload,
             )
             context.log.info(
                 f"[slack_approval] posted to {slack_channel} for partition {raw_key!r} "
@@ -1116,10 +1225,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     continue  # already resolved
 
                 try:
-                    client = _get_slack_client(state["bot_token_env_var"])
-                    reactions = _fetch_reactions(
-                        client, state["channel_id"], state["message_ts"],
-                    )
+                    slack = _slack(state["bot_token_env_var"], longest_wait=2)
+                    reactions = slack.reactions(state["channel_id"], state["message_ts"])
                 except Exception as e:  # noqa: BLE001
                     context.log.error(
                         f"Slack fetch failed for {safe_key}: {e}. Skipping this tick."
@@ -1180,7 +1287,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             elif on_to == "escalate" and state.get("escalate_slack_user") and not state.get("escalated_at"):
                                 # Send an escalation ping ONCE, keep waiting.
                                 try:
-                                    client.chat_postMessage(
+                                    slack.post_message(
                                         channel=state["channel_id"],
                                         thread_ts=state["message_ts"],
                                         text=(
@@ -1211,9 +1318,9 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             resolved_ts = set(cur.get("resolved_ts") or [])
             escalated_ts = set(cur.get("escalated_ts") or [])
 
-            client = _get_slack_client(bot_token_env_var)
+            slack = _slack(bot_token_env_var, longest_wait=2)
             try:
-                pending = _scan_pending_approval_messages(client, slack_channel, history_lookback_hours, resolved_ts)
+                pending = _scan_pending_approval_messages(slack, slack_channel, history_lookback_hours, resolved_ts)
             except Exception as e:  # noqa: BLE001
                 context.log.error(f"Slack channel scan failed: {e}. Skipping this tick.")
                 return dg.SensorResult(skip_reason=f"Slack channel scan failed: {e}", cursor=context.cursor)
@@ -1221,7 +1328,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             if not pending:
                 return dg.SensorResult(skip_reason="no open approval messages in the scanned window", cursor=context.cursor)
 
-            bot_user_id = _lookup_bot_user_id(client)
+            bot_user_id = slack.bot_user_id()
             actions: List[str] = []
             run_requests: List[dg.RunRequest] = []
             newly_resolved: List[str] = []
@@ -1238,7 +1345,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
 
                 try:
-                    reactions = _fetch_reactions(client, slack_channel, message_ts)
+                    reactions = slack.reactions(slack_channel, message_ts)
                 except Exception as e:  # noqa: BLE001
                     context.log.error(f"Slack fetch failed for ts={message_ts}: {e}. Skipping this tick.")
                     continue
@@ -1266,7 +1373,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                 decision = (True, "timeout", f"Timed out after {timeout}h with no quorum; auto-approved (per policy).")
                             elif on_to == "escalate" and payload.get("escalate_slack_user") and message_ts not in escalated_ts:
                                 try:
-                                    client.chat_postMessage(
+                                    slack.post_message(
                                         channel=slack_channel,
                                         thread_ts=message_ts,
                                         text=(
@@ -1397,13 +1504,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 if not fs.exists(sidecar_path):
                     # Not posted yet: post the pipeline's own summary (what the reviewer was actually shown) and
                     # come back next tick to start counting votes -- gives reactions a moment to land first.
-                    client = _get_slack_client(bot_token_env_var)
-                    bot_user_id: Optional[str] = None
-                    try:
-                        auth = client.auth_test()
-                        bot_user_id = auth.get("user_id")
-                    except Exception:  # noqa: BLE001
-                        pass
+                    slack = _slack(bot_token_env_var, longest_wait=2)
+                    bot_user_id = slack.bot_user_id()
                     body = message_template.format(
                         upstream_text=pend.get("summary") or pend.get("preview") or "(no summary provided)",
                         approve_emoji=approve_emoji,
@@ -1412,7 +1514,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         n_allowlisted=len(approver_allowlist),
                         partition_key=key,
                     )
-                    posted = _post_slack_message(client, slack_channel, body, approve_emoji, reject_emoji, ping_users)
+                    posted = _post_slack_message(slack, slack_channel, body, approve_emoji, reject_emoji, ping_users)
                     state = {
                         "message_ts": posted["message_ts"], "channel_id": posted["channel_id"],
                         "partition_key": key, "safe_partition_key": key, "bot_user_id": bot_user_id,
@@ -1428,8 +1530,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 state = fs.read_json(sidecar_path)
                 try:
-                    client = _get_slack_client(state["bot_token_env_var"])
-                    reactions = _fetch_reactions(client, state["channel_id"], state["message_ts"])
+                    slack = _slack(state["bot_token_env_var"], longest_wait=2)
+                    reactions = slack.reactions(state["channel_id"], state["message_ts"])
                 except Exception as e:  # noqa: BLE001
                     context.log.error(f"Slack fetch failed for {key}: {e}. Skipping this tick.")
                     continue
@@ -1456,7 +1558,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                 decision = (True, "timeout", f"Timed out after {timeout}h with no quorum; auto-approved (per policy).")
                             elif on_to == "escalate" and state.get("escalate_slack_user") and not state.get("escalated_at"):
                                 try:
-                                    client.chat_postMessage(
+                                    slack.post_message(
                                         channel=state["channel_id"], thread_ts=state["message_ts"],
                                         text=(f"<@{state['escalate_slack_user']}> — approval pending `{key}` has been "
                                               f"waiting {timeout}h. Please review."),

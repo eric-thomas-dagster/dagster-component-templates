@@ -125,7 +125,7 @@ class FakeSlackClient:
     def conversations_history(self, channel, oldest=None, include_all_metadata=None, limit=None, cursor=None):
         return {"ok": True, "messages": [{"ts": ts, "metadata": m["metadata"]} for ts, m in self.messages.items()], "response_metadata": {"next_cursor": ""}}
 
-    def reactions_get(self, channel, timestamp):
+    def reactions_get(self, channel, timestamp, full):
         m = self.messages[timestamp]
         reactions = [{"name": k, "users": v} for k, v in m["reactions"].items() if v]
         return {"ok": True, "message": {"reactions": reactions}}
@@ -175,6 +175,18 @@ def test_approve_reaction_records_a_review_under_the_reviewer_identity(mod, monk
     assert github.reviews[42][0]["state"] == "APPROVE"
     assert any("Approved on GitHub" in r["text"] for r in slack.posted_replies)
     assert "approved" in result.skip_reason.skip_message
+
+
+def test_the_bots_own_first_reactions_never_approve_when_its_id_is_unknown(mod, monkeypatch):
+    github, slack = FakeGithubApi(), FakeSlackClient()
+    github.add_pull(42)
+    github.set_checks("sha1", {"build": "success"})
+    slack.add_message("1.0", {"pr_number": 42, "approve_emoji": "white_check_mark", "reject_emoji": "x"})
+    slack.vote("1.0", "white_check_mark", "U_BOT")
+    monkeypatch.setattr(slack, "auth_test", lambda: {"ok": False, "error": "ratelimited"})
+    result = _run(mod, monkeypatch, _component(mod), github, slack)
+    assert not github.reviews[42]
+    assert "1.0" not in json.loads(result.cursor)["resolved_ts"]
 
 
 def test_reject_reaction_requests_changes_and_resolves_the_thread(mod, monkeypatch):

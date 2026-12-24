@@ -614,45 +614,192 @@ class ToolError(Exception):
     pass
 
 
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+# END slack functions
+
+
+# BEGIN slack login (inlined per component; keep copies identical, see tests/test_slack_functions.py)
 def _get_slack_client(bot_token_env_var: str):
-    """Same shape as slack_run_request_sensor's / slack_approval_gate's own `_get_slack_client`
-    -- inlined fresh copy, not a shared import, per this repo's convention."""
+    import os
+
     try:
         from slack_sdk import WebClient
     except ImportError as e:
-        raise ImportError("slack_chat_tools requires slack_sdk: pip install 'slack_sdk>=3.0'") from e
-
+        raise ImportError("Slack steps need slack_sdk: pip install 'slack_sdk>=3.0'") from e
     token = os.environ.get(bot_token_env_var)
     if not token:
         raise RuntimeError(
-            f"Slack bot token env var {bot_token_env_var!r} not set. Create a bot at "
-            f"https://api.slack.com/apps with the `channels:history` (or `groups:history`) "
-            f"scope, install it to your workspace, invite it to the target channel, and export "
-            f"the `xoxb-...` token."
+            f"Slack bot token env var {bot_token_env_var!r} not set. Create an app at https://api.slack.com/apps with the scopes "
+            "this component's README lists, install it to your workspace, invite it to the channel, and put its `xoxb-...` token there."
         )
     return WebClient(token=token)
 
 
-def _slack_retry_after_seconds(exc_or_resp) -> Optional[float]:
-    """Duck-typed on purpose (no slack_sdk import needed): a raised SlackApiError's own
-    `.response` has `.status_code`/`.headers`; a returned response dict has `.get("error")`/
-    `response_metadata`. Returns None for anything that isn't a rate-limit signal. Same shape as
-    slack_agent_request_sensor's own copy (inlined fresh per this repo's convention)."""
-    if isinstance(exc_or_resp, dict):
-        if exc_or_resp.get("error") != "ratelimited":
-            return None
-        try:
-            return float((exc_or_resp.get("response_metadata") or {}).get("retry_after", 1))
-        except (TypeError, ValueError):
-            return 1.0
-    resp = getattr(exc_or_resp, "response", None)
-    if getattr(resp, "status_code", None) != 429:
-        return None
-    headers = getattr(resp, "headers", None) or {}
-    try:
-        return float(headers.get("Retry-After", 1))
-    except (TypeError, ValueError):
-        return 1.0
+def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
+    """The connection's functions, signed in with the token in this variable. A sensor has a minute per tick, so it waits less."""
+    signed_in = _get_slack_client(bot_token_env_var)
+    slack = SlackFunctions()
+    slack.longest_wait, slack.get_client = longest_wait, lambda: signed_in
+    return slack
+# END slack login
 
 
 class SlackChatTools:
@@ -698,7 +845,7 @@ class SlackChatTools:
             return {"error": f"unknown tool {tool!r}; available: {self.tool_names()}"}
         try:
             result = getattr(self, f"t_{tool}")(**args)
-        except ToolError as e:
+        except (ToolError, SlackError) as e:
             return {"error": redact_text(str(e))}
         except TypeError as e:
             return {"error": f"bad arguments for {tool}: {redact_text(str(e))}"}
@@ -719,29 +866,6 @@ class SlackChatTools:
         text = json.dumps(result, default=str)[: max(0, cap - 120)]
         return {"truncated": True, "preview": text}
 
-    def _call_conversations_replies_with_retry(self, client) -> Dict[str, Any]:
-        """Retries exactly ONCE, after Slack's own Retry-After, on a rate-limit signal -- either a
-        raised SlackApiError (slack_sdk's default for HTTP 429) or an {"ok": False, "error":
-        "ratelimited"} response. Without this, a rate-limited get_thread call previously surfaced
-        the raw Slack error text to the model as if the request had simply failed (read by the
-        agent as "I could not retrieve the message"), when a short, bounded wait usually succeeds."""
-        import time
-
-        try:
-            resp = client.conversations_replies(channel=self.channel, ts=self.thread_ts, limit=self.max_messages)
-        except Exception as e:  # noqa: BLE001 -- slack_sdk raises SlackApiError on HTTP 429 by default
-            retry_after = _slack_retry_after_seconds(e)
-            if retry_after is None:
-                raise
-            time.sleep(min(retry_after, 30))
-            return client.conversations_replies(channel=self.channel, ts=self.thread_ts, limit=self.max_messages)
-
-        retry_after = _slack_retry_after_seconds(resp)
-        if retry_after is None:
-            return resp
-        time.sleep(min(retry_after, 30))
-        return client.conversations_replies(channel=self.channel, ts=self.thread_ts, limit=self.max_messages)
-
     def t_get_thread(self) -> Dict[str, Any]:
         """The conversation so far: the last `max_messages` messages in the thread this run is
         answering (or the single message, if it isn't part of a thread), oldest first, as
@@ -761,11 +885,7 @@ class SlackChatTools:
                 "'{tag.slack/thread_ts}' placeholder in the calling agent's mcp_servers[].env; "
                 "see README."
             )
-        client = _get_slack_client(self.bot_token_env_var)
-        resp = self._call_conversations_replies_with_retry(client)
-        if not resp.get("ok"):
-            raise ToolError(f"Slack conversations_replies failed: {resp.get('error')}")
-        messages = (resp.get("messages") or [])[-self.max_messages:]
+        messages = _slack(self.bot_token_env_var).read_thread(self.channel, self.thread_ts, limit=self.max_messages)[-self.max_messages:]
         rows = []
         for m in messages:
             row = {"user": m.get("user"), "text": m.get("text") or "", "ts": m.get("ts")}
@@ -800,14 +920,14 @@ class SlackChatTools:
             )
         if not file_ids:
             raise ToolError("file_ids must be a non-empty list of file_id values returned by report_tools_server.")
-        client = _get_slack_client(self.bot_token_env_var)
+        slack = _slack(self.bot_token_env_var)
         posted, missing = [], []
         for file_id in file_ids:
             entry = lookup_report_file(self.report_files_dir, self.run_id, file_id)
             if entry is None:
                 missing.append(file_id)
                 continue
-            client.files_upload_v2(channel=self.channel, thread_ts=self.thread_ts, file=entry["path"], filename=entry.get("name"))
+            slack.upload_file(self.channel, entry["path"], entry.get("name"), thread_ts=self.thread_ts)
             posted.append(entry["name"])
         result: Dict[str, Any] = {"posted": posted}
         if missing:
@@ -825,16 +945,14 @@ class SlackChatTools:
             raise ToolError("create_canvas has no channel configured -- same cause as get_thread's own error; see README.")
         if not title or not markdown:
             raise ToolError("title and markdown are both required.")
-        client = _get_slack_client(self.bot_token_env_var)
-        resp = client.canvases_create(title=title, document_content={"type": "markdown", "markdown": markdown}, channel_id=self.channel)
-        if not resp.get("ok"):
-            raise ToolError(f"canvases.create failed: {resp.get('error')}")
-        canvas_id = resp["canvas_id"]
+        slack = _slack(self.bot_token_env_var)
+        canvas_id = slack.call(
+            "canvases_create", title=title, document_content={"type": "markdown", "markdown": markdown}, channel_id=self.channel,
+        )["canvas_id"]
         link = None
         try:
-            team = client.team_info()
-            if team.get("ok"):
-                link = f"https://{team['team']['domain']}.slack.com/docs/{team['team']['id']}/{canvas_id}"
+            team = slack.call("team_info")["team"]
+            link = f"https://{team['domain']}.slack.com/docs/{team['id']}/{canvas_id}"
         except Exception:  # noqa: BLE001 -- a missing link is not fatal, the canvas itself was already created
             pass
         return {"canvas_id": canvas_id, "link": link}

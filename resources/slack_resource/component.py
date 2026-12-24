@@ -5,11 +5,172 @@ import dagster as dg
 from pydantic import Field
 
 
-class SlackPostResource(dg.ConfigurableResource):
-    """Post messages to Slack -- via a bot token (real `chat.postMessage` Web API call,
-    same `slack_sdk.WebClient` convention this repo's `slack_reply`/`slack_chat_tools`
-    already use) or via an incoming-webhook URL. Also exposes `get_client()` for anything
-    that needs the raw `slack_sdk.WebClient`, same as `dagster_slack.SlackResource`."""
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+# END slack functions
+
+
+class SlackPostResource(SlackFunctions, dg.ConfigurableResource):
+    """A Slack connection. With a bot token it offers everything in SlackFunctions: posting, replying, reading channels and
+    threads, reactions, looking people up, uploading files. With only an incoming-webhook URL it can post to that webhook's
+    channel. `get_client()` gives the raw `slack_sdk.WebClient`, same as `dagster_slack.SlackResource`."""
 
     token: Optional[str] = None
     webhook_url: Optional[str] = None
@@ -31,12 +192,12 @@ class SlackPostResource(dg.ConfigurableResource):
     ) -> Dict[str, Any]:
         """Post one message. Uses `webhook_url` (param, falling back to the configured one) if
         set, else the real Slack `chat.postMessage` Web API via a `slack_sdk.WebClient` built
-        from the configured bot token. `channel` is required for the token path. Modern,
+        from the configured bot token. With both configured, naming a `channel` uses the token. `channel` is required for the token path. Modern,
         app-based incoming webhooks are bound to one fixed channel and have no JSON-payload
         channel override (that only existed for Slack's now-deprecated legacy webhooks), so
         `channel` must be omitted on the webhook path -- passing it raises rather than
         silently having no effect."""
-        url = webhook_url or self.webhook_url
+        url = webhook_url or (None if channel and self.token else self.webhook_url)
         if url:
             if channel:
                 raise ValueError(
@@ -60,11 +221,7 @@ class SlackPostResource(dg.ConfigurableResource):
 
         if not channel:
             raise ValueError("slack_resource: post_message() requires `channel` when posting via a bot token.")
-        client = self.get_client()
-        resp = client.chat_postMessage(channel=channel, text=text, blocks=blocks, **kwargs)
-        if not resp.get("ok", True) or resp.get("error"):
-            raise RuntimeError(f"Slack chat_postMessage failed: {resp.get('error')}")
-        return dict(resp.data) if hasattr(resp, "data") else dict(resp)
+        return dict(super().post_message(channel, text, blocks=blocks, **kwargs))
 
 
 class SlackResourceComponent(dg.Component, dg.Model, dg.Resolvable):

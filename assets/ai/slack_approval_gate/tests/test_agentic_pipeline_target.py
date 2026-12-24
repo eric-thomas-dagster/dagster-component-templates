@@ -85,7 +85,7 @@ def _fake_slack(monkeypatch, mod, *, reactions_by_ts):
 
     monkeypatch.setattr(mod, "_get_slack_client", lambda token_env_var: _FakeClient())
     monkeypatch.setattr(mod, "_post_slack_message", fake_post)
-    monkeypatch.setattr(mod, "_fetch_reactions", fake_fetch)
+    monkeypatch.setattr(mod.SlackFunctions, "reactions", fake_fetch)
     return posted
 
 

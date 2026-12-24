@@ -49,7 +49,7 @@ def _run(sensor, cursor=None):
 
 def test_a_due_tick_posts_one_message_and_starts_one_run_tagged_with_its_ts(monkeypatch, agent_asset):
     client = _FakeClient()
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = _run(_sensor(), {"due_at": 0, "last_ts": None})
     assert [p["text"] for p in client.posts] == [":bar_chart: Improvement review started"]
     assert "thread_ts" not in client.posts[0]  # top-level message, the thread root
@@ -64,7 +64,7 @@ def test_a_due_tick_posts_one_message_and_starts_one_run_tagged_with_its_ts(monk
 
 def test_a_tick_within_the_period_skips_with_the_time_left(monkeypatch, agent_asset):
     client = _FakeClient()
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     import time
     result = _run(_sensor(), {"due_at": time.time() + 2 * 86400 + 3 * 3600 + 120, "last_ts": "1.0"})
     assert isinstance(result, dg.SkipReason)
@@ -74,7 +74,7 @@ def test_a_tick_within_the_period_skips_with_the_time_left(monkeypatch, agent_as
 
 def test_first_tick_starts_the_period_now_and_does_not_fire(monkeypatch, agent_asset):
     client = _FakeClient()
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = _run(_sensor())
     assert not result.run_requests and client.posts == []
     import time
@@ -83,7 +83,7 @@ def test_first_tick_starts_the_period_now_and_does_not_fire(monkeypatch, agent_a
 
 
 def test_first_run_delay_overrides_the_default(monkeypatch, agent_asset):
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: _FakeClient())
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: _FakeClient())
     import time
     result = _run(_sensor(first_run_delay_hours=2))
     assert abs(json.loads(result.cursor)["due_at"] - (time.time() + 2 * 3600)) < 60
@@ -91,14 +91,14 @@ def test_first_run_delay_overrides_the_default(monkeypatch, agent_asset):
 
 def test_first_run_delay_zero_fires_on_the_first_tick(monkeypatch, agent_asset):
     client = _FakeClient()
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = _run(_sensor(first_run_delay_hours=0))
     assert len(result.run_requests) == 1 and len(client.posts) == 1
 
 
 @pytest.mark.parametrize("client", [_FakeClient(fail="channel_not_found"), _FakeClient(raise_exc=RuntimeError("boom"))])
 def test_a_failed_post_starts_no_run_and_leaves_the_cursor_alone(monkeypatch, agent_asset, client):
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     result = _run(_sensor(), {"due_at": 0, "last_ts": None})
     assert isinstance(result, dg.SkipReason)
     assert "will retry" in result.skip_message
@@ -106,7 +106,7 @@ def test_a_failed_post_starts_no_run_and_leaves_the_cursor_alone(monkeypatch, ag
 
 def test_after_a_run_the_next_tick_skips(monkeypatch, agent_asset):
     client = _FakeClient()
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: client)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: client)
     sensor = _sensor()
     first = _run(sensor, {"due_at": 0, "last_ts": None})
     second = _run(sensor, json.loads(first.cursor))
@@ -115,12 +115,12 @@ def test_after_a_run_the_next_tick_skips(monkeypatch, agent_asset):
 
 def test_branch_deployment_skips(monkeypatch, agent_asset):
     monkeypatch.setenv("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", "1")
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: (_ for _ in ()).throw(AssertionError("no Slack")))
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: (_ for _ in ()).throw(AssertionError("no Slack")))
     assert isinstance(_run(_sensor(), {"due_at": 0}), dg.SkipReason)
 
 
 def test_extra_tags_cannot_override_slack_tags(monkeypatch, agent_asset):
-    monkeypatch.setattr(mod, "_get_slack_client_for_announcement", lambda env: _FakeClient())
+    monkeypatch.setattr(mod, "_get_slack_client", lambda env: _FakeClient())
     result = _run(_sensor(extra_tags={"team": "de", "slack/thread_ts": "evil"}), {"due_at": 0})
     tags = result.run_requests[0].tags
     assert tags["team"] == "de" and tags["slack/thread_ts"] == "1700000000.000001"

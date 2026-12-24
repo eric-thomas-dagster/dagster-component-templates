@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.SlackResourceComponent",
-  "description": "Register a SlackPostResource (bot-token chat.postMessage, or an incoming-webhook URL) for use by other components",
-  "summary": "Post messages to Slack via bot token or incoming webhook.",
+  "description": "Slack connection. With a bot token: post, reply, read channels and threads, react, look people up and upload files, with waiting when Slack asks for a pause. With an incoming-webhook URL: post to that webhook's channel.",
+  "summary": "Sign in to Slack once: post, reply, read, react, look people up, upload files.",
   "category": "resource",
   "icon": "si:slack",
   "x-dagster-io": {},

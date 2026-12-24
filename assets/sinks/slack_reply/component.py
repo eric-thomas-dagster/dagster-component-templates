@@ -598,20 +598,6 @@ def record_answer(
     return answer_id
 
 
-def _slack_message_text(client, channel: str, thread_ts: str, message_ts: Optional[str]) -> Optional[str]:
-    """The text of the message that asked (the sensor never puts it in a tag), read back from Slack."""
-    if not message_ts:
-        return None
-    if message_ts == thread_ts:
-        resp = client.conversations_history(channel=channel, latest=message_ts, oldest=message_ts, inclusive=True, limit=1)
-    else:
-        resp = client.conversations_replies(channel=channel, ts=thread_ts, latest=message_ts, oldest=message_ts, inclusive=True, limit=2)
-    for m in (resp.get("messages") or []):
-        if m.get("ts") == message_ts:
-            return m.get("text")
-    return None
-
-
 # BEGIN report-manifest (read-only; inlined per component, kept byte-identical to the shared
 # reader functions in report_tools_server's own writer copy -- see tests/test_report_manifest_drift.py)
 import json as _rm_json  # noqa: E402,F401
@@ -650,18 +636,6 @@ def lookup_report_file(files_dir: str, run_id: Optional[str], file_id: str) -> O
 # END report-manifest (read-only)
 
 
-def _resolve_user_email(client, user_id: str) -> Optional[str]:
-    """`users.info` -> profile.email -- same shape as slack_agent_request_sensor's own copy.
-    Needs `users:read.email`; any failure degrades to None."""
-    try:
-        resp = client.users_info(user=user_id)
-        if not resp.get("ok"):
-            return None
-        return ((resp.get("user") or {}).get("profile") or {}).get("email")
-    except Exception:  # noqa: BLE001
-        return None
-
-
 _REDACTED = "[REDACTED]"
 _REDACT_PATTERNS = [
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), lambda m: f"{m.group(1)} {_REDACTED}"),
@@ -679,18 +653,192 @@ def _redact(text: str) -> str:
     return s
 
 
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+# END slack functions
+
+
+# BEGIN slack login (inlined per component; keep copies identical, see tests/test_slack_functions.py)
 def _get_slack_client(bot_token_env_var: str):
-    """Same shape as slack_run_request_sensor's / slack_chat_tools' own `_get_slack_client`."""
     import os
+
     try:
         from slack_sdk import WebClient
     except ImportError as e:
-        raise ImportError("slack_reply requires slack_sdk: pip install 'slack_sdk>=3.0'") from e
-
+        raise ImportError("Slack steps need slack_sdk: pip install 'slack_sdk>=3.0'") from e
     token = os.environ.get(bot_token_env_var)
     if not token:
-        raise RuntimeError(f"Slack bot token env var {bot_token_env_var!r} not set.")
+        raise RuntimeError(
+            f"Slack bot token env var {bot_token_env_var!r} not set. Create an app at https://api.slack.com/apps with the scopes "
+            "this component's README lists, install it to your workspace, invite it to the channel, and put its `xoxb-...` token there."
+        )
     return WebClient(token=token)
+
+
+def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
+    """The connection's functions, signed in with the token in this variable. A sensor has a minute per tick, so it waits less."""
+    signed_in = _get_slack_client(bot_token_env_var)
+    slack = SlackFunctions()
+    slack.longest_wait, slack.get_client = longest_wait, lambda: signed_in
+    return slack
+# END slack login
 
 
 def _extract_answer(value: Any, answer_field: Optional[str]) -> str:
@@ -1182,28 +1330,30 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             link = _run_url(webserver_base_url, context.run_id) if include_run_link else None
             if link:
                 parts[-1] = f"{parts[-1]}\n\n<{link}|{run_link_label}>"
-            client = _get_slack_client(bot_token_env_var)
+            slack = _slack(bot_token_env_var)
             posted_ts: List[str] = []
             for i, part in enumerate(parts):
                 if i == 0 and placeholder_ts:
                     # Updates the sensor's own "Looking into it…" message in place rather than
                     # posting a new one -- falls back to a fresh post if the placeholder is gone
                     # (e.g. deleted) or the update otherwise fails.
-                    resp = client.chat_update(channel=channel, ts=placeholder_ts, text=part)
-                    if resp.get("ok"):
+                    try:
+                        slack.update_message(channel, placeholder_ts, part)
                         posted_ts.append(placeholder_ts)
                         continue
-                resp = client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=part)
-                if not resp.get("ok"):
-                    raise dg.Failure(f"Slack chat_postMessage failed: {resp.get('error')}")
-                posted_ts.append(resp.get("ts"))
+                    except SlackError as e:
+                        context.log.warning(f"slack_reply: could not update the placeholder, posting a new reply: {e}")
+                try:
+                    posted_ts.append(slack.reply(channel, thread_ts, part).get("ts"))
+                except SlackError as e:
+                    raise dg.Failure(str(e)) from e
             if update_reaction_on_completion and message_ts:
                 try:
-                    client.reactions_remove(channel=channel, timestamp=message_ts, name=ack_reaction)
+                    slack.remove_reaction(channel, message_ts, ack_reaction)
                 except Exception:  # noqa: BLE001 -- may already be gone; never fatal
                     pass
                 try:
-                    client.reactions_add(channel=channel, timestamp=message_ts, name=done_reaction)
+                    slack.add_reaction(channel, message_ts, done_reaction)
                 except Exception as e:  # noqa: BLE001 -- a cosmetic reaction must never fail an already-posted reply
                     context.log.warning(f"slack_reply: could not add {done_reaction!r} to the original message: {e}")
             if receipts_db_path or receipts_sql_url_env_var or receipts_sql_connection:
@@ -1234,7 +1384,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             if log_answers:
                 try:
                     try:
-                        question = _slack_message_text(client, channel, thread_ts, message_ts)
+                        question = (slack.read_message(channel, message_ts, thread_ts) or {}).get("text") if message_ts else None
                     except Exception as e:  # noqa: BLE001 -- the answer is still worth keeping without its question
                         question = None
                         context.log.warning(f"slack_reply: could not read the question back from Slack: {e}")
@@ -1259,7 +1409,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.warning(f"slack_reply: could not read report_tools_server's manifest: {e}")
                 for entry in manifest:
                     try:
-                        client.files_upload_v2(channel=channel, thread_ts=thread_ts, file=entry["path"], filename=entry.get("name"))
+                        slack.upload_file(channel, entry["path"], entry.get("name"), thread_ts=thread_ts)
                         files_posted.append(entry["name"])
                     except Exception as e:  # noqa: BLE001 -- one bad file upload must never block the others or the reply
                         context.log.warning(f"slack_reply: could not post generated file {entry.get('name')!r}: {e}")
@@ -1295,19 +1445,22 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                 if link:
                     text = f"{text}\n<{link}|{run_link_label}>"
                 try:
-                    client = _get_slack_client(bot_token_env_var)
+                    slack = _slack(bot_token_env_var, longest_wait=5)
                     posted = False
                     if placeholder_ts:
-                        resp = client.chat_update(channel=channel, ts=placeholder_ts, text=text)
-                        posted = bool(resp.get("ok"))
+                        try:
+                            slack.update_message(channel, placeholder_ts, text)
+                            posted = True
+                        except SlackError:
+                            pass  # e.g. somebody deleted it: post a new message instead
                     if not posted:
-                        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
+                        slack.reply(channel, thread_ts, text)
                     if update_reaction_on_completion and message_ts:
                         try:
-                            client.reactions_remove(channel=channel, timestamp=message_ts, name=ack_reaction)
+                            slack.remove_reaction(channel, message_ts, ack_reaction)
                         except Exception:  # noqa: BLE001 -- may already be gone; never fatal
                             pass
-                        client.reactions_add(channel=channel, timestamp=message_ts, name=error_reaction)
+                        slack.add_reaction(channel, message_ts, error_reaction)
                 except Exception as e:  # noqa: BLE001 -- a failed failure-notification must not crash the sensor loop
                     sensor_context.log.warning(f"slack_reply failure_watcher: could not post error reply: {e}")
 
@@ -1330,7 +1483,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             )
             def _rating_watcher(sensor_context: dg.SensorEvaluationContext):
                 try:
-                    client = _get_slack_client(bot_token_env_var)
+                    slack = _slack(bot_token_env_var, longest_wait=2)
                 except Exception as e:  # noqa: BLE001
                     return dg.SkipReason(f"Slack auth failed: {e}")
                 try:
@@ -1353,22 +1506,21 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     key = f"{link['channel']}:{link['message_ts']}"
                     last_seen_for_message = dict(seen.get(key) or {})
                     try:
-                        resp = client.reactions_get(channel=link["channel"], timestamp=link["message_ts"])
+                        reactions = slack.reactions(link["channel"], link["message_ts"])
                     except Exception as e:  # noqa: BLE001 -- one bad message must never block the others
                         sensor_context.log.warning(f"rating_watcher: reactions_get failed for {key}: {e}")
                         continue
-                    reactions = (resp.get("message") or {}).get("reactions") or []
-                    for r in reactions:
-                        signal = signal_by_reaction.get(r.get("name"))
+                    for emoji, users in reactions.items():
+                        signal = signal_by_reaction.get(emoji)
                         if signal is None:
                             continue
-                        for uid in r.get("users") or []:
+                        for uid in users:
                             if last_seen_for_message.get(uid) == signal:
                                 continue  # already recorded and unchanged -- each reaction counted once
                             last_seen_for_message[uid] = signal
                             changed += 1
                             if uid not in email_cache:
-                                email_cache[uid] = _resolve_user_email(client, uid) if resolve_rater_email else None
+                                email_cache[uid] = slack.user_email(uid) if resolve_rater_email else None
                             rater = email_cache[uid] or uid
                             try:
                                 for receipt_id in receipt_ids_for_message(

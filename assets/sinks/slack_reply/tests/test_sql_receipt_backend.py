@@ -104,19 +104,6 @@ def test_record_answer_writes_and_replaces_one_row_per_run(mod, tmp_path):
         os.environ.pop(env_var, None)
 
 
-def test_question_read_back_from_root_or_thread_reply(mod):
-    class Client:
-        def conversations_history(self, **kw):
-            return {"messages": [{"ts": kw["latest"], "text": "root question"}]}
-
-        def conversations_replies(self, **kw):  # Slack always returns the thread's parent first
-            return {"messages": [{"ts": kw["ts"], "text": "root question"}, {"ts": kw["latest"], "text": "follow-up"}]}
-
-    assert mod._slack_message_text(Client(), "C1", "1.0", "1.0") == "root question"
-    assert mod._slack_message_text(Client(), "C1", "1.0", "2.0") == "follow-up"
-    assert mod._slack_message_text(Client(), "C1", "1.0", None) is None
-
-
 def test_log_answers_needs_a_sql_store(mod):
     with pytest.raises(Exception, match="log_answers needs"):
         mod.SlackReplyComponent(asset_name="r", upstream_asset_key="a", log_answers=True)

@@ -248,23 +248,6 @@ def test_asset_selection_trigger_fails_closed_with_no_discoverable_owners(monkey
 
 # --- helpers ---------------------------------------------------------------------------
 
-def test_list_new_messages_follows_pagination(monkeypatch):
-    pages = [
-        {"ok": True, "messages": [{"ts": "1"}], "response_metadata": {"next_cursor": "abc"}},
-        {"ok": True, "messages": [{"ts": "2"}], "response_metadata": {}},
-    ]
-    seen_cursors = []
-
-    class _FakeClient:
-        def conversations_history(self, channel, oldest, limit, cursor=None):
-            seen_cursors.append(cursor)
-            return pages.pop(0)
-
-    out = mod._list_new_messages(_FakeClient(), "C1", "0", 200, 3)
-    assert [m["ts"] for m in out] == ["1", "2"]
-    assert seen_cursors == [None, "abc"]
-
-
 def test_get_slack_client_raises_clearly_when_token_missing(monkeypatch):
     monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
     with pytest.raises(RuntimeError, match="not set"):

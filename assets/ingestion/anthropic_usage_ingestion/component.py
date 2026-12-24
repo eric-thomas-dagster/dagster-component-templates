@@ -283,11 +283,9 @@ class AnthropicUsageIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default): one asset, keyed `asset_name`. With several report types in `resources`, their rows "
-            "are unioned into one returned DataFrame tagged by a `_resource_type` column (a single report is returned "
-            "as is). 'multi_asset': each report type in `resources` (or just report_type) is its own independently-"
-            "materializable asset, keyed `{asset_name}_{report}`; materializing several together still runs them in "
-            "one step."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a "
+            "separate table for each kind of data, which you can run and schedule on its own."
         ),
     )
     hash_columns: Optional[List[str]] = Field(

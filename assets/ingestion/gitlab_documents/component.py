@@ -624,13 +624,9 @@ class GitlabDocumentsComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default): one asset, keyed `asset_name`, covering every resource in "
-            "`resources` as a single unit -- rows from every resource are unioned into one "
-            "returned DataFrame tagged by a `_resource` column. 'multi_asset': each resource "
-            "in `resources` is instead its own independently-materializable asset, keyed "
-            "`{asset_name}_{resource}` -- e.g. selecting just the 'files' asset skips "
-            "issue/MR pagination entirely. Materializing several together still batches them "
-            "through one shared dlt pipeline call (one Dagster step), not parallel execution."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource`) saying which kind of data each row is. 'multi_asset': a separate "
+            "table for each kind of data, which you can run and schedule on its own."
         ),
     )
     table_name_map: Optional[Dict[str, str]] = Field(

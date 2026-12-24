@@ -405,15 +405,9 @@ class MongoDBIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-resource ingestion component in this "
-            "repo): one asset, keyed `asset_name`, covering every collection in `collection_names` "
-            "as a single unit -- rows from every collection are unioned into one returned "
-            "DataFrame tagged by a `_resource_type` column. 'multi_asset': each collection in "
-            "`collection_names` is instead its own independently-materializable asset, keyed "
-            "`{asset_name}_{collection}` -- select just the collection(s) you want; materializing "
-            "several together still batches them through one shared dlt pipeline call (one "
-            "Dagster step), not parallel per-collection execution. Opt into 'multi_asset' when you "
-            "want to select/retry/schedule individual collections separately."
+            "Whether everything goes into one table or each collection gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which collection each row is. 'multi_asset': a separate "
+            "table for each collection, which you can run and schedule on its own."
         ),
     )
     table_name_map: Optional[Dict[str, str]] = Field(

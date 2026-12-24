@@ -433,15 +433,9 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-table ingestion component in this "
-            "repo): one asset, keyed `asset_name`, covering every sheet in `sheet_names` as a "
-            "single unit -- rows from every sheet are unioned into one returned DataFrame "
-            "tagged by a `_resource_type` column. 'multi_asset': each sheet in `sheet_names` is "
-            "instead its own independently-materializable asset, keyed `{asset_name}_{sheet}` "
-            "(sheet names are lowercased with spaces/dashes replaced by underscores) -- select "
-            "just the sheet(s) you want; materializing one sheet does not fetch the others. "
-            "Opt into 'multi_asset' when you want to select/retry/schedule individual sheets "
-            "separately."
+            "Whether everything goes into one table or each sheet gets its own. 'single': one table, with a "
+            "column (`_resource_type`) saying which sheet each row is. 'multi_asset': a separate table for "
+            "each sheet, which you can run and schedule on its own."
         ),
     )
 

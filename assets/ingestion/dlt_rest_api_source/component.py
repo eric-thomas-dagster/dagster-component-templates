@@ -496,11 +496,9 @@ class DltRestApiSourceComponent(Component, Model, Resolvable):
     asset_shape: Literal["single", "multi_asset"] = Field(
         default="single",
         description=(
-            "'single' (default, matches every other multi-table ingestion component in this "
-            "repo): one asset that unions every resource's rows into one DataFrame, tagged with "
-            "a `_resource_type` column. 'multi_asset': one independently-materializable asset "
-            "per resource -- materializing one resource never builds, requests, or persists the "
-            "others."
+            "Whether everything goes into one table or each kind of data gets its own. 'single': one table, "
+            "with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a "
+            "separate table for each kind of data, which you can run and schedule on its own."
         ),
     )
     table_name_map: Optional[Dict[str, str]] = Field(

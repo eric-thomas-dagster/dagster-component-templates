@@ -717,8 +717,8 @@
         "single",
         "multi_asset"
       ],
-      "label": "Asset Shape",
-      "description": "'single' (default, matches every other multi-table ingestion component in this repo): one asset that unions every resource's rows into one DataFrame, tagged with a `_resource_type` column. 'multi_asset': one independently-materializable asset per resource -- materializing one resource never builds, requests, or persists the others.",
+      "label": "One table or several",
+      "description": "Whether everything goes into one table or each kind of data gets its own. 'single': one table, with a column (`_resource_type`) saying which kind of data each row is. 'multi_asset': a separate table for each kind of data, which you can run and schedule on its own.",
       "required": false,
       "default": "single",
       "ui:widget": "select",

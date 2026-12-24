@@ -106,6 +106,7 @@ never gets this field. See `teams_reply`'s own README ("Closing the loop") for t
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `connection_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams… _(full docs in schema.json + component README)_ |
 | `teams_tenant_id_env_var` | `str` | `"TEAMS_TENANT_ID"` | Env var holding the Azure AD tenant id. |
 | `teams_client_id_env_var` | `str` | `"TEAMS_CLIENT_ID"` | Env var holding the Azure AD app registration client id. |
 | `teams_client_secret_env_var` | `str` | `"TEAMS_CLIENT_SECRET"` | Env var holding the Azure AD app registration client secret. |

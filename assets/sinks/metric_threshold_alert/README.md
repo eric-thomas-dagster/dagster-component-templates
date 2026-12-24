@@ -51,6 +51,7 @@ Every secret is an **env var name**, read at run time.
 | `slack` | `webhook_url_env_var`, or `bot_token_env_var` (`chat:write`) + `channel`; `mention` (e.g. `<!here>`) is put in front of alerts |
 | `slack_resource_key` | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |
 | `teams` | `webhook_url_env_var` (a Teams Workflows or incoming-webhook URL): an Adaptive Card |
+| `teams_resource_key` | A Microsoft Teams connection (`msteams_resource`) with a webhook to post to. `teams` can then be left out |
 | `email` | `provider: smtp` (`smtp_host`, `smtp_port`, `smtp_security`, username / password env vars), or `resend` / `sendgrid` (`api_key_env_var`) |
 
 Each message carries:

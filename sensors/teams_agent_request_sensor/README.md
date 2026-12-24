@@ -154,7 +154,7 @@ See `example.yaml`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 

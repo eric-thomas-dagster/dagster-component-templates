@@ -143,6 +143,8 @@ def test_platform_teams_posts_via_graph_and_tags_the_run(monkeypatch, agent_asse
     import requests
 
     class _Resp:
+        status_code = 200
+
         def __init__(self, body):
             self._body = body
 

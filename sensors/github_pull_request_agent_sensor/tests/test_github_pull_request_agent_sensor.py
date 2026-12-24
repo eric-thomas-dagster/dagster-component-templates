@@ -232,6 +232,8 @@ def test_platform_teams_posts_an_adaptive_card_and_tags_the_run(mod, monkeypatch
     import requests
 
     class _Resp:
+        status_code = 200
+
         def __init__(self, body):
             self._body = body
 

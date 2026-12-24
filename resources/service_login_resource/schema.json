@@ -126,7 +126,6 @@
         "Microsoft Advertising",
         "Microsoft Entra app",
         "Microsoft Purview",
-        "Microsoft Teams app",
         "Mirth Connect",
         "Mistral AI",
         "Modal",
@@ -372,7 +371,6 @@
         "values": [
           "Microsoft Advertising",
           "Microsoft Entra app",
-          "Microsoft Teams app",
           "Power Automate"
         ]
       }
@@ -408,7 +406,6 @@
           "Looker",
           "Microsoft Advertising",
           "Microsoft Entra app",
-          "Microsoft Teams app",
           "Modal",
           "Monte Carlo",
           "mParticle",
@@ -452,7 +449,6 @@
           "Looker": "Client ID",
           "Microsoft Advertising": "Client ID",
           "Microsoft Entra app": "Client ID",
-          "Microsoft Teams app": "Teams client ID",
           "Modal": "Modal token ID",
           "Monte Carlo": "MCD ID",
           "mParticle": "Client ID",
@@ -575,7 +571,6 @@
           "Microsoft Advertising",
           "Microsoft Entra app",
           "Microsoft Purview",
-          "Microsoft Teams app",
           "Mistral AI",
           "Modal",
           "Monte Carlo",
@@ -746,7 +741,6 @@
           "Microsoft Advertising": "Client secret",
           "Microsoft Entra app": "Client secret",
           "Microsoft Purview": "API token",
-          "Microsoft Teams app": "Teams client secret",
           "Mistral AI": "API key",
           "Modal": "Modal token secret",
           "Monte Carlo": "MCD token",
@@ -841,7 +835,6 @@
           "eBay",
           "Etsy",
           "Microsoft Advertising",
-          "Microsoft Teams app",
           "Pardot (Salesforce Account Engagement)",
           "Reddit Ads",
           "RingCentral",
@@ -861,7 +854,6 @@
           "eBay": "Refresh token",
           "Etsy": "Refresh token",
           "Microsoft Advertising": "Refresh token",
-          "Microsoft Teams app": "Teams refresh token",
           "Pardot (Salesforce Account Engagement)": "Refresh token",
           "Reddit Ads": "Refresh token",
           "RingCentral": "JWT token",

@@ -7,15 +7,15 @@ guessed -- so nothing is rendered to the human), and discovers "have I already p
 "what's pending" by listing channel messages (confirmed `attachments` comes back inline by
 default on that endpoint, no per-message fetch needed). Escalation-already-sent /
 already-resolved bookkeeping lives in the sensor's own Dagster-native cursor, not a file. Only
-the Graph HTTP calls (`_get_teams_bearer` / `_post_teams_message_with_metadata` /
-`_iter_teams_approval_messages` / `_fetch_votes` / `_post_teams_reply`) are faked.
+the Graph HTTP calls (the connection's functions, see
+conftest's `fake_teams`) are faked.
 """
 import json
 
 import dagster as dg
 import pytest
 
-from .conftest import load_component_module
+from .conftest import fake_teams, load_component_module
 
 
 @pytest.fixture()
@@ -31,15 +31,11 @@ class _FakeTeamsChannel:
         self.messages = {}
         self._n = 0
 
-    def post(self, html, event_payload=None):
+    def post(self, html, attachments=None):
         self._n += 1
         mid = f"m{self._n}"
-        attachments = []
-        if event_payload is not None:
-            card = {"type": "AdaptiveCard", "_dagster_metadata": event_payload}
-            attachments = [{"contentType": "application/vnd.microsoft.card.adaptive", "content": json.dumps(card)}]
-        self.messages[mid] = {"id": mid, "body": html, "attachments": attachments, "reactions": [], "replies": []}
-        return {"message_id": mid, "web_url": f"https://teams.example/{mid}"}
+        self.messages[mid] = {"id": mid, "body": html, "attachments": attachments or [], "reactions": [], "replies": []}
+        return {"id": mid, "webUrl": f"https://teams.example/{mid}"}
 
     def list_messages(self):
         return [m for m in self.messages.values()]
@@ -49,28 +45,13 @@ class _FakeTeamsChannel:
 
 
 def _patch_graph(monkeypatch, mod, channel: _FakeTeamsChannel):
-    monkeypatch.setattr(mod, "_get_teams_bearer", lambda fs, *a, **k: "fake-bearer")
-
-    def fake_post_with_metadata(bearer, team_id, channel_id, html, event_payload):
-        return channel.post(html, event_payload)
-
-    def fake_iter(bearer, team_id, channel_id, lookback_hours, max_pages=10):
-        for m in channel.list_messages():
-            payload = mod._extract_approval_metadata(m)
-            if payload is not None:
-                yield {"message_id": m["id"], "payload": payload}
-
-    def fake_get_message(bearer, team_id, channel_id, message_id):
-        return channel.messages[message_id]
-
-    monkeypatch.setattr(mod, "_post_teams_message_with_metadata", fake_post_with_metadata)
-    monkeypatch.setattr(mod, "_iter_teams_approval_messages", fake_iter)
-    monkeypatch.setattr(mod, "_get_teams_message", fake_get_message)
-
-    def fake_post_reply(bearer, team_id, channel_id, message_id, html):
-        channel.messages[message_id]["replies"].append({"body": {"content": html}})
-
-    monkeypatch.setattr(mod, "_post_teams_reply", fake_post_reply)
+    fake_teams(
+        monkeypatch, mod,
+        post_to_channel=lambda team_id, channel_id, html, attachments=None: channel.post(html, attachments),
+        iter_channel=lambda team_id, channel_id, hours=None: iter(channel.list_messages()),
+        read_message=lambda team_id, channel_id, message_id: channel.messages[message_id],
+        reply=lambda team_id, channel_id, message_id, html: channel.messages[message_id]["replies"].append({"body": {"content": html}}),
+    )
 
 
 def _upstream():

@@ -56854,7 +56854,7 @@
       "component_type": "dagster_community_components.MSTeamsResourceComponent",
       "name": "MSTeamsResource",
       "category": "resource",
-      "description": "Microsoft Teams notification resource via dagster-msteams.",
+      "description": "A Microsoft Teams connection: a webhook that posts to one channel, or an app login that posts to any channel, replies, reads and reacts.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/msteams_resource",
@@ -56900,7 +56900,7 @@
       "icon": "si:microsoftteams",
       "vendor": "Microsoft",
       "first_added": "2026-05-03T01:01:34+00:00",
-      "summary": "Send notifications to Microsoft Teams from other components."
+      "summary": "Connect Microsoft Teams once, for alerts, messages and chat agents."
     },
     {
       "id": "multi_approver_gate",

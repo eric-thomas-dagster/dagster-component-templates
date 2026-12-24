@@ -19,7 +19,8 @@ def test_get_teams_bearer_uses_refresh_token_grant_not_client_credentials(tmp_pa
     captured = {}
 
     class _FakeResp:
-        ok = True
+        status_code = 200
+
         def raise_for_status(self):
             pass
         def json(self):
@@ -46,7 +47,8 @@ def test_get_teams_bearer_persists_a_rotated_refresh_token(tmp_path, monkeypatch
     calls = []
 
     class _FakeResp:
-        ok = True
+        status_code = 200
+
         def raise_for_status(self):
             pass
         def json(self):

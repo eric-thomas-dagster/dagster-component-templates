@@ -20,6 +20,12 @@ person's message should start the run.
 | `sensor_name` | `str` | Unique sensor name. |
 | `asset_selection` | `Union[str, List[str]]` | The agent asset (and anything downstream, e.g. a slack_reply asset) to run each period: explicit key list, the Dagster selection DSL, '*', or a bare fnmatch glob, resolved against sibling assets. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |
@@ -35,6 +41,7 @@ person's message should start the run.
 | `slack_channel_id` | `str` | — | platform='slack' (required then). Channel ID to announce in (e.g. 'C0123ABCDEF') -- the real id, not '#name'. |
 | `teams_team_id` | `str` | — | platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link). |
 | `teams_channel_id` | `str` | — | platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
+| `teams_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams… _(full docs in schema.json + component README)_ |
 | `teams_tenant_id_env_var` | `str` | `"TEAMS_TENANT_ID"` | platform='teams'. Env var holding the Azure AD tenant id. |
 | `teams_client_id_env_var` | `str` | `"TEAMS_CLIENT_ID"` | platform='teams'. Env var holding the Azure AD app registration client id. |
 | `teams_client_secret_env_var` | `str` | `"TEAMS_CLIENT_SECRET"` | platform='teams'. Env var holding the Azure AD app registration client secret. |
@@ -42,7 +49,6 @@ person's message should start the run.
 | `announce_text` | `str` | `":bar_chart: Scheduled agent run started"` | Text of the top-level Slack message posted when a run starts. The agent's reply lands in this message's thread. |
 | `period_hours` | `float` | `168.0` | Hours between runs (168 = weekly). |
 | `first_run_delay_hours` | `float` | — | Hours after the first tick before the first run. Unset = one full period, so the period starts at 'now' and a deploy never fires a run right away. 0 = fire on the first tick. |
-| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token (needs chat:write; invite the bot to the channel). |
 | `extra_tags` | `Dict[str, str]` | — | Additional run tags, e.g. {'team': 'data-eng'}. slack/* tags are set by the sensor and win on a clash. |
 | `set_isolation_disabled_tag` | `bool` | `false` | Tag each run dagster/isolation: disabled (run in-process on the code server). Off by default: a scheduled run is not latency-sensitive. |

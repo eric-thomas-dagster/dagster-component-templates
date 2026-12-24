@@ -65,6 +65,7 @@ A channel that fails is logged and doesn't stop the others. `dry_run: true` writ
 | `requested_by` | | Shown in the sensor description |
 | `slack` / `teams` / `email` | | At least one |
 | `slack_resource_key` | | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |
+| `teams_resource_key` | | A Microsoft Teams connection (`msteams_resource`) with a webhook to post to. `teams` can then be left out |
 | `dry_run` / `output_dir` | `false` | |
 | `runs_per_tick` | `50` | Finished runs read per tick; the rest on the next ticks |
 | `minimum_interval_seconds` | `60` | |

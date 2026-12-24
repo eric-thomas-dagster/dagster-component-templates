@@ -384,6 +384,231 @@ def _gh_refresh_open_agent_prs(repo: str, *, branch_prefix: str, token: str, api
 # END github PR scope
 
 
+# BEGIN teams functions (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+class TeamsError(RuntimeError):
+    """Microsoft refused a Teams call. `status` is the HTTP status and `code` its own word for why, such as "Forbidden"."""
+
+    def __init__(self, doing: str, status: int, code: str = "", detail: str = ""):
+        self.status, self.code = status, code
+        super().__init__(f"Teams could not {doing}: {code or 'HTTP'} ({status})" + (f": {detail}" if detail else ""))
+
+
+class TeamsRateLimited(TeamsError):
+    """Teams asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, doing: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(doing, 429, "TooManyRequests", f"retry after {retry_after:g}s")
+
+
+def _teams_sign_in(tenant_id: str, client_id: str, client_secret: str, refresh_token: str) -> dict:
+    """Trade the refresh token for an access token. Microsoft lets an account post to a channel, but not an app by itself,
+    so somebody signs in once as that account and this keeps it signed in. The answer can hold a new refresh_token."""
+    import requests
+
+    r = requests.post(
+        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
+        data={"client_id": client_id, "client_secret": client_secret, "grant_type": "refresh_token", "refresh_token": refresh_token,
+              "scope": "https://graph.microsoft.com/.default offline_access"},
+        timeout=30,
+    )
+    if r.status_code >= 300:
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        raise TeamsError("sign in", r.status_code, body.get("error") or "", (body.get("error_description") or "").split("\r\n")[0])
+    return r.json()
+
+
+class TeamsFunctions:
+    """What a pipeline does with Microsoft Teams, the same everywhere: the Teams connection offers these, and each Teams step
+    uses them.
+
+    They raise TeamsError when Microsoft says no. When it asks for a pause of up to `longest_wait` seconds they wait and try
+    once more; for a longer one they raise TeamsRateLimited. A message is HTML: `to_html` turns plain text into it."""
+
+    longest_wait = 30
+
+    def get_token(self) -> str:
+        raise NotImplementedError
+
+    def call(self, method: str, path: str, doing: str = "do that", headers: dict = None, **arguments) -> dict:
+        """Any Microsoft Graph request: call("get", "/teams/<id>/channels"). `arguments` go to requests (json, params, data)."""
+        import time
+
+        import requests
+
+        graph = "https://graph.microsoft.com/"
+        url = path if path.startswith(graph) else f"{graph}v1.0/{path.lstrip('/')}"
+        for attempt in (1, 2):
+            r = getattr(requests, method)(url, headers={"Authorization": f"Bearer {self.get_token()}", **(headers or {})}, timeout=60, **arguments)
+            if r.status_code < 300:
+                return {} if r.status_code == 204 else r.json()
+            if r.status_code != 429:
+                try:
+                    error = r.json().get("error") or {}
+                except ValueError:
+                    error = {}
+                raise TeamsError(doing, r.status_code, error.get("code") or "", error.get("message") or "")
+            try:
+                pause = float(r.headers.get("Retry-After") or 1)
+            except ValueError:
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise TeamsRateLimited(doing, pause)
+            time.sleep(pause)
+
+    def _pages(self, path: str, doing: str, page_size: int, max_pages: int):
+        params = {"$top": min(max(page_size, 1), 50)}  # 50 is Microsoft's limit
+        for _ in range(max(max_pages, 1)):
+            body = self.call("get", path, doing, params=params)
+            yield from body.get("value") or []
+            path, params = body.get("@odata.nextLink"), None
+            if not path:
+                return
+
+    @staticmethod
+    def _messages(team_id: str, channel_id: str, *more: str) -> str:
+        return "/".join((f"/teams/{team_id}/channels/{channel_id}/messages", *more))
+
+    @staticmethod
+    def to_html(text: str) -> str:
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+
+    def post_to_channel(self, team_id: str, channel_id: str, html: str, attachments: list = None) -> dict:
+        """Start a conversation. The answer has its `id`, which `reply` and the rest take, and its `webUrl`."""
+        message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
+        return self.call("post", self._messages(team_id, channel_id), "post to the channel", json=message)
+
+    def reply(self, team_id: str, channel_id: str, message_id: str, html: str) -> dict:
+        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply",
+                         json={"body": {"contentType": "html", "content": html}})
+
+    def update_reply(self, team_id: str, channel_id: str, message_id: str, reply_id: str, html: str) -> None:
+        """Change a reply. Needs the ChannelMessage.ReadWrite permission, where posting needs only ChannelMessage.Send."""
+        self.call("patch", self._messages(team_id, channel_id, message_id, "replies", reply_id), "change the reply",
+                  json={"body": {"contentType": "html", "content": html}})
+
+    def iter_channel(self, team_id: str, channel_id: str, hours: float = None, page_size: int = 50, max_pages: int = 10):
+        """The channel's messages, newest first, without their replies. `hours` stops at the first one older than that."""
+        import re
+        from datetime import datetime, timedelta, timezone
+
+        since = datetime.now(timezone.utc) - timedelta(hours=hours) if hours is not None else None
+        for message in self._pages(self._messages(team_id, channel_id), "read the channel", page_size, max_pages):
+            created = message.get("createdDateTime")
+            if since and created:
+                # Microsoft writes 7 digits after the seconds. Python before 3.11 reads exactly 3 or 6.
+                created = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], created.replace("Z", "+00:00"), count=1)
+                if datetime.fromisoformat(created) < since:
+                    return
+            yield message
+
+    def read_channel(self, team_id: str, channel_id: str, page_size: int = 50, max_pages: int = 10) -> list:
+        return list(self.iter_channel(team_id, channel_id, None, page_size, max_pages))
+
+    def read_message(self, team_id: str, channel_id: str, message_id: str) -> dict:
+        return self.call("get", self._messages(team_id, channel_id, message_id), "read the message")
+
+    def read_replies(self, team_id: str, channel_id: str, message_id: str, page_size: int = 50, max_pages: int = 10) -> list:
+        return list(self._pages(self._messages(team_id, channel_id, message_id, "replies"), "read the replies", page_size, max_pages))
+
+    def _react(self, action: str, doing: str, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str) -> None:
+        message = (parent_id, "replies", message_id) if parent_id else (message_id,)
+        self.call("post", self._messages(team_id, channel_id, *message, action), doing, json={"reactionType": reaction})
+
+    def add_reaction(self, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str = None) -> None:
+        """`reaction` is an emoji, or like, heart, laugh, surprised, sad or angry. `parent_id` is for a reply: the message it's under."""
+        self._react("setReaction", "add the reaction", team_id, channel_id, message_id, reaction, parent_id)
+
+    def remove_reaction(self, team_id: str, channel_id: str, message_id: str, reaction: str, parent_id: str = None) -> None:
+        self._react("unsetReaction", "remove the reaction", team_id, channel_id, message_id, reaction, parent_id)
+
+    @staticmethod
+    def reactions(message: dict) -> dict:
+        """{reaction: [ids of who gave it]} of a message or reply that was read."""
+        given = {}
+        for r in message.get("reactions") or []:
+            who = ((r.get("user") or {}).get("user") or {}).get("id")
+            if who:
+                given.setdefault(r.get("reactionType") or "", []).append(who)
+        return given
+
+    def user_email(self, user_id: str):
+        """None when it can't be looked up. Needs the User.Read.All permission."""
+        try:
+            user = self.call("get", f"/users/{user_id}", "look up a person", params={"$select": "mail,userPrincipalName"})
+        except Exception:  # noqa: BLE001 -- a message is worth handling without knowing its sender's address
+            return None
+        return user.get("mail") or user.get("userPrincipalName")
+
+    def files_folder(self, team_id: str, channel_id: str) -> dict:
+        """Where the channel's Files tab keeps its files, for `upload_file`."""
+        return self.call("get", f"/teams/{team_id}/channels/{channel_id}/filesFolder", "find the channel's files")
+
+    def upload_file(self, folder: dict, path: str, name: str = None, media_type: str = None) -> dict:
+        """Put a file of up to 250 MB in a channel's `files_folder`. The answer has its `webUrl`, to link to in a message.
+        Needs the Files.ReadWrite permission."""
+        import os
+        from urllib.parse import quote
+
+        with open(path, "rb") as f:
+            data = f.read()
+        where = f"/drives/{folder['parentReference']['driveId']}/items/{folder['id']}:/{quote(name or os.path.basename(path))}:/content"
+        return self.call("put", where, "upload the file", headers={"Content-Type": media_type or "application/octet-stream"}, data=data)
+# END teams functions
+
+
+# BEGIN teams login (inlined per component; keep copies identical, see tests/test_teams_functions.py)
+def _oauth_state_path(state) -> str:
+    return state.path(".teams_oauth_state.json")
+
+
+def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str) -> str:
+    """Sign in with what these variables hold. Microsoft can hand out a new refresh token on any sign-in: `state`, the step's
+    own folder when it has one, keeps it for the next. If the kept one stops working, the variable's is tried."""
+    import os
+    from datetime import datetime, timezone
+
+    names = (tenant_id_env, client_id_env, client_secret_env, refresh_token_env)
+    tenant_id, client_id, client_secret, given = (os.environ.get(n) for n in names)
+    missing = [n for n in names if not os.environ.get(n)]
+    if missing:
+        raise RuntimeError(
+            f"Teams auth env vars not all set: {', '.join(missing)} missing. Register an app at https://portal.azure.com (Entra ID, "
+            "App registrations) and sign in once as the account that posts: the README of teams_run_request_sensor, 'Auth', has the steps."
+        )
+    tokens = [given]
+    if state is not None:
+        try:
+            kept = state.read_json(_oauth_state_path(state)).get("refresh_token") if state.exists(_oauth_state_path(state)) else None
+        except Exception:  # noqa: BLE001 -- an unreadable file is as good as none
+            kept = None
+        if kept and kept != given:
+            tokens.insert(0, kept)
+    for token in tokens:
+        try:
+            answer = _teams_sign_in(tenant_id, client_id, client_secret, token)
+            break
+        except TeamsError:
+            if token == given:
+                raise
+    new = answer.get("refresh_token")
+    if state is not None and new and new != token:
+        state.write_json(_oauth_state_path(state), {"refresh_token": new, "rotated_at": datetime.now(timezone.utc).isoformat()})
+    return answer["access_token"]
+
+
+def _teams(tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str, state=None,
+           longest_wait: float = 30) -> TeamsFunctions:
+    """The connection's functions, signed in with what these variables hold. A sensor has a minute per tick, so it waits less."""
+    bearer = _get_teams_bearer(state, tenant_id_env, client_id_env, client_secret_env, refresh_token_env)
+    teams = TeamsFunctions()
+    teams.longest_wait, teams.get_token = longest_wait, lambda: bearer
+    return teams
+# END teams login
+
 # BEGIN teams PR review metadata (inlined per component; keep copies identical -- see
 # tests/test_teams_pr_review_metadata_drift.py)
 # Posting + discovering PR-review Teams messages, with no shared file between the posting sensor
@@ -399,39 +624,7 @@ def _gh_refresh_open_agent_prs(repo: str, *, branch_prefix: str, token: str, api
 _TEAMS_PR_REVIEW_METADATA_KEY = "_dagster_pr_review"
 
 
-def _get_teams_bearer_for_pr_review(tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str) -> str:
-    import requests
-    tenant_id = os.environ.get(tenant_id_env)
-    client_id = os.environ.get(client_id_env)
-    client_secret = os.environ.get(client_secret_env)
-    refresh_token = os.environ.get(refresh_token_env)
-    if not (tenant_id and client_id and client_secret and refresh_token):
-        raise RuntimeError(
-            f"Teams auth env vars not all set: {tenant_id_env}={'present' if tenant_id else 'missing'}, "
-            f"{client_id_env}={'present' if client_id else 'missing'}, "
-            f"{client_secret_env}={'present' if client_secret else 'missing'}, "
-            f"{refresh_token_env}={'present' if refresh_token else 'missing'}."
-        )
-    r = requests.post(
-        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
-        data={
-            "client_id": client_id, "client_secret": client_secret,
-            "scope": "https://graph.microsoft.com/.default offline_access",
-            "grant_type": "refresh_token", "refresh_token": refresh_token,
-        },
-        timeout=30,
-    )
-    r.raise_for_status()
-    return r.json()["access_token"]
-
-
-def _teams_pr_review_html(text: str) -> str:
-    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return escaped.replace("\n", "<br>")
-
-
-def _post_teams_pr_review_message(bearer: str, team_id: str, channel_id: str, text: str, event_payload: Dict[str, Any]) -> Dict[str, Any]:
-    import requests
+def _post_teams_pr_review_message(teams, team_id: str, channel_id: str, text: str, event_payload: Dict[str, Any]) -> Dict[str, Any]:
     card = {
         "type": "AdaptiveCard",
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -439,33 +632,10 @@ def _post_teams_pr_review_message(bearer: str, team_id: str, channel_id: str, te
         "body": [{"type": "TextBlock", "text": "Dagster PR review metadata", "isVisible": False}],
         _TEAMS_PR_REVIEW_METADATA_KEY: event_payload,
     }
-    r = requests.post(
-        f"https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages",
-        headers={"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"},
-        json={
-            "body": {"contentType": "html", "content": _teams_pr_review_html(text)},
-            "attachments": [{
-                "id": "1",
-                "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": json.dumps(card),
-            }],
-        },
-        timeout=30,
-    )
-    r.raise_for_status()
-    body = r.json()
-    return {"message_id": body["id"], "team_id": team_id, "channel_id": channel_id}
-
-
-def _post_teams_pr_review_reply(bearer: str, team_id: str, channel_id: str, message_id: str, html_body: str) -> None:
-    import requests
-    r = requests.post(
-        f"https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages/{message_id}/replies",
-        headers={"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"},
-        json={"body": {"contentType": "html", "content": html_body}},
-        timeout=30,
-    )
-    r.raise_for_status()
+    posted = teams.post_to_channel(team_id, channel_id, teams.to_html(text), attachments=[
+        {"id": "1", "contentType": "application/vnd.microsoft.card.adaptive", "content": json.dumps(card)},
+    ])
+    return {"message_id": posted["id"], "team_id": team_id, "channel_id": channel_id}
 
 
 def _extract_teams_pr_review_metadata(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -481,79 +651,18 @@ def _extract_teams_pr_review_metadata(message: Dict[str, Any]) -> Optional[Dict[
     return None
 
 
-def _parse_graph_timestamp(value: str):
-    """Parse a Microsoft Graph `createdDateTime`-style timestamp.
-
-    Graph's own `chatMessage` reference documents this field as
-    `yyyy-MM-ddTHH:mm:ss.fffffffZ` -- 7 fractional-second digits. Python's
-    `datetime.fromisoformat` only accepts exactly 0, 3 or 6 fractional digits
-    before 3.11 (confirmed: raises `ValueError: Invalid isoformat string` on
-    Python 3.10 for a real 7-digit Graph timestamp) -- silently swallowed
-    wherever this was called inside a broad `except Exception`, making every
-    message in the channel look "outside the lookback window" and the sensor
-    report zero pending PRs with no visible error. Truncating/padding the
-    fractional part to exactly 6 digits before parsing works on every
-    supported Python version regardless of how many digits the source sent.
-    """
-    import re
-    from datetime import datetime
-    iso = value.replace("Z", "+00:00")
-    iso = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], iso, count=1)
-    return datetime.fromisoformat(iso)
+def _iter_teams_pr_review_messages(teams, team_id: str, channel_id: str, lookback_hours: float):
+    """Yields {message_id, payload} for every message of the last `lookback_hours` that carries one, newest first."""
+    for message in teams.iter_channel(team_id, channel_id, hours=lookback_hours):
+        payload = _extract_teams_pr_review_metadata(message)
+        if payload is not None:
+            yield {"message_id": message["id"], "payload": payload}
 
 
-def _iter_teams_pr_review_messages(bearer: str, team_id: str, channel_id: str, lookback_hours: float, max_pages: int = 10):
-    """Yields {message_id, payload} for every PR-review-tagged message in the channel, newest
-    first, stopping once messages fall outside the lookback window or max_pages is hit -- same
-    shape as teams_approval_gate's own _iter_teams_approval_messages."""
-    import requests
-    from datetime import datetime, timedelta, timezone
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
-    url = f"https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages?$top=50"
-    pages = 0
-    while url and pages < max_pages:
-        r = requests.get(url, headers={"Authorization": f"Bearer {bearer}"}, timeout=30)
-        r.raise_for_status()
-        body = r.json()
-        stop = False
-        for m in body.get("value", []) or []:
-            created = m.get("createdDateTime")
-            if created and _parse_graph_timestamp(created) < cutoff:
-                stop = True
-                break
-            payload = _extract_teams_pr_review_metadata(m)
-            if payload is not None:
-                yield {"message_id": m["id"], "payload": payload}
-        if stop:
-            return
-        url = body.get("@odata.nextLink")
-        pages += 1
-
-
-def _fetch_teams_pr_review_votes(bearer: str, team_id: str, channel_id: str, message_id: str, approve_reaction: str, reject_reaction: str, allowlist: Optional[List[str]]) -> Dict[str, List[str]]:
-    """Reactions live inline on the message itself (confirmed against Graph's own chatMessage
-    reference -- no separate reactions.get call the way Slack needs)."""
-    import requests
-    r = requests.get(
-        f"https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages/{message_id}",
-        headers={"Authorization": f"Bearer {bearer}"},
-        timeout=30,
-    )
-    r.raise_for_status()
-    message = r.json()
-    allowset = set(allowlist) if allowlist else None
-    approvers: List[str] = []
-    rejecters: List[str] = []
-    for reaction in message.get("reactions") or []:
-        rtype = reaction.get("reactionType") or ""
-        user_id = ((reaction.get("user") or {}).get("user") or {}).get("id") or ""
-        if not user_id or (allowset is not None and user_id not in allowset):
-            continue
-        if rtype == approve_reaction:
-            approvers.append(user_id)
-        elif rtype == reject_reaction:
-            rejecters.append(user_id)
-    return {"approve": sorted(set(approvers)), "reject": sorted(set(rejecters))}
+def _fetch_teams_pr_review_votes(teams, team_id: str, channel_id: str, message_id: str, approve_reaction: str, reject_reaction: str, allowlist: Optional[List[str]]) -> Dict[str, List[str]]:
+    given = teams.reactions(teams.read_message(team_id, channel_id, message_id))
+    return {vote: sorted({who for who in given.get(reaction, []) if not allowlist or who in allowlist})
+            for vote, reaction in (("approve", approve_reaction), ("reject", reject_reaction))}
 # END teams PR review metadata
 
 
@@ -718,7 +827,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
     teams_channel_id: str = Field(description="The SAME Teams channel id sensors/github_pull_request_agent_sensor (platform='teams') posts to.")
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+        description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="Env var holding the Azure AD tenant id.", json_schema_extra={"ui:widget": "env_var"})
@@ -809,7 +918,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Teams Pr Approval Watcher", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var"}, service="Microsoft Teams app")
+        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var"})
         repo = self.repo
         token_env_var = self.token_env_var
         reviewer_token_env_var = self.reviewer_token_env_var
@@ -846,7 +955,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SkipReason(f"{token_env_var} not set")
 
             try:
-                bearer = _get_teams_bearer_for_pr_review(tenant_env, client_env, secret_env, refresh_env)
+                teams = _teams(tenant_env, client_env, secret_env, refresh_env, longest_wait=2)
             except Exception as e:  # noqa: BLE001
                 return dg.SkipReason(f"Teams auth failed: {e}")
 
@@ -863,7 +972,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
 
             def say(message_id: str, text: str) -> bool:
                 try:
-                    _post_teams_pr_review_reply(bearer, team_id, channel_id, message_id, _teams_pr_review_html(text))
+                    teams.reply(team_id, channel_id, message_id, teams.to_html(text))
                     return True
                 except Exception:  # noqa: BLE001
                     return False
@@ -887,7 +996,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
                         verification_resolved.append(mid)
 
             try:
-                pending = [item for item in _iter_teams_pr_review_messages(bearer, team_id, channel_id, history_lookback_hours) if item["message_id"] not in resolved_ids]
+                pending = [item for item in _iter_teams_pr_review_messages(teams, team_id, channel_id, history_lookback_hours) if item["message_id"] not in resolved_ids]
             except Exception as e:  # noqa: BLE001
                 pending = []
                 actions.append(f"Teams channel scan failed: {e}")
@@ -934,7 +1043,7 @@ class TeamsPrApprovalWatcherComponent(dg.Component, dg.Model, dg.Resolvable):
                 if not approved_by_reviewer:
                     try:
                         votes = _fetch_teams_pr_review_votes(
-                            bearer, team_id, channel_id, mid,
+                            teams, team_id, channel_id, mid,
                             payload.get("approve_emoji", "like"), payload.get("reject_emoji", "angry"),
                             payload.get("approver_allowlist"),
                         )

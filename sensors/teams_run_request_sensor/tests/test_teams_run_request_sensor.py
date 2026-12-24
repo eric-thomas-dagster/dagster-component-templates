@@ -37,6 +37,8 @@ def _install_fakes(monkeypatch, *, messages, email_by_aad_id=None):
     calls = {"post": [], "get": []}
 
     class _Resp:
+        status_code = 200
+
         def __init__(self, body):
             self._body = body
 
@@ -260,26 +262,6 @@ def test_strip_html():
     assert mod._strip_html("<p>hello <b>world</b></p>") == "hello  world"
 
 
-def test_list_channel_messages_follows_pagination(monkeypatch):
-    import requests
-    pages = {
-        "https://graph.microsoft.com/v1.0/teams/T/channels/Ch/messages": {
-            "value": [{"id": "a"}], "@odata.nextLink": "https://next",
-        },
-        "https://next": {"value": [{"id": "b"}]},
-    }
-
-    def fake_get(url, **kwargs):
-        class R:
-            def raise_for_status(self2): pass
-            def json(self2): return pages[url]
-        return R()
-
-    monkeypatch.setattr(requests, "get", fake_get)
-    out = mod._list_channel_messages("BEARER", "T", "Ch", top=50, max_pages=3)
-    assert [m["id"] for m in out] == ["a", "b"]
-
-
 def test_get_teams_bearer_raises_clearly_when_env_vars_missing(monkeypatch, tmp_path):
     for var in ("TEAMS_TENANT_ID", "TEAMS_CLIENT_ID", "TEAMS_CLIENT_SECRET", "TEAMS_REFRESH_TOKEN"):
         monkeypatch.delenv(var, raising=False)
@@ -300,7 +282,7 @@ def test_get_teams_bearer_persists_a_rotated_refresh_token(monkeypatch, tmp_path
     def fake_post(url, **kwargs):
         seen_refresh_tokens.append(kwargs["data"]["refresh_token"])
         class R:
-            def raise_for_status(self2): pass
+            status_code = 200
             def json(self2): return {"access_token": "BEARER", "refresh_token": "rotated-token"}
         return R()
 

@@ -113,6 +113,8 @@ export TEAMS_CLIENT_SECRET=<secret-value>
 export TEAMS_REFRESH_TOKEN=<refresh-token-from-step-3>
 ```
 
+Or set them up once as a Microsoft Teams connection (`msteams_resource`) and name it in `resource_key`.
+
 Azure AD can rotate the refresh token on any refresh call. `TEAMS_REFRESH_TOKEN` (or
 whatever `teams_refresh_token_env_var` names) is only the **initial seed** -- once
 Microsoft returns a different refresh token, it's persisted to
@@ -188,7 +190,7 @@ See `example.yaml` (also shows a `job_name` trigger with an explicit `owners:` l
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams app login in this project (a service_login_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secre… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.MSTeamsResourceComponent",
-  "description": "Microsoft Teams notification resource via dagster-msteams.",
-  "summary": "Send notifications to Microsoft Teams from other components.",
+  "description": "A Microsoft Teams connection: a webhook that posts to one channel, or an app login that posts to any channel, replies, reads and reacts.",
+  "summary": "Connect Microsoft Teams once, for alerts, messages and chat agents.",
   "category": "resource",
   "icon": "MessageSquare",
   "x-dagster-io": {},
@@ -26,12 +26,47 @@
       "required": false
     },
     "resource_type": {
-      "description": "dagster_msteams (default): dagster-msteams's MSTeamsResource. webhook: TeamsWebhookResource, whose post_message(text, title=..., theme_color=..., payload=...) posts one message with requests alone (dagster-msteams not needed).",
+      "description": "dagster_msteams (default): dagster-msteams's MSTeamsResource. webhook: TeamsWebhookResource, whose post_message(text, title=..., theme_color=..., payload=...) posts one message with requests alone (dagster-msteams not needed). Not used with an app login.",
       "type": "string",
-      "enum": ["dagster_msteams", "webhook"],
+      "enum": [
+        "dagster_msteams",
+        "webhook"
+      ],
       "default": "dagster_msteams",
       "label": "Resource Type",
       "required": false
+    },
+    "tenant_id_env_var": {
+      "description": "App login: env var with the Microsoft Entra tenant id. Set all four to post to any channel, reply, read and react, which a webhook can't.",
+      "type": "string",
+      "label": "App Tenant Id Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "client_id_env_var": {
+      "description": "App login: env var with the app registration's client id.",
+      "type": "string",
+      "label": "App Client Id Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "secret_env_var": {
+      "description": "App login: env var with the app registration's client secret.",
+      "type": "string",
+      "label": "App Client Secret Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "refresh_token_env_var": {
+      "description": "App login: env var with the refresh token of the account that posts, from signing in once (see the README).",
+      "type": "string",
+      "label": "App Refresh Token Env Var",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

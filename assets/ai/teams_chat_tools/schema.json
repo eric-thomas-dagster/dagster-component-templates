@@ -12,6 +12,17 @@
       "description": "Resource key the toolset is registered under.",
       "required": false
     },
+    "connection_resource_key": {
+      "type": "string",
+      "label": "Teams Connection",
+      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MSTeamsResource"
+      ]
+    },
     "teams_tenant_id_env_var": {
       "type": "string",
       "label": "Teams Tenant Id Env Var",

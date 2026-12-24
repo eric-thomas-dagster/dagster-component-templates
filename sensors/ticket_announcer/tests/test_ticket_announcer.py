@@ -123,6 +123,8 @@ def test_platform_teams_posts_via_graph(mod, monkeypatch):
     posts = []
 
     class _Resp:
+        status_code = 200
+
         def __init__(self, body):
             self._body = body
 

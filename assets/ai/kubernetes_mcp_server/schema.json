@@ -25,14 +25,14 @@
     "read_only": {
       "type": "boolean",
       "label": "Read Only",
-      "description": "Only read tools (--read-only).",
+      "description": "Only read tools.",
       "required": false,
       "default": true
     },
     "disable_destructive": {
       "type": "boolean",
       "label": "Disable Destructive",
-      "description": "Allow create/update but not delete (--disable-destructive). No effect with read_only.",
+      "description": "Allow create/update but not delete. No effect with read_only.",
       "required": false,
       "default": false
     },
@@ -40,6 +40,15 @@
       "type": "string",
       "label": "Kubeconfig",
       "description": "Path to a kubeconfig. Default: the worker's (KUBECONFIG / ~/.kube/config / in-cluster).",
+      "required": false
+    },
+    "toolsets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Toolsets",
+      "description": "Only these groups of tools, such as core, config, helm. Default: the server's own choice.",
       "required": false
     },
     "package_version": {
@@ -61,7 +70,7 @@
         "type": "string"
       },
       "label": "Extra Args",
-      "description": "Any other server flags, passed through as-is.",
+      "description": "Any other command line options, passed through as-is. Since 0.2.0 the server takes nearly all its settings from a file, which this component writes.",
       "required": false
     },
     "env": {

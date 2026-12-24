@@ -337,3 +337,18 @@ def test_main_requires_token_endpoint_in_client_info(mod, monkeypatch, tmp_path)
     monkeypatch.setenv("HOSTED_MCP_OAUTH_DIR", str(tmp_path))
     with pytest.raises(SystemExit, match="No token_endpoint found"):
         mod.main([])
+
+
+def test_proxy_tools_say_what_the_real_tool_is_for_and_takes(mod):
+    import asyncio
+    tools = mod.HostedMcpProxyTools("https://mcp.example.com/mcp", "x", "https://auth.example.com/token", allow=["get_issue", "other"], about={
+        "get_issue": {"description": "Reads one issue.", "schema": {"properties": {"id": {"type": "string"}}}, "annotations": None}})
+    listed = asyncio.run(mod.build_mcp_server(tools).list_tools())
+    told = {t.name: t.description for t in listed}
+    assert told["get_issue"].startswith("Reads one issue.") and '"id": {"type": "string"}' in told["get_issue"]
+    assert "Proxies the upstream" in told["other"]
+
+
+def test_an_unreachable_server_leaves_the_tools_undescribed(mod, tmp_path, capsys):
+    assert mod.describe_upstream_tools("https://mcp.example.com/mcp", str(tmp_path), "https://auth.example.com/token") == {}
+    assert "could not read" in capsys.readouterr().err

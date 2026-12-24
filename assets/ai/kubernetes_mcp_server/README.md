@@ -63,17 +63,18 @@ Secrets never go in YAML. Fields ending in `_env_var`, and `env_from` (`{VAR_THE
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `read_only` | `bool` | `true` | Only read tools (--read-only). |
+| `read_only` | `bool` | `true` | Only read tools. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `disable_destructive` | `bool` | `false` | Allow create/update but not delete (--disable-destructive). No effect with read_only. |
+| `disable_destructive` | `bool` | `false` | Allow create/update but not delete. No effect with read_only. |
 | `kubeconfig` | `str` | — | Path to a kubeconfig. Default: the worker's (KUBECONFIG / ~/.kube/config / in-cluster). |
+| `toolsets` | `List[str]` | — | Only these groups of tools, such as core, config, helm. Default: the server's own choice. |
 | `package_version` | `str` | `"latest"` | kubernetes-mcp-server version. |
 | `npx_command` | `str` | — | npx to run (default: found on PATH). |
-| `extra_args` | `List[str]` | — | Any other server flags, passed through as-is. |
+| `extra_args` | `List[str]` | — | Any other command line options, passed through as-is. Since 0.2.0 the server takes nearly all its settings from a file, which this component writes. |
 | `env` | `Dict[str, str]` | — | Extra literal environment variables for the server process (no secrets). |
 | `env_from` | `Dict[str, str]` | — | More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time. |
 | `instructions` | `str` | `DEFAULT_INSTRUCTIONS` | Usage guidance appended to the system prompt of every agent that references this server. |

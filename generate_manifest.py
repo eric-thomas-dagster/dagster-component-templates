@@ -157,7 +157,7 @@ FIELD_INDEX_PATH = REPO_ROOT / "field_index.json"
 def build_field_index(component_dirs: list[Path]) -> dict:
     """{component id: its YAML field names} from each schema.json's attributes, so a registry UI can find
     a component by a field (e.g. run_window_only_on) without fetching every schema."""
-    fields = {}
+    fields, connections = {}, {}
     for d in component_dirs:
         try:
             with open(d / "schema.json", encoding="utf-8") as f:
@@ -166,9 +166,16 @@ def build_field_index(component_dirs: list[Path]) -> dict:
             continue
         if isinstance(attrs, dict) and attrs:
             fields[d.name] = sorted(attrs)
+            takes = [{"field": name, "types": spec["x-dagster-resource-type"],
+                      **({"service": spec["x-dagster-resource-service"]} if spec.get("x-dagster-resource-service") else {})}
+                     for name, spec in sorted(attrs.items()) if isinstance(spec, dict) and spec.get("x-dagster-resource-type")]
+            if takes:
+                connections[d.name] = takes
     return {"description": "YAML field names of every component, from schema.json attributes "
                            "(written by generate_manifest.py; search index for registry UIs).",
-            "components": dict(sorted(fields.items()))}
+            "components": dict(sorted(fields.items())),
+            # which saved connections each component accepts, and in which field
+            "connections": dict(sorted(connections.items()))}
 
 
 def _schema_display_name(schema_name, component_id: str) -> str | None:

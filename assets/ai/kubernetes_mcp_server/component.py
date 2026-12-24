@@ -4,9 +4,17 @@ Runs `npx -y kubernetes-mcp-server` (the containers/kubernetes-mcp-server projec
 kubeconfig (or `kubeconfig`). read_only (default) removes every state-changing tool; disable_destructive keeps
 create/update but removes delete.
 
+Settings are passed in a file (`--config`): version 0.2.0 removed the command line options for them, and earlier
+versions read the same file. The file holds no secrets.
+
 Any mcp_servers-aware component -- agentic_pipeline (tool_use_loop, mcp_call), anthropic_agent, openai_agent,
 litellm_agent, gemini_agent -- references the registered resource via `server_resource_key`.
 """
+import hashlib
+import json
+import os
+import tempfile
+from pathlib import Path
 from typing import Dict, List, Literal, Optional  # noqa: F401
 
 import dagster as dg
@@ -62,16 +70,29 @@ def _msw_runner(name: str, override: _Optional[str] = None) -> str:
 DEFAULT_INSTRUCTIONS = "Start from namespaces, events and pod status; read logs of failing pods. Don't change resources unless the user asked."
 
 
+def _settings_file(settings: Dict) -> str:
+    """The settings as a TOML file, named after what is in it: every process that loads the definitions writes the same one."""
+    text = "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items())
+    path = Path(tempfile.gettempdir()) / f"kubernetes_mcp_{hashlib.sha256(text.encode()).hexdigest()[:16]}.toml"
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        fd, new = tempfile.mkstemp(dir=path.parent, suffix=".toml")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(new, path)
+    return str(path)
+
+
 class KubernetesMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers the containers/kubernetes-mcp-server (npm kubernetes-mcp-server) so agents can inspect a Kubernetes or OpenShift cluster: list and describe resources, read pod logs and events, check node and pod usage, and (when allowed) create, update or delete. Read-only by default."""
 
     resource_key: str = Field(default='kubernetes_mcp', description="Resource key agents reference via server_resource_key.")
-    read_only: bool = Field(default=True, description="Only read tools (--read-only).")
-    disable_destructive: bool = Field(default=False, description="Allow create/update but not delete (--disable-destructive). No effect with read_only.")
+    read_only: bool = Field(default=True, description="Only read tools.")
+    disable_destructive: bool = Field(default=False, description="Allow create/update but not delete. No effect with read_only.")
     kubeconfig: Optional[str] = Field(default=None, description="Path to a kubeconfig. Default: the worker's (KUBECONFIG / ~/.kube/config / in-cluster).")
+    toolsets: Optional[List[str]] = Field(default=None, description="Only these groups of tools, such as core, config, helm. Default: the server's own choice.")
     package_version: str = Field(default="latest", description="kubernetes-mcp-server version.")
     npx_command: Optional[str] = Field(default=None, description="npx to run (default: found on PATH).")
-    extra_args: Optional[List[str]] = Field(default=None, description="Any other server flags, passed through as-is.")
+    extra_args: Optional[List[str]] = Field(default=None, description="Any other command line options, passed through as-is. Since 0.2.0 the server takes nearly all its settings from a file, which this component writes.")
     env: Optional[Dict[str, str]] = Field(default=None, description="Extra literal environment variables for the server process (no secrets).")
     env_from: Optional[Dict[str, str]] = Field(
         default=None, description="More env vars for the server, as {VAR_THE_SERVER_READS: VAR_ON_YOUR_WORKER}; values are read at call time.")
@@ -82,7 +103,7 @@ class KubernetesMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce(cls, data):
         if isinstance(data, dict):
             data = dict(data)
-            for k in ("servers", "features", "extra_args"):
+            for k in ("toolsets", "extra_args"):
                 if isinstance(data.get(k), str):
                     data[k] = data[k].split() if k == "extra_args" else [x.strip() for x in data[k].split(",") if x.strip()]
         return data
@@ -99,12 +120,17 @@ class KubernetesMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     def server_config(self) -> Dict:
         """The MCP server spec (type + command/url + env) this component registers."""
         cmd = [_msw_runner("npx", self.npx_command), "-y", f"kubernetes-mcp-server@{self.package_version}"]
+        settings: Dict = {}
         if self.read_only:
-            cmd.append("--read-only")
+            settings["read_only"] = True
         elif self.disable_destructive:
-            cmd.append("--disable-destructive")
+            settings["disable_destructive"] = True
         if self.kubeconfig:
-            cmd.append(f"--kubeconfig={self.kubeconfig}")
+            settings["kubeconfig"] = os.path.abspath(os.path.expanduser(self.kubeconfig))
+        if self.toolsets:
+            settings["toolsets"] = list(self.toolsets)
+        if settings:
+            cmd += ["--config", _settings_file(settings)]
         return dict(type="stdio", command=cmd + list(self.extra_args or []))
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:

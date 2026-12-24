@@ -44,6 +44,13 @@
       "required": false,
       "default": null,
       "ui:widget": "env_var"
+    },
+    "local_path": {
+      "type": "string",
+      "label": "Local Path",
+      "description": "Folder that holds the Qdrant data, when there is no server.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

@@ -640,6 +640,7 @@ def _litellm_extra_kwargs(step: dict, prefix: str = "") -> Dict[str, Any]:
     if api_base:
         kwargs["api_base"] = api_base
     kwargs.update(step.get(f"{prefix}litellm_params") or {})
+    kwargs.update(step.get("login") or {})  # from a model connection
     return kwargs
 
 
@@ -669,8 +670,7 @@ def _generate_qa_pairs_llm(
     resp = completion(
         model=model,
         messages=[{"role": "user", "content": "\n\n".join(prompt_parts)}],
-        api_key=os.environ.get(api_key_env_var),
-        **(extra_kwargs or {}),
+        **{"api_key": os.environ.get(api_key_env_var), **(extra_kwargs or {})},
     )
     raw = resp.choices[0].message.content.strip()
     if raw.startswith("```"):
@@ -1181,7 +1181,7 @@ def _do_enrich(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
             resp = litellm.completion(
                 model=step["model"], temperature=0, max_tokens=int(step.get("max_tokens", 200)),
                 messages=[{"role": "system", "content": _ENRICH_PROMPTS[mode]}, {"role": "user", "content": user}],
-                api_key=api_key, **extra_kwargs,
+                **{"api_key": api_key, **extra_kwargs},
             )
             values.append(str(resp.choices[0].message.content).strip())
         except Exception as exc:
@@ -1398,9 +1398,8 @@ def _do_classify(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
                 resp = completion(
                     model=model_name,
                     messages=[{"role": "user", "content": "\n\n".join(prompt_parts)}],
-                    api_key=os.environ.get(api_key_env_var),
                     num_retries=llm_max_retries,
-                    **extra_kwargs,
+                    **{"api_key": os.environ.get(api_key_env_var), **extra_kwargs},
                 )
                 raw = resp.choices[0].message.content.strip()
                 if raw.startswith("```"):
@@ -1582,7 +1581,8 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context, on_batch=None) -> pd.Da
         api_key_env_var = step.get("api_key_env_var", "OPENAI_API_KEY")
         # max_retries: the SDK backs off on 429 (honoring retry-after) and 5xx; the default 2 gives up on a
         # tokens-per-minute limit, which a first build of a large knowledge base reaches by design.
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var), max_retries=int(step.get("max_retries", 10)))
+        login = step.get("login") or {"api_key": os.environ.get(api_key_env_var)}
+        client = openai.OpenAI(api_key=login["api_key"], base_url=login.get("api_base"), max_retries=int(step.get("max_retries", 10)))
         for resp in _embed_batches(lambda batch: client.embeddings.create(model=model_name, input=batch),
                                    texts, batch_size, int(step.get("concurrency", 2))):
             embeddings.extend([d.embedding for d in resp.data])
@@ -1596,7 +1596,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context, on_batch=None) -> pd.Da
             raise ImportError("embed op provider='cohere' requires: pip install cohere")
         model_name = model or "embed-english-v3.0"
         api_key_env_var = step.get("api_key_env_var", "COHERE_API_KEY")
-        client = cohere.Client(api_key=os.environ.get(api_key_env_var))
+        client = cohere.Client(api_key=(step.get("login") or {}).get("api_key") or os.environ.get(api_key_env_var))
         for i in range(0, len(texts), batch_size):
             batch = texts[i:i + batch_size]
             resp = client.embed(texts=batch, model=model_name, input_type="search_document")
@@ -1626,7 +1626,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context, on_batch=None) -> pd.Da
         api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
         extra_kwargs = _litellm_extra_kwargs(step)
         extra_kwargs.setdefault("num_retries", int(step.get("max_retries", 10)))
-        for resp in _embed_batches(lambda batch: litellm.embedding(model=model_name, input=batch, api_key=api_key, **extra_kwargs),
+        for resp in _embed_batches(lambda batch: litellm.embedding(model=model_name, input=batch, **{"api_key": api_key, **extra_kwargs}),
                                    texts, batch_size, int(step.get("concurrency", 2))):
             embeddings.extend([d["embedding"] for d in resp.data])
             # litellm normalizes every provider's response to an OpenAI-shaped `usage` -- verified
@@ -1648,7 +1648,7 @@ def _do_embed_raw(df: pd.DataFrame, step: dict, context, on_batch=None) -> pd.Da
             if dims:
                 body["output_dimension"] = int(dims)
             req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps(body).encode("utf-8"),
-                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var, "")})
+                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + ((step.get("login") or {}).get("api_key") or os.environ.get(api_key_env_var, ""))})
             with _urlreq.urlopen(req, timeout=120) as resp:
                 payload = _json.loads(resp.read())
             embeddings.extend(d["embedding"] for d in sorted(payload["data"], key=lambda d: d["index"]))
@@ -1681,7 +1681,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
 
     if provider == "chromadb":
         import chromadb
-        client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
+        client = _store_client(cfg["connection"]) if cfg.get("connection") else chromadb.PersistentClient(path=connection_string or "./chroma_db")
         try:
             collection = client.get_collection(name=collection_name)
         except Exception:
@@ -1696,7 +1696,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
     if provider == "qdrant":
         import uuid as _uuid
         from qdrant_client import QdrantClient
-        client = QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(cfg.get("api_key_env_var")) if cfg.get("api_key_env_var") else None)
+        client = _store_client(cfg["connection"]) if cfg.get("connection") else QdrantClient(url=connection_string or "localhost", api_key=os.environ.get(cfg.get("api_key_env_var")) if cfg.get("api_key_env_var") else None)
         point_ids = [str(_uuid.uuid5(_uuid.NAMESPACE_URL, cid)) for cid in ids]
         id_by_point_id = dict(zip(point_ids, ids))
         try:
@@ -1711,7 +1711,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
 
     if provider == "pinecone":
         from pinecone import Pinecone
-        pc = Pinecone(api_key=os.environ.get(cfg.get("api_key_env_var") or "PINECONE_API_KEY"))
+        pc = _store_client(cfg["connection"]) if cfg.get("connection") else Pinecone(api_key=os.environ.get(cfg.get("api_key_env_var") or "PINECONE_API_KEY"))
         index = pc.Index(collection_name)
         existing = {}
         for i in range(0, len(ids), 500):
@@ -1744,7 +1744,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
         import psycopg
         from psycopg import sql
         url_var = cfg.get("api_key_env_var") or "DATABASE_URL"
-        url = os.environ.get(url_var)
+        url = cfg["connection"].connection_string if cfg.get("connection") else os.environ.get(url_var)
         if not url:
             raise ValueError(f"embed op reuse_from: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         table = sql.Identifier(*collection_name.split("."))
@@ -1786,7 +1786,7 @@ def _checkpoint_connect(step: dict):
     import psycopg
     cfg = step["reuse_from"]
     url_var = cfg.get("api_key_env_var") or "DATABASE_URL"
-    url = os.environ.get(url_var)
+    url = cfg["connection"].connection_string if cfg.get("connection") else os.environ.get(url_var)
     if not url:
         raise ValueError(f"embed op checkpoint: env var {url_var!r} (reuse_from.api_key_env_var) is not set.")
     return psycopg.connect(_psycopg_url(url))
@@ -2029,7 +2029,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         import chromadb
         connection_string = step.get("connection_string") or "./chroma_db"
         collection_name = step.get("collection_name", "context_engineering_kb")
-        client = chromadb.PersistentClient(path=connection_string)
+        client = _store_client(step["connection"]) if step.get("connection") else chromadb.PersistentClient(path=connection_string)
         collection = client.get_or_create_collection(name=collection_name)
         this_asset = (stamp or {}).get("source_asset_key")
         if this_asset is not None:
@@ -2090,7 +2090,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             raise ImportError("write_vector_store op provider='pinecone' requires: pip install pinecone-client")
         import os
         api_key_env_var = step.get("api_key_env_var", "PINECONE_API_KEY")
-        pc = Pinecone(api_key=os.environ.get(api_key_env_var))
+        pc = _store_client(step["connection"]) if step.get("connection") else Pinecone(api_key=os.environ.get(api_key_env_var))
         index = pc.Index(step["collection_name"])
         vectors = []
         for pos, row in enumerate(df.itertuples(index=False)):
@@ -2113,7 +2113,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
             raise ImportError("write_vector_store op provider='qdrant' requires: pip install qdrant-client")
         import os
         api_key_env_var = step.get("api_key_env_var")
-        client = QdrantClient(url=step.get("connection_string") or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
+        client = _store_client(step["connection"]) if step.get("connection") else QdrantClient(url=step.get("connection_string") or "localhost", api_key=os.environ.get(api_key_env_var) if api_key_env_var else None)
         points = []
         for pos in range(len(df)):
             payload = dict(metadatas[pos])
@@ -2265,7 +2265,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
         import json
         import os
         url_var = step.get("api_key_env_var") or "DATABASE_URL"
-        url = os.environ.get(url_var)
+        url = step["connection"].connection_string if step.get("connection") else os.environ.get(url_var)
         if not url:
             raise ValueError(f"write_vector_store op: provider='pgvector' reads the Postgres URL from env var {url_var!r}, which is not set.")
         table = sql.Identifier(*step["collection_name"].split("."))
@@ -2424,7 +2424,8 @@ def _run_retrieval_eval(cfg: Dict[str, Any], steps_cfg: List[dict], asset_name: 
         pd.DataFrame({"chunk_text": [q["query"] for q in queries]}),
         {**embed_step, "text_column": "chunk_text", "output_column": "embedding"}, context)
     import chromadb
-    collection = chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db").get_collection(
+    client = _store_client(write_step["connection"]) if write_step.get("connection") else chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db")
+    collection = client.get_collection(
         write_step.get("collection_name", "context_engineering_kb"))
     where = {"source_asset_key": {"$eq": asset_name}} if scoped else None
     ranked: List[List[Tuple[str, Any]]] = []
@@ -3718,7 +3719,7 @@ def _chroma_first_seen(write_step: dict, ids: List[str], context) -> Dict[str, s
     min_age_days. Failing to read the index therefore fails safe (nothing is pruned), never towards deleting."""
     try:
         import chromadb
-        client = chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db")
+        client = _store_client(write_step["connection"]) if write_step.get("connection") else chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db")
         collection = client.get_collection(name=write_step.get("collection_name", "context_engineering_kb"))
         out: Dict[str, str] = {}
         for i in range(0, len(ids), 500):
@@ -4367,6 +4368,71 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
+# BEGIN store connection (inlined per component; keep copies identical, see tests/test_store_connections.py)
+_STORE_TYPES = {
+    "chromadb": "ChromaResource", "pinecone": "PineconeResource", "qdrant": "QdrantResource", "weaviate": "WeaviateResource",
+    "pgvector": "PostgresResource", "postgres": "PostgresResource", "falkordb": "FalkorDBResource",
+    "neo4j": "Neo4jResource", "memgraph": "Neo4jResource", "arcadedb": "Neo4jResource",
+}
+
+
+def _store(context, resource_key, provider):
+    """The connection chosen in resource_key, checked against the store that the settings name."""
+    if not resource_key:
+        return None
+    connection = getattr(context.resources, resource_key)
+    names = {c.__name__ for c in type(connection).__mro__}
+    wanted = _STORE_TYPES.get(provider)
+    if wanted is None:
+        raise ValueError(f"{provider!r} doesn't use a connection. Remove {resource_key!r}, or change the provider.")
+    if wanted not in names and names & set(_STORE_TYPES.values()):
+        raise ValueError(f"{provider!r} needs a {wanted} connection, but {resource_key!r} is a {type(connection).__name__}.")
+    return connection
+
+
+def _store_client(connection):
+    """The client of a Chroma, Qdrant or Pinecone connection."""
+    client = connection.get_client()
+    return client.__enter__() if hasattr(client, "__enter__") and hasattr(client, "gen") else client
+# END store connection
+
+
+def _connect_step(step: dict, context, connections: Dict[str, Optional[str]]) -> dict:
+    """The step's settings, with the connections it uses in them. A copy: the settings themselves are used for fingerprints."""
+    step, op = dict(step), step["op"]
+    model = connections["embedding"] if op == "embed" else connections["llm"] if op in ("chunk", "classify", "enrich") else None
+    if model:
+        step["login"] = _model_login(context, model)
+    if connections["store"] and op == "write_vector_store":
+        step["connection"] = _store(context, connections["store"], step.get("provider", "chromadb"))
+    if connections["store"] and op == "embed" and step.get("reuse_from"):
+        cfg = step["reuse_from"]
+        step["reuse_from"] = {**cfg, "connection": _store(context, connections["store"], cfg.get("provider", "chromadb"))}
+    return step
+
+
 class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
     """Chunk, classify, embed, and index raw unstructured text into a
     governed, searchable, citeable knowledge base -- one YAML, a
@@ -4446,6 +4512,9 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             "Set false to recompute everything every run. Materialization metadata: reused_embeddings, new_embeddings, reused_categories, new_categories."
         ),
     )
+    vector_store_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match the provider of the write_vector_store step, and is used instead of its connection_string and api_key_env_var.")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used by the classify and enrich steps, and to write question/answer chunks. Its key and address are used instead of api_key_env_var.")
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used by the embed step. Its key and address are used instead of api_key_env_var.")
     steps: List[Dict[str, Any]] = Field(
         description=(
             "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` "
@@ -4830,11 +4899,15 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             asset_kwargs["metadata"] = {_CONTEXT_POLICY_METADATA_KEY: MetadataValue.json(context_policy)}
         if self.upstream_asset_key:
             asset_kwargs["ins"] = {"upstream": AssetIn(key=AssetKey.from_user_string(self.upstream_asset_key))}
+        connections = {"llm": self.llm_resource_key, "embedding": self.embedding_resource_key, "store": self.vector_store_resource_key}
+        if execution_mode == "sql" and any(connections.values()):
+            raise ValueError("execution_mode='sql' runs inside the warehouse of `source`: llm_resource_key, embedding_resource_key and vector_store_resource_key don't apply.")
         _resource_keys = set()
         if source_cfg and source_cfg.get("resource_key"):
             _resource_keys.add(source_cfg["resource_key"])
         if receipts_cfg is not None:
             _resource_keys.add(receipts_cfg["resource_key"])
+        _resource_keys |= {k for k in connections.values() if k}
         if _resource_keys:
             asset_kwargs["required_resource_keys"] = _resource_keys
 
@@ -4921,6 +4994,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             for step in steps_cfg:
                 import time as _time
                 t0 = _time.time()
+                step = _connect_step(step, context, connections)
                 step_id = step["id"]
                 op = step["op"]
                 fs["step"] = step_id
@@ -5056,7 +5130,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             )
             if retrieval_eval is not None:
                 fs["step"] = "retrieval_eval"
-                yield _run_retrieval_eval(retrieval_eval, steps_cfg, asset_name, stamp_provenance, context)
+                yield _run_retrieval_eval(retrieval_eval, [_connect_step(s, context, connections) for s in steps_cfg], asset_name, stamp_provenance, context)
             if receipts_cfg is not None and receipts_cfg.get("regression_check"):
                 fs["step"] = "recipe_outcomes"
                 yield _run_recipe_outcomes_check(receipts_cfg, asset_name, recipe_code_version, context)
@@ -5134,6 +5208,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             return md
 
         # --- one @dg.op per step --------------------------------------------------------------
+        connections = {"llm": self.llm_resource_key, "embedding": self.embedding_resource_key, "store": self.vector_store_resource_key}
         ops_by_id: Dict[str, Any] = {}
         for i, step in enumerate(steps_cfg):
             step_id = step["id"]
@@ -5144,6 +5219,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
             op_required_resource_keys = set()
             if is_first and source_cfg and source_cfg.get("resource_key"):
                 op_required_resource_keys.add(source_cfg["resource_key"])
+            op_required_resource_keys |= {k for k in connections.values() if k}
             if op_kind == "write_vector_store" and receipts_cfg is not None:
                 op_required_resource_keys.add(receipts_cfg["resource_key"])
 
@@ -5152,6 +5228,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                 def _compute_inner(context: OpExecutionContext, upstream) -> "tuple[pd.DataFrame, Dict[str, Any]]":
                     import time as _time
                     t0 = _time.time()
+                    connected = _connect_step(step, context, connections)
                     extra_md: Dict[str, Any] = {}
                     # Carries all_doc_ids/chunked_doc_ids across the op chain (ops only pass a plain
                     # DataFrame to each other, not out-of-band state) so the LAST step can compute
@@ -5186,7 +5263,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                                 f"runs rather than silently dropping rows every time."
                             )
                             upstream_df = upstream_df.head(max_source_rows)
-                        df = _do_chunk(upstream_df, step, id_column, text_column, metadata_columns, context)
+                        df = _do_chunk(upstream_df, connected, id_column, text_column, metadata_columns, context)
                         extra_md["source_rows"] = MetadataValue.int(len(upstream_df))
                         extra_md["source_rows_available"] = MetadataValue.int(source_rows_available)
                         extra_md.update(_chunk_run_metadata(upstream_df, df, step, id_column))
@@ -5194,7 +5271,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                         carry["chunked_doc_ids"] = list(set(df[id_column].unique())) if id_column in df.columns else []
                     elif op_kind == "write_vector_store":
                         write_input = upstream
-                        local_step = step
+                        local_step = connected
                         receipts_summary = None
                         if receipts_cfg is not None:
                             write_input, local_step, receipts_summary = _apply_receipt_feedback(
@@ -5216,7 +5293,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                             extra_md["receipts_quarantined"] = MetadataValue.int(receipts_summary["quarantined"])
                             extra_md["receipts_chunks_with_feedback"] = MetadataValue.int(receipts_summary["chunks_with_feedback"])
                     else:
-                        df = _FRAME_OPS[op_kind](upstream, step, context)
+                        df = _FRAME_OPS[op_kind](upstream, connected, context)
 
                     if is_last:
                         content_version = None
@@ -5311,7 +5388,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                             df, md = _compute(context, upstream)
                             yield Output(df, metadata=md, output_name="result")
                             if retrieval_eval is not None:
-                                yield _run_retrieval_eval(retrieval_eval, steps_cfg, asset_name, stamp_provenance, context)
+                                yield _run_retrieval_eval(retrieval_eval, [_connect_step(s, context, connections) for s in steps_cfg], asset_name, stamp_provenance, context)
                             if receipts_cfg is not None and receipts_cfg.get("regression_check"):
                                 yield _run_recipe_outcomes_check(receipts_cfg, asset_name, recipe_code_version, context)
                         return _last_step_op
@@ -5321,7 +5398,7 @@ class ContextEngineeringPipelineComponent(Component, Model, Resolvable):
                         df, md = _compute(context, None)
                         yield Output(df, metadata=md, output_name="result")
                         if retrieval_eval is not None:
-                            yield _run_retrieval_eval(retrieval_eval, steps_cfg, asset_name, stamp_provenance, context)
+                            yield _run_retrieval_eval(retrieval_eval, [_connect_step(s, context, connections) for s in steps_cfg], asset_name, stamp_provenance, context)
                         if receipts_cfg is not None and receipts_cfg.get("regression_check"):
                             yield _run_recipe_outcomes_check(receipts_cfg, asset_name, recipe_code_version, context)
                     return _last_step_op_no_input

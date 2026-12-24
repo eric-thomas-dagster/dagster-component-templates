@@ -135,9 +135,9 @@ def test_pinecone_and_qdrant_get_the_filter(mod, monkeypatch):
         def __init__(self, **kw):
             pass
 
-        def search(self, **kw):
+        def query_points(self, **kw):
             calls["qdrant"] = kw
-            return []
+            return types.SimpleNamespace(points=[])
 
     monkeypatch.setitem(sys.modules, "qdrant_client", types.SimpleNamespace(QdrantClient=QC, models=qm))
     mod._query_vector_store(Q, provider="qdrant", connection_string=None, collection_name="kb", top_k=3, api_key_env_var=None, scope=scope)

@@ -1,0 +1,4 @@
+type: dagster_community_components.FalkorDBResourceComponent
+attributes:
+  resource_key: falkordb_resource
+  host: localhost

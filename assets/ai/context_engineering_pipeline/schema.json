@@ -53,7 +53,9 @@
       "type": "array",
       "label": "Metadata Columns",
       "required": false,
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Additional source columns to carry forward onto every chunk row -- available to later steps and written as vector-store metadata for filtered search."
     },
     "max_source_rows": {
@@ -67,14 +69,21 @@
       "label": "Execution Mode",
       "required": false,
       "default": "python",
-      "enum": ["python", "sql"],
+      "enum": [
+        "python",
+        "sql"
+      ],
       "description": "'python' (default): pulls rows into a DataFrame, works with every provider. 'sql': the whole chunk/classify/embed chain runs as one query in the warehouse's own engine via a native AI function -- data never leaves the database, no in-memory size limit, but only for warehouses with a native embedding/completion function (set sql_dialect)."
     },
     "sql_dialect": {
       "type": "string",
       "label": "SQL Dialect",
       "required": false,
-      "enum": ["snowflake_cortex", "bigquery", "databricks"],
+      "enum": [
+        "snowflake_cortex",
+        "bigquery",
+        "databricks"
+      ],
       "description": "Required when execution_mode='sql'. Selects which warehouse-native AI SQL functions to emit."
     },
     "output_table": {
@@ -90,70 +99,257 @@
       "default": true,
       "description": "execution_mode='sql' only. Reuse the embeddings and categories already in the output table instead of paying the warehouse AI function for the whole corpus every run. A prior embedding is reused when the chunk's content_hash matches and the stored embedding_model equals the current model; a prior category when content_hash matches and the stored category_signature (hash of candidate_labels) equals the current one. Only chunks without a reusable value reach the AI function. The first run, or a table lacking the needed columns, builds in full. Set false to recompute everything every run."
     },
+    "vector_store_resource_key": {
+      "type": "string",
+      "label": "Vector Store Connection",
+      "description": "Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match the provider of the write_vector_store step, and is used instead of its connection_string and api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ChromaResource",
+        "PineconeResource",
+        "QdrantResource",
+        "PostgresResource"
+      ]
+    },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used by the classify and enrich steps, and to write question/answer chunks. Its key and address are used instead of api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
+    },
+    "embedding_resource_key": {
+      "type": "string",
+      "label": "Embedding Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used by the embed step. Its key and address are used instead of api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
+    },
     "steps": {
       "type": "array",
       "label": "Steps",
       "required": true,
-      "items": { "type": "object" },
+      "items": {
+        "type": "object"
+      },
       "description": "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior step's id to read from; if omitted, defaults to the immediately preceding step. Valid ops: 'chunk' (must be first), 'filter', 'dedupe', 'sensitivity', 'stamp', 'enrich', 'classify', 'embed', 'custom', 'write_vector_store'. 'write_vector_store' and 'custom' are python-mode only (no warehouse-native equivalent); the rest also work with execution_mode='sql' ('classify'/'embed'/'enrich' each map onto a warehouse-native AI function; 'filter'/'dedupe'/'sensitivity'/'stamp' are plain SQL), each with its own sub-validation for the specific parts that have no portable warehouse-SQL equivalent, e.g. sensitivity's phone/credit_card detectors and action='redact', filter's lookahead/lookbehind patterns, enrich's prepend=True. 'custom': {fn: 'module.path:function_name' (required), text_column, output_column (default: overwrite text_column in place, rehashing content_hash; a new name instead adds a derived column alongside the untouched original), params (dict passed as **params to fn), on_error: raise (default) | skip} -- bring your own Python callable, called once per row as fn(text: str, **params) -> str; e.g. wiring in log_redaction.pii_log_redaction:redact_text for NER-based PII redaction beyond the regex-only `sensitivity` op."
     },
-    "retrieval_eval": { "type": "object", "label": "Retrieval Eval", "required": false, "description": "A golden set that gates this knowledge base: {queries: [{query, expected: [chunk or source ids]}], k: 5, min_recall: 0.8, min_mrr: null, severity: ERROR|WARN, blocking: false}. After the index is written, each query is embedded with the same embed step and run against it; the `retrieval_quality` asset check reports recall@k and MRR and fails below the thresholds, with `blocking: true` holding downstream assets until it passes. Pair with code_version: a new recipe must still answer the golden questions. Python mode needs a chromadb index; execution_mode='sql' (bigquery, snowflake_cortex, databricks) runs it warehouse-side by cosine similarity over the whole output table." },
-    "context_policy": { "type": "object", "label": "Context Policy", "required": false, "description": "Declare the governance policy a retrieval gateway should enforce for this knowledge base: {scope: <chunk metadata field naming the tenant>, sensitivity: public|internal|confidential|restricted, max_age_hours, token_budget, retention_days, access_tags: [...]}. Recorded on the asset as `context/policy` metadata and `context/*` tags; read back with context_policies() in resources/context_receipt_store. Same declaration as the @context_asset decorator." },
-    "code_version": { "type": "string", "label": "Code Version", "required": false, "description": "Dagster code_version for the asset: the identity of the recipe that builds this context. Defaults to a fingerprint of the steps (chunking, filters, embedding model...), so changing the recipe marks the asset stale in Dagster (AutomationCondition.code_version_changed) and every chunk is stamped with it (`source_code_version`), letting outcomes be compared across recipe versions. Set it explicitly to tie it to something else, such as a git SHA of this config." },
-    "emit_data_version": { "type": "boolean", "label": "Emit Data Version", "required": false, "default": true, "description": "Emit a content-derived Dagster data version (hash of every chunk id + content hash + the build recipe). Dagster's default data version derives from the asset's code version and its inputs' data versions, so it changes on every run when an upstream asset has no explicit version (a typical raw table); without this a no-op rebuild would make anything that recorded the old version (such as context receipts) look stale." },
-    "stamp_provenance": { "type": "boolean", "label": "Stamp Provenance", "required": false, "default": true, "description": "Write source_asset_key, source_version (the emitted data version), source_partition, source_id, chunk_id, content_hash and embedding_model onto every chunk in the vector store, so a retrieval gateway can build receipts directly from index hits. Python mode: the write_vector_store step. SQL mode: columns chunk_id, content_hash, source_asset_key, source_version (content hash of the whole table), source_partition, source_code_version on the output table." },
-    "group_name": { "type": "string", "label": "Group Name", "required": false, "description": "Dagster asset group name" },
-    "description": { "type": "string", "label": "Description", "required": false, "description": "Asset description shown in the Dagster catalog." },
+    "retrieval_eval": {
+      "type": "object",
+      "label": "Retrieval Eval",
+      "required": false,
+      "description": "A golden set that gates this knowledge base: {queries: [{query, expected: [chunk or source ids]}], k: 5, min_recall: 0.8, min_mrr: null, severity: ERROR|WARN, blocking: false}. After the index is written, each query is embedded with the same embed step and run against it; the `retrieval_quality` asset check reports recall@k and MRR and fails below the thresholds, with `blocking: true` holding downstream assets until it passes. Pair with code_version: a new recipe must still answer the golden questions. Python mode needs a chromadb index; execution_mode='sql' (bigquery, snowflake_cortex, databricks) runs it warehouse-side by cosine similarity over the whole output table."
+    },
+    "context_policy": {
+      "type": "object",
+      "label": "Context Policy",
+      "required": false,
+      "description": "Declare the governance policy a retrieval gateway should enforce for this knowledge base: {scope: <chunk metadata field naming the tenant>, sensitivity: public|internal|confidential|restricted, max_age_hours, token_budget, retention_days, access_tags: [...]}. Recorded on the asset as `context/policy` metadata and `context/*` tags; read back with context_policies() in resources/context_receipt_store. Same declaration as the @context_asset decorator."
+    },
+    "code_version": {
+      "type": "string",
+      "label": "Code Version",
+      "required": false,
+      "description": "Dagster code_version for the asset: the identity of the recipe that builds this context. Defaults to a fingerprint of the steps (chunking, filters, embedding model...), so changing the recipe marks the asset stale in Dagster (AutomationCondition.code_version_changed) and every chunk is stamped with it (`source_code_version`), letting outcomes be compared across recipe versions. Set it explicitly to tie it to something else, such as a git SHA of this config."
+    },
+    "emit_data_version": {
+      "type": "boolean",
+      "label": "Emit Data Version",
+      "required": false,
+      "default": true,
+      "description": "Emit a content-derived Dagster data version (hash of every chunk id + content hash + the build recipe). Dagster's default data version derives from the asset's code version and its inputs' data versions, so it changes on every run when an upstream asset has no explicit version (a typical raw table); without this a no-op rebuild would make anything that recorded the old version (such as context receipts) look stale."
+    },
+    "stamp_provenance": {
+      "type": "boolean",
+      "label": "Stamp Provenance",
+      "required": false,
+      "default": true,
+      "description": "Write source_asset_key, source_version (the emitted data version), source_partition, source_id, chunk_id, content_hash and embedding_model onto every chunk in the vector store, so a retrieval gateway can build receipts directly from index hits. Python mode: the write_vector_store step. SQL mode: columns chunk_id, content_hash, source_asset_key, source_version (content hash of the whole table), source_partition, source_code_version on the output table."
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name"
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description shown in the Dagster catalog."
+    },
     "deps": {
       "type": "array",
       "label": "Deps",
       "required": false,
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Lineage-only upstream asset keys (no data passed at runtime)."
     },
     "owners": {
       "type": "array",
       "label": "Owners",
       "required": false,
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Asset owners -- list of team names or email addresses."
     },
-    "asset_tags": { "type": "object", "label": "Asset Tags", "required": false, "description": "Additional key-value tags to apply to the asset." },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags to apply to the asset."
+    },
     "kinds": {
       "type": "array",
       "label": "Kinds",
       "required": false,
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Asset kinds for the Dagster catalog. Auto-inferred if unset."
     },
-    "include_preview_metadata": { "type": "boolean", "label": "Include Preview Metadata", "required": false, "default": false, "description": "Include a preview of the output data in metadata." },
-    "preview_rows": { "type": "integer", "label": "Preview Rows", "required": false, "default": 25, "description": "Rows to include in the preview metadata when include_preview_metadata is True." },
-    "retry_policy_max_retries": { "type": "integer", "label": "Retry Policy Max Retries", "required": false, "description": "Max retries on asset failure. Defines a RetryPolicy." },
-    "retry_policy_delay_seconds": { "type": "integer", "label": "Retry Policy Delay Seconds", "required": false, "description": "Seconds between retries (default 1)." },
-    "retry_policy_backoff": { "type": "string", "label": "Retry Policy Backoff", "required": false, "default": "exponential", "description": "Backoff strategy: 'linear' or 'exponential'." },
-    "freshness_max_lag_minutes": { "type": "integer", "label": "Freshness Max Lag Minutes", "required": false, "description": "Maximum acceptable lag in minutes before the asset is considered stale." },
-    "freshness_cron": { "type": "string", "label": "Freshness Cron", "required": false, "description": "Cron schedule string for the freshness policy." },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "required": false,
+      "default": false,
+      "description": "Include a preview of the output data in metadata."
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "required": false,
+      "default": 25,
+      "description": "Rows to include in the preview metadata when include_preview_metadata is True."
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "description": "Max retries on asset failure. Defines a RetryPolicy."
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "description": "Seconds between retries (default 1)."
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "default": "exponential",
+      "description": "Backoff strategy: 'linear' or 'exponential'."
+    },
+    "freshness_max_lag_minutes": {
+      "type": "integer",
+      "label": "Freshness Max Lag Minutes",
+      "required": false,
+      "description": "Maximum acceptable lag in minutes before the asset is considered stale."
+    },
+    "freshness_cron": {
+      "type": "string",
+      "label": "Freshness Cron",
+      "required": false,
+      "description": "Cron schedule string for the freshness policy."
+    },
     "partition_type": {
       "type": "string",
       "label": "Partition Type",
       "required": false,
-      "enum": ["daily", "weekly", "monthly", "hourly", "static", "dynamic"],
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "dynamic"
+      ],
       "description": "Partition type."
     },
-    "partition_start": { "type": "string", "label": "Partition Start", "required": false, "description": "Partition start date (ISO), required for time-based types." },
-    "partition_values": { "type": "string", "label": "Partition Values", "required": false, "description": "Comma-separated values for static partitioning." },
-    "dynamic_partition_name": { "type": "string", "label": "Dynamic Partition Name", "required": false, "description": "Name for DynamicPartitionsDefinition." },
-    "partition_dimensions": { "type": "array", "items": { "type": "object" }, "label": "Partition Dimensions", "required": false, "default": null, "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts (type: daily/weekly/monthly/hourly/static/dynamic). One entry is a single axis; several make a MultiPartitionsDefinition. Mutually exclusive with the flat partition_* fields. In execution_mode='sql', `source.sql` can use {partition_key.<name>} for each axis." },
-    "backfill_policy": { "type": "string", "label": "Backfill Policy", "required": false, "default": null, "enum": ["single_run", "multi_run"], "ui:widget": "select", "description": "Backfill execution strategy for a partitioned asset. 'multi_run' launches one run per partition (optionally capped via Backfill Max Partitions Per Run); 'single_run' materializes a whole backfill range in one run. Leave empty for Dagster's default (one run per partition). Ignored when the asset is not partitioned. In execution_mode='sql', single_run is only allowed when `source.sql` uses both {partition_start} and {partition_end} (the query must itself select the whole range) and the asset is not multi-dimension; otherwise the build raises." },
-    "backfill_policy_max_partitions_per_run": { "type": "integer", "label": "Backfill Max Partitions Per Run", "required": false, "default": null, "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1)." },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "required": false,
+      "description": "Partition start date (ISO), required for time-based types."
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "required": false,
+      "description": "Comma-separated values for static partitioning."
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "description": "Name for DynamicPartitionsDefinition."
+    },
+    "partition_dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "required": false,
+      "default": null,
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts (type: daily/weekly/monthly/hourly/static/dynamic). One entry is a single axis; several make a MultiPartitionsDefinition. Mutually exclusive with the flat partition_* fields. In execution_mode='sql', `source.sql` can use {partition_key.<name>} for each axis."
+    },
+    "backfill_policy": {
+      "type": "string",
+      "label": "Backfill Policy",
+      "required": false,
+      "default": null,
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
+      "ui:widget": "select",
+      "description": "Backfill execution strategy for a partitioned asset. 'multi_run' launches one run per partition (optionally capped via Backfill Max Partitions Per Run); 'single_run' materializes a whole backfill range in one run. Leave empty for Dagster's default (one run per partition). Ignored when the asset is not partitioned. In execution_mode='sql', single_run is only allowed when `source.sql` uses both {partition_start} and {partition_end} (the query must itself select the whole range) and the asset is not multi-dimension; otherwise the build raises."
+    },
+    "backfill_policy_max_partitions_per_run": {
+      "type": "integer",
+      "label": "Backfill Max Partitions Per Run",
+      "required": false,
+      "default": null,
+      "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1)."
+    },
     "receipts": {
       "type": "object",
       "label": "Receipts",
       "description": "Learn from real use: read the retrieval receipts recorded by resources/context_receipt_store back into every build. {resource_key: <registered ContextReceiptStoreComponent>, window_days: 30, min_retrievals: 5, min_outcomes: 3, refresh_priors: true, scope_to_recipe: true, stamp: true, quarantine: {mean_outcome_below: -0.3, mode: flag\\|exclude}, regression_check: {min_outcomes: 10, max_drop: 0.15, severity: WARN\\|ERROR}, rewrite_below: -0.3, prune: {never_retrieved_after_receipts: 200, mode: flag\\|exclude, min_age_days: <defaults to window_days>}}. Right before write_vector_store each chunk is stamped with feedback_retrievals / feedback_rated / feedback_mean_outcome / feedback_cited / feedback_prior (so a gateway can rerank), chunks users keep rating badly are flagged or (mode: exclude) left out of the index until their old receipts age out of the window, and the run reports dead weight, best/worst chunks, rewrite_candidates (chunks at or below rewrite_below with their source id), exclusion reasons and outcomes per recipe. prune handles dead weight (zero retrievals in the window): flagged with feedback_dead_weight, or (mode: exclude, chromadb / SQL mode) left out until a later build re-adds them; it only judges when the window holds at least never_retrieved_after_receipts receipts of the current recipe, and never judges chunks younger than min_age_days (feedback_first_seen_at). regression_check adds the `recipe_outcomes` asset check: is the current recipe doing worse in production than an earlier one? Feedback is scoped to the current recipe (code_version) by default so a recipe change starts fresh. Python mode reads a ContextReceiptStore resource. In execution_mode='sql' (sql_dialect bigquery / snowflake_cortex / databricks) the same feedback is computed inside the one CREATE TABLE statement by SQL joins against the receipt tables: {dataset: <where the receipt tables live, required: 'project.dataset' on BigQuery, 'DATABASE.SCHEMA' on Snowflake, 'catalog.schema' on Databricks>, table_prefix: '', resource_key: <optional; defaults to source.resource_key and must be the same warehouse resource>, plus the same window_days / min_retrievals / min_outcomes / scope_to_recipe / stamp / quarantine / regression_check}; refresh_priors and write_vector_store do not apply (feedback_prior is read from context_item_scores as written), and mode: exclude drops the rows from the output table.",
       "required": false,
       "properties": {
-        "dataset": { "type": "string", "label": "Receipt Dataset", "required": false, "description": "execution_mode='sql' only. Where the receipt tables live: 'project.dataset' (BigQuery), 'DATABASE.SCHEMA' (snowflake_cortex), 'catalog.schema' (databricks); a bare schema name is also accepted. They hold the receipt tables (context_receipts, context_receipt_items, context_receipt_events, context_item_scores). Required in SQL mode; not allowed in python mode." },
-        "table_prefix": { "type": "string", "label": "Receipt Table Prefix", "required": false, "default": "", "description": "execution_mode='sql' only. Prefix on the receipt table names, e.g. 'prod_' reads prod_context_receipts. Letters, digits and underscore only." }
+        "dataset": {
+          "type": "string",
+          "label": "Receipt Dataset",
+          "required": false,
+          "description": "execution_mode='sql' only. Where the receipt tables live: 'project.dataset' (BigQuery), 'DATABASE.SCHEMA' (snowflake_cortex), 'catalog.schema' (databricks); a bare schema name is also accepted. They hold the receipt tables (context_receipts, context_receipt_items, context_receipt_events, context_item_scores). Required in SQL mode; not allowed in python mode."
+        },
+        "table_prefix": {
+          "type": "string",
+          "label": "Receipt Table Prefix",
+          "required": false,
+          "default": "",
+          "description": "execution_mode='sql' only. Prefix on the receipt table names, e.g. 'prod_' reads prod_context_receipts. Letters, digits and underscore only."
+        }
       }
     },
     "per_step_ops": {

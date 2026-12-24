@@ -23,6 +23,17 @@
       "description": "ChromaDB collection to query",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Chroma connection to use, set up once in this project. Used instead of persist_directory, and the way to read from a Chroma server.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ChromaResource"
+      ]
+    },
     "persist_directory": {
       "type": "string",
       "label": "Persist Directory",

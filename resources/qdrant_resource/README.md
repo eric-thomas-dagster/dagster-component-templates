@@ -20,6 +20,12 @@ Register a dagster-qdrant QdrantResource for use by other components
 | `port` | `int` | `6333` | Qdrant REST port |
 | `api_key_env_var` | `str` | — | Environment variable holding the Qdrant API key (for Qdrant Cloud) |
 
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `local_path` | `str` | — | Folder that holds the Qdrant data, when there is no server. |
+
 [//]: # (FIELDS:END)
 
 ## Configuration

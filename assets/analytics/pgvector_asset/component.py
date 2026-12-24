@@ -345,8 +345,9 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     # --- Database connection (write target) -----------------------------------
-    database_url_env_var: str = Field(
-        description=(
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Postgres connection to use, set up once in this project. Used instead of database_url_env_var.")
+    database_url_env_var: Optional[str] = Field(
+        default=None, description=(
             "Env var containing a PostgreSQL connection string compatible with "
             "psycopg2 and the pgvector extension "
             "(e.g. ``postgresql://user:pass@host:5432/db``)."
@@ -726,7 +727,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=component.group_name,
             kinds={"sql", "vector"},
             ins=({"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(component.upstream_asset_key))} if component.upstream_asset_key else None),
-            required_resource_keys={k for k in ((component.source or {}).get("resource_key"), model_connection) if k},
+            required_resource_keys={k for k in ((component.source or {}).get("resource_key"), component.resource_key, model_connection) if k},
             freshness_policy=_freshness_policy,
             owners=self.owners or [],
             tags=_all_tags,
@@ -774,7 +775,10 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # ------------------------------------------------------------------
             # Validate environment
             # ------------------------------------------------------------------
-            db_url = os.environ.get(component.database_url_env_var)
+            if component.resource_key:
+                db_url = getattr(context.resources, component.resource_key).connection_string
+            else:
+                db_url = os.environ.get(component.database_url_env_var or "")
             if not db_url:
                 raise ValueError(
                     f"Environment variable '{component.database_url_env_var}' "

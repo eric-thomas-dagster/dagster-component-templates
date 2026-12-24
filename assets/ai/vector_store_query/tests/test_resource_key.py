@@ -21,6 +21,7 @@ from contextlib import contextmanager
 import dagster as dg
 import pandas as pd
 import pytest
+from types import SimpleNamespace
 
 from .conftest import load_component_module
 
@@ -82,8 +83,8 @@ class _FakeQdrantClient:
         self._hits = hits
         self.set_payload_calls = []
 
-    def search(self, collection_name, query_vector, limit):
-        return self._hits[:limit]
+    def query_points(self, collection_name, query, limit):
+        return SimpleNamespace(points=self._hits[:limit])
 
     def set_payload(self, **kw):
         self.set_payload_calls.append(kw)
@@ -220,8 +221,8 @@ def test_qdrant_resource_key_unset_uses_inline_qdrant_client(monkeypatch):
     calls = {}
 
     class _FakeInlineClient:
-        def search(self, collection_name, query_vector, limit):
-            return [_FakeQdrantHit("doc_0", 0.9, {"a": 1})]
+        def query_points(self, collection_name, query, limit):
+            return SimpleNamespace(points=[_FakeQdrantHit("doc_0", 0.9, {"a": 1})])
 
     def _fake_ctor(**kw):
         calls["ctor"] = kw

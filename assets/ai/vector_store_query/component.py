@@ -596,6 +596,7 @@ def _increment_retrieval_counts(
     collection_name: str, vector_bucket_name: Optional[str], aws_region: Optional[str],
     expanded_api_key: Optional[str], context: Any,
     chroma_resource_key: Optional[str] = None, qdrant_resource_key: Optional[str] = None,
+    pinecone_resource_key: Optional[str] = None,
     lancedb_storage_options: Optional[Dict[str, str]] = None,
 ) -> None:
     """Opt-in write side-effect (track_retrieval_count): bumps each returned hit's own
@@ -622,7 +623,7 @@ def _increment_retrieval_counts(
 
         elif provider == "pinecone":
             from pinecone import Pinecone
-            pc = Pinecone(api_key=expanded_api_key)
+            pc = getattr(context.resources, pinecone_resource_key).get_client() if pinecone_resource_key else Pinecone(api_key=expanded_api_key)
             index = pc.Index(collection_name)
             for r in results:
                 count = (r.get("metadata") or {}).get("retrieval_count", 0) + 1
@@ -716,6 +717,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
     top_k: int = Field(default=10, description="Number of results")
     connection_string: Optional[str] = Field(default=None, description="Connection string")
     api_key: Optional[str] = Field(default=None, description="API key (use ${VAR_NAME} for environment variable)")
+    pinecone_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Pinecone connection to use, set up once in this project. Used when provider is 'pinecone', instead of api_key.")
     chroma_resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -1137,6 +1139,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         top_k = self.top_k
         connection_string = self.connection_string
         api_key = self.api_key
+        pinecone_resource_key = self.pinecone_resource_key
         chroma_resource_key = self.chroma_resource_key
         qdrant_resource_key = self.qdrant_resource_key
         filter_metadata = self.filter_metadata
@@ -1273,6 +1276,8 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         _required_resource_keys = set()
         if chroma_resource_key:
             _required_resource_keys.add(chroma_resource_key)
+        if pinecone_resource_key:
+            _required_resource_keys.add(pinecone_resource_key)
         if qdrant_resource_key:
             _required_resource_keys.add(qdrant_resource_key)
 
@@ -1421,7 +1426,7 @@ group_name=group_name,
 
                 elif provider == "pinecone":
                     from pinecone import Pinecone
-                    pc = Pinecone(api_key=expanded_api_key)
+                    pc = getattr(context.resources, pinecone_resource_key).get_client() if pinecone_resource_key else Pinecone(api_key=expanded_api_key)
                     index = pc.Index(collection_name)
 
                     query_response = index.query(vector=query_embedding, top_k=_fetch_k, include_metadata=True)
@@ -1441,11 +1446,11 @@ group_name=group_name,
                     else:
                         _qdrant_cm = contextlib.nullcontext(QdrantClient(url=connection_string or "localhost", api_key=expanded_api_key))
                     with _qdrant_cm as client:
-                        search_results = client.search(
+                        search_results = client.query_points(
                             collection_name=collection_name,
-                            query_vector=query_embedding,
+                            query=query_embedding,
                             limit=_fetch_k
-                        )
+                        ).points
 
                         for hit in search_results:
                             results.append({
@@ -1562,6 +1567,7 @@ group_name=group_name,
                         vector_bucket_name=vector_bucket_name, aws_region=aws_region,
                         expanded_api_key=expanded_api_key, context=context,
                         chroma_resource_key=chroma_resource_key, qdrant_resource_key=qdrant_resource_key,
+                        pinecone_resource_key=pinecone_resource_key,
                         lancedb_storage_options=lancedb_storage_options,
                     )
 

@@ -12,6 +12,7 @@ class QdrantResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     host: Optional[str] = Field(default=None, description="Qdrant host (alternative to url)")
     port: int = Field(default=6333, description="Qdrant REST port")
     api_key_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Qdrant API key (for Qdrant Cloud)", json_schema_extra={"ui:widget": "env_var"})
+    local_path: Optional[str] = Field(default=None, description="Folder that holds the Qdrant data, when there is no server.")
 
     @classmethod
     def get_form_config(cls):
@@ -19,12 +20,11 @@ class QdrantResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Qdrant Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        from dagster_qdrant import QdrantResource
-        api_key = dg.EnvVar(self.api_key_env_var) if self.api_key_env_var else None
-        resource = QdrantResource(
-            url=self.url,
-            host=self.host,
-            port=self.port,
-            api_key=api_key,
-        )
+        from dagster_qdrant import QdrantConfig, QdrantResource
+
+        where = {k: v for k, v in (("url", self.url), ("host", self.host), ("path", self.local_path)) if v}
+        if len(where) > 1:
+            raise ValueError(f"qdrant_resource: fill in only one of url, host and local_path (got {', '.join(where)}).")
+        login = {"api_key": dg.EnvVar(self.api_key_env_var)} if self.api_key_env_var else {}
+        resource = QdrantResource(config=QdrantConfig(**(where or {"host": "localhost"}), port=self.port, **login))
         return dg.Definitions(resources={self.resource_key: resource})

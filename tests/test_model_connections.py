@@ -21,14 +21,16 @@ MARK = re.compile(r"# BEGIN model login.*?# END model login\n", re.S)
 CATALOG = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]
 SOURCES = {c["id"]: (ROOT / c["path"], c["component_type"].rsplit(".", 1)[-1]) for c in CATALOG if (ROOT / c["path"] / "component.py").exists()}
 TEXT = {i: (p / "component.py").read_text(encoding="utf-8") for i, (p, _) in SOURCES.items() if p.parent.name in ("ai", "analytics", "sources", "source", "asset_checks")}
-STEPS = sorted(i for i, t in TEXT.items() if "# BEGIN model login" in t)
+COPIES = sorted(i for i, t in TEXT.items() if "# BEGIN model login" in t)
+# The pipelines hand their connections to the steps in them: see tests/test_store_connections.py.
+STEPS = [i for i in COPIES if "model_connection = self." in TEXT[i]]
 KEYS = {i: re.search(r"model_connection = self\.(\w+)", TEXT[i])[1] for i in STEPS}
 
 MODELS = {"LiteLLMResource", "OpenAIResource", "AnthropicResource", "GeminiResource"}
 
 
 def test_the_copies_are_identical():
-    assert len({MARK.search(TEXT[i])[0] for i in STEPS}) == 1 and len(STEPS) > 50
+    assert len({MARK.search(TEXT[i])[0] for i in COPIES}) == 1 and len(STEPS) > 50
 
 
 @pytest.mark.parametrize("step", STEPS)

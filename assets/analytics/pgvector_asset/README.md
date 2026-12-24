@@ -21,8 +21,14 @@ In a typical RAG or semantic-search pipeline:
 | `asset_name` | `str` | Dagster asset key for this component. |
 | `id_column` | `Union[str, int]` | Primary key column in the upstream DataFrame. Used as the embedding row ID. |
 | `text_column` | `Union[str, int]` | Column containing the raw text to embed. |
-| `database_url_env_var` | `str` | Env var containing a PostgreSQL connection string compatible with psycopg2 and the pgvector extension (e.g. ``postgresql://user:pass@host:5432/db``). |
 | `target_table` | `str` | Table to write embeddings into. Created automatically on first run if it does not exist. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Postgres connection to use, set up once in this project. Used instead of database_url_env_var. |
+| `database_url_env_var` | `str` | — | Env var containing a PostgreSQL connection string compatible with psycopg2 and the pgvector extension (e.g. ``postgresql://user:pass@host:5432/db``). |
 
 ### Execution
 

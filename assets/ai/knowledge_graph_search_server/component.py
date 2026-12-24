@@ -185,6 +185,8 @@ def _psycopg_url(url: str) -> str:
 
 def _pg_graph_url(cfg):
     import os
+    if cfg.get("connection"):
+        return _psycopg_url(cfg["connection"].connection_string)
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:

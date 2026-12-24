@@ -177,24 +177,27 @@ def _normalize_entity_key(name: str) -> str:
 
 
 # BEGIN embed-helpers (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
-def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[List[float]]:
+def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str],
+                 login: Optional[dict] = None) -> List[List[float]]:
+    """login: the api_key and api_base of a model connection, used instead of api_key_env_var."""
     if provider == "sentence_transformers":
         from sentence_transformers import SentenceTransformer
         return SentenceTransformer(model or "all-MiniLM-L6-v2").encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
     if provider == "openai":
         import openai
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        client = openai.OpenAI(api_key=login["api_key"], base_url=login.get("api_base")) if login else openai.OpenAI(
+            api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
         resp = client.embeddings.create(model=model or "text-embedding-3-small", input=texts)
         return [d.embedding for d in resp.data]
     if provider == "cohere":
         import cohere
-        client = cohere.Client(api_key=os.environ.get(api_key_env_var or "COHERE_API_KEY"))
+        client = cohere.Client(api_key=login["api_key"] if login else os.environ.get(api_key_env_var or "COHERE_API_KEY"))
         resp = client.embed(texts=texts, model=model or "embed-english-v3.0", input_type="clustering")
         return list(resp.embeddings)
     if provider == "litellm":
         import litellm
-        api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
-        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
+        login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, **login)
         return [d["embedding"] for d in resp.data]
     if provider == "voyage":
         import json as _json
@@ -202,7 +205,7 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         _out: List[List[float]] = []
         for _i in range(0, len(texts), 128):
             _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": texts[_i:_i + 128], "model": model or "voyage-4"}).encode("utf-8"),
-                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + (login["api_key"] if login else os.environ.get(api_key_env_var or "VOYAGE_API_KEY", ""))})
             with _urlreq.urlopen(_req, timeout=120) as _resp:
                 _out.extend(d["embedding"] for d in sorted(_json.loads(_resp.read())["data"], key=lambda d: d["index"]))
         return _out
@@ -382,6 +385,8 @@ def _psycopg_url(url: str) -> str:
 
 def _pg_graph_url(cfg):
     import os
+    if cfg.get("connection"):
+        return _psycopg_url(cfg["connection"].connection_string)
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:

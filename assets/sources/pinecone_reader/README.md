@@ -21,6 +21,7 @@ The `PineconeReaderComponent` queries a Pinecone index using similarity search a
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Pinecone connection to use, set up once in this project. Used instead of api_key_env_var. |
 | `api_key_env_var` | `str` | `"PINECONE_API_KEY"` | Environment variable containing Pinecone API key |
 
 ### Catalog metadata

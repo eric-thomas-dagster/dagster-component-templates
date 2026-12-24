@@ -1284,7 +1284,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 # ─── quarantine check (quarantine_source) ──────────────────────────────────────────────────
 
-def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], collection_name: str, chunk_ids: List[str]) -> set:
+def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], collection_name: str, chunk_ids: List[str], connection=None) -> set:
     """Point-checks a batch of chunk ids against a chromadb collection's own
     feedback_quarantined metadata (the same flag context_engineering_pipeline's receipts
     policy stamps, and the same point-lookup-by-id pattern hybrid_knowledge_search_server
@@ -1292,8 +1292,11 @@ def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], colle
     a documented limitation, not a silent no-op dressed up as a pass."""
     if not chunk_ids:
         return set()
-    import chromadb
-    client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
+    if connection:
+        client = _store_client(connection)
+    else:
+        import chromadb
+        client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
     collection = client.get_collection(name=collection_name)
     out: set = set()
     ids = [str(c) for c in chunk_ids]
@@ -1305,7 +1308,7 @@ def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], colle
     return out
 
 
-def _quarantined_chunk_ids_from_pgvector(url_env_var: Optional[str], collection_name: str, chunk_ids: List[str]) -> set:
+def _quarantined_chunk_ids_from_pgvector(url_env_var: Optional[str], collection_name: str, chunk_ids: List[str], connection=None) -> set:
     """Same check against a pgvector table written by context_engineering_pipeline's write_vector_store
     (provider: pgvector): chunk_id primary key, metadata JSONB carrying feedback_quarantined as a boolean."""
     if not chunk_ids:
@@ -1314,7 +1317,7 @@ def _quarantined_chunk_ids_from_pgvector(url_env_var: Optional[str], collection_
     import psycopg
     from psycopg import sql
     url_var = url_env_var or "DATABASE_URL"
-    url = os.environ.get(url_var)
+    url = connection.connection_string if connection else os.environ.get(url_var)
     if not url:
         raise ValueError(f"env var {url_var!r} (the Postgres URL) is not set")
     ids = [str(c) for c in chunk_ids]
@@ -1343,16 +1346,17 @@ def _drop_quarantined_chunks(df: pd.DataFrame, quarantine_source: Optional[dict]
         return df
     if not quarantine_source.get("collection_name"):
         raise ValueError("knowledge_graph_builder: quarantine_source requires collection_name.")
+    connection = _store(context, quarantine_source.get("resource_key"), provider)
     try:
         if provider == "pgvector":
             quarantined = _quarantined_chunk_ids_from_pgvector(
                 quarantine_source.get("api_key_env_var"), quarantine_source["collection_name"],
-                df["chunk_id"].astype(str).tolist(),
+                df["chunk_id"].astype(str).tolist(), connection,
             )
         else:
             quarantined = _quarantined_chunk_ids_from_chromadb(
                 quarantine_source.get("connection_string"), quarantine_source["collection_name"],
-                df["chunk_id"].astype(str).tolist(),
+                df["chunk_id"].astype(str).tolist(), connection,
             )
     except Exception as e:  # noqa: BLE001 -- never fail the whole build over a quarantine lookup
         context.log.warning(f"knowledge_graph_builder: could not check quarantine status ({type(e).__name__}: {e}) -- no chunks were filtered.")
@@ -1522,7 +1526,7 @@ def _validate_entity_fields(
 # END entity_schema-validation
 
 
-def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], entity_types: Optional[List[str]],
+def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], login: Optional[dict] = None, entity_types: Optional[List[str]],
                        relation_types: Optional[List[str]], entity_schema: Optional[Dict[str, Any]] = None,
                        temperature: float = 0.0) -> List[Dict[str, Any]]:
     import litellm
@@ -1530,9 +1534,9 @@ def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], 
     relation_hint = f"\nUse only these relation types (or your own short verb-phrase if none fit): {relation_types}." if relation_types else ""
     schema_hint = _ENTITY_SCHEMA_HINT_TEMPLATE.format(schema_description=_describe_entity_schema(entity_schema)) if entity_schema else ""
     prompt = _EXTRACT_PROMPT_TEMPLATE.format(entity_hint=entity_hint, relation_hint=relation_hint, schema_hint=schema_hint, text=text)
-    api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
+    login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
     resp = litellm.completion(
-        model=model, messages=[{"role": "user", "content": prompt}], api_key=api_key, temperature=temperature,
+        model=model, messages=[{"role": "user", "content": prompt}], temperature=temperature, **login,
     )
     content = resp.choices[0].message.content or "[]"
     parsed = _extract_json_block(content)
@@ -1570,7 +1574,10 @@ class _ExtractCheckpoint:
             import psycopg
             from psycopg import sql as _sql
             env = cfg.get("url_env_var")
-            url = os.environ.get(env) if env else None
+            if cfg.get("connection"):
+                url = cfg["connection"].connection_string
+            else:
+                url = os.environ.get(env) if env else None
             if not url:
                 raise ValueError(f"extract checkpoint: provider postgres needs url_env_var set to a Postgres URL (got {env!r}).")
             self._conn = psycopg.connect(_psycopg_url(url), autocommit=True)
@@ -1691,7 +1698,7 @@ def _extract_llm(df: pd.DataFrame, step: dict, id_column: str, text_column: str,
     def _call(text: str):
         try:
             return _extract_llm_call(
-                text, model=model, api_key_env_var=api_key_env_var,
+                text, model=model, api_key_env_var=api_key_env_var, login=step.get("login"),
                 entity_types=entity_types, relation_types=relation_types, entity_schema=entity_schema,
             ), None
         except Exception as e:  # noqa: BLE001 -- one bad chunk must not fail the whole extraction run
@@ -2148,24 +2155,27 @@ def _normalize_entity_key(name: str) -> str:
 
 
 # BEGIN embed-helpers (keep byte-identical across files -- see tests/test_knowledge_graph_helpers_drift.py)
-def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[List[float]]:
+def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_env_var: Optional[str],
+                 login: Optional[dict] = None) -> List[List[float]]:
+    """login: the api_key and api_base of a model connection, used instead of api_key_env_var."""
     if provider == "sentence_transformers":
         from sentence_transformers import SentenceTransformer
         return SentenceTransformer(model or "all-MiniLM-L6-v2").encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
     if provider == "openai":
         import openai
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        client = openai.OpenAI(api_key=login["api_key"], base_url=login.get("api_base")) if login else openai.OpenAI(
+            api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
         resp = client.embeddings.create(model=model or "text-embedding-3-small", input=texts)
         return [d.embedding for d in resp.data]
     if provider == "cohere":
         import cohere
-        client = cohere.Client(api_key=os.environ.get(api_key_env_var or "COHERE_API_KEY"))
+        client = cohere.Client(api_key=login["api_key"] if login else os.environ.get(api_key_env_var or "COHERE_API_KEY"))
         resp = client.embed(texts=texts, model=model or "embed-english-v3.0", input_type="clustering")
         return list(resp.embeddings)
     if provider == "litellm":
         import litellm
-        api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
-        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, api_key=api_key)
+        login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
+        resp = litellm.embedding(model=model or "text-embedding-3-small", input=texts, **login)
         return [d["embedding"] for d in resp.data]
     if provider == "voyage":
         import json as _json
@@ -2173,7 +2183,7 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
         _out: List[List[float]] = []
         for _i in range(0, len(texts), 128):
             _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": texts[_i:_i + 128], "model": model or "voyage-4"}).encode("utf-8"),
-                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + (login["api_key"] if login else os.environ.get(api_key_env_var or "VOYAGE_API_KEY", ""))})
             with _urlreq.urlopen(_req, timeout=120) as _resp:
                 _out.extend(d["embedding"] for d in sorted(_json.loads(_resp.read())["data"], key=lambda d: d["index"]))
         return _out
@@ -2181,15 +2191,16 @@ def _embed_texts(texts: List[str], provider: str, model: Optional[str], api_key_
 # END embed-helpers
 
 
-def _llm_adjudicate_merge(name_a: str, name_b: str, entity_type: Optional[str], model: str, api_key_env_var: Optional[str]) -> bool:
+def _llm_adjudicate_merge(name_a: str, name_b: str, entity_type: Optional[str], model: str, api_key_env_var: Optional[str],
+                          login: Optional[dict] = None) -> bool:
     import litellm
-    api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
+    login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
     type_hint = f" (both tagged as type {entity_type!r})" if entity_type else ""
     prompt = (
         f"Are '{name_a}' and '{name_b}'{type_hint} the same real-world entity? "
         "Answer with exactly one word: yes or no."
     )
-    resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], api_key=api_key, temperature=0.0, max_tokens=5)
+    resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], temperature=0.0, max_tokens=5, **login)
     return "yes" in (resp.choices[0].message.content or "").strip().lower()
 
 
@@ -2334,7 +2345,7 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
                 if len(bucket_keys) < 2:
                     continue
                 names = [canonical[k] for k in bucket_keys]
-                vectors = _embed_texts(names, embed_provider, embed_model, embed_api_key_env_var)
+                vectors = _embed_texts(names, embed_provider, embed_model, embed_api_key_env_var, step.get("embed_login"))
                 for i in range(len(bucket_keys)):
                     for j in range(i + 1, len(bucket_keys)):
                         score = float(_cosine(vectors[i], vectors[j]))
@@ -2365,7 +2376,7 @@ def _do_resolve(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
                         if llm_adjudication:
                             if not adjudication_model:
                                 raise ValueError("resolve op: llm_adjudication=True requires `adjudication_model`.")
-                            llm_result = _llm_adjudicate_merge(names[i], names[j], bucket_keys[i][1] or None, adjudication_model, adjudication_api_key_env_var)
+                            llm_result = _llm_adjudicate_merge(names[i], names[j], bucket_keys[i][1] or None, adjudication_model, adjudication_api_key_env_var, step.get("login"))
                             should_merge = llm_result
                         if in_review_band:
                             _log_review_pair(merged=bool(should_merge), llm_result=llm_result)
@@ -2580,6 +2591,8 @@ def _psycopg_url(url: str) -> str:
 
 def _pg_graph_url(cfg):
     import os
+    if cfg.get("connection"):
+        return _psycopg_url(cfg["connection"].connection_string)
     var = cfg.get("url_env_var") or "DATABASE_URL"
     url = os.environ.get(var)
     if not url:
@@ -2945,13 +2958,18 @@ def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List
     the way Neo4j does -- `database` must name one you already created (e.g. via its HTTP API,
     `POST /api/v1/server` with `{"command": "create database <name>"}`) before this can connect."""
     if provider in ("neo4j", "memgraph", "arcadedb"):
-        uri = cfg.get("uri")
-        if not uri:
-            raise ValueError(f"write_graph op provider={provider!r} requires `uri`.")
-        username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
-        password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
-        driver = _build_neo4j_driver(uri, username, password)
-        configured_db = cfg.get("database")
+        connection = cfg.get("connection")
+        if connection:
+            driver = connection.get_driver()
+            configured_db = cfg.get("database") or (None if provider == "memgraph" else connection.database)
+        else:
+            uri = cfg.get("uri")
+            if not uri:
+                raise ValueError(f"write_graph op provider={provider!r} requires `uri`, or a connection in graph_resource_key.")
+            username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
+            password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
+            driver = _build_neo4j_driver(uri, username, password)
+            configured_db = cfg.get("database")
         if provider == "memgraph":
             if configured_db:
                 raise ValueError(f"write_graph op provider='memgraph' does not support a named `database` ({configured_db!r} given) -- Memgraph is single-database; omit `database`.")
@@ -2969,11 +2987,14 @@ def _run_graph_query(provider: str, cfg: dict, query: str, params: dict) -> List
         finally:
             driver.close()
     if provider == "falkordb":
-        host = cfg.get("host", "localhost")
-        port = int(cfg.get("port", 6379))
-        username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
-        password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
-        g = _build_falkordb_graph(host, port, username, password, cfg.get("graph_name", "knowledge_graph"))
+        if cfg.get("connection"):
+            g = cfg["connection"].get_client().select_graph(cfg.get("graph_name", "knowledge_graph"))
+        else:
+            host = cfg.get("host", "localhost")
+            port = int(cfg.get("port", 6379))
+            username = os.environ.get(cfg["username_env_var"]) if cfg.get("username_env_var") else None
+            password = os.environ.get(cfg["password_env_var"]) if cfg.get("password_env_var") else None
+            g = _build_falkordb_graph(host, port, username, password, cfg.get("graph_name", "knowledge_graph"))
         result = g.query(query, params)
         columns = getattr(result, "header", None)
         if columns:
@@ -3501,6 +3522,83 @@ def _coverage_check_result(coverage: Dict[str, Any], cfg: Dict[str, Any]):
     )
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
+# BEGIN store connection (inlined per component; keep copies identical, see tests/test_store_connections.py)
+_STORE_TYPES = {
+    "chromadb": "ChromaResource", "pinecone": "PineconeResource", "qdrant": "QdrantResource", "weaviate": "WeaviateResource",
+    "pgvector": "PostgresResource", "postgres": "PostgresResource", "falkordb": "FalkorDBResource",
+    "neo4j": "Neo4jResource", "memgraph": "Neo4jResource", "arcadedb": "Neo4jResource",
+}
+
+
+def _store(context, resource_key, provider):
+    """The connection chosen in resource_key, checked against the store that the settings name."""
+    if not resource_key:
+        return None
+    connection = getattr(context.resources, resource_key)
+    names = {c.__name__ for c in type(connection).__mro__}
+    wanted = _STORE_TYPES.get(provider)
+    if wanted is None:
+        raise ValueError(f"{provider!r} doesn't use a connection. Remove {resource_key!r}, or change the provider.")
+    if wanted not in names and names & set(_STORE_TYPES.values()):
+        raise ValueError(f"{provider!r} needs a {wanted} connection, but {resource_key!r} is a {type(connection).__name__}.")
+    return connection
+
+
+def _store_client(connection):
+    """The client of a Chroma, Qdrant or Pinecone connection."""
+    client = connection.get_client()
+    return client.__enter__() if hasattr(client, "__enter__") and hasattr(client, "gen") else client
+# END store connection
+
+
+def _graph_store(cfg: dict, context, resource_key: Optional[str]) -> dict:
+    """cfg with the graph connection in it. The kind of connection says which graph store it is when cfg doesn't."""
+    if not resource_key:
+        return cfg
+    names = {c.__name__ for c in type(getattr(context.resources, resource_key)).__mro__}
+    provider = cfg.get("provider") or next((p for p in ("neo4j", "falkordb", "postgres") if _STORE_TYPES[p] in names), "neo4j")
+    return {**cfg, "provider": provider, "connection": _store(context, resource_key, provider)}
+
+
+def _connect_step(step: dict, context, graph: Optional[str], llm: Optional[str], embedding: Optional[str]) -> dict:
+    """The step's settings, with the connections it uses in them. A copy: the settings themselves are used for fingerprints."""
+    step = dict(step)
+    if step["op"] in ("extract", "resolve") and llm:
+        step["login"] = _model_login(context, llm)
+    if step["op"] == "resolve" and embedding:
+        step["embed_login"] = _model_login(context, embedding)
+    if step["op"] == "write_graph":
+        step = _graph_store(step, context, graph)
+    if step["op"] == "extract" and step.get("reuse_from"):
+        step["reuse_from"] = _graph_store(step["reuse_from"], context, graph)
+    checkpoint = step.get("checkpoint")
+    if step["op"] == "extract" and checkpoint and checkpoint.get("resource_key"):
+        step["checkpoint"] = {**checkpoint, "connection": _store(context, checkpoint["resource_key"], checkpoint.get("provider", "postgres"))}
+    return step
+
+
 class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
     """Chunk text, extract (subject, relation, object) triples, resolve entity aliases, and
     write a provenance-carrying knowledge graph -- one YAML, a `steps:` list."""
@@ -3536,10 +3634,14 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             "threshold is recomputed from raw receipts; this component has no other receipts "
             "connection). Fields: provider ('chromadb' (default) or 'pgvector'), "
             "collection_name (required; the table for pgvector, 'schema.table' works), "
+            "resource_key (a Chroma or Postgres connection set up once in this project, instead of the next two), "
             "connection_string (chromadb path), api_key_env_var (pgvector: env var holding "
             "the Postgres URL, default DATABASE_URL). Leave unset to skip the check entirely (the default)."
         ),
     )
+    graph_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the graph database connection to write to, set up once in this project: Neo4j (also for Memgraph and ArcadeDB), FalkorDB or Postgres. It is used instead of the address and login in the write_graph step, which then needs no provider.")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used to extract relations and to judge which names mean the same. Its key and address are used instead of api_key_env_var.")
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used to compare names, when the resolve step has an embed_provider that needs a login. Its key and address are used instead of embed_api_key_env_var.")
     steps: List[Dict[str, Any]] = Field(
         description=(
             "Ordered list of {id, op, ...op-specific fields} dicts. Each step's `source:` names a prior "
@@ -3768,6 +3870,13 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
         metadata_columns = self.metadata_columns or []
         max_source_rows = self.max_source_rows
         quarantine_source = self.quarantine_source
+        graph_resource_key, llm_resource_key = self.graph_resource_key, self.llm_resource_key
+        embedding_resource_key = self.embedding_resource_key
+        _connections = {graph_resource_key, llm_resource_key, embedding_resource_key}
+        for _cfg in [self.source, quarantine_source, *(s.get("checkpoint") for s in steps_cfg)]:
+            _connections.add((_cfg or {}).get("resource_key"))
+        if execution_mode == "sql" and (graph_resource_key or llm_resource_key or embedding_resource_key):
+            raise ValueError("execution_mode='sql' runs inside the warehouse of `source`: graph_resource_key, llm_resource_key and embedding_resource_key don't apply.")
         source_cfg = self.source
         upstream_asset_key = self.upstream_asset_key
         partitioned = partitions_def is not None
@@ -3806,7 +3915,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             ins=({"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))} if upstream_asset_key else None),
-            required_resource_keys=({source_cfg["resource_key"]} if (source_cfg and source_cfg.get("resource_key")) else None),
+            required_resource_keys={k for k in _connections if k},
             check_specs=check_specs,
         )
         def _asset(context: AssetExecutionContext, **kwargs):
@@ -3856,6 +3965,7 @@ class KnowledgeGraphBuilderComponent(Component, Model, Resolvable):
             prev_id: Optional[str] = None
             extraction_settings: Dict[str, Any] = {}
             for step in steps_cfg:
+                step = _connect_step(step, context, graph_resource_key, llm_resource_key, embedding_resource_key)
                 step_id, op = step["id"], step["op"]
                 source_id = step.get("source", prev_id)
                 df_in = upstream_df if source_id is None else state[source_id]

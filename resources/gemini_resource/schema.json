@@ -23,6 +23,13 @@
       "required": false,
       "default": "GEMINI_API_KEY",
       "ui:widget": "env_var"
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Gemini model used by code that asks this connection for a model. Most components name their own model.",
+      "required": false,
+      "default": "gemini-2.5-flash"
     }
   },
   "tags": [

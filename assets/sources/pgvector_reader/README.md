@@ -21,6 +21,7 @@ The `PgvectorReaderComponent` connects to a PostgreSQL database and performs app
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Postgres connection to use, set up once in this project. Used instead of database_url_env_var. |
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Environment variable containing the PostgreSQL connection URL |
 | `api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable containing OpenAI API key |
 

@@ -15,14 +15,15 @@ Register a dagster-weaviate WeaviateResource for use by other components
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"weaviate_resource"` | Key used to register this resource. Other components reference it via resource_key. |
-| `url` | `str` | — | Weaviate instance URL for cloud or local, e.g. 'https://my-cluster.weaviate.network' |
+| `url` | `str` | — | Weaviate instance URL for cloud or local, e.g. 'https://my-cluster.weaviate.cloud' or 'http://localhost:8080'. Empty means a Weaviate on this machine. |
 | `api_key_env_var` | `str` | — | Environment variable holding the Weaviate API key (for Weaviate Cloud) |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_params` | `Dict` | — | Weaviate connection parameters dict passed to weaviate.connect_to_custom() |
+| `connection_params` | `Dict` | — | Settings for weaviate.connect_to_custom(), for a server the other settings can't describe: http_host, http_port, http_secure, grpc_host, grpc_port, grpc_secure. |
+| `grpc_port` | `int` | `50051` | gRPC port of a Weaviate server of your own. |
 
 [//]: # (FIELDS:END)
 

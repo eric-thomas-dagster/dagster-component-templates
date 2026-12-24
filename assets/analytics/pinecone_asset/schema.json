@@ -22,12 +22,27 @@
       "description": "Dagster asset key for this component.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Pinecone connection to use, set up once in this project. Used instead of api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "PineconeResource"
+      ]
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",
       "description": "Name of the environment variable containing the Pinecone API key.",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "index_name": {
       "type": "string",

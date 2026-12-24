@@ -241,8 +241,9 @@ class PineconeAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset key for this component.")
 
     # --- Pinecone connection --------------------------------------------------
-    api_key_env_var: str = Field(
-        description="Name of the environment variable containing the Pinecone API key.",
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Pinecone connection to use, set up once in this project. Used instead of api_key_env_var.")
+    api_key_env_var: Optional[str] = Field(
+        default=None, description="Name of the environment variable containing the Pinecone API key.",
         json_schema_extra={"ui:widget": "env_var"},
     )
     index_name: str = Field(description="Name of the Pinecone index to operate on.")
@@ -619,7 +620,11 @@ class PineconeAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
 
 
+        if not (self.resource_key or self.api_key_env_var):
+            raise ValueError("pinecone_asset: fill in resource_key or api_key_env_var.")
+
         @dg.asset(retry_policy=_retry_policy, partitions_def=partitions_def,
+            required_resource_keys={self.resource_key} if self.resource_key else None,
             backfill_policy=backfill_policy,
             name=component.asset_name,
             group_name=component.group_name,
@@ -665,14 +670,16 @@ class PineconeAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             from pinecone import Pinecone  # type: ignore[import]
 
-            api_key = os.environ.get(component.api_key_env_var)
-            if not api_key:
-                raise ValueError(
-                    f"Environment variable '{component.api_key_env_var}' "
-                    "is not set or is empty."
-                )
-
-            pc = Pinecone(api_key=api_key)
+            if component.resource_key:
+                pc = getattr(context.resources, component.resource_key).get_client()
+            else:
+                api_key = os.environ.get(component.api_key_env_var)
+                if not api_key:
+                    raise ValueError(
+                        f"Environment variable '{component.api_key_env_var}' "
+                        "is not set or is empty."
+                    )
+                pc = Pinecone(api_key=api_key)
             operation = component.operation.lower()
 
             # ------------------------------------------------------------------

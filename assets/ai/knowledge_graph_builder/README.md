@@ -395,6 +395,12 @@ a long run.
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `output_mode` | `Literal['dataframe', 'metadata_only']` | `"dataframe"` | 'dataframe' (default): the asset's value is the final step's triples DataFrame, saved by the IO manager. 'metadata_only': record node/edge counts and samples as metadata and save no value -- use it when the graph lives i… _(full docs in schema.json + component README)_ |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -404,8 +410,12 @@ a long run.
 | `metadata_columns` | `List[str]` | — | Additional source columns carried forward onto every chunk row. |
 | `max_source_rows` | `int` | — | Safety cap on source rows processed per materialize. Pair with partitioning to bound each run to a slice of a large corpus. |
 | `quarantine_source` | `Dict[str, Any]` | — | Point this at the SAME chromadb collection or pgvector table a context_engineering_pipeline receipts: quarantine policy writes feedback_quarantined=true into (chunk ids must match -- see this file's module docstring on b… _(full docs in schema.json + component README)_ |
+| `graph_resource_key` | `str` | — | Name (resource_key) of the graph database connection to write to, set up once in this project: Neo4j (also for Memgraph and ArcadeDB), FalkorDB or Postgres. It is used instead of the address and login in the write_graph… _(full docs in schema.json + component README)_ |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used to extract relations and to judge which names mean the same. Its key and address are used instead of api_key_env_var. |
+| `embedding_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used to compare names, when the resolve step has an embed_provider that needs a login. Its key and address are used instead of embed_api_key_env_var. |
 | `execution_mode` | `str` | `"python"` | 'python' (default): extract/resolve run in-process (litellm or spaCy), write_graph stores into networkx/postgres/neo4j/falkordb/memgraph/arcadedb/rdflib. 'sql': extract runs as a warehouse-native LLM completion (SNOWFLAK… _(full docs in schema.json + component README)_ |
 | `sql_dialect` | `str` | — | Required when execution_mode='sql'. Same 3 dialects as context_engineering_pipeline's own execution_mode='sql': 'snowflake_cortex', 'bigquery', 'databricks'. |
+| `coverage_check` | `Dict[str, Any]` | — | Adds a `graph_coverage` asset check that fails when the graph comes out thin -- e.g. the model returned no relations for most chunks. Keys (all optional): min_chunk_yield (share of chunks that produced at least one relat… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. |
 

@@ -93,7 +93,10 @@ class PostgresResource(dg.ConfigurableResource):
 
     @property
     def connection_string(self) -> str:
-        return f"postgresql://{self.username}:{self.password}@{self.host}:{self.port}/{self.database}?sslmode={self.sslmode}"
+        from urllib.parse import quote
+
+        login = f"{quote(self.username, safe='')}:{quote(self.password, safe='')}"
+        return f"postgresql://{login}@{self.host}:{self.port}/{self.database}?sslmode={self.sslmode}"
 
     def get_connection(self):
         import psycopg2

@@ -17,6 +17,12 @@ Register a dagster-gemini GeminiResource for use by other components
 | `resource_key` | `str` | `"gemini_resource"` | Key used to register this resource. Other components reference it via resource_key. |
 | `api_key_env_var` | `str` | `"GEMINI_API_KEY"` | Environment variable holding the Google Gemini API key |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `model` | `str` | `"gemini-2.5-flash"` | Gemini model used by code that asks this connection for a model. Most components name their own model. |
+
 [//]: # (FIELDS:END)
 
 ## Configuration

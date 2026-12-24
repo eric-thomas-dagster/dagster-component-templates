@@ -458,6 +458,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
     )
     connection_string: Optional[str] = Field(default=None, description="Connection string or path")
     api_key: Optional[str] = Field(default=None, description="API key (use ${VAR_NAME} for environment variable)")
+    pinecone_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Pinecone connection to use, set up once in this project. Used when provider is 'pinecone', instead of api_key.")
     chroma_resource_key: Optional[str] = Field(
         default=None,
         description=(
@@ -787,6 +788,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
         enabled_column = self.enabled_column
         connection_string = self.connection_string
         api_key = self.api_key
+        pinecone_resource_key = self.pinecone_resource_key
         chroma_resource_key = self.chroma_resource_key
         qdrant_resource_key = self.qdrant_resource_key
         batch_size = self.batch_size
@@ -915,6 +917,8 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
             _required_resource_keys.add(source_cfg["resource_key"])
         if chroma_resource_key:
             _required_resource_keys.add(chroma_resource_key)
+        if pinecone_resource_key:
+            _required_resource_keys.add(pinecone_resource_key)
         if qdrant_resource_key:
             _required_resource_keys.add(qdrant_resource_key)
         if _required_resource_keys:
@@ -1047,7 +1051,7 @@ class VectorStoreWriterComponent(Component, Model, Resolvable):
 
             elif provider == "pinecone":
                 from pinecone import Pinecone
-                pc = Pinecone(api_key=expanded_api_key)
+                pc = getattr(context.resources, pinecone_resource_key).get_client() if pinecone_resource_key else Pinecone(api_key=expanded_api_key)
                 index = pc.Index(collection_name)
 
                 vectors = []

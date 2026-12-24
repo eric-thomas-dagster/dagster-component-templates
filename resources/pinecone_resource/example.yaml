@@ -1,0 +1,4 @@
+type: dagster_community_components.PineconeResourceComponent
+attributes:
+  resource_key: pinecone_resource
+  api_key_env_var: PINECONE_API_KEY

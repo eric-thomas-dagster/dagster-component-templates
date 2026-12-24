@@ -1,6 +1,6 @@
 chromadb>=0.4.0
 pinecone>=5.0.0
-qdrant-client>=1.7.0
+qdrant-client>=1.10.0
 faiss-cpu>=1.7.4
 
 # provider=s3vectors only -- not needed for demo_mode

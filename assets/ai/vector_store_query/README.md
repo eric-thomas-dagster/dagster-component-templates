@@ -154,6 +154,7 @@ Returns a Pandas DataFrame with search results containing:
 |---|---|---|---|
 | `query_text` | `str` | — | Direct query text (alternative to embedding) |
 | `top_k` | `int` | `10` | Number of results |
+| `pinecone_resource_key` | `str` | — | Name (resource_key) of the Pinecone connection to use, set up once in this project. Used when provider is 'pinecone', instead of api_key. |
 | `chroma_resource_key` | `str` | — | Optional key of a registered ChromaResourceComponent (resources/chroma_resource). Only used when provider='chromadb'. When set, the client comes from that resource's get_client() instead of building a fresh chromadb.Pers… _(full docs in schema.json + component README)_ |
 | `qdrant_resource_key` | `str` | — | Optional key of a registered QdrantResourceComponent (resources/qdrant_resource). Only used when provider='qdrant'. When set, the client comes from that resource's get_client() instead of building a fresh QdrantClient fr… _(full docs in schema.json + component README)_ |
 | `include_distances` | `bool` | `true` | Include similarity distances |

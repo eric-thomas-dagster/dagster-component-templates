@@ -1,9 +1,12 @@
-"""BeamPipelineResourceComponent.
+"""BeamPipelineResourceComponent -- DEPRECATED: use shell_command_asset
+(`command: python -m <pipeline_module> --runner=... --project=... --<key>=<value>`, with its
+env_vars/timeout_seconds/success_exit_codes/cwd), or pipes_python_asset to run the pipeline
+script with Dagster Pipes. A Beam pipeline is a plain Python script, so this resource only
+added flag formatting. Kept so existing defs.yaml files still load; build_defs emits a
+DeprecationWarning.
 
-Register a reusable `BeamPipelineResource` exposing `run(...)` -- the
-Airflow `BeamRunPythonPipelineOperator` equivalent for an Apache Beam Python
-pipeline, exposed as an injectable resource method rather than baked into a
-single-purpose asset component.
+Register a reusable `BeamPipelineResource` exposing `run(...)` for an Apache Beam Python
+pipeline, as an injectable resource method.
 
 Shape mirrors `resources/spark_submit_resource` exactly (a real subprocess
 wrapper, streamed stdout/stderr, `dg.Failure` on a non-zero exit code unless
@@ -18,6 +21,7 @@ pipeline IS a Python script/module that parses its own `--runner`/
 subprocess with those flags is the real, documented way to run one --
 not a guess.
 """
+import warnings
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -49,8 +53,7 @@ def _build_beam_command(
 
 
 class BeamPipelineResource(dg.ConfigurableResource):
-    """Run an Apache Beam Python pipeline via subprocess -- the Airflow
-    `BeamRunPythonPipelineOperator` equivalent. Injectable into any op or asset
+    """Run an Apache Beam Python pipeline via subprocess. Injectable into any op or asset
     you write.
 
     Requires the pipeline's own Python environment (with `apache-beam` and any
@@ -171,9 +174,8 @@ class BeamPipelineResource(dg.ConfigurableResource):
 
 class BeamPipelineResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a BeamPipelineResource (run an Apache Beam Python pipeline via
-    subprocess as a reusable resource method) for use by other components --
-    the Airflow `BeamRunPythonPipelineOperator` equivalent as an injectable
-    resource.
+    subprocess as a reusable resource method) for use by other components.
+    Deprecated: use shell_command_asset or pipes_python_asset.
     """
 
     resource_key: str = Field(
@@ -191,5 +193,10 @@ class BeamPipelineResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Beam Pipeline Resource", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        warnings.warn(
+            'beam_pipeline_resource is deprecated: use shell_command_asset (command: python -m <pipeline> --runner=... --project=...), or pipes_python_asset to run the pipeline with Dagster Pipes',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         resource = BeamPipelineResource(python_executable=self.python_executable)
         return dg.Definitions(resources={self.resource_key: resource})

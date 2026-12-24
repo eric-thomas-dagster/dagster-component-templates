@@ -1,7 +1,13 @@
-"""GcsObjectResourceComponent -- object-level GCS operations (upload, download, list, delete,
-exists) as a reusable resource, injectable into any op or asset. `gcs_resource` only registers
-the official `dagster-gcp` `GCSResource` (a raw client); `gcs_bucket_resource` only manages
-bucket lifecycle. This fills the gap: working with individual objects inside a bucket.
+"""GcsObjectResourceComponent -- GCS operations as a reusable resource, injectable into any op
+or asset: objects (upload, download, list, delete, exists, copy) and bucket lifecycle
+(create_bucket, ensure_bucket, delete_bucket). `gcs_resource` only registers the official
+`dagster-gcp` `GCSResource` (a raw client).
+
+ensure_bucket() creates the bucket if missing and is a no-op if it already exists and is
+owned by the caller. create_bucket() expects the bucket NOT to already exist and raises
+(google.api_core.exceptions.Conflict) if it does. delete_bucket() is idempotent: deleting
+an already-absent bucket succeeds; deleting a non-empty bucket requires force=True
+(destructive, off by default).
 """
 import os
 from typing import List, Optional, Union
@@ -129,10 +135,64 @@ class GcsObjectResource(dg.ConfigurableResource):
         dst_bucket_obj = client.bucket(dest_bucket) if dest_bucket != source_bucket else src_bucket_obj
         src_bucket_obj.copy_blob(blob, dst_bucket_obj, new_name=dest_blob_name)
 
+    def create_bucket(self, bucket_name: str, location: str = "US", storage_class: str = "STANDARD", project: Optional[str] = None) -> None:
+        """Create a bucket. Raises google.api_core.exceptions.Conflict if it already exists.
+
+        project overrides which GCP project owns/bills the bucket; omit to use the client's
+        default project (from the credentials).
+        """
+        client = self._client()
+        bucket = client.bucket(bucket_name)
+        bucket.storage_class = storage_class
+        client.create_bucket(bucket, location=location, project=project)
+
+    def ensure_bucket(self, bucket_name: str, location: str = "US", storage_class: str = "STANDARD", project: Optional[str] = None) -> dict:
+        """Idempotent create: a no-op if the bucket already exists and is owned by the caller.
+
+        Returns {"already_existed": bool}.
+        """
+        from google.api_core.exceptions import Conflict
+
+        client = self._client()
+        bucket = client.bucket(bucket_name)
+        bucket.storage_class = storage_class
+        try:
+            client.create_bucket(bucket, location=location, project=project)
+            return {"already_existed": False}
+        except Conflict:
+            # A 409 doesn't say whether the name is yours or someone else's; get_bucket()
+            # raises Forbidden/NotFound when it isn't ours, so only the former is swallowed.
+            client.get_bucket(bucket_name)
+            return {"already_existed": True}
+
+    def delete_bucket(self, bucket_name: str, force: bool = False) -> dict:
+        """Idempotent delete: deleting an already-absent bucket succeeds.
+
+        force=True deletes every object first (Google advises against it for buckets with
+        more than about 256 objects; empty larger buckets out of band).
+
+        Returns {"existed": bool, "objects_deleted": int}.
+        """
+        from google.api_core.exceptions import NotFound
+
+        client = self._client()
+        deleted_objects = 0
+        try:
+            bucket = client.get_bucket(bucket_name)
+            if force:
+                blobs = list(client.list_blobs(bucket_name))
+                deleted_objects = len(blobs)
+                for blob in blobs:
+                    blob.delete()
+            bucket.delete(force=False)
+            return {"existed": True, "objects_deleted": deleted_objects}
+        except NotFound:
+            return {"existed": False, "objects_deleted": 0}
+
 
 class GcsObjectResourceComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Register a GcsObjectResource (upload/download/list/delete/exists for objects within a
-    bucket) for use by other components.
+    """Register a GcsObjectResource (upload/download/list/delete/exists/copy for objects, and
+    create_bucket/ensure_bucket/delete_bucket for buckets) for use by other components.
 
     ```yaml
     type: dagster_community_components.GcsObjectResourceComponent
@@ -145,7 +205,7 @@ class GcsObjectResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="gcs_object_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     credentials_env_var: Optional[str] = Field(
         default=None,
-        description="Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource's credentials_env_var).",
+        description="Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_to_database_asset's credentials_env_var).",
         json_schema_extra={"ui:widget": "env_var"},
     )
 

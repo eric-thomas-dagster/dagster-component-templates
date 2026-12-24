@@ -1,8 +1,24 @@
 # Beam Pipeline Resource
 
-Register a `BeamPipelineResource` for use by any op or asset you write -- the
-Airflow `BeamRunPythonPipelineOperator` equivalent exposed as an injectable
-resource method, `run(...)`, rather than baked into a single pre-built asset
+## Deprecated
+
+A Beam pipeline is a plain Python script that reads its own `--runner`/`--project`/`--<key>=<value>` flags, so this resource only formatted those flags. Run the pipeline with [`shell_command_asset`](../../assets/infrastructure/shell_command_asset/README.md) instead (it has `env_vars`, `cwd`, `timeout_seconds` and `success_exit_codes` too), or with [`pipes_python_asset`](../../assets/infrastructure/pipes_python_asset/README.md) when the script reports back through Dagster Pipes. This component still loads, but `build_defs` emits a `DeprecationWarning`.
+
+Equivalent of `beam.run(pipeline_module="my_package.word_count_pipeline", runner="DataflowRunner", project="my-gcp-project", region="us-central1", pipeline_args={"temp_location": "gs://my-bucket/tmp", "job_name": "word-count"})`:
+
+```yaml
+type: dagster_community_components.ShellCommandAssetComponent
+attributes:
+  asset_name: word_count
+  command: >-
+    python3 -m my_package.word_count_pipeline
+    --runner=DataflowRunner --project=my-gcp-project --region=us-central1
+    --temp_location=gs://my-bucket/tmp --job_name=word-count
+  timeout_seconds: 7200
+```
+
+Register a `BeamPipelineResource` for use by any op or asset you write, exposed
+as an injectable resource method, `run(...)`, rather than baked into a single pre-built asset
 component. Requires the pipeline's own Python environment (with
 `apache-beam` and any pipeline-specific dependencies already installed) --
 this resource does not manage a venv, matching `spark_submit_resource`'s own

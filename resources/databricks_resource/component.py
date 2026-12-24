@@ -3,49 +3,377 @@
 Works with Databricks on AWS, Databricks on GCP, and **Azure Databricks**
 (set host to `https://adb-XXX.azuredatabricks.net`). Auth options:
 
-  1. Personal Access Token (PAT) — default, works everywhere
-  2. Microsoft Entra OAuth (Azure Databricks only) — set the Entra
-     env vars; the Databricks SDK auto-detects and uses OAuth.
+  1. Personal access token: token_env_var.
+  2. Anything else databricks-sdk unified auth supports (leave token_env_var
+     empty): DATABRICKS_* env vars, a ~/.databrickscfg profile (auth_profile),
+     OAuth M2M with a service principal (client_id_env_var +
+     client_secret_env_var), Azure CLI, Microsoft Entra (ARM_TENANT_ID,
+     ARM_CLIENT_ID, ARM_CLIENT_SECRET) or managed identity.
 
-For the Entra path, omit `token_env_var` and ensure the runtime has
-`ARM_TENANT_ID`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET` env vars set (or
-`DATABRICKS_AZURE_RESOURCE_ID` for managed identity in Azure compute).
-The Databricks SDK reads these natively.
+The registered resource is a dagster-databricks DatabricksClientResource
+(get_client() returns a DatabricksClient whose .workspace_client is the
+databricks-sdk WorkspaceClient) that also runs Databricks jobs and waits for
+them: run_now_and_wait(), submit_run_and_wait() and repair_run_and_wait().
+Polling is done with our own jobs.get_run loop so poll_interval_seconds is
+honoured; terminal life_cycle_state values are TERMINATED, SKIPPED and
+INTERNAL_ERROR; success is result_state == SUCCESS.
 """
-from typing import Optional
-import os
+import time
+from typing import Any, Dict, List, Optional
 
 import dagster as dg
 from pydantic import Field
+
+_TERMINAL_LIFE_CYCLE_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+
+
+class _DatabricksJobRuns:
+    """Job-run methods. Needs self._client() -> databricks-sdk WorkspaceClient."""
+
+    def _resolve_job_id(self, client, job_id: Optional[int], job_name: Optional[str]) -> int:
+        if job_id is not None and job_name is not None:
+            raise ValueError("Pass only one of job_id or job_name, not both.")
+        if job_id is not None:
+            return job_id
+        if job_name is None:
+            raise ValueError("One of job_id or job_name is required.")
+        matches = list(client.jobs.list(name=job_name))
+        if not matches:
+            raise ValueError(f"No Databricks job named {job_name!r} was found.")
+        if len(matches) > 1:
+            raise ValueError(
+                f"{len(matches)} Databricks jobs are named {job_name!r} "
+                f"(ids: {[m.job_id for m in matches]}) -- pass job_id instead to disambiguate."
+            )
+        return matches[0].job_id
+
+    @staticmethod
+    def _attr(obj, name):
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get(name)
+        return getattr(obj, name, None)
+
+    def _output_of(self, client, run_id) -> Dict[str, Any]:
+        """One run's output via jobs.get_run_output: notebook_output.result (dbutils.notebook.exit
+        value), plus error / error_trace / logs when present."""
+        out = client.jobs.get_run_output(run_id=run_id)
+        nb = self._attr(out, "notebook_output")
+        return {
+            "notebook_output": self._attr(nb, "result"),
+            "notebook_output_truncated": self._attr(nb, "truncated"),
+            "error": self._attr(out, "error"),
+            "error_trace": self._attr(out, "error_trace"),
+            "logs": self._attr(out, "logs"),
+        }
+
+    def _collect_outputs(self, client, final_run, run_id) -> Dict[str, Any]:
+        """{notebook_output, task_outputs}. A multi-task run's output lives on each task run
+        (get_run_output on the parent run fails), so each task's run_id is asked separately;
+        notebook_output is the single task's result when the run has exactly one task."""
+        tasks = self._attr(final_run, "tasks") or []
+        task_outputs: Dict[str, Any] = {}
+        notebook_output = None
+        try:
+            if tasks:
+                for t in tasks:
+                    key = self._attr(t, "task_key") or str(self._attr(t, "run_id"))
+                    try:
+                        task_outputs[key] = self._output_of(client, self._attr(t, "run_id"))
+                    except Exception as e:  # one task's output missing shouldn't hide the others
+                        task_outputs[key] = {"notebook_output": None, "output_error": str(e)}
+                if len(task_outputs) == 1:
+                    notebook_output = next(iter(task_outputs.values())).get("notebook_output")
+            else:
+                notebook_output = self._output_of(client, run_id)["notebook_output"]
+        except Exception as e:
+            return {"notebook_output": None, "task_outputs": task_outputs, "output_error": str(e)}
+        return {"notebook_output": notebook_output, "task_outputs": task_outputs}
+
+    def _wait_and_summarize(
+        self, client, waiter, poll_timeout_seconds: int, fail_on_non_success: bool, label: str,
+        poll_interval_seconds: float = 5.0, fetch_output: bool = True,
+    ) -> Dict[str, Any]:
+        """Polls `jobs.get_run` ourselves (not the SDK's own
+        `wait_get_run_job_terminated_or_skipped`, which hard-codes its own poll cadence
+        with no way to control it) so `poll_interval_seconds` is actually honored."""
+        run_id = waiter.response.run_id
+        deadline = (time.monotonic() + poll_timeout_seconds) if poll_timeout_seconds is not None else None
+        while True:
+            final_run = client.jobs.get_run(run_id=run_id)
+            life_cycle_state = final_run.state.life_cycle_state if final_run.state else None
+            if life_cycle_state is not None and str(life_cycle_state).split(".")[-1] in _TERMINAL_LIFE_CYCLE_STATES:
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Databricks {label} (run_id={run_id}) did not reach a terminal state within "
+                    f"{poll_timeout_seconds}s (last life_cycle_state={life_cycle_state!r})."
+                )
+            time.sleep(poll_interval_seconds)
+
+        state = final_run.state
+        life_cycle_state = str(state.life_cycle_state) if state and state.life_cycle_state else "UNKNOWN"
+        result_state = str(state.result_state) if state and state.result_state else None
+        state_message = state.state_message if state else None
+
+        result: Dict[str, Any] = {
+            "run_id": run_id,
+            "run_page_url": final_run.run_page_url,
+            "life_cycle_state": life_cycle_state,
+            "result_state": result_state,
+            "state_message": state_message,
+        }
+        if fetch_output:
+            result.update(self._collect_outputs(client, final_run, run_id))
+
+        if fail_on_non_success and result_state not in (None, "RunResultState.SUCCESS", "SUCCESS"):
+            raise dg.Failure(
+                f"Databricks {label} (run_id={run_id}) finished with "
+                f"result_state={result_state!r}: {state_message}",
+                metadata={"run_page_url": dg.MetadataValue.url(result["run_page_url"])} if result["run_page_url"] else None,
+            )
+
+        return result
+
+    def run_now_and_wait(
+        self,
+        job_id: Optional[int] = None,
+        job_name: Optional[str] = None,
+        job_parameters: Optional[Dict[str, Any]] = None,
+        notebook_params: Optional[Dict[str, str]] = None,
+        python_params: Optional[List[str]] = None,
+        jar_params: Optional[List[str]] = None,
+        spark_submit_params: Optional[List[str]] = None,
+        idempotency_token: Optional[str] = None,
+        python_named_params: Optional[Dict[str, Any]] = None,
+        sql_params: Optional[Dict[str, Any]] = None,
+        dbt_commands: Optional[List[str]] = None,
+        only: Optional[List[str]] = None,
+        poll_timeout_seconds: int = 3600,
+        poll_interval_seconds: float = 5.0,
+        fail_on_non_success: bool = True,
+        fetch_output: bool = True,
+    ) -> Dict[str, Any]:
+        """Trigger a job (by `job_id`, or by `job_name` looked up via `jobs.list`) via
+        `run_now`, wait for a terminal state, return
+        {run_id, run_page_url, life_cycle_state, result_state, state_message,
+        notebook_output, task_outputs}. notebook_output is the dbutils.notebook.exit()
+        value of a single-task run; task_outputs maps each task_key to its own
+        {notebook_output, error, error_trace, logs} (from jobs.get_run_output). Output
+        fetching never fails the call (an error lands in output_error);
+        fetch_output=False skips it.
+        Raises `dagster.Failure` on a non-SUCCESS `result_state` unless
+        fail_on_non_success=False."""
+        client = self._client()
+        resolved_job_id = self._resolve_job_id(client, job_id, job_name)
+
+        run_now_kwargs: Dict[str, Any] = {"job_id": resolved_job_id}
+        if job_parameters:
+            run_now_kwargs["job_parameters"] = {str(k): str(v) for k, v in job_parameters.items()}
+        if notebook_params:
+            run_now_kwargs["notebook_params"] = {str(k): str(v) for k, v in notebook_params.items()}
+        if python_params:
+            run_now_kwargs["python_params"] = [str(v) for v in python_params]
+        if jar_params:
+            run_now_kwargs["jar_params"] = [str(v) for v in jar_params]
+        if spark_submit_params:
+            run_now_kwargs["spark_submit_params"] = [str(v) for v in spark_submit_params]
+        if idempotency_token:
+            run_now_kwargs["idempotency_token"] = idempotency_token
+        if python_named_params:
+            run_now_kwargs["python_named_params"] = {str(k): str(v) for k, v in python_named_params.items()}
+        if sql_params:
+            run_now_kwargs["sql_params"] = {str(k): str(v) for k, v in sql_params.items()}
+        if dbt_commands:
+            run_now_kwargs["dbt_commands"] = [str(v) for v in dbt_commands]
+        if only:
+            run_now_kwargs["only"] = [str(v) for v in only]
+
+        waiter = client.jobs.run_now(**run_now_kwargs)
+        return self._wait_and_summarize(
+            client, waiter, poll_timeout_seconds, fail_on_non_success,
+            label=f"job {resolved_job_id}", poll_interval_seconds=poll_interval_seconds,
+            fetch_output=fetch_output,
+        )
+
+    def submit_run_and_wait(
+        self,
+        run_json: Dict[str, Any],
+        idempotency_token: Optional[str] = None,
+        poll_timeout_seconds: int = 3600,
+        poll_interval_seconds: float = 5.0,
+        fail_on_non_success: bool = True,
+        fetch_output: bool = True,
+    ) -> Dict[str, Any]:
+        """Submit a one-time, ad-hoc run from a JSON body (no pre-existing job
+        required),
+        wait for a terminal state, return the same result shape as `run_now_and_wait`.
+        `run_json` matches the Databricks Jobs API's "submit a one-time run" request
+        body (e.g. {"run_name": ..., "tasks": [{...}], "timeout_seconds": ...});
+        each entry in `tasks` is converted to a `SubmitTask` via `SubmitTask.from_dict`.
+        `idempotency_token` is a real `jobs.submit` parameter (confirmed against the
+        installed SDK) -- pass it here instead of burying it in `run_json`, or leave
+        both unset. The explicit argument takes precedence over any `idempotency_token`
+        key already present in `run_json`."""
+        from databricks.sdk.service.jobs import SubmitTask
+
+        client = self._client()
+
+        submit_kwargs = dict(run_json)
+        if "tasks" in submit_kwargs and submit_kwargs["tasks"] is not None:
+            submit_kwargs["tasks"] = [
+                t if isinstance(t, SubmitTask) else SubmitTask.from_dict(t)
+                for t in submit_kwargs["tasks"]
+            ]
+        if idempotency_token:
+            submit_kwargs["idempotency_token"] = idempotency_token
+
+        waiter = client.jobs.submit(**submit_kwargs)
+        return self._wait_and_summarize(
+            client, waiter, poll_timeout_seconds, fail_on_non_success,
+            label=f"submitted run {run_json.get('run_name', '')!r}".strip(),
+            poll_interval_seconds=poll_interval_seconds, fetch_output=fetch_output,
+        )
+
+    def repair_run_and_wait(
+        self,
+        run_id: int,
+        rerun_tasks: Optional[List[str]] = None,
+        rerun_all_failed_tasks: Optional[bool] = None,
+        job_parameters: Optional[Dict[str, Any]] = None,
+        poll_timeout_seconds: int = 3600,
+        poll_interval_seconds: float = 5.0,
+        fail_on_non_success: bool = True,
+        fetch_output: bool = True,
+    ) -> Dict[str, Any]:
+        """Repair a prior run -- re-run only `rerun_tasks` (or all failed tasks, via
+        `rerun_all_failed_tasks=True`) -- wait for a terminal state, return the same
+        result shape as `run_now_and_wait`. No `idempotency_token` parameter here: the
+        installed databricks-sdk's `JobsAPI.repair_run` signature has no such argument
+        (confirmed directly, not guessed) -- `jobs.submit`/`jobs.run_now` support it,
+        `jobs.repair_run` does not."""
+        client = self._client()
+
+        repair_kwargs: Dict[str, Any] = {"run_id": run_id}
+        if rerun_tasks:
+            repair_kwargs["rerun_tasks"] = list(rerun_tasks)
+        if rerun_all_failed_tasks is not None:
+            repair_kwargs["rerun_all_failed_tasks"] = rerun_all_failed_tasks
+        if job_parameters:
+            repair_kwargs["job_parameters"] = {str(k): str(v) for k, v in job_parameters.items()}
+
+        waiter = client.jobs.repair_run(**repair_kwargs)
+        return self._wait_and_summarize(
+            client, waiter, poll_timeout_seconds, fail_on_non_success,
+            label=f"repair of run {run_id}", poll_interval_seconds=poll_interval_seconds,
+            fetch_output=fetch_output,
+        )
+
+
+def _databricks_resource_class():
+    from dagster_databricks import DatabricksClientResource
+
+    class DatabricksResource(_DatabricksJobRuns, DatabricksClientResource):
+        """dagster-databricks DatabricksClientResource plus databricks-sdk unified auth and
+        job-run helpers (run_now_and_wait, submit_run_and_wait, repair_run_and_wait)."""
+
+        cluster_id: Optional[str] = None
+        auth_profile: Optional[str] = None
+        client_id_env_var: Optional[str] = None
+        client_secret_env_var: Optional[str] = None
+
+        @staticmethod
+        def _env(name: str, field: str) -> str:
+            value = dg.EnvVar(name).get_value()
+            if value is None:
+                raise KeyError(
+                    f"Environment variable {name!r} is not set. Set it in the "
+                    f"environment of the Dagster code location (or point {field} at one that is)."
+                )
+            return value
+
+        def _has_explicit_credentials(self) -> bool:
+            return any(v is not None for v in (self.token, self.oauth_credentials, self.azure_credentials, self.credentials_strategy))
+
+        def _unified_auth_kwargs(self) -> Dict[str, Any]:
+            """WorkspaceClient kwargs when no token is set: only what is configured;
+            databricks-sdk unified auth resolves the rest."""
+            kwargs: Dict[str, Any] = {}
+            if self.host:
+                kwargs["host"] = self.host
+            if self.auth_profile:
+                kwargs["profile"] = self.auth_profile
+            if self.client_id_env_var:
+                kwargs["client_id"] = self._env(self.client_id_env_var, "client_id_env_var")
+            if self.client_secret_env_var:
+                kwargs["client_secret"] = self._env(self.client_secret_env_var, "client_secret_env_var")
+            return kwargs
+
+        def get_client(self):
+            """A DatabricksClient. With a token (or other explicit dagster-databricks credentials)
+            this is exactly DatabricksClientResource.get_client(); otherwise its workspace client
+            comes from databricks-sdk unified auth."""
+            if self._has_explicit_credentials():
+                return super().get_client()
+            from databricks.sdk import WorkspaceClient
+            from dagster_databricks.databricks import DatabricksClient
+
+            client = DatabricksClient.__new__(DatabricksClient)
+            client.host = self.host
+            client.workspace_id = self.workspace_id
+            client._workspace_client = WorkspaceClient(**self._unified_auth_kwargs())
+            return client
+
+        def _client(self):
+            return self.get_client().workspace_client
+
+    return DatabricksResource
 
 
 class DatabricksResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a Databricks resource for use by other components.
 
-    Compatible with Azure Databricks via the standard host URL pattern.
-    Supports both PAT (token_env_var) and Entra OAuth (env-var-driven).
+    Compatible with Azure Databricks via the standard host URL pattern. Auth: a personal
+    access token (token_env_var), or databricks-sdk unified auth when token_env_var is empty
+    (auth_profile, OAuth M2M via client_id_env_var/client_secret_env_var, DATABRICKS_* env
+    vars, Azure CLI, Entra or managed identity).
+
+    Besides get_client(), the resource runs jobs and waits for them:
+
+    ```python
+    @dg.asset(required_resource_keys={"databricks_resource"})
+    def nightly(context):
+        return context.resources.databricks_resource.run_now_and_wait(job_name="nightly-etl")
+    ```
     """
 
     resource_key: str = Field(
         default="databricks_resource",
         description="Key used to register this resource.",
     )
-    host: str = Field(
+    host: Optional[str] = Field(
+        default=None,
         description=(
             "Databricks workspace URL. Examples: "
             "'https://adb-1234567890.azuredatabricks.net' (Azure Databricks), "
-            "'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS)."
-        )
+            "'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS). "
+            "Unset: databricks-sdk unified auth resolves it (DATABRICKS_HOST, or the auth_profile)."
+        ),
     )
     token_env_var: Optional[str] = Field(
         default=None,
         description=(
-            "Env var holding a Databricks PAT. Leave empty to use Entra OAuth "
-            "(Azure Databricks only) — set ARM_TENANT_ID/CLIENT_ID/CLIENT_SECRET "
-            "in the runtime, or rely on managed identity in Azure compute."
+            "Env var holding a Databricks personal access token. Leave empty to use "
+            "databricks-sdk unified auth: auth_profile, client_id_env_var/client_secret_env_var, "
+            "DATABRICKS_* env vars, Azure CLI, Microsoft Entra (ARM_TENANT_ID/ARM_CLIENT_ID/"
+            "ARM_CLIENT_SECRET) or managed identity."
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
+    auth_profile: Optional[str] = Field(default=None, description="databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when token_env_var is set.")
+    client_id_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
+    client_secret_env_var: Optional[str] = Field(default=None, description="OAuth M2M (service principal) auth: env var holding the client secret. Ignored when token_env_var is set.", json_schema_extra={"ui:widget": "env_var"})
     cluster_id: Optional[str] = Field(default=None, description="Default cluster ID for job submissions")
 
     @classmethod
@@ -54,10 +382,14 @@ class DatabricksResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Databricks Resource', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        from dagster_databricks import DatabricksClientResource
-        kwargs = {"host": self.host, "cluster_id": self.cluster_id}
+        kwargs: Dict[str, Any] = {"host": self.host, "cluster_id": self.cluster_id}
         if self.token_env_var:
             kwargs["token"] = dg.EnvVar(self.token_env_var)
-        # else: SDK auto-discovers auth from ARM_*/DATABRICKS_* env vars
-        resource = DatabricksClientResource(**kwargs)
+        else:
+            kwargs.update(
+                auth_profile=self.auth_profile,
+                client_id_env_var=self.client_id_env_var,
+                client_secret_env_var=self.client_secret_env_var,
+            )
+        resource = _databricks_resource_class()(**kwargs)
         return dg.Definitions(resources={self.resource_key: resource})

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DatabricksResourceComponent",
-  "description": "Register a Databricks workspace resource for use by other components",
+  "description": "Register a Databricks workspace resource for use by other components. Auth: a personal access token or databricks-sdk unified auth (config profile, OAuth M2M service principal, DATABRICKS_* env vars, Azure CLI, Entra, managed identity). Its resource also runs Databricks jobs and waits for them: run_now_and_wait, submit_run_and_wait and repair_run_and_wait.",
   "summary": "Share a Databricks workspace connection with other components.",
   "category": "resource",
   "icon": "si:databricks",
@@ -19,13 +19,35 @@
     "host": {
       "type": "string",
       "label": "Host",
-      "description": "Databricks workspace URL, e.g. 'https://adb-1234567890.azuredatabricks.net'",
-      "required": true
+      "description": "Databricks workspace URL. Examples: 'https://adb-1234567890.azuredatabricks.net' (Azure Databricks), 'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS). Unset: databricks-sdk unified auth resolves it (DATABRICKS_HOST, or the auth_profile).",
+      "required": false,
+      "default": null
     },
     "token_env_var": {
       "type": "string",
       "label": "Token Env Var",
-      "description": "Environment variable holding the Databricks personal access token",
+      "description": "Env var holding a Databricks personal access token. Leave empty to use databricks-sdk unified auth: auth_profile, client_id_env_var/client_secret_env_var, DATABRICKS_* env vars, Azure CLI, Microsoft Entra (ARM_TENANT_ID/ARM_CLIENT_ID/ARM_CLIENT_SECRET) or managed identity.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "auth_profile": {
+      "type": "string",
+      "label": "Auth Profile",
+      "description": "databricks-sdk config profile name from ~/.databrickscfg (unified auth). Ignored when token_env_var is set.",
+      "required": false,
+      "default": null
+    },
+    "client_id_env_var": {
+      "type": "string",
+      "label": "Client ID Env Var",
+      "description": "OAuth M2M (service principal) auth: env var holding the client id. Use with client_secret_env_var. Ignored when token_env_var is set.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "OAuth M2M (service principal) auth: env var holding the client secret. Ignored when token_env_var is set.",
       "required": false,
       "ui:widget": "env_var"
     },

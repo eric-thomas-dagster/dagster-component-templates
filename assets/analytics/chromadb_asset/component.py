@@ -345,6 +345,28 @@ def _use_connection(component, context, settings, required=()):
 # END connection helper
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Read documents from an upstream Dagster asset (DataFrame), generate embeddings via OpenAI,
     and upsert them into a ChromaDB collection as a Dagster asset.
@@ -435,6 +457,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default="text-embedding-3-small",
         description="OpenAI embedding model name.",
     )
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of openai_api_key_env_var.")
     openai_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var containing the OpenAI API key.",
@@ -722,6 +745,8 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
 
 
+        model_connection = self.embedding_resource_key
+
         @dg.asset(description=self.description, retry_policy=_retry_policy, partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             name=component.asset_name,
@@ -729,6 +754,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds={"chromadb", "vector"},
             ins=({"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(component.upstream_asset_key))} if component.upstream_asset_key else None),
             required_resource_keys=({
+                *({model_connection} if model_connection else set()),
                 *({component.source["resource_key"]} if (component.source and component.source.get("resource_key")) else set()),
                 *({component.chroma_resource_key} if component.chroma_resource_key else set()),
             } or None),
@@ -780,12 +806,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # ------------------------------------------------------------------
             # Validate environment
             # ------------------------------------------------------------------
-            openai_api_key = os.environ.get(component.openai_api_key_env_var)
-            if not openai_api_key:
-                raise ValueError(
-                    f"Environment variable '{component.openai_api_key_env_var}' "
-                    "is not set or is empty."
-                )
+            login = _model_login(context, model_connection, component.openai_api_key_env_var, sdk=True, required=True)
 
             df = upstream
             _emit_preview(context, df, component.include_preview_metadata, component.preview_rows)
@@ -872,7 +893,7 @@ class ChromadbAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # ------------------------------------------------------------------
             # Generate embeddings in batches
             # ------------------------------------------------------------------
-            openai_client = openai.OpenAI(api_key=openai_api_key)
+            openai_client = openai.OpenAI(**login)
             context.log.info(
                 f"[ChromaDB] Generating embeddings with model "
                 f"'{component.embedding_model}' in batches of {component.batch_size} ..."

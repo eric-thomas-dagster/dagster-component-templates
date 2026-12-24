@@ -912,6 +912,19 @@ _REASONING_TRACE: "contextvars.ContextVar[Optional[list]]" = contextvars.Context
 _CONTEXT_NOTES: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("agentic_context_notes", default=None)
 
 
+# The login of the pipeline's model connection, for the steps that have none of their own. Only the connection's name is ever put in
+# `state`, which is saved between ops and by parked runs.
+_MODEL_LOGIN: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("agentic_model_login", default=None)
+
+
+def _connection_login(api_key_env_var: Optional[str], api_base_env_var: Optional[str]) -> Dict[str, Any]:
+    """What a model call adds to sign in with the pipeline's connection: nothing when the step names a key or address itself."""
+    login = {} if api_key_env_var or api_base_env_var else (_MODEL_LOGIN.get() or {})
+    if login.get("api_base"):
+        _pol_url(login["api_base"])
+    return login
+
+
 def _pol() -> Optional[_Policy]:
     return _ACTIVE_POLICY.get()
 
@@ -1526,6 +1539,7 @@ def _completion(
     if api_base_env_var:
         kwargs["api_base"] = _require_env(api_base_env_var)
         _pol_url(kwargs["api_base"])
+    kwargs.update(_connection_login(api_key_env_var, api_base_env_var))
     if tools:
         kwargs["tools"] = tools
     if tool_choice:
@@ -4331,6 +4345,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         if api_base_env_var and _env_get(api_base_env_var):
             kwargs["api_base"] = _require_env(api_base_env_var)
             _pol_url(kwargs["api_base"])
+        kwargs.update(_connection_login(api_key_env_var, api_base_env_var))
 
         _p = _pol()
         if _p is not None:
@@ -7678,7 +7693,7 @@ def _plan_round_batch(queue: List[Dict[str, Any]], done: List[Dict[str, Any]], b
     return batch[:budget] if budget else []
 
 
-def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set):
+def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set, llm_resource_key: Optional[str] = None):
     """Builds the fixed chain of up to `max_steps` ROUND graphs for a `plan` step (per_step_ops=True only) -- see
     the module comment above `_PLAN_JSON_HINT_V2` for the full design rationale. Returns a list of graph-composed
     callables, each taking/returning the whole pipeline `state` dict exactly like `_make_step_op`'s plain ops do,
@@ -7689,6 +7704,10 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
     max_replans = int(step.get("max_replans", 2))
     retry_policy = _plan_task_retry_policy(step)
 
+    def _sign_in(context) -> None:
+        """These ops call the model outside _run_step, which is what signs in for the other steps."""
+        _MODEL_LOGIN.set(_model_login(context, llm_resource_key) if llm_resource_key else None)
+
     def _make_round(round_index: int):
         round_label = f"{step_id}__round_{round_index}"
 
@@ -7696,6 +7715,7 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
                required_resource_keys=required_resource_keys)
         @fo_op_guard(f"{round_label}_plan")
         def _round_planner_op(context: dg.OpExecutionContext, state: Dict[str, Any]):
+            _sign_in(context)
             new_state = dict(state)
             if new_state.get("__parked__"):
                 context.log.info(f"[{round_label}] not run: the pipeline is parked at approve step {new_state['__parked__']['step']!r}")
@@ -7762,6 +7782,7 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
         @dg.op(name=f"{prefix}_{round_label}_task", required_resource_keys=required_resource_keys, retry_policy=retry_policy)
         @fo_op_guard(f"{round_label}_task")
         def _round_task_op(context: dg.OpExecutionContext, task_bundle: Dict[str, Any]) -> Dict[str, Any]:
+            _sign_in(context)
             task = task_bundle["task"]
             llm_results: List[Dict[str, Any]] = []
             extra_cost: List[Dict[str, Any]] = []
@@ -7781,6 +7802,7 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
         @dg.op(name=f"{prefix}_{round_label}_collect", required_resource_keys=required_resource_keys)
         @fo_op_guard(f"{round_label}_collect")
         def _round_collect_op(context: dg.OpExecutionContext, round_meta: Dict[str, Any], results: List[Dict[str, Any]]) -> Dict[str, Any]:
+            _sign_in(context)
             if round_meta["skip"]:
                 return round_meta["state"]
 
@@ -9186,6 +9208,10 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     r_token = _REASONING_TRACE.set([])
     _notes = state.get("__context_notes__")
     cn_token = _CONTEXT_NOTES.set(_notes) if _notes else None
+    _connection = state.get("__llm_resource_key__")
+    ml_token = None
+    if _connection or _parent_spend is None:  # a nested step keeps what its pipeline set
+        ml_token = _MODEL_LOGIN.set(_model_login(context, _connection) if _connection else None)
     try:
         result = _OPS[op](step, state, context)
         trace = _REASONING_TRACE.get()
@@ -9193,6 +9219,8 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
         _REASONING_TRACE.reset(r_token)
         if cn_token is not None:
             _CONTEXT_NOTES.reset(cn_token)
+        if ml_token is not None:
+            _MODEL_LOGIN.reset(ml_token)
         if p_token is not None:
             _ACTIVE_POLICY.reset(p_token)
         _STEP_SPEND.reset(_sp_token)
@@ -10427,6 +10455,28 @@ def _build_outcome_asset_defs(*, prefix: str, asset_ids: List[str], partitions_d
     return dg.Definitions(assets=[_pipeline_outcome_asset])
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     """Standardized agentic pipeline — one YAML, one asset (with named outputs).
 
@@ -10800,6 +10850,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "special, e.g. for a pipeline that gets real per-run data some other way)."
         ),
     )
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used by every step, and part of a step, that has no api_key_env_var or api_base_env_var of its own.")
     context_notes: Optional[str] = Field(
         default=None,
         description=(
@@ -11099,6 +11150,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         _required_keys = {_receipts_cfg["resource_key"]} if _receipts_cfg else set()
         _required_keys |= _collect_mcp_server_resource_keys(steps)
         _required_keys |= _collect_skill_resource_keys(steps)
+        _required_keys |= {self.llm_resource_key} if self.llm_resource_key else set()
 
         # ── Branch: per_step_ops selects the emitted shape ────────────
         # (True → graph_multi_asset with N+2 ops; False → single multi_asset)
@@ -11193,7 +11245,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             _base_state: Dict[str, Any] = {
                 "__personas__": self.personas or {}, "__policy__": self.policy or {}, "__agents__": self.agents or {},
                 "__sibling_agent_cards__": discovered_sibling_cards, "__pipeline__": {"prefix": prefix, "asset": _receipt_asset},
-                "__context_notes__": self.context_notes,
+                "__context_notes__": self.context_notes, "__llm_resource_key__": self.llm_resource_key,
             }
             _pver = _code_version({"steps": steps, "source": source_config, "outputs": outputs, "personas": self.personas,
                                    "agents": self.agents, "policy": _policy_for_version(self.policy)})
@@ -11541,7 +11593,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         def _base_state() -> Dict[str, Any]:
             return {"__personas__": _self.personas or {}, "__policy__": _self.policy or {}, "__agents__": _self.agents or {},
                     "__sibling_agent_cards__": discovered_sibling_cards, "__pipeline__": {"prefix": prefix, "asset": receipt_asset},
-                    "__context_notes__": _self.context_notes}
+                    "__context_notes__": _self.context_notes, "__llm_resource_key__": _self.llm_resource_key}
 
         def _fo_op_guard(step_label: str):
             """Per-step op wrapper: when the op raises, log the failure observation for every selected asset (in per-step mode all
@@ -11687,7 +11739,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 # module comment above `_PLAN_JSON_HINT_V2` for why. The surrounding
                 # `for step_op in step_ops: state = step_op(state)` composition below
                 # needs no change: a @dg.graph callable composes exactly like a plain op.
-                step_ops.extend(_make_plan_round_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys))
+                step_ops.extend(_make_plan_round_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys,
+                                                     llm_resource_key=_self.llm_resource_key))
             else:
                 step_ops.append(_make_step_op(step))
 

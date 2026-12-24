@@ -317,6 +317,8 @@ curl -fsSL https://raw.githubusercontent.com/eric-thomas-dagster/dagster-communi
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Any` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -335,7 +337,8 @@ curl -fsSL https://raw.githubusercontent.com/eric-thomas-dagster/dagster-communi
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Optional upstream asset the compute callable receives as second arg. |
 | `compute` | `Dict[str, Any]` | — | How to run the actual work. Shape: `{kind: python\|shell\|http, ...kind-specific fields}`. python: `python: 'mod.path:func'`. shell: `cmd: '...'` or `cmd: [list]` + optional `timeout_seconds`. http: `method, url, headers… _(full docs in schema.json + component README)_ |
 | `wraps` | `Dict[str, Any]` | — | Wrap another DCC component's assets with smart_retry logic instead of defining new compute. Shape: `{type: 'dagster_community_components.<Component>', attributes: {...}}`. Mutually exclusive with `compute`. |
-| `llm_fallback` | `Dict[str, Any]` | — | OPTIONAL. LLM classification for unclassified errors — one API call per un-rule-matched exception. Shape: `{model: '<any LiteLLM model>', api_key_env_var: null, api_base: null, timeout_seconds: 10}`; `model` is required. Omit to skip LLM fallback (uncla… _(full docs in schema.json + component README)_ |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base in llm_fallback. |
+| `llm_fallback` | `Dict[str, Any]` | — | OPTIONAL. LLM classification for unclassified errors — one API call per un-rule-matched exception. Shape: `{model: '<any LiteLLM model, e.g. anthropic/claude-haiku-5-5>', api_key_env_var: null, api_base: null, timeout_se… _(full docs in schema.json + component README)_ |
 | `rate_limit` | `Dict[str, Any]` | — | OPTIONAL. Sliding-window rate limit ON RETRIES. Prevents runaway retry loops. Shape: `{max_events: 3, window_seconds: 60, mode: fail\|wait, key: null}`. `key` defaults to `asset_name`; set explicitly to share a limit acr… _(full docs in schema.json + component README)_ |
 | `circuit_breaker` | `Dict[str, Any]` | — | OPTIONAL. Cross-materialization circuit breaker. After `threshold` failures in `observation_window_seconds`, opens the circuit for `cooldown_seconds` — any new attempt during that window fails IMMEDIATELY without touchin… _(full docs in schema.json + component README)_ |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

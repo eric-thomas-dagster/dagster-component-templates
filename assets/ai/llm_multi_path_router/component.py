@@ -373,6 +373,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
     """Router agent as a graph-backed multi-asset — steps as ops, branches as assets."""
 
@@ -472,6 +494,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Max ReAct steps (= number of plan_step ops in the graph).",
     )
     model: str = Field(default="gpt-4o-mini")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base_env_var.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0)
@@ -566,21 +589,15 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                 partitions_def = DynamicPartitionsDefinition(name=self.dynamic_partition_name)
 
         # ─── LLM client factory ─────────────────────────────────────
-        def _client():
-            import os
+        model_connection = self.llm_resource_key
+        _model_keys = {model_connection} if model_connection else set()
+
+        def _client(context):
             try:
                 from openai import OpenAI
             except ImportError as e:
                 raise ImportError("llm_multi_path_router requires openai>=1.0.0") from e
-            api_key = os.environ.get(_self.api_key_env_var)
-            if not api_key:
-                raise RuntimeError(f"{_self.api_key_env_var!r} env var not set.")
-            kwargs: Dict[str, Any] = {"api_key": api_key}
-            if _self.api_base_env_var:
-                base_url = os.environ.get(_self.api_base_env_var)
-                if base_url:
-                    kwargs["base_url"] = base_url
-            return OpenAI(**kwargs)
+            return OpenAI(**_model_login(context, model_connection, _self.api_key_env_var, _self.api_base_env_var, sdk=True, required=True))
 
         tool_by_name = {t.name: t for t in self.tools}
         output_names = [o.name for o in self.outputs]
@@ -605,7 +622,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                     "prior_step": dg.In(dict, default_value={"done": False, "trajectory": []}),
                 },
                 out={"step": dg.Out(dict)},
-                required_resource_keys=_tool_resource_keys,
+                required_resource_keys=_tool_resource_keys | _model_keys,
                 description=f"ReAct step {iteration}: planner picks the next tool or declares done.",
             )
             def _step_op(context, task_str, prior_step):
@@ -649,7 +666,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                     f'{{"done": true|false, "tool": "<name>|null", "args": "<args-string>|null", "reasoning": "<one clause>"}}'
                 )
 
-                client = _client()
+                client = _client(context)
                 resp = client.chat.completions.create(
                     model=_self.model,
                     temperature=_self.temperature,
@@ -777,6 +794,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.op(
             name=self._op_name("classify_and_emit"),
+            required_resource_keys=_model_keys,
             ins={f"step_{i+1}": dg.In(dict, default_value={"done": False, "trajectory": []}) for i in range(self.max_iterations)},
             out={
                 o.name: dg.Out(
@@ -810,7 +828,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"Which branches apply to this case? Reply with JSON:\n"
                 f'{{"emit": ["<name>", ...], "summary": "<one line>"}}'
             )
-            client = _client()
+            client = _client(context)
             resp = client.chat.completions.create(
                 model=_self.model,
                 temperature=_self.temperature,
@@ -932,21 +950,15 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         }
 
         # ─── LLM client (same as multi_asset shape) ─────────────────
-        def _client():
-            import os
+        model_connection = self.llm_resource_key
+        _model_keys = {model_connection} if model_connection else set()
+
+        def _client(context):
             try:
                 from openai import OpenAI
             except ImportError as e:
                 raise ImportError("llm_multi_path_router requires openai>=1.0.0") from e
-            api_key = os.environ.get(_self.api_key_env_var)
-            if not api_key:
-                raise RuntimeError(f"{_self.api_key_env_var!r} env var not set.")
-            kwargs: Dict[str, Any] = {"api_key": api_key}
-            if _self.api_base_env_var:
-                base_url = os.environ.get(_self.api_base_env_var)
-                if base_url:
-                    kwargs["base_url"] = base_url
-            return OpenAI(**kwargs)
+            return OpenAI(**_model_login(context, model_connection, _self.api_key_env_var, _self.api_base_env_var, sdk=True, required=True))
 
         tool_by_name = {t.name: t for t in self.tools}
         outputs_list = list(self.outputs)
@@ -994,7 +1006,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                     "prior_step": dg.In(dict, default_value={"done": False, "trajectory": []}),
                 },
                 out={"step": dg.Out(dict)},
-                required_resource_keys=_tool_resource_keys,
+                required_resource_keys=_tool_resource_keys | _model_keys,
                 description=f"ReAct step {iteration}: planner picks the next tool or declares done.",
             )
             def _step_op(context, task_str, prior_step):
@@ -1033,7 +1045,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"or (b) declare done. Reply in JSON:\n"
                     f'{{"done": true|false, "tool": "<name>|null", "args": "<args-string>|null", "reasoning": "<one clause>"}}'
                 )
-                client = _client()
+                client = _client(context)
                 resp = client.chat.completions.create(
                     model=_self.model,
                     temperature=_self.temperature,
@@ -1136,6 +1148,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.op(
             name=self._op_name("classify_and_register"),
+            required_resource_keys=_model_keys,
             ins={f"step_{i+1}": dg.In(dict, default_value={"done": False, "trajectory": []}) for i in range(self.max_iterations)},
             out={"classification": dg.Out(dict)},
             description=(
@@ -1157,7 +1170,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                 for st in final_trajectory
             ) or "(agent invoked no tools)"
 
-            client = _client()
+            client = _client(context)
             resp = client.chat.completions.create(
                 model=_self.model,
                 temperature=_self.temperature,
@@ -1358,21 +1371,15 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
         tool_by_name = {t.name: t for t in self.tools}
         _tool_resource_keys = {t.resource for t in self.tools if t.resource}
 
-        def _client():
-            import os
+        model_connection = self.llm_resource_key
+        _model_keys = {model_connection} if model_connection else set()
+
+        def _client(context):
             try:
                 from openai import OpenAI
             except ImportError as e:
                 raise ImportError("llm_multi_path_router requires openai>=1.0.0") from e
-            api_key = os.environ.get(_self.api_key_env_var)
-            if not api_key:
-                raise RuntimeError(f"{_self.api_key_env_var!r} env var not set.")
-            kwargs: Dict[str, Any] = {"api_key": api_key}
-            if _self.api_base_env_var:
-                base_url = os.environ.get(_self.api_base_env_var)
-                if base_url:
-                    kwargs["base_url"] = base_url
-            return OpenAI(**kwargs)
+            return OpenAI(**_model_login(context, model_connection, _self.api_key_env_var, _self.api_base_env_var, sdk=True, required=True))
 
         # ─── Per-case triage op: internal Python ReAct loop (no per-step ops) ─
         # Small per-item retry — a single bad LLM call on one case shouldn't
@@ -1381,12 +1388,12 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.op(
             name=self._op_name("triage_one_case"),
-            required_resource_keys=_tool_resource_keys,
+            required_resource_keys=_tool_resource_keys | _model_keys,
             retry_policy=_per_item_retry,
             description="ReAct loop + classifier for ONE case. Called via .map() from fan_out_cases.",
         )
         def _triage_one_case_op(context, case: dict) -> dict:
-            client = _client()
+            client = _client(context)
             case_dict = dict(case)
             # Build task template from row data.
             try:

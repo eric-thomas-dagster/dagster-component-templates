@@ -66,6 +66,20 @@
       "default": null,
       "description": "{max_attempts=3, backoff=exponential|linear|fixed, initial_delay_seconds=1.0, max_delay_seconds=60.0, jitter=true}."
     },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base in llm_fallback.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
+    },
     "llm_fallback": {
       "type": "object",
       "label": "LLM Fallback",

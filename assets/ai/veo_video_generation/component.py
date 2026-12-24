@@ -33,7 +33,8 @@ def is_omni(model: str) -> bool:
     return "gemini-omni" in str(model).lower()
 
 
-def make_client(backend: str, api_key_env_var: str, project_env_var: str, location: str, api_version: Optional[str] = None):
+def make_client(backend: str, api_key_env_var: str, project_env_var: str, location: str, api_version: Optional[str] = None,
+                api_key: Optional[str] = None):
     """A google-genai client for the Gemini API (API key) or Vertex AI (application-default credentials)."""
     try:
         from google import genai
@@ -44,7 +45,7 @@ def make_client(backend: str, api_key_env_var: str, project_env_var: str, locati
         if not project:
             raise ValueError(f"backend vertex_ai needs a Google Cloud project id in env var {project_env_var}")
         return genai.Client(vertexai=True, project=project, location=location)
-    key = os.environ.get(api_key_env_var) or os.environ.get("GOOGLE_API_KEY")
+    key = api_key or os.environ.get(api_key_env_var) or os.environ.get("GOOGLE_API_KEY")
     if not key:
         raise ValueError(f"{api_key_env_var} is not set (GOOGLE_API_KEY also works)")
     return genai.Client(api_key=key, http_options={"api_version": api_version}) if api_version else genai.Client(api_key=key)
@@ -122,6 +123,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         "(gemini-omni-1.2-flash; Gemini API key only), which uses the interactions API."))
     backend: Literal["gemini_api", "vertex_ai"] = Field(
         default="gemini_api", description="gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials).")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the Gemini connection to use, set up once in this project. Its key is used instead of api_key_env_var, when backend is gemini_api.")
     api_key_env_var: str = Field(
         default="GEMINI_API_KEY", description="gemini_api: env var with the API key (GOOGLE_API_KEY also works).",
         json_schema_extra={"ui:widget": "env_var"})
@@ -274,7 +276,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         video.save(path)
         return {"status": "generated", "error": None}
 
-    def run(self, df: pd.DataFrame, client=None, log=None) -> pd.DataFrame:
+    def run(self, df: pd.DataFrame, client=None, log=None, api_key: Optional[str] = None) -> pd.DataFrame:
         """Generate videos for df's rows; usable without Dagster (pass a client to test)."""
         out = df.copy().reset_index(drop=True)
         cols = {"video_path": [], "video_status": [], "video_error": [], "video_prompt": []}
@@ -293,7 +295,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 if client is None:
                     client = make_client(self.backend, self.api_key_env_var, self.project_env_var, self.location,
-                                         api_version="v1beta" if is_omni(self.video_model) else None)
+                                         api_version="v1beta" if is_omni(self.video_model) else None, api_key=api_key)
                 if types is None and not is_omni(self.video_model):
                     from google.genai import types as _types
                     types = _types
@@ -316,7 +318,9 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
 
-        @dg.asset(name=self.asset_name, ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
+        connection = self.resource_key if self.backend == "gemini_api" else None
+
+        @dg.asset(name=self.asset_name, required_resource_keys={connection} if connection else None, ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
                   group_name=self.group_name, kinds={"google", "video"},
                   description=self.description or f"Veo videos ({self.video_model}) written to {self.output_dir}.")
         def _videos(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:
@@ -324,7 +328,8 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                 upstream = pd.DataFrame(upstream)
             if not isinstance(upstream, pd.DataFrame):
                 raise TypeError(f"upstream must be a DataFrame, got {type(upstream).__name__}")
-            df = component.run(upstream, log=context.log)
+            df = component.run(upstream, log=context.log,
+                               api_key=getattr(context.resources, connection).api_key if connection else None)
             counts = df["video_status"].value_counts().to_dict()
             context.add_output_metadata({
                 "videos_generated": int(counts.get("generated", 0)), "status_counts": dg.MetadataValue.json(counts),

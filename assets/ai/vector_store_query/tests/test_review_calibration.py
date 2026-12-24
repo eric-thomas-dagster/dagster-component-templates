@@ -102,7 +102,7 @@ def test_logs_in_band_score_candidates_higher_is_better_direction(tmp_path):
 
 def test_logs_in_band_relevance_score_candidates_via_rerank_model_path(tmp_path, monkeypatch):
     review_path = tmp_path / "review.jsonl"
-    monkeypatch.setattr(mod, "_apply_rerank_model", lambda query_text, texts, model, api_key_env_var: [0.6, 0.4])
+    monkeypatch.setattr(mod, "_apply_rerank_model", lambda *_: [0.6, 0.4])
     results = [
         {"id": "a", "metadata": {"text": "doc a"}},
         {"id": "b", "metadata": {"text": "doc b"}},

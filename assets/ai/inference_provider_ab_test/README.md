@@ -38,7 +38,7 @@ InferenceCostReportComponent
 |---|---|---|
 | `asset_name_prefix` | `str` | Prefix for the emitted assets. Each provider produces `{prefix}_{alias}`. |
 | `prompt` | `Dict[str, Any]` | Prompt source. Shapes: `{kind: literal, text: '...'}` \| `{kind: file, path: '...'}` \| `{kind: url, url: '...'}`. All string fields are `{partition_key}`-templated. |
-| `providers` | `List[Dict[str, Any]]` | LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the asset name suffix. `model` is LiteLLM-compat… _(full docs in schema.json + component README)_ |
+| `providers` | `List[Dict[str, Any]]` | LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, resource_key (a model connection set up once in this project, instead of those two), system_prompt, temperature, max_tokens, cost_per_1k… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -59,11 +59,14 @@ InferenceCostReportComponent
 | `partition_values` | `Any` | — | Values for static partitioning (comma string OR list). |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only. |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by every provider that has no api_key_env_var, api_base_env_var or resource_key of its own. |
 | `system_prompt` | `str` | — | Default system prompt applied to any provider that doesn't set its own. |
 | `temperature` | `float` | `0.1` | Default temperature. Providers can override. |
 | `max_tokens` | `int` | `500` | Default max_tokens. Providers can override. |

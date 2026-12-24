@@ -44,7 +44,24 @@
       "label": "Severity On Failure",
       "required": false,
       "default": "error",
-      "enum": ["error", "warn"]
+      "enum": [
+        "error",
+        "warn"
+      ]
+    },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Only for scorer.kind llm_judge. Its key and address are used instead of its api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
     },
     "scorer": {
       "description": "kind: 'metadata_field' | 'python_callable' | 'llm_judge' | 'moderation_scorer'.\n  metadata_field: {kind, metadata_key} -- reads a numeric value the target asset's latest materialization already stamped into its own metadata. Cheapest -- no extra LLM call, no IO-manager load of the asset's data.\n  python_callable: {kind, dotted_path: 'module.path:function_name'} -- called as function_name(value) -> float against the target asset's whole materialized output (or value[text_field] when text_field is set and the output is a DataFrame/dict).\n  llm_judge: {kind, text_field, model, api_key_env_var, criteria, rubric} -- a fresh litellm judge call scoring the target asset's own text output (0-10 internally, normalized to 0.0-1.0).\n  moderation_scorer: {kind, text_field} -- rule-based risk heuristic (no LLM call), inverted to a 0.0-1.0 confidence/safety score.\ntext_field (python_callable/llm_judge/moderation_scorer only): column/key name to read when the target asset's materialized output is a DataFrame or dict; omit when the output is already the bare text/value to score.",

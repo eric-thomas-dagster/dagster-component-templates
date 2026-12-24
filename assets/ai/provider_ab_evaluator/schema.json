@@ -39,6 +39,20 @@
       "label": "Rubric",
       "description": "Scoring rubric. Shapes: {kind: literal, text: '...'} | {kind: file, path: '...'} | {kind: url, url: '...'}. Include specific criteria + point weights."
     },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base_env_var in the judge.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
+    },
     "judge": {
       "type": "object",
       "required": true,

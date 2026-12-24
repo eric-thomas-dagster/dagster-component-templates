@@ -30,6 +30,20 @@
       "label": "Prompt",
       "description": "Prompt source. Shapes: {kind: literal, text: '...'} | {kind: file, path: '...'} | {kind: url, url: '...'}. All string fields are {partition_key}-templated."
     },
+    "llm_resource_key": {
+      "type": "string",
+      "label": "Model Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Used by every provider that has no api_key_env_var, api_base_env_var or resource_key of its own.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ]
+    },
     "providers": {
       "type": "array",
       "required": true,

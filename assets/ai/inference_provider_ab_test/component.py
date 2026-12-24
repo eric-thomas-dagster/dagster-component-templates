@@ -150,6 +150,7 @@ def _completion(
     temperature: float,
     max_tokens: int,
     cost_per_1k_tokens_override: Optional[float] = None,
+    login: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """One LiteLLM call. Returns cost/latency/token metadata alongside content.
 
@@ -183,6 +184,7 @@ def _completion(
         kwargs["api_key"] = _require_env(api_key_env_var)
     if api_base_env_var and os.environ.get(api_base_env_var):
         kwargs["api_base"] = _require_env(api_base_env_var)
+    kwargs.update(login or {})  # from a model connection
 
     t0 = time.time()
     response = litellm.completion(**kwargs)
@@ -310,6 +312,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class InferenceProviderABTestComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run the same prompt through N LLM providers side-by-side; each
     provider's response becomes a first-class Dagster asset with cost /
@@ -332,10 +356,12 @@ class InferenceProviderABTestComponent(dg.Component, dg.Model, dg.Resolvable):
             "All string fields are `{partition_key}`-templated."
         )
     )
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used by every provider that has no api_key_env_var, api_base_env_var or resource_key of its own.")
     providers: List[Dict[str, Any]] = Field(
         description=(
             "LLM providers to compare. Each: `{alias, model, "
-            "[api_key_env_var, api_base_env_var, system_prompt, temperature, "
+            "[api_key_env_var, api_base_env_var, resource_key (a model connection "
+            "set up once in this project, instead of those two), system_prompt, temperature, "
             "max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the "
             "asset name suffix. `model` is LiteLLM-compatible: `gpt-4o-mini`, "
             "`claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, "
@@ -459,11 +485,17 @@ class InferenceProviderABTestComponent(dg.Component, dg.Model, dg.Resolvable):
         }
 
         _providers_snapshot = providers  # capture in closure
+        model_connection = self.llm_resource_key
+
+        def _connection_of(p: Dict[str, Any]) -> Optional[str]:
+            """A provider's own connection; else the shared one, unless the provider has a login of its own."""
+            return p.get("resource_key") or (None if p.get("api_key_env_var") or p.get("api_base_env_var") else model_connection)
 
         @dg.multi_asset(
             outs=outs,
             name=f"{prefix}_ab_test",
             partitions_def=partitions_def,
+            required_resource_keys={k for k in map(_connection_of, providers) if k},
         )
         def _ab(context: dg.AssetExecutionContext):
             partition_key = context.partition_key if context.has_partition_key else None
@@ -492,6 +524,7 @@ class InferenceProviderABTestComponent(dg.Component, dg.Model, dg.Resolvable):
                         temperature=temperature,
                         max_tokens=max_tokens,
                         cost_per_1k_tokens_override=p.get("cost_per_1k_tokens_override"),
+                        login=_model_login(context, _connection_of(p)) if _connection_of(p) else None,
                     )
                 except Exception as e:  # noqa: BLE001
                     # One provider failing shouldn't tank the whole A/B — emit

@@ -3,3 +3,5 @@ requests
 # sql metrics only:
 duckdb
 pandas
+# Slack with a bot token only:
+slack_sdk>=3.0

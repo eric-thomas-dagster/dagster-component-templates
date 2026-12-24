@@ -78,6 +78,311 @@ def _post_json(url: str, payload: Dict[str, Any], headers: Optional[Dict[str, st
         return r.text
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None, **more) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment, **more)
+# END slack functions
+
+
+# BEGIN slack login (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+def _get_slack_client(bot_token_env_var: str):
+    import os
+
+    try:
+        from slack_sdk import WebClient
+    except ImportError as e:
+        raise ImportError("Slack steps need slack_sdk: pip install 'slack_sdk>=3.0'") from e
+    token = os.environ.get(bot_token_env_var)
+    if not token:
+        raise RuntimeError(
+            f"Slack bot token env var {bot_token_env_var!r} not set. Create an app at https://api.slack.com/apps with the scopes "
+            "this component's README lists, install it to your workspace, invite it to the channel, and put its `xoxb-...` token there."
+        )
+    return WebClient(token=token)
+
+
+def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
+    """The connection's functions, signed in with the token in this variable. A sensor has a minute per tick, so it waits less."""
+    signed_in = _get_slack_client(bot_token_env_var)
+    slack = SlackFunctions()
+    slack.longest_wait, slack.get_client = longest_wait, lambda: signed_in
+    return slack
+# END slack login
+
+
+# BEGIN slack alert (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+def _slack_target(target, connection, context, where="slack"):
+    """The `slack` settings, signed in through the connection `slack_resource_key` names unless they have a login of their own."""
+    class Login(dg.Model):
+        slack_resource_key: Optional[str] = None
+        bot_token_env_var: Optional[str] = None
+        webhook_url_env_var: Optional[str] = None
+
+    if connection and not (target.bot_token_env_var or target.webhook_url_env_var):
+        login = _use_connection(Login(slack_resource_key=connection), context,
+                                {"bot_token_env_var": "token_env_var", "webhook_url_env_var": "webhook_url_env_var"}, key="slack_resource_key")
+        target = target.model_copy(update={"bot_token_env_var": login.bot_token_env_var, "webhook_url_env_var": login.webhook_url_env_var})
+    if not (target.webhook_url_env_var or (target.bot_token_env_var and target.channel)):
+        raise ValueError(f"{where}: set channel, to say where the bot posts." if target.bot_token_env_var else
+                         f"{where}: the connection {connection!r} has neither a bot token nor a webhook.")
+    return target
+
+
+def _post_to_slack(target, text: str, blocks: list, longest_wait: float = 30) -> dict:
+    """Post with the bot token. An alert must not get lost over a missing package, so without slack_sdk it's a plain request."""
+    try:
+        slack = _slack(target.bot_token_env_var, longest_wait)
+    except ImportError:
+        import os
+
+        import requests
+        token = os.environ.get(target.bot_token_env_var)
+        if not token:
+            raise RuntimeError(f"Slack bot token env var {target.bot_token_env_var!r} not set.") from None
+        answer = requests.post("https://slack.com/api/chat.postMessage", json={"channel": target.channel, "text": text, "blocks": blocks},
+                               headers={"Authorization": f"Bearer {token}"}, timeout=30).json()
+        if not answer.get("ok"):
+            raise RuntimeError(f"Slack chat.postMessage: {answer.get('error')}") from None
+        return answer
+    return slack.post_message(target.channel, text, blocks=blocks)
+# END slack alert
+
+
 def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[str, str]], link: Optional[str], link_label: str,
                        email: Optional[EmailTarget], slack: Optional[SlackTarget], teams: Optional[TeamsTarget],
                        dry_run: bool, out_dir: Optional[str], log: Any) -> List[Dict[str, Any]]:
@@ -116,10 +421,7 @@ def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[st
             if dry_run:
                 return {"file": dump("slack.json", {"via": "chat.postMessage" if use_bot else "webhook", "payload": payload})}
             if use_bot:
-                res = _post_json("https://slack.com/api/chat.postMessage", payload,
-                                 {"Authorization": f"Bearer {_env(slack.bot_token_env_var, 'slack.bot_token_env_var')}"})
-                if not res.get("ok"):
-                    raise RuntimeError(f"Slack chat.postMessage: {res.get('error')}")
+                _post_to_slack(slack, payload["text"], blocks, longest_wait=5)
                 return {"via": "bot"}
             _post_json(_env(slack.webhook_url_env_var, "slack.webhook_url_env_var"), payload)
             return {"via": "webhook"}
@@ -350,6 +652,11 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     requested_by: Optional[str] = Field(default=None, description="Who asked for this subscription (shown in the sensor description).")
     email: Optional[EmailTarget] = Field(default=None, description="Send an email.")
     slack: Optional[SlackTarget] = Field(default=None, description="Post to Slack (webhook, or bot token + channel).")
+    slack_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). `slack` signs in with it unless it has a login of its own, so it only needs a channel.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
     teams: Optional[TeamsTarget] = Field(default=None, description="Post to a Microsoft Teams channel.")
     dry_run: bool = Field(default=False, description="Write the payloads to output_dir instead of sending.")
     output_dir: Optional[str] = Field(default=None, description="Where dry_run writes payloads.")
@@ -365,9 +672,9 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         for c in self.checks or []:
             if ":" not in c or not c.split(":", 1)[1]:
                 raise ValueError(f"checks: {c!r} must be <asset key>:<check name>")
-        if not (self.email or self.slack or self.teams):
+        if not (self.email or self.slack or self.slack_resource_key or self.teams):
             raise ValueError("set at least one of email, slack, teams")
-        if self.slack and not (self.slack.webhook_url_env_var or (self.slack.bot_token_env_var and self.slack.channel)):
+        if self.slack and not self.slack_resource_key and not (self.slack.webhook_url_env_var or (self.slack.bot_token_env_var and self.slack.channel)):
             raise ValueError("slack: set webhook_url_env_var, or bot_token_env_var + channel")
         if self.email and self.email.provider == "smtp" and not self.email.smtp_host:
             raise ValueError("email: smtp needs smtp_host")
@@ -422,6 +729,8 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return json.dumps(new_cur), results
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if self.slack or self.slack_resource_key:
+            self = self.model_copy(update={"slack": _slack_target(self.slack or SlackTarget(), self.slack_resource_key, context)})
         component = self
         watched = ", ".join((self.assets or []) + (self.checks or []))
         desc = f"Notifies when {watched} fails" + (" or recovers" if self.notify_on_recovery else "") + \

@@ -1,6 +1,7 @@
 """AssetCheckAlertSensorComponent against a real ephemeral instance: assets with @asset_check checks are materialized,
 the sensor is evaluated with build_sensor_context, and only HTTP is faked (requests.post is monkeypatched)."""
 import json
+import sys
 
 import dagster as dg
 import pytest
@@ -352,6 +353,7 @@ def test_multiple_rules_route_to_different_destinations(mod, instance, http):
 
 def test_payload_shapes(mod, instance, http, monkeypatch):
     monkeypatch.setenv("SLACK_BOT", "xoxb-test")
+    monkeypatch.setitem(sys.modules, "slack_sdk", None)   # without the package it's a plain request; with it: tests/test_slack_functions.py
     s = Sensor(mod, instance, rules=[
         {"name": "a", "checks": ["orders:revenue_reconciliation"], "notify_on_recovery": True,
          "slack": {"bot_token_env_var": "SLACK_BOT", "channel": "C123", "mention": "<!here>"},

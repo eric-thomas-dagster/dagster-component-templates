@@ -43,6 +43,7 @@ Every secret is an **env var name**, read at run time. None go in the YAML.
 | `email`, `provider: resend` / `sendgrid` | `api_key_env_var` (default `RESEND_API_KEY` / `SENDGRID_API_KEY`) | The same, through the provider's API (inline image via `content_id`) |
 | `slack`, webhook | `webhook_url_env_var` | Block Kit: header, headline fields with change, a button to the page. The image shows when `snapshot_base_url` makes it public. |
 | `slack`, bot | `bot_token_env_var` (scopes `chat:write`, `files:write`), `channel` | The same message, with the PNG / PDF uploaded into its thread |
+| `slack_resource_key` | | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |
 | `teams` | `webhook_url_env_var` (a Teams Workflows "post to a channel when a webhook request is received" URL, or an incoming webhook) | An Adaptive Card: title, facts, image (when public), a button to the page |
 
 `snapshot_base_url` is the public URL that `output_dir` is served at, e.g. a bucket. Each send writes into `<output_dir>/<UTC timestamp>/`, and the image URL is `<snapshot_base_url>/<timestamp>/snapshot.png`.

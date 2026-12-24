@@ -7554,7 +7554,8 @@
       "dependencies": {
         "pip": [
           "dagster",
-          "requests"
+          "requests",
+          "slack_sdk>=3.0"
         ]
       },
       "first_added": "2026-12-16T21:33:02+00:00",
@@ -34020,7 +34021,8 @@
       ],
       "dependencies": {
         "pip": [
-          "requests"
+          "requests",
+          "slack_sdk>=3.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/README.md",
@@ -54144,7 +54146,8 @@
           "dagster",
           "requests",
           "duckdb",
-          "pandas"
+          "pandas",
+          "slack_sdk>=3.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/metric_threshold_alert/README.md",
@@ -74079,7 +74082,8 @@
         "pip": [
           "dagster",
           "requests",
-          "playwright>=1.45"
+          "playwright>=1.45",
+          "slack_sdk>=3.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/scheduled_report_delivery/README.md",
@@ -77996,7 +78000,7 @@
       ],
       "vendor": "Slack",
       "first_added": "2026-03-16T15:18:26+00:00",
-      "summary": "Post messages to Slack via bot token or incoming webhook."
+      "summary": "Sign in to Slack once: post, reply, read, react, look people up, upload files."
     },
     {
       "id": "slack_run_request_sensor",

@@ -57,6 +57,17 @@
       "description": "Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`).",
       "required": false
     },
+    "slack_resource_key": {
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ],
+      "type": "string",
+      "label": "Slack Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "slack_bot_token_env_var": {
       "type": "string",
       "default": "SLACK_BOT_TOKEN",

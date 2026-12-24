@@ -409,9 +409,9 @@ class SlackFunctions:
         except Exception:  # noqa: BLE001
             return None
 
-    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None) -> dict:
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None, **more) -> dict:
         """`channel` has to be the channel's id: Slack doesn't take a name here."""
-        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment)
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment, **more)
 # END slack functions
 
 

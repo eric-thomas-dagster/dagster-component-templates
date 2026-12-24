@@ -187,6 +187,17 @@
       "description": "Alert rules. Each picks checks by <asset key>:<check name> (globs allowed), says what counts as failing, and where to send. A check matching several rules alerts once per rule.",
       "required": true
     },
+    "slack_resource_key": {
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ],
+      "type": "string",
+      "label": "Slack Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). Each rule's `slack` signs in with it unless it has a login of its own, so it only needs a channel.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "ui_url": {
       "type": "string",
       "label": "Ui Url",

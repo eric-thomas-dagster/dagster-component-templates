@@ -267,11 +267,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     items_from_assets: Optional[Union[List[str], str]] = Field(
         default=None,
         description=(
-            "Items from SEVERAL upstream assets, concatenated in the listed order -- Airflow's "
-            "`XComArg.concat()` (`a.concat(b)` feeding one `.expand()`). Each entry is an asset key "
-            "(slash-delimited) whose materialized value is a list of items; a single key works too. "
-            "A separate field because a list in `items_from` is a literal items list. Mutually "
-            "exclusive with `items_from`, `discover_callable_path` and `upstream_asset_key`."
+            "Items from SEVERAL upstream assets, concatenated in the listed order. Each entry "
+            "is an asset key (slash-delimited) whose materialized value is a list of items; a "
+            "single key works too. A separate field because a list in `items_from` is a literal "
+            "items list. Mutually exclusive with `items_from`, `discover_callable_path` and "
+            "`upstream_asset_key`."
         ),
     )
 
@@ -285,13 +285,12 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     process_command: Optional[str] = Field(
         default=None,
         description=(
-            "Shell command run once per item with `bash -c` instead of a Python callable -- Airflow's "
-            "`BashOperator.partial(...).expand(env=...)`. The item is exposed as env vars: a dict item sets "
-            "one variable per key (values that aren't strings are JSON), and every item is also `ITEM` "
-            "(so `.expand(bash_command=[...])` is `process_command: 'eval \"$ITEM\"'` with the commands "
-            "as items). The item's result is the last non-empty stdout line (what BashOperator pushes to "
-            "XCom; None if no output). A nonzero exit fails that item's step. Bash is /bin/bash on POSIX, "
-            "Git Bash on Windows (same as shell_command_asset). Mutually exclusive with `process_callable_path`."
+            "Shell command run once per item with `bash -c` instead of a Python callable. The item is "
+            "exposed as env vars: a dict item sets one variable per key (values that aren't strings are "
+            "JSON), and every item is also `ITEM` (so `process_command: 'eval \"$ITEM\"'` runs each item as "
+            "a command). The item's result is the last non-empty stdout line (None if no output). A "
+            "nonzero exit fails that item's step. Bash is /bin/bash on POSIX, Git Bash on Windows (same "
+            "as shell_command_asset). Mutually exclusive with `process_callable_path`."
         ),
     )
     process_env: Optional[Dict[str, str]] = Field(
@@ -308,10 +307,9 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     skip_on_exit_code: Optional[int] = Field(
         default=None,
         description=(
-            "Only with process_command: exit code that skips that item instead of failing it (Airflow's "
-            "BashOperator `skip_on_exit_code`, whose default is 99 -- set it explicitly here, e.g. 99, "
-            "for parity). A skipped item yields no result, so it is left out of the collected list; if "
-            "every item skips, collect is skipped and the asset is not materialized."
+            "Only with process_command: exit code that skips that item instead of failing it (e.g. 99). "
+            "A skipped item yields no result, so it is left out of the collected list; if every item "
+            "skips, collect is skipped and the asset is not materialized."
         ),
     )
     process_kwargs: Optional[Dict[str, Any]] = Field(
@@ -348,11 +346,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool for the per-item process op (e.g. Airflow's "
-            "`pool` on a mapped task -- a fixed number of slots shared by every op using the same "
-            "pool name). The slot count is deployment configuration (`dagster instance concurrency "
-            "set <pool> <n>`, dagster.yaml's concurrency: pools:, or the Dagster+ UI). Preferred over "
-            "`max_concurrent_tag_value`; both may be set."
+            "Dagster's native named concurrency pool for the per-item process op (a fixed number "
+            "of slots shared by every op using the same pool name). The slot count is deployment "
+            "configuration (`dagster instance concurrency set <pool> <n>`, dagster.yaml's "
+            "concurrency: pools:, or the Dagster+ UI). Preferred over `max_concurrent_tag_value`; "
+            "both may be set."
         ),
     )
 
@@ -360,8 +358,8 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Pass each item to the process callable as this keyword argument instead of as the "
-            "first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs) -- "
-            "what Airflow's `.partial(...).expand(guest=[...])` does."
+            "first positional argument, e.g. 'guest' calls process(guest=item, "
+            "**process_kwargs)."
         ),
     )
 
@@ -371,8 +369,8 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default="exponential",
         description=(
             "Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same "
-            "retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other "
-            "value is rejected at load time."
+            "retry_delay_seconds before every retry). Any other value is rejected at load "
+            "time."
         ),
     )
 
@@ -392,12 +390,10 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     skip_on_empty: bool = Field(
         default=False,
         description=(
-            "When the items list is empty, skip instead of materializing an empty result -- Airflow "
-            "skipping mapped tasks (and the tasks below them, under the default trigger rule) on an "
-            "empty upstream list. No process steps and no collect step run, the asset is not "
-            "materialized (Dagster's skipped state), and downstream assets are skipped too. Default "
-            "false: an empty list materializes as [] (or collect([])). Mutually exclusive with "
-            "`fail_on_empty`."
+            "When the items list is empty, skip instead of materializing an empty result. No process "
+            "steps and no collect step run, the asset is not materialized (Dagster's skipped state), "
+            "and downstream assets are skipped too. Default false: an empty list materializes as [] "
+            "(or collect([])). Mutually exclusive with `fail_on_empty`."
         ),
     )
 

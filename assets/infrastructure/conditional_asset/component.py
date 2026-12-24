@@ -151,7 +151,7 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     mode: Literal["short_circuit", "branch"] = Field(description="'short_circuit': one asset, materializes or not. 'branch': pick exactly one of several statically-declared branches.")
-    callable_path: str = Field(description="'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task ids) -- every named branch materializes, an empty list skips them all.")
+    callable_path: str = Field(description="'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names -- every named branch materializes, an empty list skips them all.")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
     inputs: Optional[Dict[str, str]] = Field(
@@ -183,11 +183,10 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default="summary",
         description=(
             "What the always-materialized decision asset stores as its value. 'summary' (default): "
-            "{'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': [branches]} "
-            "when the callable returned a list). 'result': exactly what the callable returned "
-            "(a string, a list of branch names, a tuple, ...) -- what Airflow keeps in XCom for a "
-            "ShortCircuitOperator / BranchPythonOperator task, so a migrated task's value matches "
-            "the original. The outcome metadata is recorded either way."
+            "{'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': "
+            "[branches]} when the callable returned a list). 'result': exactly what the callable "
+            "returned (a string, a list of branch names, a tuple, ...). The outcome metadata is "
+            "recorded either way."
         ),
     )
     group_name: str = Field(default="infrastructure", description="Dagster asset group name (applied to every branch uniformly in branch mode).")
@@ -201,18 +200,17 @@ class ConditionalAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name). The "
-            "pool's own slot count is configured at the deployment level (dagster.yaml's "
-            "concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared "
+            "across every asset/op using the same pool name). The pool's own slot count "
+            "is configured at the deployment level (dagster.yaml's concurrency: pools:, "
+            "or the Dagster+ UI), not here."
         ),
     )
     timeout_seconds: Optional[float] = Field(

@@ -26,7 +26,7 @@
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata -- the Airflow @task.external_python/@task.virtualenv equivalent for a bare function. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to requirements).",
+      "description": "Alternative to script_path: 'module.path:function_name', a real importable top-level function (no closures). This component auto-generates the open_dagster_pipes() wrapper, calls the function with Pipes extras unpacked as keyword arguments, and reports its return value as materialization metadata. Exactly one of script_path/callable_path is required. With mode='virtualenv', the module must also be installed into that venv (add it to requirements).",
       "required": false
     },
     "mode": {
@@ -175,7 +175,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {

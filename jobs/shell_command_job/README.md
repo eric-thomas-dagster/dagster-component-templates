@@ -36,9 +36,9 @@ Run a shell command as a Dagster job (no asset materialized) — for cleanup, ma
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `retry_policy_max_retries` | `int` | — | Max retries when the command fails or times out (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries. |
-| `retry_policy_delay_seconds` | `float` | — | Seconds before each retry (Airflow `retry_delay`; default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry, Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). Any other value is rejected. |
+| `retry_policy_max_retries` | `int` | — | Max retries when the command fails or times out. Defines a RetryPolicy on the op. Unset: no retries. |
+| `retry_policy_delay_seconds` | `float` | — | Seconds to wait before each retry (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry), 'linear', or 'exponential'. Any other value is rejected. |
 | `retry_policy_jitter` | `str` | — | Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). Unset: no jitter. |
 
 ### Sensor configuration

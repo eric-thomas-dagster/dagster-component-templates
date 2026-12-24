@@ -56,7 +56,7 @@ Loads a pickled scikit-learn estimator from disk and runs `predict` (and `predic
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

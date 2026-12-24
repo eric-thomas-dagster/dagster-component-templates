@@ -220,7 +220,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {
@@ -271,7 +271,7 @@
     "template_vars": {
       "type": "boolean",
       "label": "Template Vars",
-      "description": "Opt-in: besides {partition_key} (always substituted into command/email steps on a partitioned run, as before), substitute these run-time values written as `{name}` into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, subject, body and html_body: {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: only {partition_key}, exactly as before.",
+      "description": "Opt-in: besides {partition_key} (always substituted into command/email steps on a partitioned run, as before), substitute these run-time values written as `{name}` into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, subject, body and html_body: {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not `{{ ds }}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: only {partition_key}, exactly as before.",
       "required": false
     },
     "failure_check": {
@@ -299,7 +299,7 @@
     "depends_on_past": {
       "type": "boolean",
       "label": "Depends On Past",
-      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "description": "Run a partition only after this asset's previous partition has materialized (time-window partitions only: daily, hourly, weekly, monthly, cron): backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
       "default": false,
       "required": false
     }

@@ -1083,29 +1083,31 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     template_vars: bool = Field(
         default=False,
         description=(
-            "Opt-in: substitute run-time values written as `{name}` into pre_sql and the main "
-            "SQL when the run starts: {partition_key}, {partition_date}, {partition_start}, "
-            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
-            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
-            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
-            "time). Only these names are replaced, so other braces are left alone. With "
-            "named_parameters, the same names are also bind parameters (`:ds`, "
-            "`:partition_key`, ...) -- prefer those for values and keep `{name}` for "
-            "identifiers such as table names. An unpartitioned run's ds is its schedule tick "
-            "(else now, UTC) and it has no {partition_*} values (using one fails the run). "
-            "Default False: the SQL runs exactly as written."
+            "Opt-in: substitute run-time values written as `{name}` into pre_sql and the "
+            "main SQL when the run starts: {partition_key}, {partition_date}, "
+            "{partition_start}, {partition_end}, {partition_<dimension>}, {ds}, "
+            "{ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, "
+            "{data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, "
+            "{run_id} (a date/time name also takes a strftime format: {ts:%H}, "
+            "{logical_date:%Y/%m/%d}) -- write `{ds}`, not `{{ ds }}` (double braces are "
+            "rendered by Dagster when the YAML loads, not at run time). Only these names "
+            "are replaced, so other braces are left alone. With named_parameters, the same "
+            "names are also bind parameters (`:ds`, `:partition_key`, ...) -- prefer those "
+            "for values and keep `{name}` for identifiers such as table names. An "
+            "unpartitioned run's ds is its schedule tick (else now, UTC) and it has no "
+            "{partition_*} values (using one fails the run). Default False: the SQL runs "
+            "exactly as written."
         ),
     )
     autocommit: bool = Field(
         default=False,
         description=(
-            "Turn the DBAPI connection's autocommit on before any statement runs (Airflow "
-            "SQLExecuteQueryOperator's `autocommit`): each statement commits as it runs -- "
-            "needed for statements that can't run inside a transaction (VACUUM, CREATE "
-            "DATABASE, CREATE INDEX CONCURRENTLY). A driver with no autocommit switch logs a "
-            "warning and runs as before. Default False: one transaction, committed at the end "
-            "(or per statement with commit_per_statement), exactly as before."
+            "Turn the DBAPI connection's autocommit on before any statement runs: each "
+            "statement commits as it runs -- needed for statements that can't run inside a "
+            "transaction (VACUUM, CREATE DATABASE, CREATE INDEX CONCURRENTLY). A driver "
+            "with no autocommit switch logs a warning and runs as before. Default False: "
+            "one transaction, committed at the end (or per statement with "
+            "commit_per_statement), exactly as before."
         ),
     )
     partition_type: Optional[str] = Field(
@@ -1203,13 +1205,12 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description=(
             "Requires `fetch_last_statement_rows: true`. When set, the captured rows (same "
-            "list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO "
-            "yielded as this asset's real Output value -- not just metadata -- through the "
-            "project's default IO manager, so a downstream asset can declare this one as a "
-            "dependency and actually receive the rows (Dagster's equivalent of Airflow's XCom "
-            "return-value passthrough for SQLExecuteQueryOperator). Off by default to preserve "
-            "existing metadata-only behavior; when off (or when the last statement returned no "
-            "rows this run), the asset yields a plain MaterializeResult exactly as before."
+            "list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are "
+            "ALSO yielded as this asset's real Output value -- not just metadata -- through "
+            "the project's default IO manager, so a downstream asset can declare this one as a "
+            "dependency and actually receive the rows. Off by default to preserve existing "
+            "metadata-only behavior; when off (or when the last statement returned no rows "
+            "this run), the asset yields a plain MaterializeResult exactly as before."
         ),
     )
     return_rows: Literal["none", "single", "all"] = Field(
@@ -1283,24 +1284,23 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Additional key-value tags applied to the asset in the Dagster catalog.")
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog (e.g. ['postgres']). Auto-includes 'sql' if empty.")
 
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name, e.g. "
-            "warehouse concurrency limits). The pool's own slot count is configured at the "
-            "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared across "
+            "every asset/op using the same pool name, e.g. warehouse concurrency limits). "
+            "The pool's own slot count is configured at the deployment level "
+            "(dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
         ),
     )
     resource_gate: Optional[Dict[str, Any]] = Field(

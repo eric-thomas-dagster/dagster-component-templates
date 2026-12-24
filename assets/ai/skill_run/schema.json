@@ -33,7 +33,7 @@
     "asset_name": {
       "type": "string",
       "label": "Asset Name",
-      "description": "Asset each request materializes, e.g. airflow_migration.",
+      "description": "Asset each request materializes, e.g. report_build.",
       "required": true
     },
     "skill_repo": {
@@ -45,7 +45,7 @@
     "skill_path": {
       "type": "string",
       "label": "Skill Path",
-      "description": "The skill's folder in that repo, e.g. skills/migrating-airflow-to-dagster ({skill} in commands).",
+      "description": "The skill's folder in that repo, e.g. skills/build-report ({skill} in commands).",
       "required": false,
       "default": ""
     },

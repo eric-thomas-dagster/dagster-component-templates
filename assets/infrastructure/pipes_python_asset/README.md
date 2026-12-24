@@ -111,7 +111,7 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. A retry re-runs the script (and, in mode='virtualenv', may rebuild the venv if reuse_venv=False). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -137,7 +137,7 @@ The generated wrapper calls `extract(**pipes.extras)` and reports the return val
 | `config_schema` | `Dict[str, Dict[str, Any]]` | — | Per-RUN config, editable in the Dagster launchpad/UI at launch time (unlike `extras`, which is fixed in this component's own YAML) -- e.g. for an on-demand run with operator-chosen parameters. Shape: {field_name: {type… _(full docs in schema.json + component README)_ |
 | `check_specs` | `List[Dict[str, Any]]` | — | Pre-declares checks so the script (or callable_path function) can report real AssetCheckResults through dagster_pipes' own report_asset_check(check_name=..., passed=...) protocol method -- Dagster requires a check to be… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition. Required when partition_type='dynamic'. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

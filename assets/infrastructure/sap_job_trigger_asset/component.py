@@ -1099,12 +1099,12 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_type: Optional[str] = Field(
         default=None,
         description=(
-            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
-            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
-            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
-            "partitioned schedule over unpartitioned assets. A run of a partition substitutes "
-            "`{partition_key}` in job_name, program_name, variant_name, copy_target_job_name, "
-            "process_chain_id and trigger_params values."
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', "
+            "'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a "
+            "partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster "
+            "refuses a partitioned schedule over unpartitioned assets. A run of a partition "
+            "substitutes `{partition_key}` in job_name, program_name, variant_name, "
+            "copy_target_job_name, process_chain_id and trigger_params values."
         ),
     )
     partition_cron_schedule: Optional[str] = Field(
@@ -1178,11 +1178,11 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number "
-            "of slots shared across every asset/op using the same pool name, e.g. a cap on "
-            "concurrent SAP background-job triggers). The pool's own slot count is configured "
-            "at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), "
-            "not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared across "
+            "every asset/op using the same pool name, e.g. a cap on concurrent SAP "
+            "background-job triggers). The pool's own slot count is configured at the "
+            "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not "
+            "here."
         ),
     )
     resource_gate: Optional[Dict[str, Any]] = Field(
@@ -1252,9 +1252,8 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
 

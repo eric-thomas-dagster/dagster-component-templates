@@ -666,9 +666,8 @@ class MondayIngestionComponent(Component, Model, Resolvable):
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool -- a cap on concurrent runs of every asset sharing the same pool name. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")

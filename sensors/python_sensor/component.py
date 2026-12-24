@@ -111,24 +111,23 @@ class PythonSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     mode: str = Field(
         default="trigger",
         description=(
-            "'trigger' (default, mirrors Airflow's PythonSensor): the callable returns a "
-            "bool (fire or skip), a non-empty dict (fire, used as run_config), or a "
-            "(bool, dict) 2-tuple (fire if the bool is truthy, with that run_config). "
-            "'discover_partitions': the callable returns a list of item keys (each a bare "
-            "str, or a (key, payload_dict) 2-tuple) -- each NEW key becomes a dynamic "
-            "partition + one RunRequest, mirroring s3_monitor/sql_monitor's own mechanism."
+            "'trigger' (default): the callable returns a bool (fire or skip), a non-empty "
+            "dict (fire, used as run_config), or a (bool, dict) 2-tuple (fire if the bool "
+            "is truthy, with that run_config). 'discover_partitions': the callable "
+            "returns a list of item keys (each a bare str, or a (key, payload_dict) "
+            "2-tuple) -- each NEW key becomes a dynamic partition + one RunRequest, "
+            "mirroring s3_monitor/sql_monitor's own mechanism."
         ),
     )
     fire_mode: str = Field(
         default="every_true_tick",
         description=(
-            "Only used in mode='trigger'. 'every_true_tick' (default): fire a new run every "
-            "tick the callable returns truthy. 'edge_rising': fire only on the transition "
-            "from falsy to truthy (tracked in the sensor's own cursor) -- avoids re-firing "
-            "every tick while a condition stays true. 'once': fire exactly one time ever "
-            "(cursor-gated), then never again, regardless of how many more times the "
-            "callable returns truthy -- closest to Airflow's PythonSensor, whose task "
-            "instance is terminal once it succeeds."
+            "Only used in mode='trigger'. 'every_true_tick' (default): fire a new run "
+            "every tick the callable returns truthy. 'edge_rising': fire only on the "
+            "transition from falsy to truthy (tracked in the sensor's own cursor) -- "
+            "avoids re-firing every tick while a condition stays true. 'once': fire "
+            "exactly one time ever (cursor-gated), then never again, regardless of how "
+            "many more times the callable returns truthy."
         ),
     )
     args: Optional[List[Any]] = Field(default=None, description="Static positional args passed to the callable after context.")

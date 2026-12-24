@@ -34,7 +34,7 @@ what to run) differing only in cardinality.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `mode` | `str` | `"trigger"` | 'trigger' (default, mirrors Airflow's PythonSensor): the callable returns a bool (fire or skip), a non-empty dict (fire, used as run_config), or a (bool, dict) 2-tuple (fire if the bool is truthy, with that run_config)… _(full docs in schema.json + component README)_ |
+| `mode` | `str` | `"trigger"` | 'trigger' (default): the callable returns a bool (fire or skip), a non-empty dict (fire, used as run_config), or a (bool, dict) 2-tuple (fire if the bool is truthy, with that run_config)… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -63,7 +63,7 @@ The callable returns:
 |---|---|
 | `every_true_tick` (default) | Fires a new run every tick the callable returns truthy. |
 | `edge_rising` | Fires only on the false→true transition, tracked in the sensor's own cursor. |
-| `once` | Fires exactly one time ever (cursor-gated), then never again — closest to Airflow's `PythonSensor`, whose task instance is terminal once it succeeds. |
+| `once` | Fires exactly one time ever (cursor-gated), then never again. |
 
 ```yaml
 type: dagster_community_components.PythonSensorComponent

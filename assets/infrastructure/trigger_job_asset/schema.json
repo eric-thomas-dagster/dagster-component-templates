@@ -47,7 +47,7 @@
     "conf": {
       "type": "object",
       "label": "Conf",
-      "description": "Airflow's TriggerDagRunOperator conf: a dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config) and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before launch, so a conf key the target's config schema does not accept fails this step, not the triggered run. With template_vars, string values are rendered like run_config.",
+      "description": "A dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config) and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before launch, so a conf key the target's config schema does not accept fails this step, not the triggered run. With template_vars, string values are rendered like run_config.",
       "required": false
     },
     "conf_to": {
@@ -148,7 +148,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {
@@ -160,13 +160,13 @@
     "wait": {
       "type": "boolean",
       "label": "Wait",
-      "description": "True (default): wait synchronously for the triggered job to finish -- Airflow's TriggerDagRunOperator(wait_for_completion=True). False: fire-and-forget -- create the run (a real run_id is returned immediately) and return, without waiting for it -- Airflow's wait_for_completion=False. The triggered run keeps executing in a background thread; this asset has no way to report its eventual success/failure (look it up by `triggered_run_id` in the Dagster UI/API). Mutually exclusive with `timeout_seconds` (nothing to time out if not waiting).",
+      "description": "True (default): wait synchronously for the triggered job to finish. False: fire-and-forget -- create the run (a real run_id is returned immediately) and return, without waiting for it. The triggered run keeps executing in a background thread; this asset has no way to report its eventual success/failure (look it up by `triggered_run_id` in the Dagster UI/API). Mutually exclusive with `timeout_seconds` (nothing to time out if not waiting).",
       "required": false
     },
     "template_vars": {
       "type": "boolean",
       "label": "Template Vars",
-      "description": "Opt-in: substitute run-time values written as `{name}` into partition_key, run_config (string values, recursively) and tags when the job is triggered: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). The values come from the run: this asset's own partition when partition_type is set; else, inside a partitioned run they are that run's partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} fails the run. Only these names are replaced. Default False: partition_key, run_config and tags are used exactly as written.",
+      "description": "Opt-in: substitute run-time values written as `{name}` into partition_key, run_config (string values, recursively) and tags when the job is triggered: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not `{{ ds }}` (double braces are rendered by Dagster when the YAML loads, not at run time). The values come from the run: this asset's own partition when partition_type is set; else, inside a partitioned run they are that run's partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} fails the run. Only these names are replaced. Default False: partition_key, run_config and tags are used exactly as written.",
       "required": false
     },
     "partition_type": {
@@ -255,7 +255,7 @@
     "depends_on_past": {
       "type": "boolean",
       "label": "Depends On Past",
-      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "description": "Run a partition only after this asset's previous partition has materialized (time-window partitions only: daily, hourly, weekly, monthly, cron): backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
       "default": false,
       "required": false
     }

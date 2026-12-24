@@ -68,36 +68,34 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
     op_name: Optional[str] = Field(
         default=None,
         description=(
-            "Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id "
-            "'extract_orders'). Unset (default): '<job_name>_op', as before."
+            "Name of the job's single op (letters, digits and underscores, e.g. 'extract_orders'). "
+            "Unset (default): '<job_name>_op', as before."
         ),
     )
 
     params: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
-            "Default params for the callable -- Airflow's DAG `params` / `dag_run.conf`. The callable "
-            "receives them as the keyword argument `params` (a dict), next to `kwargs`, if its "
-            "signature declares `params` or `**kwargs`. Override them per run in the launchpad or "
-            "run config: `ops: {<op name>: {config: {params: {...}}}}` -- run values replace the "
-            "same keys, other keys keep these defaults. Unset and no run params: `params` is not "
-            "passed, as before."
+            "Default params for the callable. The callable receives them as the keyword argument "
+            "`params` (a dict), next to `kwargs`, if its signature declares `params` or "
+            "`**kwargs`. Override them per run in the launchpad or run config: `ops: {<op name>: "
+            "{config: {params: {...}}}}` -- run values replace the same keys, other keys keep "
+            "these defaults. Unset and no run params: `params` is not passed, as before."
         ),
     )
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
-        description="Max retries when the callable raises (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries.",
+        description="Max retries when the callable raises. Defines a RetryPolicy on the op. Unset: no retries.",
     )
     retry_policy_delay_seconds: Optional[float] = Field(
         default=None,
-        description="Seconds before each retry (Airflow `retry_delay`; default 1).",
+        description="Seconds to wait before each retry (default 1).",
     )
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "How the delay grows between retries: 'fixed' (default -- the same delay every retry, "
-            "Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). "
-            "Any other value is rejected."
+            "How the delay grows between retries: 'fixed' (default -- the same delay every retry), "
+            "'linear', or 'exponential'. Any other value is rejected."
         ),
     )
     retry_policy_jitter: Optional[str] = Field(

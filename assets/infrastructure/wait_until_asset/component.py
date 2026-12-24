@@ -691,22 +691,21 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Validation activity), optionally with minimum_size / child_items."
         ),
     )
-    callable_path: Optional[str] = Field(default=None, description="condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute (Airflow's PokeReturnValue, or any look-alike) is judged by `is_done`.")
+    callable_path: Optional[str] = Field(default=None, description="condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute is judged by `is_done`.")
     return_check_value: bool = Field(
         default=False,
         description=(
             "condition='callable' only: when the condition is met, the callable's value becomes this "
-            "asset's value (Airflow's PokeReturnValue(is_done, xcom_value) -> XCom), instead of None. "
-            "The callable may return an object with `is_done` + `xcom_value` attributes (e.g. Airflow's "
-            "PokeReturnValue), a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), "
-            "or any other value (truthy = done, and that value is the asset value). Default false: the "
-            "asset value is None, as before."
+            "asset's value, instead of None. The callable may return an object with `is_done` + "
+            "`xcom_value` attributes, a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, "
+            "value), or any other value (truthy = done, and that value is the asset value). Default "
+            "false: the asset value is None, as before."
         ),
     )
     command: Optional[str] = Field(default=None, description="condition='shell_exit_zero' only (required then): shell command run via bash -c each poll.")
     retry_exit_code: Optional[int] = Field(
         default=None,
-        description="condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling' (Airflow BashSensor's retry_exit_code). Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately.",
+        description="condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling'. Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately.",
     )
     file_pattern: Optional[str] = Field(default=None, description="condition='file_exists' only (required then): a glob pattern (e.g. '/data/inbox/*.csv') checked each poll.")
     time_of_day: Optional[str] = Field(default=None, description="condition='time_of_day' only (required then): 'HH:MM' (24h) in `timezone`. Met once today's wall-clock time has passed it.")
@@ -871,12 +870,12 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _validate_resource_gate(self.resource_gate, type(self).__name__)
         return self
 
-    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
+    pool: Optional[str] = Field(default=None, description="Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.")
     poll_seconds: float = Field(default=30, description="Seconds between condition checks.")
     timeout_seconds: float = Field(default=3600, description="Give up after this many seconds total.")
     on_timeout: Literal["fail", "skip"] = Field(
         default="fail",
-        description="'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not materialized, matching Airflow's soft_fail semantics. Same mechanism conditional_asset uses for its gate/branch outputs.",
+        description="'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not materialized. Same mechanism conditional_asset uses for its gate/branch outputs.",
     )
 
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
@@ -884,9 +883,8 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
 

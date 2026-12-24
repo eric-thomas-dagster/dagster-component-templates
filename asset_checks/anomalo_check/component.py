@@ -99,8 +99,7 @@ class AnomaloCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     run_date: Optional[str] = Field(
         default=None,
         description="ISO date (YYYY-MM-DD) identifying which interval to run checks against "
-                    "(Anomalo's own 'interval_id'). Defaults to yesterday (UTC), matching the "
-                    "official Airflow provider's own default.",
+                    "(Anomalo's own 'interval_id'). Defaults to yesterday (UTC).",
     )
     must_pass: bool = Field(default=True, description="When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking.")
     poll_interval_seconds: float = Field(default=5.0, description="Seconds between run-status polls.")

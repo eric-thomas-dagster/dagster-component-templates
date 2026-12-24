@@ -124,7 +124,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {
@@ -136,7 +136,7 @@
     "prefix": {
       "type": "string",
       "label": "Prefix",
-      "description": "Delete every object under this key prefix (listed via ListObjectsV2, no leading slash). Set exactly one of keys/keys_asset_key/prefix. Combine with from_datetime/to_datetime to narrow by LastModified -- a bare prefix with no datetime window deletes every object under it, which is deliberate (mirrors Airflow's S3DeleteObjectsOperator prefix mode), not a safety gap.",
+      "description": "Delete every object under this key prefix (listed via ListObjectsV2, no leading slash). Set exactly one of keys/keys_asset_key/prefix. Combine with from_datetime/to_datetime to narrow by LastModified -- a bare prefix with no datetime window deletes every object under it, which is deliberate, not a safety gap.",
       "required": false
     },
     "from_datetime": {

@@ -105,7 +105,7 @@ values (pass `'***'` values to get a statement safe to log).
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient connection failures, warehouse resume delays, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -145,7 +145,7 @@ values (pass `'***'` values to get a statement safe to log).
 | `pat_env_var` | `str` | — | Env var with Snowflake PAT. |
 | `private_key_path_env_var` | `str` | — | Env var with RSA private key path. |
 | `private_key_passphrase_env_var` | `str` | — | Env var with private-key passphrase. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

@@ -77,21 +77,21 @@
     "allow_overwrite": {
       "type": "boolean",
       "label": "Allow Overwrite",
-      "description": "Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.",
+      "description": "mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.",
       "required": false,
       "default": false
     },
     "delete_extra_files": {
       "type": "boolean",
       "label": "Delete Extra Files",
-      "description": "Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.",
+      "description": "mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.",
       "required": false,
       "default": false
     },
     "skip_if_identical": {
       "type": "boolean",
       "label": "Skip If Identical",
-      "description": "mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Not an Airflow field name; this repo's own addition to avoid needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True.",
+      "description": "mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Avoids needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True.",
       "required": false,
       "default": true
     },
@@ -185,7 +185,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {

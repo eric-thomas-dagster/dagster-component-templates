@@ -136,7 +136,7 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 |---|---|---|---|
 | `retry_max_retries` | `int` | — | Per-item retry max. |
 | `retry_delay_seconds` | `int` | — | — |
-| `retry_backoff` | `str` | `"exponential"` | Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other value is rejected at load time. |
+| `retry_backoff` | `str` | `"exponential"` | Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same retry_delay_seconds before every retry). Any other value is rejected at load time. |
 
 ### Other
 
@@ -146,20 +146,20 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 | `discover_callable_path` | `str` | — | 'module:function' that returns an iterable of items. Signature: discover(upstream=<loaded>, **discover_kwargs) → List[item]. The upstream kwarg is only passed when upstream_asset_key is set. Set this OR `items_from`, not both. |
 | `discover_kwargs` | `Dict[str, Any]` | — | Static kwargs passed to discover. |
 | `items_from` | `Union[List[Any], str]` | — | Alternative to discover_callable_path when there's no custom discovery logic: either a literal list of items (used verbatim, known at YAML-authoring time), or an upstream Dagster asset key (slash-delimited) whose materia… _(full docs in schema.json + component README)_ |
-| `items_from_assets` | `Union[List[str], str]` | — | Items from SEVERAL upstream assets, concatenated in the listed order -- Airflow's `XComArg.concat()` (`a.concat(b)` feeding one `.expand()`). Each entry is an asset key (slash-delimited) whose materialized value is a lis… _(full docs in schema.json + component README)_ |
+| `items_from_assets` | `Union[List[str], str]` | — | Items from SEVERAL upstream assets, concatenated in the listed order. Each entry is an asset key (slash-delimited) whose materialized value is a lis… _(full docs in schema.json + component README)_ |
 | `process_callable_path` | `str` | — | 'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs). Set this OR `process_command`. |
-| `process_command` | `str` | — | Shell command run once per item with `bash -c` instead of a Python callable -- Airflow's `BashOperator.partial(...).expand(env=...)`. The item is exposed as env vars: a dict item sets one variable per key (values that ar… _(full docs in schema.json + component README)_ |
+| `process_command` | `str` | — | Shell command run once per item with `bash -c` instead of a Python callable. The item is exposed as env vars: a dict item sets one variable per key (values that ar… _(full docs in schema.json + component README)_ |
 | `process_env` | `Dict[str, str]` | — | Only with process_command: extra static env vars for every item's command, layered over the worker's environment (item vars win on a name clash). |
 | `process_cwd` | `str` | — | Only with process_command: working directory for the command. Unset: the worker's current directory. |
-| `skip_on_exit_code` | `int` | — | Only with process_command: exit code that skips that item instead of failing it (Airflow's BashOperator `skip_on_exit_code`, whose default is 99 -- set it explicitly here, e.g. 99, for parity). A skipped item yields no r… _(full docs in schema.json + component README)_ |
+| `skip_on_exit_code` | `int` | — | Only with process_command: exit code that skips that item instead of failing it (e.g. 99). A skipped item yields no r… _(full docs in schema.json + component README)_ |
 | `process_kwargs` | `Dict[str, Any]` | — | Static kwargs merged into each process call. |
 | `collect_callable_path` | `str` | — | Optional 'module:function' that takes the list of process results and returns the asset's final value. If omitted, the asset materializes as the raw list of process results. |
 | `mapping_key_field` | `str` | — | If items are dicts, use this field as the DynamicOutput mapping_key so per-item retries are stable across runs. None → the loop index is used (stable within a run, not across). |
 | `max_concurrent_tag_value` | `str` | — | If set, applies `dagster/concurrency_key=<value>` to the process op so an instance-level concurrency limit governs fan-out parallelism. |
-| `pool` | `str` | — | Dagster's native named concurrency pool for the per-item process op (e.g. Airflow's `pool` on a mapped task -- a fixed number of slots shared by every op using the same pool name). The slot count is deployment configurat… _(full docs in schema.json + component README)_ |
-| `item_arg` | `str` | — | Pass each item to the process callable as this keyword argument instead of as the first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs) -- what Airflow's `.partial(...).expand(guest=[...])` does. |
+| `pool` | `str` | — | Dagster's native named concurrency pool for the per-item process op (a fixed number of slots shared by every op using the same pool name). The slot count is deployment configurat… _(full docs in schema.json + component README)_ |
+| `item_arg` | `str` | — | Pass each item to the process callable as this keyword argument instead of as the first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs). |
 | `fail_on_empty` | `bool` | `false` | Fail the graph if discover returns no items. |
-| `skip_on_empty` | `bool` | `false` | When the items list is empty, skip instead of materializing an empty result -- Airflow skipping mapped tasks (and the tasks below them, under the default trigger rule) on an empty upstream list. No process steps and no c… _(full docs in schema.json + component README)_ |
+| `skip_on_empty` | `bool` | `false` | When the items list is empty, skip instead of materializing an empty result. No process steps and no c… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

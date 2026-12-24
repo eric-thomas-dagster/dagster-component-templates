@@ -278,7 +278,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a partitioned schedule over unpartitioned assets. Asset shape (`asset_name`) only. A run of a partition substitutes `{partition_key}` in cause, steps_override, schema_override, git_branch and git_sha.",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster refuses a partitioned schedule over unpartitioned assets. Asset shape (`asset_name`) only. A run of a partition substitutes `{partition_key}` in cause, steps_override, schema_override, git_branch and git_sha.",
       "enum": [
         "daily",
         "weekly",

@@ -217,7 +217,7 @@ Verified by introspecting the installed `fastmcp==4.1.8` package directly, and l
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | RetryPolicy max retries. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries. |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 

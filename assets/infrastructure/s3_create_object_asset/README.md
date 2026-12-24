@@ -94,7 +94,7 @@ data_asset_key: upstream_asset  # the upstream's materialized value (str or byte
 | `replace` | `bool` | `false` | False (default, matches S3CreateObjectOperator): fail clearly if the destination key already exists, checked via head_object before writing. True: always write, overwriting any existing object. |
 | `content_type` | `str` | — | Passed as put_object(ContentType=...). |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

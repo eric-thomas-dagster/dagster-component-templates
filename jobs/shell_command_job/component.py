@@ -69,18 +69,17 @@ class ShellCommandJobComponent(dg.Component, dg.Model, dg.Resolvable):
     fail_on_nonzero: bool = Field(default=True, description="Fail the job if exit code != 0")
     retry_policy_max_retries: Optional[int] = Field(
         default=None,
-        description="Max retries when the command fails or times out (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries.",
+        description="Max retries when the command fails or times out. Defines a RetryPolicy on the op. Unset: no retries.",
     )
     retry_policy_delay_seconds: Optional[float] = Field(
         default=None,
-        description="Seconds before each retry (Airflow `retry_delay`; default 1).",
+        description="Seconds to wait before each retry (default 1).",
     )
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "How the delay grows between retries: 'fixed' (default -- the same delay every retry, "
-            "Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). "
-            "Any other value is rejected."
+            "How the delay grows between retries: 'fixed' (default -- the same delay every retry), "
+            "'linear', or 'exponential'. Any other value is rejected."
         ),
     )
     retry_policy_jitter: Optional[str] = Field(

@@ -79,8 +79,8 @@ class DynamicFanoutJobComponent(dg.Component, dg.Model, dg.Resolvable):
         default="exponential",
         description=(
             "Per-item retry backoff: 'exponential' (default), 'linear', or 'fixed' (the same "
-            "retry_delay_seconds before every retry -- Airflow's default retry_delay). Any other "
-            "value is rejected at load time."
+            "retry_delay_seconds before every retry). Any other value is rejected at load "
+            "time."
         ),
     )
 

@@ -22,8 +22,8 @@ class DbtCloudResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Whether triggering a job run through this resource also disables that job's own "
             "cron schedule in dbt Cloud. The underlying dagster-dbt DbtCloudResource defaults "
-            "this to True; this component defaults it to False instead, matching Airflow's dbt "
-            "Cloud operators, which never disable a job's schedule as a side effect of triggering it."
+            "this to True; this component defaults it to False instead, so triggering a job "
+            "never disables its schedule as a side effect."
         ),
     )
 

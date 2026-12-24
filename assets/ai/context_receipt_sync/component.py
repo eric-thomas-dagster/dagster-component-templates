@@ -703,8 +703,8 @@ class ContextReceiptSyncComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'."
         ),
     )
     deps: Optional[List[str]] = Field(default=None, description="Lineage-only upstream asset keys (no data passed at runtime).")

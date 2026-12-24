@@ -301,7 +301,7 @@
         ]
       },
       "label": "Range Check",
-      "description": "Column configurations with min/max values, or a tolerance-based shortcut (target_value + tolerance_pct + optional tolerance_check_type), matching Airflow SQLColumnCheckOperator conventions. Each entry also accepts a flat single-column shorthand at its top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} -- without the `columns: [...]` wrapper, auto-wrapped into a one-element list.",
+      "description": "Column configurations with min/max values, or a tolerance-based shortcut (target_value + tolerance_pct + optional tolerance_check_type). Each entry also accepts a flat single-column shorthand at its top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} -- without the `columns: [...]` wrapper, auto-wrapped into a one-element list.",
       "required": false,
       "default": null,
       "ui:widget": "list"

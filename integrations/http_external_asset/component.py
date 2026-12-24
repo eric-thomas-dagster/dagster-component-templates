@@ -499,9 +499,8 @@ class _RetryPolicySpec(dg.Model, dg.Resolvable):
     backoff: Optional[Literal["fixed", "linear", "exponential"]] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     jitter: Optional[Literal["full", "plus_minus"]] = Field(default=None)

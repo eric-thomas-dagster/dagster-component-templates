@@ -141,7 +141,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. a cap on concurrent SAP background-job triggers). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name, e.g. a cap on concurrent SAP background-job triggers). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "resource_gate": {
@@ -317,7 +317,7 @@
     },
     "partition_type": {
       "default": null,
-      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a partitioned schedule over unpartitioned assets. A run of a partition substitutes `{partition_key}` in job_name, program_name, variant_name, copy_target_job_name, process_chain_id and trigger_params values.",
+      "description": "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster refuses a partitioned schedule over unpartitioned assets. A run of a partition substitutes `{partition_key}` in job_name, program_name, variant_name, copy_target_job_name, process_chain_id and trigger_params values.",
       "enum": [
         "daily",
         "weekly",

@@ -176,7 +176,7 @@ Verified against Dagster 1.13.24 with `dagster-airlift` 0.29.26's code and an OS
 | `only_jobs` | `List[str]` | — | Only triage failures of these jobs (default: all jobs in all code locations). |
 | `ignore_jobs` | `List[str]` | — | Never triage failures of these jobs. The triage job itself is always ignored (no recursion). |
 | `detect` | `str` | `"events"` | How failed runs are detected. `events` (default): Dagster's run_failure_sensor, which listens to RUN_FAILURE events. `runs`: a regular sensor polling run RECORDS with status FAILURE -- also sees runs written straight to… _(full docs in schema.json + component README)_ |
-| `only_tags` | `Dict[str, str]` | — | Only triage failed runs carrying ALL of these tags: {tag_key: value}; value '*' (or '') matches any value. E.g. {'dagster-airlift/airflow-dag-id': '*'} or {'dagster/external_job_source': 'airflow'}. Applies to both detection modes. |
+| `only_tags` | `Dict[str, str]` | — | Only triage failed runs carrying ALL of these tags: {tag_key: value}; value '*' (or '') matches any value. E.g. {'team': 'data-eng'} or {'dagster/schedule_name': '*'}. Applies to both detection modes. |
 | `runs_lookback_hours` | `float` | `24.0` | detect runs\|both: how far back (by the run's last update time) the run-record sensor looks for failed runs it has not judged yet. A failure persisted later than this after it happened is not seen. |
 | `runs_max_per_tick` | `int` | `10` | detect runs\|both: at most this many new failed runs are triaged per tick (oldest first); the rest wait for the next tick. |
 | `triage_remediation_runs` | `bool` | `false` | Also triage failures of runs this component launched. Off by default so a failing retry cannot start another triage. |

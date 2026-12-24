@@ -344,31 +344,31 @@ class IntervalScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         default="scheduled",
         description=(
             "'scheduled' (default): normal fixed-interval schedule, as below. "
-            "'once': mirrors Airflow's @once -- fires a single run the first "
-            "time this component's sensor evaluates while RUNNING, then never "
-            "fires again. Builds a sensor instead of a schedule, so it's "
-            "mutually exclusive with every, partition_type/partition_dimensions, "
-            "end_date, and add_logical_date_tag."
+            "'once': fires a single run the first time this component's sensor "
+            "evaluates while RUNNING, then never fires again. Builds a sensor "
+            "instead of a schedule, so it's mutually exclusive with every, "
+            "partition_type/partition_dimensions, end_date, and "
+            "add_logical_date_tag."
         ),
     )
     end_date: Optional[str] = Field(
         default=None,
         description=(
             "ISO date or datetime (e.g. '2026-06-01'; a value with no timezone "
-            "is assumed UTC) after which this schedule stops firing -- mirrors "
-            "Airflow's DAG end_date. Un-partitioned: each tick is skipped once "
-            "scheduled_execution_time reaches this date. Partitioned: ALSO "
-            "passed to the partitions_def's own end_date, in addition to the "
-            "same tick-level skip. Only valid with cadence='scheduled'."
+            "is assumed UTC) after which this schedule stops firing. "
+            "Un-partitioned: each tick is skipped once scheduled_execution_time "
+            "reaches this date. Partitioned: ALSO passed to the "
+            "partitions_def's own end_date, in addition to the same tick-level "
+            "skip. Only valid with cadence='scheduled'."
         ),
     )
     add_logical_date_tag: bool = Field(
         default=False,
         description=(
-            "If true, tags each run with 'logical_date' -- Airflow's run-"
-            "identifying timestamp. Partitioned: the partition window's start. "
-            "Un-partitioned: the scheduled trigger time. Only valid with "
-            "cadence='scheduled'."
+            "If true, tags each run with 'logical_date', the timestamp "
+            "that identifies the run. Partitioned: the partition window's "
+            "start. Un-partitioned: the scheduled trigger time. Only "
+            "valid with cadence='scheduled'."
         ),
     )
     add_interval_tags: bool = Field(

@@ -640,21 +640,22 @@ class DbtCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Opt-in: substitute run-time values written as `{name}` into vars, macro_args, select, "
             "exclude, extra_args and env values when the run starts: {partition_key}, {partition_date}, "
             "{partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, "
-            "{ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id}; a date/time name also takes a strftime format, "
-            "e.g. {ts:%H}. Airflow's `dbt run --vars '{\"ds\": \"{{ ds }}\"}'` becomes `vars: {ds: '{ds}'}`. "
-            "Only these names are replaced. An unpartitioned run's ds is its schedule tick (else now, "
-            "UTC) and it has no {partition_*} values. Default False: everything is passed as written."
+            "{ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, "
+            "{next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id}; a date/time name also takes a "
+            "strftime format, e.g. {ts:%H}. For example, `vars: {ds: '{ds}'}` passes the run's date to "
+            "dbt. Only these names are replaced. An unpartitioned run's ds is its schedule tick (else "
+            "now, UTC) and it has no {partition_*} values. Default False: everything is passed as "
+            "written."
         ),
     )
     partition_type: Optional[str] = Field(
         default=None,
         description=(
-            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
-            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
-            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
-            "partitioned schedule over unpartitioned assets. With template_vars, {ds} / {partition_key} "
-            "are this asset's own partition."
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', "
+            "'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a "
+            "partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster "
+            "refuses a partitioned schedule over unpartitioned assets. With template_vars, {ds} / "
+            "{partition_key} are this asset's own partition."
         ),
     )
     partition_cron_schedule: Optional[str] = Field(
@@ -713,7 +714,7 @@ class DbtCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Useful for transient network errors.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(default="fixed", description="Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'.")

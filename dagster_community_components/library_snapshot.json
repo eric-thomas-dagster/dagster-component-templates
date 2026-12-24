@@ -10421,6 +10421,18 @@
           "default": null,
           "title": "Researcher System Message"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -10510,6 +10522,7 @@
         "brief_asset_name",
         "topic",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -21376,6 +21389,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "outcome_ledger_path": {
           "anyOf": [
             {
@@ -21843,6 +21868,7 @@
         "park_sensor_interval_seconds",
         "partition_key_parser",
         "run_input_tag",
+        "llm_resource_key",
         "context_notes",
         "outcome_ledger_path",
         "decisions_marker",
@@ -48273,9 +48299,16 @@
           "title": "Asset Tags"
         },
         "auth0_domain": {
-          "description": "Auth0 tenant domain (e.g. 'acme.us.auth0.com')",
-          "title": "Auth0 Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auth0 Domain"
         },
         "deps": {
           "anyOf": [
@@ -48494,6 +48527,18 @@
           "default": 20,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "exponential",
           "title": "Retry Policy Backoff",
@@ -48531,13 +48576,13 @@
         }
       },
       "required": [
-        "asset_name",
-        "auth0_domain"
+        "asset_name"
       ],
       "title": "Auth0 Logs Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "auth0_domain",
         "mgmt_token_env",
         "lookback_hours",
@@ -60221,6 +60266,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -60284,6 +60341,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -80528,6 +80586,18 @@
           "default": 600,
           "title": "Planner Max Tokens"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -80655,6 +80725,7 @@
         "max_catalog_entries",
         "max_iterations",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -85753,6 +85824,18 @@
           "title": "Api Key Env Var",
           "ui:widget": "env_var"
         },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
         "host": {
           "anyOf": [
             {
@@ -85784,15 +85867,30 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": 8000,
+          "default": null,
           "title": "Port"
         },
         "resource_key": {
           "default": "chroma_resource",
           "title": "Resource Key",
           "type": "string"
+        },
+        "tenant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant"
         }
       },
       "title": "Chroma Resource",
@@ -85802,7 +85900,9 @@
         "host",
         "port",
         "api_key_env_var",
-        "local_path"
+        "local_path",
+        "tenant",
+        "database"
       ],
       "x-app-managed": true
     },
@@ -86008,6 +86108,18 @@
           "default": "text-embedding-3-small",
           "title": "Embedding Model",
           "type": "string"
+        },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
         },
         "freshness_cron": {
           "anyOf": [
@@ -86416,6 +86528,7 @@
         "text_column",
         "metadata_columns",
         "embedding_model",
+        "embedding_resource_key",
         "openai_api_key_env_var",
         "batch_size",
         "include_preview_metadata",
@@ -86928,6 +87041,18 @@
           "default": null,
           "title": "Query Texts"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -86989,6 +87114,7 @@
       "ui:order": [
         "asset_name",
         "collection_name",
+        "resource_key",
         "persist_directory",
         "query_texts",
         "query_embeddings",
@@ -106857,6 +106983,18 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
+        },
         "emit_data_version": {
           "anyOf": [
             {
@@ -106966,6 +107104,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
         },
         "max_source_rows": {
           "anyOf": [
@@ -107319,6 +107469,18 @@
           ],
           "default": null,
           "title": "Upstream Asset Key"
+        },
+        "vector_store_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vector Store Resource Key"
         }
       },
       "required": [
@@ -107341,6 +107503,9 @@
         "sql_dialect",
         "output_table",
         "incremental",
+        "vector_store_resource_key",
+        "llm_resource_key",
+        "embedding_resource_key",
         "steps",
         "code_version",
         "emit_data_version",
@@ -110196,6 +110361,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -110259,6 +110436,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -115423,6 +115601,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -115489,6 +115679,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "url_env_var",
         "database",
         "selector",
@@ -134546,6 +134737,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -134637,6 +134840,7 @@
         "output_prefix",
         "include_reasoning",
         "max_workers",
+        "resource_key",
         "api_key_env_var",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
@@ -137648,6 +137852,18 @@
           "title": "Query",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -137711,6 +137927,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "query",
@@ -146872,6 +147089,18 @@
           "title": "Query",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -146917,6 +147146,7 @@
       "ui:order": [
         "asset_name",
         "query",
+        "resource_key",
         "database_url_env_var",
         "dry_run",
         "parse_dates",
@@ -147368,6 +147598,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -147442,6 +147684,7 @@
       "ui:order": [
         "asset_name",
         "table_name",
+        "resource_key",
         "database_url_env_var",
         "schema_name",
         "columns",
@@ -164036,6 +164279,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -164108,6 +164363,7 @@
         "bucket",
         "key",
         "format",
+        "resource_key",
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
         "aws_region",
@@ -184461,9 +184717,16 @@
           "title": "Include Preview Metadata"
         },
         "integration_key": {
-          "description": "DocuSign Integration Key (client ID) with an RSA keypair registered for JWT grant.",
-          "title": "Integration Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Integration Key"
         },
         "kinds": {
           "anyOf": [
@@ -184737,6 +185000,18 @@
           "title": "Private Key Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "resources": {
           "default": "envelopes",
           "title": "Resources",
@@ -184793,9 +185068,16 @@
           "title": "Use Demo Env"
         },
         "user_id": {
-          "description": "GUID of the DocuSign user being impersonated (must have granted one-time JWT consent).",
-          "title": "User Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Id"
         },
         "write_disposition": {
           "anyOf": [
@@ -184819,14 +185101,13 @@
         }
       },
       "required": [
-        "asset_name",
-        "integration_key",
-        "user_id"
+        "asset_name"
       ],
       "title": "Docu Sign Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "integration_key",
         "user_id",
         "private_key",
@@ -185717,6 +185998,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "merge_small_chunks": {
           "anyOf": [
             {
@@ -186249,6 +186542,7 @@
         "qa_answer_column",
         "qa_model",
         "qa_num_pairs",
+        "llm_resource_key",
         "qa_api_key_env_var",
         "qa_prompt_prefix",
         "chunk_size",
@@ -189211,6 +189505,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -189341,6 +189647,7 @@
         "schema_model",
         "max_schema_fields",
         "classification_model",
+        "resource_key",
         "api_key_env_var",
         "llm_max_retries",
         "max_content_chars",
@@ -189818,6 +190125,18 @@
           "title": "Provider",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -189917,6 +190236,7 @@
         "max_length",
         "chunk_size",
         "use_map_reduce",
+        "resource_key",
         "api_key",
         "temperature",
         "description",
@@ -212629,6 +212949,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "model": {
           "description": "Model name (e.g., 'text-embedding-3-small', 'embed-english-v3.0', 'all-MiniLM-L6-v2')",
           "title": "Model",
@@ -212983,6 +213315,7 @@
         "asset_name",
         "provider",
         "model_id",
+        "llm_resource_key",
         "api_key",
         "input_column",
         "output_column",
@@ -218143,6 +218476,18 @@
           "default": 0.1,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -218255,6 +218600,7 @@
         "llm_model",
         "spacy_model",
         "transformer_model",
+        "resource_key",
         "api_key",
         "input_column",
         "output_column",
@@ -227201,6 +227547,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -227264,6 +227622,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -242412,6 +242771,97 @@
       "tags": []
     }
   },
+  "FalkorDBResource": {
+    "deps_missing": false,
+    "doc": "FalkorDB login.",
+    "module": "dagster_community_components.resources.falkordb_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "FalkorDBResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a FalkorDB connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.falkordb_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "Address of the FalkorDB server, e.g. 'localhost'.",
+          "title": "Host",
+          "type": "string"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 6379,
+          "title": "Port"
+        },
+        "resource_key": {
+          "default": "falkordb_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "FalkorDB Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "host",
+        "port",
+        "username_env_var",
+        "password_env_var"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "FeastAssetComponent": {
     "deps_missing": false,
     "doc": "Materialize features from a source table into a Feast feature store.\n\n    Wraps ``store.materialize_incremental`` (default) or ``store.materialize``\n    for a full date-range materialization, depending on the ``incremental``\n    flag.  The resulting Dagster asset surfaces feature-view names, end date,\n    and materialization mode as asset metadata for observability.\n    ",
@@ -249888,6 +250338,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -250014,6 +250476,7 @@
         "classify_tables",
         "table_labels",
         "classification_model",
+        "resource_key",
         "api_key_env_var",
         "llm_max_retries",
         "description",
@@ -257877,6 +258340,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -257964,6 +258439,7 @@
         "column",
         "passthrough_columns",
         "model",
+        "resource_key",
         "api_key_env_var",
         "llm_max_retries",
         "max_content_chars",
@@ -273088,6 +273564,11 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "model": {
+          "default": "gemini-2.5-flash",
+          "title": "Model",
+          "type": "string"
+        },
         "resource_key": {
           "default": "gemini_resource",
           "title": "Resource Key",
@@ -273098,7 +273579,8 @@
       "type": "object",
       "ui:order": [
         "resource_key",
-        "api_key_env_var"
+        "api_key_env_var",
+        "model"
       ],
       "x-app-managed": true
     },
@@ -278179,6 +278661,18 @@
           "default": 20,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "exponential",
           "title": "Retry Policy Backoff",
@@ -278229,6 +278723,7 @@
       "ui:order": [
         "asset_name",
         "org",
+        "resource_key",
         "token_env",
         "lookback_hours",
         "phrase_filter",
@@ -284224,6 +284719,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "skip_empty": {
           "anyOf": [
             {
@@ -284285,6 +284792,7 @@
         "upstream_asset_key",
         "llm_provider",
         "model",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "transcript_column",
@@ -295611,6 +296119,18 @@
           "default": 0.0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -295761,6 +296281,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "text_model",
@@ -302030,6 +302551,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "resources": {
           "default": "conversations,customers,mailboxes,users",
           "title": "Resources",
@@ -302098,6 +302631,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "access_token",
         "resources",
         "asset_shape",
@@ -311808,6 +312342,18 @@
           "default": null,
           "title": "Prompt"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "temperature": {
           "anyOf": [
             {
@@ -311850,6 +312396,7 @@
         "model_id",
         "prompt",
         "messages",
+        "resource_key",
         "hf_token_env_var",
         "temperature",
         "max_tokens",
@@ -315976,6 +316523,18 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Operations"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_delay_seconds": {
           "anyOf": [
             {
@@ -316044,6 +316603,7 @@
         "schedule",
         "default_status",
         "engine",
+        "resource_key",
         "connection_string_env",
         "tables",
         "operations",
@@ -316519,6 +317079,18 @@
           "title": "Prompt",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -316609,6 +317181,7 @@
         "prompt",
         "max_tokens",
         "include_reasoning",
+        "resource_key",
         "api_key_env_var",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
@@ -318009,6 +318582,18 @@
           "default": null,
           "title": "Prompt Prefix"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -318077,6 +318662,7 @@
         "model_id",
         "max_tokens",
         "llm_max_retries",
+        "resource_key",
         "api_key_env_var",
         "input_type",
         "group_name",
@@ -321566,6 +322152,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "max_tokens": {
           "anyOf": [
             {
@@ -321707,7 +322305,7 @@
               "type": "string"
             }
           ],
-          "description": "LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the asset name suffix. `model` is LiteLLM-compatible: `gpt-4o-mini`, `claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, `openai/<hf-model>` (for vLLM / LM Studio / TGI). `cost_per_1k_tokens_override` optional for local endpoints where the real cost is amortized GPU-hour rather than token pricing.",
+          "description": "LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, resource_key (a model connection set up once in this project, instead of those two), system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the asset name suffix. `model` is LiteLLM-compatible: `gpt-4o-mini`, `claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, `openai/<hf-model>` (for vLLM / LM Studio / TGI). `cost_per_1k_tokens_override` optional for local endpoints where the real cost is amortized GPU-hour rather than token pricing.",
           "title": "Providers"
         },
         "system_prompt": {
@@ -321767,6 +322365,7 @@
       "ui:order": [
         "asset_name_prefix",
         "prompt",
+        "llm_resource_key",
         "providers",
         "system_prompt",
         "temperature",
@@ -327084,6 +327683,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -327163,6 +327774,7 @@
         "extraction_schema",
         "output_prefix",
         "max_retries",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -327670,6 +328282,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -327733,6 +328357,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -329817,6 +330442,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -329880,6 +330517,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -331192,6 +331830,18 @@
           "default": 400,
           "title": "Planner Max Tokens"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -331342,6 +331992,7 @@
         "tools",
         "max_iterations",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -337489,6 +338140,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -337552,6 +338215,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -346567,10 +347231,34 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
+        },
         "execution_mode": {
           "default": "python",
           "title": "Execution Mode",
           "type": "string"
+        },
+        "graph_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Graph Resource Key"
         },
         "group_name": {
           "anyOf": [
@@ -346613,6 +347301,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
         },
         "max_source_rows": {
           "anyOf": [
@@ -346933,6 +347633,9 @@
         "metadata_columns",
         "max_source_rows",
         "quarantine_source",
+        "graph_resource_key",
+        "llm_resource_key",
+        "embedding_resource_key",
         "steps",
         "execution_mode",
         "sql_dialect",
@@ -349950,6 +350653,18 @@
           "title": "Provider",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -350031,6 +350746,7 @@
         "model",
         "chain_steps",
         "temperature",
+        "resource_key",
         "api_key",
         "description",
         "group_name",
@@ -350432,6 +351148,18 @@
           "default": null,
           "title": "Question Jsonpath"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "temperature": {
           "anyOf": [
             {
@@ -350472,6 +351200,7 @@
         "upstream_asset_key",
         "evaluations",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "temperature",
         "max_tokens",
@@ -351548,6 +352277,18 @@
           "title": "Provider",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "default": "text",
           "title": "Response Format",
@@ -351671,6 +352412,7 @@
         "user_prompt_template",
         "temperature",
         "max_tokens",
+        "resource_key",
         "api_key",
         "response_format",
         "json_schema",
@@ -359095,6 +359837,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -359158,6 +359912,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -373677,6 +374432,18 @@
           "default": null,
           "title": "Description"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "op_tags": {
           "anyOf": [
             {
@@ -373757,6 +374524,7 @@
         "description",
         "blocking",
         "severity_on_failure",
+        "llm_resource_key",
         "scorer",
         "threshold",
         "op_tags"
@@ -374240,6 +375008,18 @@
           "default": null,
           "title": "Reference Column"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_column": {
           "anyOf": [
             {
@@ -374347,6 +375127,7 @@
         "rubric",
         "prompt_version",
         "include_reasoning",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -374688,6 +375469,18 @@
           "default": null,
           "title": "Group Name"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "max_iterations": {
           "anyOf": [
             {
@@ -374936,6 +375729,7 @@
         "router_asset_name",
         "max_iterations",
         "model",
+        "llm_resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -377466,6 +378260,18 @@
           "default": null,
           "title": "Reference Query"
         },
+        "reference_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Resource Key"
+        },
         "rename": {
           "anyOf": [
             {
@@ -377599,6 +378405,7 @@
         "source",
         "lookup_asset_key",
         "reference_query",
+        "reference_resource_key",
         "database_url_env_var",
         "dry_run",
         "no_match",
@@ -379135,6 +379942,18 @@
           "default": 500,
           "title": "Planner Max Tokens"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -379268,6 +380087,7 @@
         "task",
         "tools",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -388368,6 +389188,18 @@
           "default": 0.0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -388518,6 +389350,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "text_model",
@@ -394558,6 +395391,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -394621,6 +395466,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -399429,6 +400275,18 @@
           "default": 0.0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -399579,6 +400437,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "text_model",
@@ -429028,9 +429887,16 @@
           "title": "On Schema Change"
         },
         "org_url": {
-          "description": "Your Okta org URL.",
-          "title": "Org Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Org Url"
         },
         "owners": {
           "anyOf": [
@@ -429265,6 +430131,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "resources": {
           "default": "users,groups",
           "title": "Resources",
@@ -429327,13 +430205,13 @@
         }
       },
       "required": [
-        "asset_name",
-        "org_url"
+        "asset_name"
       ],
       "title": "Okta Management Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "org_url",
         "api_token",
         "api_token_env_var",
@@ -429638,9 +430516,16 @@
           "title": "Lookback Hours"
         },
         "okta_domain": {
-          "description": "Okta domain (e.g. 'acme.okta.com')",
-          "title": "Okta Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Okta Domain"
         },
         "owners": {
           "anyOf": [
@@ -429714,6 +430599,18 @@
           "default": 20,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "exponential",
           "title": "Retry Policy Backoff",
@@ -429767,13 +430664,13 @@
         }
       },
       "required": [
-        "asset_name",
-        "okta_domain"
+        "asset_name"
       ],
       "title": "Okta System Log Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "okta_domain",
         "api_token_env",
         "lookback_hours",
@@ -437567,6 +438464,18 @@
           "default": null,
           "title": "Referer"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -437747,6 +438656,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "text_model",
@@ -459271,6 +460181,18 @@
           "default": 0.0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -459466,6 +460388,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "base_url",
         "text_model",
@@ -461272,9 +462195,16 @@
           "title": "Column Lineage"
         },
         "database_url_env_var": {
-          "description": "Env var containing a PostgreSQL connection string compatible with psycopg2 and the pgvector extension (e.g. ``postgresql://user:pass@host:5432/db``).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Database Url Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "deps": {
@@ -461414,6 +462344,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
         },
         "openai_api_key_env_var": {
           "anyOf": [
@@ -461628,6 +462570,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -461726,7 +462680,6 @@
         "asset_name",
         "id_column",
         "text_column",
-        "database_url_env_var",
         "target_table"
       ],
       "title": "Pgvector Asset",
@@ -461737,11 +462690,13 @@
         "upstream_asset_key",
         "id_column",
         "text_column",
+        "resource_key",
         "database_url_env_var",
         "target_table",
         "if_exists",
         "precomputed_embedding_column",
         "embedding_model",
+        "llm_resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "dimensions",
@@ -462026,6 +462981,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "n_results": {
           "anyOf": [
             {
@@ -462253,6 +463220,18 @@
           "default": null,
           "title": "Query Text"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -462304,12 +463283,14 @@
         "asset_name",
         "query_text",
         "query_embedding",
+        "resource_key",
         "database_url_env_var",
         "table_name",
         "embedding_column",
         "n_results",
         "distance_metric",
         "embedding_model",
+        "llm_resource_key",
         "api_key_env_var",
         "deps",
         "group_name",
@@ -464036,9 +465017,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key_env_var": {
-          "description": "Name of the environment variable containing the Pinecone API key.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Key Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -464506,6 +465494,18 @@
           "title": "Region",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -464578,7 +465578,6 @@
       },
       "required": [
         "asset_name",
-        "api_key_env_var",
         "index_name",
         "upstream_asset_key"
       ],
@@ -464586,6 +465585,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key_env_var",
         "index_name",
         "operation",
@@ -464907,6 +465907,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "n_results": {
           "anyOf": [
             {
@@ -465152,6 +466164,18 @@
           "default": null,
           "title": "Query Vector"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -465197,11 +466221,13 @@
       "ui:order": [
         "asset_name",
         "index_name",
+        "resource_key",
         "api_key_env_var",
         "environment_env_var",
         "query_vector",
         "query_text",
         "embedding_model",
+        "llm_resource_key",
         "openai_api_key_env_var",
         "n_results",
         "namespace",
@@ -465236,6 +466262,57 @@
         "retry_policy_delay_seconds",
         "retry_policy_backoff",
         "description"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PineconeResource": {
+    "deps_missing": false,
+    "doc": "Pinecone login.",
+    "module": "dagster_community_components.resources.pinecone_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "PineconeResourceComponent": {
+    "deps_missing": false,
+    "doc": "Register a Pinecone connection that other components use through `resource_key`.",
+    "module": "dagster_community_components.resources.pinecone_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env_var": {
+          "description": "Environment variable holding the Pinecone API key.",
+          "title": "Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "default": "pinecone_resource",
+          "title": "Resource Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_key_env_var"
+      ],
+      "title": "Pinecone Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "api_key_env_var"
       ],
       "x-app-managed": true
     },
@@ -477150,6 +478227,18 @@
           "ge": 1,
           "title": "Poll Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "rule_ids": {
           "anyOf": [
             {
@@ -477201,6 +478290,7 @@
         "asset_key",
         "dataset_id",
         "rule_ids",
+        "resource_key",
         "client_id_env_var",
         "client_secret_env_var",
         "token_url",
@@ -477844,6 +478934,18 @@
           "default": null,
           "title": "Reference Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -477910,6 +479012,7 @@
         "reference_column",
         "reference_values",
         "model",
+        "resource_key",
         "api_key_env_var",
         "output_column",
         "confidence_column",
@@ -481016,6 +482119,18 @@
           "default": 0.1,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -481179,6 +482294,7 @@
         "llm_provider",
         "llm_model",
         "ml_model",
+        "resource_key",
         "api_key",
         "input_columns",
         "priority_levels",
@@ -485013,6 +486129,18 @@
           "default": null,
           "title": "Kinds"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "min_winner_score": {
           "anyOf": [
             {
@@ -485198,6 +486326,7 @@
         "asset_name",
         "candidates",
         "rubric",
+        "llm_resource_key",
         "judge",
         "min_winner_score",
         "baseline_alias",
@@ -488933,6 +490062,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -488996,6 +490137,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -491323,6 +492465,18 @@
           "default": null,
           "title": "Host"
         },
+        "local_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Local Path"
+        },
         "port": {
           "anyOf": [
             {
@@ -491360,7 +492514,8 @@
         "url",
         "host",
         "port",
-        "api_key_env_var"
+        "api_key_env_var",
+        "local_path"
       ],
       "x-app-managed": true
     },
@@ -497524,6 +498679,18 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -497616,6 +498783,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
         },
         "owners": {
           "anyOf": [
@@ -497979,6 +499158,18 @@
           ],
           "description": "Upstream asset key providing a DataFrame with query text",
           "title": "Upstream Asset Key"
+        },
+        "vector_store_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vector Store Resource Key"
         }
       },
       "required": [
@@ -498020,6 +499211,9 @@
         "preview_rows",
         "upstream_asset_key",
         "personas",
+        "vector_store_resource_key",
+        "llm_resource_key",
+        "embedding_resource_key",
         "retrievers",
         "rerankers",
         "steps",
@@ -500928,6 +502122,18 @@
           "default": null,
           "title": "Llm Prompt Prefix"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "max_fabrication_rate": {
           "anyOf": [
             {
@@ -501303,6 +502509,7 @@
         "review_margin",
         "review_output_path",
         "llm_model",
+        "llm_resource_key",
         "llm_api_key_env_var",
         "llm_max_retries",
         "llm_prompt_prefix",
@@ -502001,6 +503208,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "resources": {
           "default": "transactions,cards",
           "title": "Resources",
@@ -502069,6 +503288,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "access_token",
         "access_token_env_var",
         "resources",
@@ -504537,6 +505757,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -504600,6 +505832,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -512427,6 +513660,18 @@
           "default": null,
           "title": "Rerank Threshold"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -512568,6 +513813,7 @@
         "upstream_asset_key",
         "method",
         "model_id",
+        "resource_key",
         "api_key",
         "query_column",
         "text_column",
@@ -513910,6 +515156,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -513973,6 +515231,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -540795,6 +542054,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -540885,6 +542156,7 @@
         "upstream_asset_key",
         "target_schema",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "sample_rows",
         "batch_size",
@@ -541950,6 +543222,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -542013,6 +543297,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -547271,6 +548556,18 @@
           "default": null,
           "title": "Provider"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -547385,6 +548682,7 @@
         "asset_name",
         "method",
         "model_id",
+        "resource_key",
         "api_key",
         "provider",
         "input_column",
@@ -554903,6 +556201,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -554966,6 +556276,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "output_fields",
         "batch_size",
@@ -564426,6 +565737,18 @@
           "default": null,
           "title": "Llm Fallback"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "owners": {
           "anyOf": [
             {
@@ -564662,6 +565985,7 @@
         "wraps",
         "retry_rules",
         "retry_policy",
+        "llm_resource_key",
         "llm_fallback",
         "rate_limit",
         "circuit_breaker",
@@ -588355,6 +589679,18 @@
           "title": "Job Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -588406,6 +589742,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "connection_string_env",
         "sql",
         "autocommit"
@@ -588877,6 +590214,18 @@
           "description": "Column containing natural language questions",
           "title": "Question Column"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -588990,6 +590339,7 @@
         "dialect",
         "model",
         "validate_sql",
+        "resource_key",
         "api_key_env_var",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
@@ -589269,9 +590619,16 @@
           "title": "Columns"
         },
         "connection_url_env_var": {
-          "description": "Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Connection Url Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "deps": {
@@ -589394,6 +590751,18 @@
           "description": "The table's primary key column(s), in order. Required -- CHANGETABLE only carries these plus change metadata; other columns are joined back from the base table.",
           "title": "Primary Key Columns"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -589442,7 +590811,6 @@
       },
       "required": [
         "asset_name",
-        "connection_url_env_var",
         "schema_name",
         "table_name",
         "primary_key_columns",
@@ -589452,6 +590820,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "connection_url_env_var",
         "schema_name",
         "table_name",
@@ -591439,6 +592808,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -591559,6 +592940,7 @@
       "ui:order": [
         "asset_name",
         "transforms",
+        "resource_key",
         "connection_url_env_var",
         "destination_table",
         "sql",
@@ -606792,6 +608174,18 @@
           "default": null,
           "title": "Refine Model"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -606878,6 +608272,7 @@
         "input_column",
         "input_type",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "output_fields",
@@ -610077,6 +611472,18 @@
           "default": 400,
           "title": "Planner Max Tokens"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -610222,6 +611629,7 @@
         "task",
         "tools",
         "model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "temperature",
@@ -614138,6 +615546,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -614210,6 +615630,7 @@
         "schema",
         "n_rows",
         "model",
+        "resource_key",
         "api_key_env_var",
         "context",
         "batch_size",
@@ -615710,6 +617131,18 @@
           "default": null,
           "title": "Prompts"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "seed": {
           "anyOf": [
             {
@@ -615843,6 +617276,7 @@
         "count_per_topic",
         "seed",
         "paraphrase_model",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "system_prompt",
@@ -629756,6 +631190,18 @@
           "title": "Provider",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -629840,6 +631286,7 @@
         "classification_task",
         "include_confidence",
         "include_reasoning",
+        "resource_key",
         "api_key",
         "temperature",
         "description",
@@ -630468,6 +631915,18 @@
           "default": null,
           "title": "Owners"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "tags": {
           "anyOf": [
             {
@@ -630521,6 +631980,7 @@
         "asset_name",
         "texts",
         "model_name",
+        "resource_key",
         "api_key_env_var",
         "api_base_env_var",
         "dimensions",
@@ -631085,6 +632545,18 @@
           "default": false,
           "title": "Redact Pii"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -631196,6 +632668,7 @@
         "llm_provider",
         "llm_model",
         "transformer_model",
+        "resource_key",
         "api_key",
         "input_column",
         "categories",
@@ -634123,6 +635596,18 @@
           "default": 0.1,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -634227,6 +635712,7 @@
         "llm_provider",
         "llm_model",
         "transformer_model",
+        "resource_key",
         "api_key",
         "input_column",
         "categories",
@@ -654916,6 +656402,18 @@
           "default": null,
           "title": "Owners"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "response_column": {
           "anyOf": [
             {
@@ -654972,6 +656470,7 @@
         "upstream_asset_key",
         "llm_provider",
         "model",
+        "resource_key",
         "api_key_env_var",
         "temperature",
         "max_tokens",
@@ -656335,6 +657834,18 @@
           "default": false,
           "title": "Partition This Asset"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -656406,6 +657917,7 @@
         "chunk_overlap",
         "embedder_provider",
         "embedder_model",
+        "resource_key",
         "api_key_env_var",
         "collection_name",
         "dynamic_partition_name",
@@ -656675,6 +658187,18 @@
           ],
           "default": "embedding",
           "title": "Embedding Column"
+        },
+        "embedding_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Resource Key"
         },
         "exclude_disabled": {
           "anyOf": [
@@ -656996,6 +658520,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pinecone_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pinecone Resource Key"
+        },
         "preview_rows": {
           "anyOf": [
             {
@@ -657073,6 +658609,18 @@
           ],
           "default": null,
           "title": "Rerank Model"
+        },
+        "rerank_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rerank Resource Key"
         },
         "retry_policy_backoff": {
           "default": "fixed",
@@ -657243,6 +658791,7 @@
         "top_k",
         "connection_string",
         "api_key",
+        "pinecone_resource_key",
         "chroma_resource_key",
         "qdrant_resource_key",
         "filter_metadata",
@@ -657252,6 +658801,7 @@
         "search_mode",
         "oversample_factor",
         "rerank_model",
+        "rerank_resource_key",
         "rerank_api_key_env_var",
         "text_metadata_key",
         "score_threshold",
@@ -657288,6 +658838,7 @@
         "upstream_asset_key",
         "embed_provider",
         "embed_model",
+        "embedding_resource_key",
         "embed_api_key_env_var",
         "knowledge_asset_key",
         "backfill_policy",
@@ -657845,6 +659396,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pinecone_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pinecone Resource Key"
+        },
         "preview_rows": {
           "anyOf": [
             {
@@ -658013,6 +659576,7 @@
         "enabled_column",
         "connection_string",
         "api_key",
+        "pinecone_resource_key",
         "chroma_resource_key",
         "qdrant_resource_key",
         "id_column",
@@ -658328,6 +659892,18 @@
           "default": null,
           "title": "Resolution"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "seed": {
           "anyOf": [
             {
@@ -658403,6 +659979,7 @@
         "image_column",
         "video_model",
         "backend",
+        "resource_key",
         "api_key_env_var",
         "project_env_var",
         "location",
@@ -663271,6 +664848,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -663408,6 +664997,7 @@
         "output_dir",
         "image_quality",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "summary_prompt",
         "llm_max_retries",
@@ -664358,9 +665948,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key": {
-          "description": "API key for provider. Use ${API_KEY_NAME} for env vars.",
-          "title": "Api Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
         },
         "asset_name": {
           "description": "Name of the asset that will hold image analysis results",
@@ -664864,6 +666461,18 @@
           "default": 0.5,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -664944,7 +666553,6 @@
         "upstream_asset_key",
         "provider",
         "model",
-        "api_key",
         "prompt"
       ],
       "title": "Vision Model",
@@ -664954,6 +666562,7 @@
         "upstream_asset_key",
         "provider",
         "model_id",
+        "resource_key",
         "api_key",
         "prompt",
         "image_column",
@@ -669053,6 +670662,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "subset": {
           "anyOf": [
             {
@@ -669087,6 +670708,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -669503,6 +671125,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "upstream_table": {
           "description": "Source table name (e.g. 'raw.orders')",
           "title": "Upstream Table",
@@ -669520,6 +671154,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -669963,6 +671598,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "upstream_table": {
           "description": "Source table name (e.g. 'raw.orders')",
           "title": "Upstream Table",
@@ -669980,6 +671627,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -670582,6 +672230,18 @@
           "title": "Job Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -670618,6 +672278,7 @@
         "job_name",
         "schedule",
         "default_status",
+        "resource_key",
         "connection_string_env",
         "statements",
         "autocommit",
@@ -671020,6 +672681,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "suffix": {
           "default": "_calc",
           "title": "Suffix",
@@ -671043,6 +672716,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -671514,6 +673188,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "upstream_table": {
           "description": "Source table name",
           "title": "Upstream Table",
@@ -671531,6 +673217,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -672015,6 +673702,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -672141,6 +673840,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -672833,6 +674533,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "upstream_table": {
           "description": "Source table name (e.g. 'raw.orders').",
           "title": "Upstream Table",
@@ -672851,6 +674563,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -673305,6 +675018,18 @@
           "default": null,
           "title": "Rank Column"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "sort_by": {
           "description": "Column to sort by within each group (the 'top' criterion)",
           "title": "Sort By",
@@ -673328,6 +675053,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -673741,6 +675467,18 @@
           "le": 200,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "select_cols": {
           "anyOf": [
             {
@@ -673785,6 +675523,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "database_url",
         "database_url_env_var",
         "dialect",
@@ -674171,6 +675910,18 @@
           "default": null,
           "title": "Connection Params"
         },
+        "grpc_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 50051,
+          "title": "Grpc Port"
+        },
         "resource_key": {
           "default": "weaviate_resource",
           "title": "Resource Key",
@@ -674195,7 +675946,8 @@
         "resource_key",
         "connection_params",
         "url",
-        "api_key_env_var"
+        "api_key_env_var",
+        "grpc_port"
       ],
       "x-app-managed": true
     },
@@ -688087,6 +689839,18 @@
           "default": null,
           "title": "Llm Prompt Prefix"
         },
+        "llm_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Resource Key"
+        },
         "mode": {
           "default": "zero_shot",
           "title": "Mode",
@@ -688416,6 +690180,7 @@
         "mode",
         "model_name",
         "llm_model",
+        "llm_resource_key",
         "llm_api_key_env_var",
         "llm_max_retries",
         "llm_prompt_prefix",
@@ -689979,6 +691744,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "resources": {
           "default": "Leads,Contacts,Accounts,Deals",
           "title": "Resources",
@@ -690047,6 +691824,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "access_token",
         "access_token_env_var",
         "resources",

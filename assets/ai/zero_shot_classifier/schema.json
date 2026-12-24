@@ -80,6 +80,20 @@
       "required": false,
       "default": "gpt-4o-mini"
     },
+    "llm_resource_key": {
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ],
+      "type": "string",
+      "label": "Llm Resource Key",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "llm_api_key_env_var": {
       "type": "string",
       "label": "LLM API Key Env Var",

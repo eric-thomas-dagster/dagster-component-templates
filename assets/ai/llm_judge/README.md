@@ -25,6 +25,7 @@ Evaluate and score LLM outputs against a rubric using another LLM as a judge. Us
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `api_key_env_var` | `str` | — | Env var name for API key |
 
 ### Catalog metadata

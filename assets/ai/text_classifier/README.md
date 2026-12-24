@@ -101,12 +101,13 @@ That's it! The IO manager automatically passes the text.
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with text to classify |
 | `provider` | `str` | LLM provider |
 | `model` | `str` | Model name |
-| `categories` | `List[str]` | List of categories to classify into. A purely-numeric-looking value (e.g. a year like 2024) is accepted and normalized to a string: dagster-components runs every string attribute through Jinja2's NativeTemplate for {{ }}… _(full docs in schema.json + component README)_ |
+| `categories` | `_StrList` | List of categories to classify into. A purely-numeric-looking value (e.g. a year like 2024) is accepted and normalized to a string: dagster-components runs every string attribute through Jinja2's NativeTemplate for {{ }}… _(full docs in schema.json + component README)_ |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `api_key` | `str` | — | API key with ${VAR_NAME} syntax |
 
 ### Catalog metadata
@@ -168,7 +169,7 @@ That's it! The IO manager automatically passes the text.
 | `classification_task` | `str` | `"classification"` | Task description |
 | `include_confidence` | `bool` | `true` | Include confidence scores |
 | `include_reasoning` | `bool` | `false` | Include reasoning |
-| `temperature` | `float` | `0.1` | Temperature (low for consistency) |
+| `temperature` | `float` | `0.1` | Temperature (low for consistency). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. For long DataFrames (>10x preview_rows), a random sample is used; otherwise head(). |

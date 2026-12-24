@@ -273,6 +273,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Generate text embeddings via OpenAI and upsert them into a PostgreSQL table
     using the ``pgvector`` extension.
@@ -379,6 +401,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "`ollama/nomic-embed-text` (LOCAL), `huggingface/tei/...`, etc."
         ),
     )
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: Optional[str] = Field(
         default=None,
         alias="openai_api_key_env_var",   # backcompat with the pre-1.2.0 field name
@@ -600,6 +623,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Pgvector Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        model_connection = self.llm_resource_key
         _column_lineage_md = _column_lineage_metadata(self)
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -702,7 +726,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=component.group_name,
             kinds={"sql", "vector"},
             ins=({"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(component.upstream_asset_key))} if component.upstream_asset_key else None),
-            required_resource_keys=({component.source["resource_key"]} if (component.source and component.source.get("resource_key")) else None),
+            required_resource_keys={k for k in ((component.source or {}).get("resource_key"), model_connection) if k},
             freshness_policy=_freshness_policy,
             owners=self.owners or [],
             tags=_all_tags,
@@ -825,8 +849,8 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         "`precomputed_embedding_column` to skip the embedder."
                     ) from e
 
-                api_key = os.environ.get(component.api_key_env_var) if component.api_key_env_var else None
-                api_base = os.environ.get(component.api_base_env_var) if component.api_base_env_var else None
+                login = _model_login(context, model_connection, component.api_key_env_var, component.api_base_env_var)
+                api_base = login.get("api_base")
                 context.log.info(
                     f"[pgvector] Embedding {len(texts):,} texts via LiteLLM "
                     f"(model='{component.embedding_model}'"
@@ -835,8 +859,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 all_embeddings = []
                 litellm_kwargs: dict = {"model": component.embedding_model}
-                if api_key:  litellm_kwargs["api_key"]  = api_key
-                if api_base: litellm_kwargs["api_base"] = api_base
+                litellm_kwargs.update(login)
                 for i in range(0, len(texts), component.batch_size):
                     batch_texts = texts[i : i + component.batch_size]
                     response = litellm.embedding(input=batch_texts, **litellm_kwargs)

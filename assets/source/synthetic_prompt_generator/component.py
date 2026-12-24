@@ -308,8 +308,7 @@ def _compose_llm(
     variant_idx: int,
     count_per_topic: int,
     paraphrase_model: str,
-    api_key_env_var: Optional[str],
-    api_base_env_var: Optional[str],
+    login: dict,
     system_prompt: Optional[str],
     temperature: float,
     max_tokens: int,
@@ -384,14 +383,7 @@ def _compose_llm(
         # Best-effort determinism — some providers honor seed, others ignore it
         "seed": seed + variant_idx,
     }
-    if api_key_env_var:
-        api_key = os.environ.get(api_key_env_var, None)
-        if api_key:
-            completion_kwargs["api_key"] = api_key
-    if api_base_env_var:
-        api_base = os.environ.get(api_base_env_var, None)
-        if api_base:
-            completion_kwargs["api_base"] = api_base
+    completion_kwargs.update(login)
 
     resp = litellm.completion(**completion_kwargs)
     text, _reasoning = split_reasoning(resp.choices[0].message.content)
@@ -441,6 +433,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
             out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
     return out
 # END field-shape normalization
+
+
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
 
 
 class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
@@ -536,6 +550,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
             "lookups."
         ),
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Mode E: env var holding the LLM provider's API key.",
@@ -654,6 +669,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Synthetic Prompt Generator', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         mode = self._validate_mode()
 
         partitions_def = None
@@ -702,7 +718,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
         )
         kinds_list = self.kinds or ["prompt", "synthetic"]
 
-        def _resolve(partition_key: Optional[str], reasoning_sink: Optional[list] = None) -> str:
+        def _resolve(partition_key: Optional[str], reasoning_sink: Optional[list] = None, login: Optional[dict] = None) -> str:
             if mode == "prompts":
                 if partition_key is None:
                     raise ValueError(
@@ -753,8 +769,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
                 variant_idx=v_idx,
                 count_per_topic=count_per_topic,
                 paraphrase_model=paraphrase_model,
-                api_key_env_var=api_key_env_var,
-                api_base_env_var=api_base_env_var,
+                login=login or {},
                 system_prompt=system_prompt,
                 temperature=temperature,
                 max_tokens=max_tokens,
@@ -770,6 +785,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
             )
 
         @asset(
+            required_resource_keys={model_connection} if model_connection else None,
             key=AssetKey.from_user_string(asset_name),
             description=description,
             group_name=self.group_name,
@@ -782,7 +798,8 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
         def _asset(context: AssetExecutionContext):
             partition_key = context.partition_key if context.has_partition_key else None
             _thinking: list = []
-            text = _resolve(partition_key, _thinking)
+            login = _model_login(context, model_connection, api_key_env_var, api_base_env_var) if mode == "llm" else None
+            text = _resolve(partition_key, _thinking, login)
             metadata: Dict[str, Any] = {
                 "mode": MetadataValue.text(mode),
                 "char_count": MetadataValue.int(len(text)),

@@ -81,6 +81,7 @@ The `PineconeReaderComponent` queries a Pinecone index using similarity search a
 | `query_vector` | `List[float]` | — | Pre-computed query vector for search |
 | `query_text` | `str` | — | Text to embed and search (requires OpenAI) |
 | `embedding_model` | `str` | — | OpenAI embedding model (default: text-embedding-3-small) |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `openai_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable containing OpenAI API key |
 | `n_results` | `int` | `10` | Number of similar results to return |
 | `namespace` | `str` | — | Pinecone namespace to query |

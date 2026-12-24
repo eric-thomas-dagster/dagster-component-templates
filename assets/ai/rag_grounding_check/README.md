@@ -132,9 +132,10 @@ recorded `task` are scored with the query argument of their first search call in
 | `sources_column` | `Union[str, int]` | `"sources"` | Column containing the retrieved source chunks the answer should be grounded in -- a list of {text: ...} dicts (rag_pipeline's native shape), a list of strings, or a single pre-joined string. |
 | `ngram_size` | `int` | `3` | N-gram size for mode='overlap' scoring (default: trigrams). |
 | `per_row_grounded_threshold` | `float` | `0.3` | Per-row grounding_score at or above this is marked `grounded=True` in the output column. |
-| `review_margin` | `float` | — | When set (requires review_output_path): every row whose grounding_score falls within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin] is appended to review_output_path as a JSONL r… _(full docs in schema.json + component README)_ |
-| `review_output_path` | `str` | — | JSONL file path for review_margin's uncertain-band row log (append mode, parent dirs created as needed). Required when review_margin is set. A human adds a `label` field (grounded/not_grounded/cant_tell) to a copy of thi… _(full docs in schema.json + component README)_ |
+| `review_margin` | `float` | — | When set: every row whose grounding_score falls within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin] is published as the `review_rows` metadata of the materialization (up to 100… _(full docs in schema.json + component README)_ |
+| `review_output_path` | `str` | — | Optional JSONL file for review_margin's uncertain-band row log (append mode, parent dirs created as needed). A human adds a `label` field (grounded/not_grounded/cant_tell) to a copy of this file and feeds it to the sibli… _(full docs in schema.json + component README)_ |
 | `llm_model` | `str` | `"gpt-4o-mini"` | litellm model name for mode='llm_judge'. |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `llm_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable holding the API key for mode='llm_judge'. |
 | `llm_max_retries` | `int` | `2` | Retries on transient LLM failures for mode='llm_judge'. |
 | `llm_prompt_prefix` | `str` | — | Optional text prepended to every mode='llm_judge' prompt (e.g. domain context). |

@@ -131,6 +131,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class GongCallSummaryAssetComponent(Component, Model, Resolvable):
     """Summarize each call transcript into a short summary + action items.
 
@@ -164,6 +186,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
         description="Model identifier passed to the provider",
     )
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Env var holding the LLM provider API key",
@@ -320,6 +343,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Gong Call Summary Asset', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions
         ,
@@ -354,7 +378,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
 
         owners = self.owners or []
 
-        @asset(partitions_def=partitions_def, 
+        @asset(required_resource_keys={model_connection} if model_connection else None, partitions_def=partitions_def, 
             key=AssetKey.from_user_string(asset_name),
             description=description,
             owners=owners,
@@ -391,7 +415,8 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
                         _pk_filtered = True
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-            api_key = os.environ.get(api_key_env_var)
+            login = _model_login(context, model_connection, api_key_env_var, sdk=True)
+            api_key = login.get("api_key")
             if not api_key:
                 raise ValueError(f"Env var {api_key_env_var!r} is not set")
 
@@ -402,7 +427,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
                 )
 
             from openai import OpenAI
-            client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+            client = OpenAI(api_key=api_key, base_url=login.get("base_url") or base_url)
 
             if transcript_column not in upstream.columns:
                 raise ValueError(

@@ -271,6 +271,28 @@ def ollama_chat_model(model: str, has_tools: bool) -> str:
 # END reasoning-output normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class LLMEvaluatorComponent(Component, Model, Resolvable):
     """LLM-as-judge evaluator for agent / LLM outputs.
 
@@ -308,6 +330,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
         default="gpt-4o-mini",
         description="LiteLLM model used as the judge.",
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var with the judge LLM's API key.", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Judge sampling temperature (keep low for consistent scoring).")
     max_tokens: int = Field(default=256, description="Max tokens per judge call.")
@@ -413,6 +436,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='LLM Evaluator', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions
         ,
@@ -449,7 +473,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
         for _kind in _inferred_kinds:
             _all_tags[f"dagster/kind/{_kind}"] = ""
 
-        @asset(partitions_def=partitions_def, 
+        @asset(required_resource_keys={model_connection} if model_connection else None, partitions_def=partitions_def, 
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             group_name=group_name,
@@ -511,7 +535,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
                     log=context.log,
                     prompt=judge_prompt,
                     model=model,
-                    api_key_env_var=api_key_env_var,
+                    login=_model_login(context, model_connection, api_key_env_var, required=bool(api_key_env_var)),
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
@@ -579,7 +603,7 @@ def _ask_judge(
     log,
     prompt: str,
     model: str,
-    api_key_env_var: Optional[str],
+    login: Dict[str, Any],
     temperature: float,
     max_tokens: int,
 ) -> tuple:
@@ -601,11 +625,7 @@ def _ask_judge(
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
-    if api_key_env_var:
-        key = os.environ.get(api_key_env_var)
-        if not key:
-            raise RuntimeError(f"API key env var {api_key_env_var!r} not set.")
-        kwargs["api_key"] = key
+    kwargs.update(login)
 
     resp = litellm.completion(**kwargs)
     text, thinking = split_reasoning(resp.choices[0].message.content)

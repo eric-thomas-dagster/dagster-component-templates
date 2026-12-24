@@ -427,6 +427,7 @@ def extract_one(
     model: str,
     api_key: Optional[str] = None,
     api_base: Optional[str] = None,
+    api_version: Optional[str] = None,
     llm_max_retries: int = 2,
     max_content_chars: Optional[int] = 20000,
     field_regions: Optional[Dict[str, Dict[str, float]]] = None,
@@ -479,6 +480,8 @@ def extract_one(
     extra: Dict[str, Any] = {}
     if api_base:
         extra["api_base"] = api_base
+    if api_version:
+        extra["api_version"] = api_version
     resp = completion(
         model=model,
         messages=messages,
@@ -759,6 +762,28 @@ def quality_summary(df: "pd.DataFrame", source_column: str, min_pass_rate: float
     }
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
     """Extract structured fields from any document type using an LLM.
 
@@ -853,6 +878,7 @@ class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
     model_id: str = Field(
         alias="model",
         default="gpt-4o", description="LLM model name (litellm format)")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable name holding the API key",
@@ -1085,6 +1111,7 @@ class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Structured Document Extractor', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
@@ -1231,8 +1258,7 @@ class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
                             output_fields=output_fields,
                             doc_label=_doc_label,
                             model=model,
-                            api_key=os.environ.get(api_key_env_var),
-                            api_base=os.environ.get(api_base_env_var) if api_base_env_var else None,
+                            **_model_login(context, model_connection, api_key_env_var, api_base_env_var),
                             llm_max_retries=llm_max_retries,
                             max_content_chars=max_content_chars,
                             field_regions=field_regions,
@@ -1389,11 +1415,11 @@ class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
 
         if validation_cfg is None:
             if direct_path:
-                @asset(description=self.description, **asset_kwargs)
+                @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, **asset_kwargs)
                 def _asset(context: AssetExecutionContext) -> pd.DataFrame:
                     return _run_direct(context)
             else:
-                @asset(description=self.description, ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}, **asset_kwargs)
+                @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}, **asset_kwargs)
                 def _asset(context: AssetExecutionContext, upstream: Any) -> pd.DataFrame:
                     return _run_upstream(context, upstream)
         else:
@@ -1401,12 +1427,12 @@ class StructuredDocumentExtractorComponent(Component, Model, Resolvable):
 
             _check_specs = [AssetCheckSpec(name=QUALITY_CHECK_NAME, asset=AssetKey.from_user_string(asset_name))]
             if direct_path:
-                @asset(description=self.description, check_specs=_check_specs, **asset_kwargs)
+                @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, check_specs=_check_specs, **asset_kwargs)
                 def _asset(context: AssetExecutionContext):
                     meta: Dict[str, Any] = {}
                     yield from _emit_with_quality_check(_run_direct(context, meta), meta)
             else:
-                @asset(description=self.description, check_specs=_check_specs, ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}, **asset_kwargs)
+                @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, check_specs=_check_specs, ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}, **asset_kwargs)
                 def _asset(context: AssetExecutionContext, upstream: Any):
                     meta: Dict[str, Any] = {}
                     yield from _emit_with_quality_check(_run_upstream(context, upstream, meta), meta)

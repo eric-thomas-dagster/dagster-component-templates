@@ -27,6 +27,17 @@
       "required": true,
       "description": "Rule ids to execute. Pre-resolved at build_defs time so each becomes its own asset check (individually alertable + retriable). Get rule ids from the DIS UI or the GET /datasets/{dataset_id}/rules endpoint."
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "PreciselyApiResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of a Precisely APIs connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "client_id_env_var": {
       "type": "string",
       "label": "Client ID Env Var",

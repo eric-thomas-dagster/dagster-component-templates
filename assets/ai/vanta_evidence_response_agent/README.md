@@ -27,6 +27,7 @@ For Anthropic (`llm_provider: anthropic`): `pip install anthropic`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Env var containing the LLM provider API key |
 
 ### Execution
@@ -57,7 +58,7 @@ For Anthropic (`llm_provider: anthropic`): `pip install anthropic`.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `llm_provider` | `str` | `"openai"` | LLM provider: 'openai' or 'anthropic' |
-| `temperature` | `float` | `0.2` | Sampling temperature (low = more deterministic) |
+| `temperature` | `float` | `0.2` | Sampling temperature (low = more deterministic). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters. |
 | `max_tokens` | `int` | `800` | Max tokens per response |
 | `system_prompt` | `str` | `DEFAULT_SYSTEM_PROMPT` | System prompt setting the compliance-analyst persona. |
 | `control_id_column` | `Union[str, int]` | `"control_id"` | Column holding the control identifier |

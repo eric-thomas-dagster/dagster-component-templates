@@ -8,3 +8,10 @@ fsspec
 # a plain local path or file:// needs neither -- fsspec's local filesystem is built in.
 # https:// (source only -- fsspec's HTTP filesystem is read-only) also needs neither.
 # sftp:// needs paramiko (pip install paramiko); ftp:// (and FTPS via storage_options tls: true) is built in.
+
+# dest_format / dest_table only:
+# pandas
+# sqlalchemy   # a table via table_url_env_var or a resource's connection_string
+# pyarrow      # parquet / orc
+# fastavro     # avro
+# openpyxl     # excel sources

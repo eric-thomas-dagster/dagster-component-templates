@@ -1,8 +1,69 @@
 # cloud_storage_copy_asset
 
+## Deprecated
+
+Use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). It now does everything this component
+does for copies: binary copies and moves, `wildcard` / `wildcard_folder` / `recursive` / `wildcard_question_mark`,
+`modified_after` / `modified_before`, `copy_behavior` (preserve / flatten / merge, with `flatten_name_conflict` and
+`merge_skip_header_rows`), format conversion with the same read and write options, loading a table (append /
+replace / fail / upsert), `verify_manifest`, and partitions. It also adds sync, SFTP/FTP, run windows and more.
+Existing `cloud_storage_copy_asset` definitions keep working and log a `DeprecationWarning`.
+
+`file_operation: create_directory | delete_directory | delete_directory_contents` has no replacement in
+object_store_copy_asset, so those definitions keep working here and don't log the warning. For the two delete
+operations, see [`fsspec_delete_asset`](../../infrastructure/fsspec_delete_asset) (`recursive: true`,
+`remove_empty_folders`, `remove_root_folder_if_empty`).
+
+This definition:
+
+```yaml
+type: dagster_community_components.CloudStorageCopyAssetComponent
+attributes:
+  asset_key: copy/orders
+  source_path: abfss://raw@acct.dfs.core.windows.net/orders/{partition_key}
+  wildcard: "*.csv"
+  copy_mode: dataframe
+  csv_delimiter: ";"
+  sink_table: {resource_key: duckdb, table: orders, schema: raw, mode: upsert_on_match, match: [order_id]}
+  delete_source_after_copy: true
+  azure_account_name_env_var: AZ_ACCOUNT
+  azure_account_key_env_var: AZ_KEY
+  partition_type: daily
+  partition_start: "2026-01-01"
+```
+
+becomes:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: copy/orders
+  source_url: abfss://raw@acct.dfs.core.windows.net/orders/{partition_key}
+  template_vars: true                 # {partition_key} is rendered only with template_vars
+  wildcard: "*.csv"
+  csv_delimiter: ";"
+  dest_table: orders
+  table_schema: raw
+  table_resource_key: duckdb
+  table_if_exists: upsert
+  table_upsert_keys: [order_id]
+  after_transfer: delete
+  source_storage_options_env_vars: {account_name: AZ_ACCOUNT, account_key: AZ_KEY}
+  partition_type: daily
+  partition_start: "2026-01-01"
+```
+
+Field-by-field mapping: see "Migrating from `cloud_storage_copy_asset`" in object_store_copy_asset's README. In
+short: `sink_path` becomes `dest_url`, `copy_mode: dataframe` + `sink_format` becomes `dest_format`, `sink_*`
+becomes `dest_*`, `sink_table` becomes the `dest_table` / `table_*` fields, `copy_mode: move` and
+`delete_source_after_copy` become `after_transfer: delete`, `if_exists: fail` becomes `overwrite: false`, and
+`if_exists: skip` becomes `mode: sync` with `overwrite: false` and `delete_extra: false`. A
+multi-partition dimension written `{site}` becomes `{partition_site}`. The default `group_name` is
+`infrastructure`, not `ingestion`; set `group_name` to keep the old one.
+
+
 A generic "Copy activity" stand-in: moves data from one cloud-storage (or local) path to another, or into a warehouse table -- the same shape as Azure Data Factory's Copy activity's most common pairs (file-to-file across blob/ADLS/S3/GCS, and file-to-database), without being tied to one specific cloud or one specific sink.
 
-For a plain byte copy, upload or bucket sync between two stores (with per-side storage options, SFTP/FTP, `mode: sync`, compression, S3 ACL / encryption settings, run windows and dated file names), use [`object_store_copy_asset`](../../infrastructure/object_store_copy_asset). Use this component for format conversion (`copy_mode: dataframe`), loading a table (`sink_table`), merge / flatten, directory operations and `verify_manifest`.
 
 ## Two modes
 

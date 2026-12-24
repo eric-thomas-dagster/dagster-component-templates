@@ -32,6 +32,13 @@ destination files that have no source (`delete_extra`). `compression` gzips/bz2s
 ContentType, GCS content_type / metadata). A single object (no wildcard) and a local file as
 source_url (an upload) are both plain source_url / dest_url pairs.
 
+The library's single file-copy component: `wildcard_folder`, `modified_after`/`modified_before` and
+`copy_behavior` (preserve / flatten / merge) shape a wildcard copy; `dest_format` converts each file (read
+with source_format and the csv/json read options, written with the dest_csv_*/dest_json_* options);
+`dest_table` (instead of dest_url) loads the files into a database table through `table_resource_key` or
+`table_url_env_var`; `verify_manifest` adds a manifest hash check; the partition_* fields partition the
+asset (paths take the partition through template_vars).
+
 `source_storage_options`/`dest_storage_options` each go through the same bare-`region_name` ->
 `client_kwargs.region_name` normalization `checkpoint`'s `_fsspec_storage_options` already fixed (s3fs
 has no top-level `region_name` constructor kwarg; it silently discards one passed directly) -- inlined
@@ -41,7 +48,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -715,6 +722,843 @@ def _fsspec_storage_options(options: Optional[Dict[str, Any]]) -> Dict[str, Any]
     return out
 
 
+# ── file selection: wildcard_folder, '?' semantics, modified-time filters ──────────────────────────────────
+def _parse_utc(value: Optional[str]):
+    """ISO-8601 date/datetime -> tz-aware UTC datetime (naive values are taken as UTC; 'Z' accepted)."""
+    if value is None:
+        return None
+    parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _file_modified(fs, path: str):
+    """A file's last-modified time as a tz-aware UTC datetime, across fsspec backends (local, memory, s3fs,
+    gcsfs, adlfs report it under different names)."""
+    value = None
+    try:
+        value = fs.modified(path)
+    except Exception:  # noqa: BLE001 -- not every backend implements modified(); fall back to info()
+        info = fs.info(path)
+        for k in ("mtime", "LastModified", "last_modified", "updated", "modified", "created"):
+            if info.get(k) is not None:
+                value = info[k]
+                break
+    if value is None:
+        raise ValueError(f"Could not read a modified time for {path!r} (needed by modified_after/modified_before).")
+    if isinstance(value, (int, float)):
+        value = datetime.fromtimestamp(value, tz=timezone.utc)
+    elif isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _glob_regex(pattern: str, question_mark: str = "exactly_one"):
+    """A compiled regex for a glob pattern (relative path): '**/' = any folders (or none), '*' = any run of
+    characters inside one path segment, '[...]' / '[!...]' character classes, and '?' = exactly one character
+    (glob) or, with question_mark='zero_or_one', zero or one character."""
+    import re as _re
+    out: List[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        c = pattern[i]
+        if c == "*":
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]?" if question_mark == "zero_or_one" else "[^/]")
+        elif c == "[" and pattern.find("]", i + 2) != -1:
+            j = pattern.find("]", i + 2)
+            cls = pattern[i + 1:j]
+            if cls.startswith("!"):
+                cls = "^" + cls[1:]
+            out.append("[" + cls.replace("\\", "\\\\") + "]")
+            i = j + 1
+            continue
+        else:
+            out.append(_re.escape(c))
+        i += 1
+    return _re.compile("".join(out) + r"\Z")
+
+
+def _wildcard_mode(component) -> bool:
+    """source_url / dest_url are directories (wildcard and/or wildcard_folder set)."""
+    return bool(component.wildcard or component.wildcard_folder)
+
+
+def _rel_pattern(component) -> str:
+    """The glob, relative to source_url, a wildcard-mode copy matches: wildcard_folder + '**/' + wildcard."""
+    folder = (component.wildcard_folder.strip("/") + "/") if component.wildcard_folder else ""
+    return folder + ("**/" if component.recursive else "") + (component.wildcard or "*")
+
+
+def _glob_files(component, fs, root: str) -> List[Tuple[str, str]]:
+    """(path, path relative to root) of every file under root matching _rel_pattern, in path order."""
+    pattern = _rel_pattern(component)
+    regex = None
+    if component.wildcard_question_mark == "zero_or_one" and "?" in pattern:
+        regex = _glob_regex(pattern, "zero_or_one")
+        pattern = pattern.replace("?", "*")  # a superset; the regex keeps the real matches
+    out = []
+    for m in sorted(fs.glob(f"{root}/{pattern}")):
+        if fs.isdir(m):
+            continue
+        rel = m[len(root):].lstrip("/")
+        if regex is not None and not regex.match(rel):
+            continue
+        out.append((m, rel))
+    return out
+
+
+def _select_files(component, fs, root: str):
+    """The files a wildcard-mode copy reads: _glob_files filtered on modified_after (inclusive) /
+    modified_before (exclusive). Returns (plan, all_matches, skipped_by_modified)."""
+    matches = _glob_files(component, fs, root)
+    after, before = _parse_utc(component.modified_after), _parse_utc(component.modified_before)
+    if after is None and before is None:
+        return matches, matches, 0
+    plan = []
+    skipped = 0
+    for path, rel in matches:
+        mtime = _file_modified(fs, path)
+        if (after is not None and mtime < after) or (before is not None and mtime >= before):
+            skipped += 1
+            continue
+        plan.append((path, rel))
+    return plan, matches, skipped
+
+
+_COMPRESSION_EXTS = (".gz", ".bz2", ".xz", ".zip", ".zst", ".snappy")
+_FORMAT_EXTS = {"csv": ".csv", "jsonl": ".jsonl", "json": ".json", "parquet": ".parquet", "avro": ".avro", "orc": ".orc"}
+
+
+def _split_name(name: str):
+    """'a.csv.gz' -> ('a', '.csv.gz'); 'a.csv' -> ('a', '.csv'); 'a' -> ('a', '')."""
+    import posixpath
+    stem, ext = posixpath.splitext(name)
+    if ext.lower() in _COMPRESSION_EXTS:
+        stem2, ext2 = posixpath.splitext(stem)
+        if ext2:
+            return stem2, ext2 + ext
+    return stem, ext
+
+
+def _flatten_names(rels: List[str], on_conflict: str, dest: str) -> List[str]:
+    """Destination file names for copy_behavior='flatten'. Unique base names are kept. Names shared by several
+    matched files fail (on_conflict='fail') or, with on_conflict='rename', every file sharing that name gets a
+    generated unique name: '<stem>_<8 hex chars of a hash of its relative path><ext>' -- stable across reruns,
+    since it depends only on the file's own path."""
+    import collections
+    import hashlib
+    import posixpath
+    names = [posixpath.basename(r) for r in rels]
+    counts = collections.Counter(names)
+    dupes = sorted(n for n, c in counts.items() if c > 1)
+    if dupes and on_conflict != "rename":
+        raise dg.Failure(
+            description=f"ObjectStoreCopyAssetComponent: copy_behavior='flatten' would write several files to the "
+            f"same name in {dest}: {dupes} (set flatten_name_conflict: rename to give them unique names)."
+        )
+    out: List[str] = []
+    for rel, name in zip(rels, names):
+        if counts[name] > 1:
+            stem, ext = _split_name(name)
+            name = f"{stem}_{hashlib.sha1(rel.encode('utf-8')).hexdigest()[:8]}{ext}"
+        out.append(name)
+    clash = sorted({n for n in out if out.count(n) > 1})
+    if clash:
+        raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: copy_behavior='flatten': generated names still collide in {dest}: {clash}")
+    return out
+
+
+def _dest_rels(component, rels: List[str]) -> List[str]:
+    """Each file's path relative to dest_url (copy_behavior preserve / flatten, then dest_file_naming when
+    converting with dest_format)."""
+    import posixpath
+    out = _flatten_names(rels, component.flatten_name_conflict, component.dest_url) if component.copy_behavior == "flatten" else list(rels)
+    if component.dest_format and component.dest_file_naming != "source_name":
+        ext = _FORMAT_EXTS[component.dest_format] if component.dest_file_naming == "format_extension" else component.dest_file_naming
+        renamed = []
+        for rel in out:
+            folder, name = posixpath.split(rel)
+            name = _split_name(name)[0] + ext
+            renamed.append(posixpath.join(folder, name) if folder else name)
+        out = renamed
+    return out
+
+
+# ── reading files into a DataFrame (dest_format / dest_table) ─────────────────────────────────────────────
+_SOURCE_FORMATS = ("auto", "csv", "tsv", "json", "jsonl", "parquet", "excel", "avro", "orc", "feather")
+
+
+def _detect_format(path: str) -> str:
+    lower = path.lower()
+    if lower.endswith((".gz", ".bz2", ".xz", ".zip")):
+        lower = lower.rsplit(".", 1)[0]
+    for ext, fmt in (
+        (".csv", "csv"), (".tsv", "tsv"), (".jsonl", "jsonl"), (".ndjson", "jsonl"),
+        (".json", "json"), (".parquet", "parquet"), (".pq", "parquet"),
+        (".xlsx", "excel"), (".xls", "excel"), (".avro", "avro"), (".orc", "orc"),
+        (".feather", "feather"), (".arrow", "feather"), (".ipc", "feather"),
+    ):
+        if lower.endswith(ext):
+            return fmt
+    raise ValueError(f"Could not detect the format of {path!r} from its extension. Set source_format to one of: {_SOURCE_FORMATS[1:]}")
+
+
+def _csv_read_kwargs(component, fmt: str) -> Dict[str, Any]:
+    """read_csv kwargs from the CSV read options (csv/tsv sources)."""
+    kwargs: Dict[str, Any] = {}
+    if fmt == "tsv":
+        kwargs["delimiter"] = "\t"
+    if component.csv_delimiter is not None:
+        kwargs["delimiter"] = component.csv_delimiter
+    if component.csv_quotechar is not None:
+        kwargs["quotechar"] = component.csv_quotechar
+    if component.csv_escapechar is not None:
+        kwargs["escapechar"] = component.csv_escapechar
+    if component.header_row != 0:
+        kwargs["header"] = component.header_row
+    if component.encoding is not None:
+        kwargs["encoding"] = component.encoding
+    if component.read_as_text:
+        kwargs["dtype"] = str
+        kwargs["keep_default_na"] = False
+    if component.null_value is not None:
+        kwargs["na_values"] = [component.null_value]
+    return kwargs
+
+
+# BEGIN JSON path mappings (inlined per component; the same block is in adls_to_database_asset and
+# cloud_storage_copy_asset -- keep the copies identical). ADF Copy activity TabularTranslator semantics:
+# `collection_reference` names the array iterated (one row per element); a mapping path starting with '$'
+# is read from the document root, any other path from the current element of the collection.
+def _parse_json_path(path: str):
+    """'$', "$['a']['b']", '$.a.b', "['a']", 'a.b', 'a[0].b', '$.a[0]' -> (from_root, [key or index, ...])."""
+    p = (path or "").strip()
+    from_root = p.startswith("$")
+    if from_root:
+        p = p[1:]
+    tokens: List[Any] = []
+    i = 0
+    while i < len(p):
+        c = p[i]
+        if c == ".":
+            i += 1
+            continue
+        if c == "[":
+            if i + 1 < len(p) and p[i + 1] in "'\"":
+                q = p[i + 1]
+                end = p.index(q, i + 2)
+                tokens.append(p[i + 2:end])
+                i = p.index("]", end) + 1
+            else:
+                end = p.index("]", i)
+                inner = p[i + 1:end].strip()
+                tokens.append(int(inner) if inner.lstrip("-").isdigit() else inner)
+                i = end + 1
+            continue
+        j = i
+        while j < len(p) and p[j] not in ".[":
+            j += 1
+        tokens.append(p[i:j].strip())
+        i = j
+    return from_root, tokens
+
+
+def _json_path_get(obj: Any, tokens: List[Any]) -> Any:
+    for t in tokens:
+        if isinstance(t, int):
+            if not isinstance(obj, list) or not -len(obj) <= t < len(obj):
+                return None
+            obj = obj[t]
+        elif isinstance(obj, dict):
+            if t not in obj:
+                return None
+            obj = obj[t]
+        else:
+            return None
+    return obj
+
+
+def _json_path_rows(documents: List[Any], mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                    as_text: bool = False) -> List[Dict[str, Any]]:
+    """Rows for `mappings` ([{path, column}]) over JSON `documents`. Without collection_reference, one row per
+    document and every path is read from the document. With it, one row per element of the array it names
+    (a document whose array is missing or empty gives no row; an object there counts as one element); a
+    path starting with '$' reads the document root, any other path the element. An object or array value
+    is written as its JSON text; with as_text every non-null value becomes the text JSON wrote for it."""
+    import json as _json
+
+    parsed = []
+    for m in mappings:
+        path = m.get("path") if isinstance(m, dict) else None
+        column = m.get("column") if isinstance(m, dict) else None
+        if not path or not column:
+            raise ValueError(f"json_path_mappings: every entry needs 'path' and 'column' (got {m!r}).")
+        parsed.append((column, *_parse_json_path(path)))
+    coll_tokens = _parse_json_path(collection_reference)[1] if collection_reference else None
+
+    def _cell(v):
+        if isinstance(v, (dict, list)):
+            return _json.dumps(v, ensure_ascii=False)
+        if as_text and v is not None and not isinstance(v, str):
+            return _json.dumps(v)
+        return v
+
+    rows: List[Dict[str, Any]] = []
+    for doc in documents:
+        if coll_tokens is None:
+            elements = [doc]
+        else:
+            coll = _json_path_get(doc, coll_tokens)
+            elements = coll if isinstance(coll, list) else ([coll] if isinstance(coll, dict) else [])
+        for el in elements:
+            rows.append({
+                col: _cell(_json_path_get(doc if (from_root or coll_tokens is None) else el, tokens))
+                for col, from_root, tokens in parsed
+            })
+    return rows
+
+
+def _json_path_frame(text: str, mappings: List[Dict[str, str]], collection_reference: Optional[str] = None,
+                     lines: bool = False, as_text: bool = False):
+    """DataFrame for json_path_mappings from one file's text: JSON Lines (lines=True) is one document per
+    line; otherwise a top-level array is one document per element (ADF arrayOfObjects) and anything else is
+    one document. Columns keep JSON's types (integers with nulls become nullable Int64)."""
+    import json as _json
+    import pandas as pd
+
+    if lines:
+        documents = [_json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        parsed = _json.loads(text.lstrip("\ufeff"))
+        documents = parsed if isinstance(parsed, list) else [parsed]
+    rows = _json_path_rows(documents, mappings, collection_reference, as_text=as_text)
+    columns = [m["column"] for m in mappings]
+    data = {}
+    for c in columns:
+        values = [r.get(c) for r in rows]
+        non_null = [v for v in values if v is not None]
+        if non_null and all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array(values, dtype="Int64" if len(non_null) < len(values) else "int64")
+        elif non_null and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+            data[c] = pd.array([float("nan") if v is None else float(v) for v in values], dtype="float64")
+        else:
+            data[c] = pd.Series(values, dtype=object)
+    return pd.DataFrame(data, columns=columns)
+
+
+def _restore_json_path(value: Any) -> Any:
+    """Undo Dagster's template rendering of a JSON path. Dagster renders every string attribute of a
+    component YAML as a Jinja NativeTemplate, which runs ast.literal_eval on the result: a relative path
+    written "['sku']" (the bracket form the docs show) reaches the component as the list ['sku'], "[0]" as
+    [0], a key "123" as the int 123. Turn those back into the path text ("['sku']", "[0]", "123")."""
+    if isinstance(value, (list, tuple)):
+        parts = []
+        for t in value:
+            if isinstance(t, bool) or not isinstance(t, (str, int)):
+                return value  # not something a path renders to: let validation report it
+            if isinstance(t, int):
+                parts.append(f"[{t}]")
+            else:
+                q = '"' if "'" in t else "'"
+                parts.append(f"[{q}{t}{q}]")
+        return "".join(parts)
+    if isinstance(value, (bool, int, float)):
+        return str(value)
+    return value
+
+
+def _restore_json_path_mappings(value: Any) -> Any:
+    """_restore_json_path on every mapping's 'path'; a numeric-looking 'column' ("2024") back to text."""
+    if not isinstance(value, list):
+        return value
+    out = []
+    for m in value:
+        if isinstance(m, dict):
+            m = dict(m)
+            if "path" in m:
+                m["path"] = _restore_json_path(m["path"])
+            if isinstance(m.get("column"), (bool, int, float)):
+                m["column"] = str(m["column"])
+        out.append(m)
+    return out
+
+
+# END JSON path mappings
+
+
+def _read_frame(component, fs, path: str):
+    """One source file as a DataFrame, in source_format ('auto': from the file's extension) with the read
+    options. Compressed text files (.gz, .bz2, .xz, ...) are decompressed on the fly."""
+    import io
+
+    import pandas as pd
+
+    fmt = component.source_format if component.source_format != "auto" else _detect_format(path)
+    if fmt in ("json", "jsonl") and component.json_path_mappings:
+        with fs.open(path, "rb", compression="infer") as f:
+            text = f.read().decode(component.encoding or "utf-8-sig")
+        lines = fmt == "jsonl"
+        if not lines:
+            stripped = text.lstrip("\ufeff \t\r\n")
+            if stripped.startswith("{"):
+                import json as _json
+                try:
+                    _json.loads(stripped)
+                except ValueError:
+                    lines = True  # several objects, one per line
+        return _json_path_frame(text, component.json_path_mappings, component.collection_reference,
+                                lines=lines, as_text=component.read_as_text)
+    if fmt in ("csv", "tsv"):
+        with fs.open(path, "rb", compression="infer") as f:
+            df = pd.read_csv(f, **_csv_read_kwargs(component, fmt))
+        if component.header_row is None and component.headerless_column_prefix:
+            df.columns = [f"{component.headerless_column_prefix}{i}" for i in range(len(df.columns))]
+        return df
+    if fmt in ("json", "jsonl"):
+        kwargs: Dict[str, Any] = {"lines": fmt == "jsonl"}
+        if component.encoding is not None:
+            kwargs["encoding"] = component.encoding
+        if component.read_as_text:
+            kwargs["dtype"] = str
+        with fs.open(path, "rb", compression="infer") as f:
+            return pd.read_json(f, **kwargs)
+    if fmt == "avro":
+        import fastavro
+        with fs.open(path, "rb") as f:
+            return pd.DataFrame(list(fastavro.reader(f)))
+    with fs.open(path, "rb") as f:
+        data = io.BytesIO(f.read())
+    if fmt == "parquet":
+        return pd.read_parquet(data)
+    if fmt == "excel":
+        return pd.read_excel(data)
+    if fmt == "orc":
+        return pd.read_orc(data)
+    if fmt == "feather":
+        return pd.read_feather(data)
+    raise ValueError(f"Unsupported source_format: {fmt!r} (supported: {_SOURCE_FORMATS})")
+
+
+# ── writing a DataFrame in dest_format ─────────────────────────────────────────────────────────────────────
+_LINE_TERMINATORS = {"lf": "\n", "crlf": "\r\n", "cr": "\r", "\\n": "\n", "\\r\\n": "\r\n", "\\r": "\r"}
+_STREAM_COMPRESSIONS = ("gzip", "bz2", "xz")
+
+
+def _csv_text(df, component) -> str:
+    kwargs: Dict[str, Any] = {"index": False}
+    if component.dest_csv_delimiter is not None:
+        kwargs["sep"] = component.dest_csv_delimiter
+    if component.dest_csv_quotechar is not None:
+        kwargs["quotechar"] = component.dest_csv_quotechar
+    if component.dest_csv_escapechar is not None:
+        kwargs["escapechar"] = component.dest_csv_escapechar
+    if component.dest_csv_quote_all:
+        import csv as _csv
+        kwargs["quoting"] = _csv.QUOTE_ALL
+    if not component.dest_csv_header:
+        kwargs["header"] = False
+    if component.dest_csv_line_terminator is not None:
+        value = component.dest_csv_line_terminator
+        kwargs["lineterminator"] = _LINE_TERMINATORS.get(value.lower() if value.isalpha() else value, value)
+    if component.dest_null_value is not None:
+        kwargs["na_rep"] = component.dest_null_value
+    return df.to_csv(**kwargs)
+
+
+def _json_text(df, lines: bool, component) -> str:
+    """JSON / JSON Lines records. dest_json_escape_slashes=False re-serializes the records with the standard
+    json module (pandas always writes '/' as '\\/')."""
+    date_format = component.dest_json_date_format
+    force_ascii = component.dest_json_force_ascii
+    if component.dest_json_escape_slashes:
+        kwargs: Dict[str, Any] = {}
+        if date_format is not None:
+            kwargs["date_format"] = date_format
+        if not force_ascii:
+            kwargs["force_ascii"] = False
+        return df.to_json(orient="records", lines=lines, **kwargs)
+    import json as _json
+    records = _json.loads(df.to_json(orient="records", date_format=date_format or "epoch", force_ascii=False))
+    dump = lambda obj: _json.dumps(obj, ensure_ascii=force_ascii, separators=(",", ":"))  # noqa: E731
+    return "".join(dump(r) + "\n" for r in records) if lines else dump(records)
+
+
+def _avro_bytes(df, codec: Optional[str]) -> bytes:
+    """Avro container bytes, with a nullable record schema inferred from the DataFrame's dtypes."""
+    import io
+    import re as _re
+
+    import fastavro
+    import pandas as pd
+
+    fields = []
+    kinds = []
+    for col, dtype in df.dtypes.items():
+        kind = getattr(dtype, "kind", "O")
+        avro_type: Any = {"b": "boolean", "i": "long", "u": "long", "f": "double"}.get(kind, "string")
+        if kind == "M":
+            avro_type = {"type": "long", "logicalType": "timestamp-micros"}
+        name = _re.sub(r"[^A-Za-z0-9_]", "_", str(col)) or "_"
+        if name[0].isdigit():
+            name = "_" + name
+        fields.append({"name": name, "type": ["null", avro_type], "default": None})
+        kinds.append(kind)
+    records = []
+    for row in df.itertuples(index=False, name=None):
+        rec = {}
+        for field, kind, value in zip(fields, kinds, row):
+            if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
+                rec[field["name"]] = None
+            elif kind == "b":
+                rec[field["name"]] = bool(value)
+            elif kind in "iu":
+                rec[field["name"]] = int(value)
+            elif kind == "f":
+                rec[field["name"]] = float(value)
+            elif kind == "M":
+                rec[field["name"]] = pd.Timestamp(value).to_pydatetime()
+            else:
+                rec[field["name"]] = str(value)
+        records.append(rec)
+    buf = io.BytesIO()
+    fastavro.writer(buf, fastavro.parse_schema({"type": "record", "name": "Row", "fields": fields}), records, codec=codec or "null")
+    return buf.getvalue()
+
+
+def _write_frame(component, df, dst_fs, dst_path: str) -> None:
+    """Write df to dst_path in dest_format. csv / json / jsonl: `compression` (gzip / bz2 / xz) compresses the
+    file. parquet / avro / orc: `compression` is the format's own codec (e.g. snappy, zstd, deflate)."""
+    import io
+
+    fmt = component.dest_format
+    if fmt == "csv":
+        data = _csv_text(df, component).encode(component.dest_encoding or "utf-8")
+    elif fmt in ("json", "jsonl"):
+        data = _json_text(df, fmt == "jsonl", component).encode("utf-8")
+    elif fmt == "parquet":
+        buf = io.BytesIO()
+        df.to_parquet(buf, index=False, compression=component.compression)
+        data = buf.getvalue()
+    elif fmt == "avro":
+        data = _avro_bytes(df, component.compression)
+    elif fmt == "orc":
+        buf = io.BytesIO()
+        df.to_orc(buf, index=False, engine_kwargs={"compression": component.compression} if component.compression else None)
+        data = buf.getvalue()
+    else:
+        raise ValueError(f"Unsupported dest_format: {fmt!r} (supported: {sorted(_FORMAT_EXTS)})")
+    _ensure_parent(dst_fs, dst_path)
+    with _open_dest(component, dst_fs, dst_path, compress=fmt in ("csv", "json", "jsonl")) as f:
+        f.write(data)
+
+
+# ── loading a DataFrame into a table (dest_table) ──────────────────────────────────────────────────────────
+import contextlib  # noqa: E402
+
+
+@contextlib.contextmanager
+def _engine_scope(engine, dispose: bool):
+    try:
+        yield engine
+    finally:
+        if dispose:
+            engine.dispose()
+
+
+@contextlib.contextmanager
+def _table_connection(context, component):
+    """The database the table destination writes to: table_resource_key's resource (its get_engine(), else
+    an engine on its connection_string, else its get_connection() -- e.g. a DuckDB connection), or an engine
+    on the SQLAlchemy URL held by the env var table_url_env_var."""
+    from sqlalchemy import create_engine
+
+    if component.table_resource_key:
+        key = component.table_resource_key
+        resource = getattr(context.resources, key, None)
+        if resource is None:
+            raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: resource {key!r} is not registered in this project's Definitions.")
+        if hasattr(resource, "get_engine"):
+            with _engine_scope(resource.get_engine(), dispose=True) as engine:
+                yield engine
+            return
+        url = getattr(resource, "connection_string", None)
+        if url:
+            with _engine_scope(create_engine(url), dispose=True) as engine:
+                yield engine
+            return
+        if hasattr(resource, "get_connection"):
+            conn = resource.get_connection()
+            if hasattr(conn, "__enter__"):
+                with conn as c:
+                    yield c
+            else:
+                yield conn
+            return
+        raise dg.Failure(
+            description=f"ObjectStoreCopyAssetComponent: resource {key!r} ({type(resource).__name__}) exposes none of "
+            "get_engine(), connection_string or get_connection()."
+        )
+    import os
+
+    url = os.environ.get(component.table_url_env_var)
+    if not url:
+        raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: table_url_env_var names env var {component.table_url_env_var!r}, which is not set.")
+    with _engine_scope(create_engine(url), dispose=True) as engine:
+        yield engine
+
+
+def _is_duckdb_like(conn) -> bool:
+    return hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister")
+
+
+def _exec_sql(conn, sql: str) -> None:
+    """Run one SQL script on a DuckDB-style connection, a SQLAlchemy engine/connection, or a DBAPI connection."""
+    if _is_duckdb_like(conn):
+        conn.execute(sql)
+    elif hasattr(conn, "begin") and hasattr(conn, "dialect"):  # SQLAlchemy Engine / Connection
+        with conn.begin() as c:
+            c.exec_driver_sql(sql)
+    else:  # DBAPI connection
+        cur = conn.cursor()
+        cur.execute(sql)
+        conn.commit()
+
+
+def _load_table(context, component, df) -> Dict[str, Any]:
+    """Load df into dest_table (table_schema) with table_if_exists: append / replace / fail / upsert (DELETE the
+    rows whose table_upsert_keys match the batch, then INSERT, in one transaction). DuckDB-style connections
+    use a registered view (no row-by-row insert); anything else goes through pandas.to_sql."""
+    table, schema = component.dest_table, component.table_schema
+    qualified = f"{schema}.{table}" if schema else table
+    mode = component.table_if_exists
+    keys = list(component.table_upsert_keys or [])
+    with _table_connection(context, component) as conn:
+        if component.table_pre_sql:
+            _exec_sql(conn, component.table_pre_sql)
+        if _is_duckdb_like(conn):
+            exists = True
+            try:
+                conn.execute(f"SELECT * FROM {qualified} LIMIT 0")
+            except Exception:  # noqa: BLE001 -- the table doesn't exist yet
+                exists = False
+            if mode == "fail" and exists:
+                raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: table_if_exists='fail' and {qualified} already exists.")
+            conn.register("_object_store_copy_batch", df)
+            try:
+                if mode == "replace":
+                    conn.execute(f"CREATE OR REPLACE TABLE {qualified} AS SELECT * FROM _object_store_copy_batch")
+                else:
+                    conn.execute(f"CREATE TABLE IF NOT EXISTS {qualified} AS SELECT * FROM _object_store_copy_batch WHERE 1=0")
+                    conn.execute("BEGIN TRANSACTION")
+                    try:
+                        if mode == "upsert":
+                            cols = ", ".join(keys)
+                            conn.execute(f"DELETE FROM {qualified} WHERE ({cols}) IN (SELECT DISTINCT {cols} FROM _object_store_copy_batch)")
+                        conn.execute(f"INSERT INTO {qualified} SELECT * FROM _object_store_copy_batch")
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+            finally:
+                try:
+                    conn.unregister("_object_store_copy_batch")
+                except Exception:  # noqa: BLE001
+                    pass
+            path = "duckdb-register"
+        elif mode == "upsert":
+            if not (hasattr(conn, "begin") and hasattr(conn, "dialect")):
+                raise dg.Failure(description="ObjectStoreCopyAssetComponent: table_if_exists='upsert' needs a SQLAlchemy engine (table_url_env_var, or a resource with get_engine() / connection_string) or a DuckDB connection.")
+            from sqlalchemy import inspect as _sa_inspect
+            from sqlalchemy import text as _sa_text
+            if not _sa_inspect(conn).has_table(table, schema=schema):
+                df.to_sql(table, conn, schema=schema, if_exists="append", index=False)
+            else:
+                distinct = df[keys].drop_duplicates()
+                with conn.begin() as c:
+                    if len(distinct):
+                        placeholders = ", ".join(
+                            "(" + ", ".join(f":v{i}_{j}" for j in range(len(keys))) + ")" for i in range(len(distinct))
+                        )
+                        params = {f"v{i}_{j}": (v.item() if hasattr(v, "item") else v)
+                                  for i, row in enumerate(distinct.itertuples(index=False)) for j, v in enumerate(row)}
+                        c.execute(_sa_text(f"DELETE FROM {qualified} WHERE ({', '.join(keys)}) IN ({placeholders})"), params)
+                    df.to_sql(table, c, schema=schema, if_exists="append", index=False)
+            path = "sqlalchemy-to_sql"
+        else:
+            try:
+                df.to_sql(table, conn, schema=schema, if_exists=mode, index=False)
+            except ValueError as exc:
+                if mode == "fail":
+                    raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: table_if_exists='fail' and {qualified} already exists.") from exc
+                raise
+            path = "sqlalchemy-to_sql"
+    return {"qualified": qualified, "rows": len(df), "mode": mode if mode != "upsert" else f"upsert({','.join(keys)})", "path": path}
+
+
+# ── partitions (standard across this repo's components) ───────────────────────────────────────────────────
+def _build_partitions_def(
+    partition_type, partition_start, partition_values,
+    dynamic_partition_name, partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+    if partition_dimensions and partition_type:
+        raise ValueError("Set either partition_type or partition_dimensions, not both.")
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily": return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly": return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly": return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly": return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("static partition requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("dynamic partition requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        return MultiPartitionsDefinition({d["name"]: _build_axis(d) for d in partition_dimensions})
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(f"partition_type={partition_type!r} requires partition_start.")
+    if partition_type == "daily": return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly": return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly": return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly": return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError("partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only.")
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values: raise ValueError("static requires values")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError("dynamic requires dynamic_partition_name")
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+
+
+# ── verify_manifest asset check ───────────────────────────────────────────────────────────────────────────
+def _make_verify_manifest_check(component, asset_key: "dg.AssetKey"):
+    """Post-copy integrity check: a manifest (JSON list of {file, hash}) written by the sender lists the files
+    that should have landed under dest_url and their hashes. Runs as its own step, so it re-derives the
+    destination paths instead of sharing state with the copy."""
+    cfg = component.verify_manifest
+    hash_field = cfg["hash_field"]
+    file_field = cfg.get("file_field", "file")
+    algorithm = cfg.get("hash_algorithm", "md5")
+    blocking = bool(cfg.get("blocking", True))
+
+    @dg.asset_check(asset=asset_key, name="verify_manifest", blocking=blocking)
+    def _check(context: dg.AssetCheckExecutionContext):
+        import hashlib
+        import json
+        import posixpath
+
+        import fsspec
+
+        c = component
+        manifest_path = cfg["path"]
+        if c.template_vars:
+            tokens = _run_template_vars(context)
+            c = _render_paths(c, context)
+            manifest_path = _render_run_template(manifest_path, tokens)
+        dest_opts = _storage_options(c, "dest")
+
+        def _opts_for(uri: str) -> Dict[str, Any]:
+            def _scheme(u):
+                return u.split("://", 1)[0].lower() if "://" in u else "file"
+            if _scheme(uri) == _scheme(c.dest_url):
+                return dest_opts
+            if _scheme(uri) == _scheme(c.source_url):
+                return _storage_options(c, "source")
+            return {}
+
+        with fsspec.open(manifest_path, "r", encoding="utf-8", **_opts_for(manifest_path)) as f:
+            manifest = json.load(f)
+
+        per_file = _wildcard_mode(c) and c.copy_behavior != "merge"
+        dest = c.dest_url.rstrip("/") if per_file else c.dest_url
+        missing: List[str] = []
+        mismatches: List[str] = []
+        for entry in manifest:
+            rel_file = entry[file_field]
+            if per_file:
+                uri = f"{dest}/{rel_file}"
+            elif posixpath.basename(str(rel_file)) != posixpath.basename(dest.rstrip("/")):
+                missing.append(rel_file)  # one destination file was produced; any other name never was
+                continue
+            else:
+                uri = dest
+            digest = hashlib.new(algorithm)
+            try:
+                with fsspec.open(uri, "rb", **dest_opts) as f:
+                    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                        digest.update(chunk)
+            except FileNotFoundError:
+                missing.append(rel_file)
+                continue
+            if digest.hexdigest() != entry[hash_field]:
+                mismatches.append(rel_file)
+        return dg.AssetCheckResult(
+            passed=not missing and not mismatches,
+            metadata={"manifest_entries": len(manifest), "missing_files": missing, "hash_mismatches": mismatches},
+        )
+
+    return _check
+
+
 class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec
     URLs) as a Dagster asset."""
@@ -722,7 +1566,14 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_name: str = Field(description="Dagster asset key.")
 
     source_url: str = Field(description="Source as any fsspec URL, e.g. 's3://bucket/key', 'gs://bucket/key', 'az://container/key', 'https://host/path', or a plain local path.")
-    dest_url: str = Field(description="Destination as any fsspec URL. The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only).")
+    dest_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Destination as any fsspec URL (a file; a directory in wildcard mode; the one merged file with "
+            "copy_behavior='merge'). The destination filesystem must support writing (an http(s):// destination "
+            "will fail at copy time -- fsspec's HTTP filesystem is read-only). Set this OR dest_table."
+        ),
+    )
 
     source_storage_options: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -755,7 +1606,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "{data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {partition_key}, "
             "{partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a "
             "date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into source_url, dest_url, "
-            "wildcard, archive_url, pre_command and post_command -- e.g. source_url: "
+            "wildcard, wildcard_folder, archive_url, pre_command, post_command, modified_after, modified_before, "
+            "dest_table and table_pre_sql -- e.g. source_url: "
             "'sftp://host/out/file_{ds_nodash}.csv'. Only these names are replaced. Default False: used as written."
         ),
     )
@@ -834,13 +1686,15 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "additive sync that only adds and updates files."
         ),
     )
-    compression: Optional[Literal["gzip", "bz2", "xz"]] = Field(
+    compression: Optional[str] = Field(
         default=None,
         description=(
             "Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination "
             "name is used as written (in wildcard mode each file keeps its relative name), so put the "
             "extension in dest_url yourself. On S3, add {ContentEncoding: gzip} to dest_write_options if "
-            "readers should decompress transparently. Unset (default): bytes are written uncompressed."
+            "readers should decompress transparently. With dest_format parquet / avro / orc it is instead the "
+            "format's own codec (parquet: snappy, gzip, zstd, brotli; avro: deflate, snappy, zstandard; orc: "
+            "zstd, snappy, zlib). Unset (default): bytes are written uncompressed."
         ),
     )
     dest_write_options: Optional[Dict[str, Any]] = Field(
@@ -855,6 +1709,179 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     chunk_size_bytes: int = Field(default=8 * 1024 * 1024, description="Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size.")
+
+    # ── which files (wildcard mode) ──
+    wildcard_folder: Optional[str] = Field(
+        default=None,
+        description=(
+            "Glob for the FOLDERS under source_url whose files are copied, e.g. '2026-*' or 'region=*/day=*'. "
+            "Files inside matching folders are matched by wildcard ('*' when only wildcard_folder is set) and keep "
+            "their path relative to source_url. Setting it turns on wildcard mode, like wildcard."
+        ),
+    )
+    wildcard_question_mark: Literal["exactly_one", "zero_or_one"] = Field(
+        default="exactly_one",
+        description="wildcard / wildcard_folder only. What '?' matches: 'exactly_one' (default, glob's meaning) or 'zero_or_one', so 'file?.csv' also matches file.csv (Azure Data Factory's wildcard meaning).",
+    )
+    modified_after: Optional[str] = Field(
+        default=None,
+        description="wildcard mode only. Copy only files last modified at or after this ISO-8601 date/datetime (naive = UTC). With template_vars it may hold run-time values, e.g. '{ds}'.",
+    )
+    modified_before: Optional[str] = Field(
+        default=None,
+        description="wildcard mode only. Copy only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive).",
+    )
+    copy_behavior: Literal["preserve", "flatten", "merge"] = Field(
+        default="preserve",
+        description=(
+            "wildcard mode only. 'preserve' (default): each file lands at its relative path under dest_url. "
+            "'flatten': every file lands directly in dest_url under its own file name (two files sharing a name "
+            "fail, unless flatten_name_conflict='rename'). 'merge': every matched file is combined, in path order, "
+            "into the ONE file dest_url (bytes concatenated; with dest_format the rows are concatenated and "
+            "written once). Not with mode='sync'."
+        ),
+    )
+    flatten_name_conflict: Literal["fail", "rename"] = Field(
+        default="fail",
+        description=(
+            "copy_behavior='flatten' only. 'fail' (default): fail when two matched files share a file name. "
+            "'rename': each file sharing a name becomes '<stem>_<8 hex chars of a hash of its relative path><ext>', "
+            "stable across reruns. Files with a unique name keep it."
+        ),
+    )
+    merge_skip_header_rows: bool = Field(
+        default=False,
+        description=(
+            "copy_behavior='merge' without dest_format only. True: a header-aware merge of CSV-like text -- keep "
+            "the first file's first line, drop the first line of every later file, and add a newline between "
+            "files when one doesn't end with one. False (default): plain byte concatenation."
+        ),
+    )
+
+    # ── format conversion: read the files and rewrite them (dest_format) or load them (dest_table) ──
+    dest_format: Optional[Literal["csv", "jsonl", "json", "parquet", "avro", "orc"]] = Field(
+        default=None,
+        description=(
+            "Convert while copying: read each source file (source_format and the read options) and write it to "
+            "dest_url in this format. 'avro' needs fastavro, 'parquet' / 'orc' need pyarrow. Unset (default): "
+            "bytes are copied unchanged. Not with mode='sync' or text_mode."
+        ),
+    )
+    source_format: Literal["auto", "csv", "tsv", "json", "jsonl", "parquet", "excel", "avro", "orc", "feather"] = Field(
+        default="auto",
+        description="dest_format / dest_table only. Format of the source files; 'auto' (default) detects it from each file's extension (.csv, .tsv, .json, .jsonl/.ndjson, .parquet, .xlsx, .avro, .orc, .feather; a .gz/.bz2/.xz suffix is decompressed).",
+    )
+    csv_delimiter: Optional[str] = Field(default=None, description="dest_format / dest_table, csv/tsv source only. Column delimiter (default ',' for csv, tab for tsv).")
+    csv_quotechar: Optional[str] = Field(default=None, description="dest_format / dest_table, csv/tsv source only. Quote character (default '\"').")
+    csv_escapechar: Optional[str] = Field(default=None, description="dest_format / dest_table, csv/tsv source only. Escape character for quote/delimiter characters inside a field.")
+    header_row: Optional[int] = Field(
+        default=0,
+        description="dest_format / dest_table, csv/tsv source only. Row holding the column names (0-indexed, default 0); null for no header row (columns named 0, 1, 2, ... or per headerless_column_prefix).",
+    )
+    headerless_column_prefix: Optional[str] = Field(
+        default=None,
+        description="dest_format / dest_table, csv/tsv source with header_row: null only. Name the columns '<prefix>0', '<prefix>1', ...; 'Prop_' gives Azure Data Factory's names for a headerless file.",
+    )
+    encoding: Optional[str] = Field(default=None, description="dest_format / dest_table, csv/tsv/json/jsonl source only. Text encoding of the source files, e.g. 'utf-8', 'latin-1', 'cp1252' (default utf-8).")
+    null_value: Optional[str] = Field(default=None, description="dest_format / dest_table, csv/tsv source only. Cell text read as null, e.g. '\\N' or 'NULL'.")
+    read_as_text: bool = Field(
+        default=False,
+        description="dest_format / dest_table, csv/tsv/json/jsonl source only. Read every column as text (no type inference), so '001' keeps its leading zeros and 'NA' stays the string 'NA' (null_value still becomes null).",
+    )
+    json_path_mappings: Optional[List[Dict[str, str]]] = Field(
+        default=None,
+        description=(
+            "dest_format / dest_table, json/jsonl source only: per-column JSON paths, [{path, column}, ...]. Only "
+            "the mapped columns are read, in this order. A path starting with '$' (\"$['Contact']['Email']\", "
+            "'$.id') is read from the document root; any other path (\"['sku']\", 'price.amount') from the current "
+            "element of collection_reference. Objects and arrays become JSON text."
+        ),
+    )
+    collection_reference: Optional[str] = Field(
+        default=None,
+        description="With json_path_mappings: the array iterated for rows, e.g. \"$['orders']\" -- one row per element. Unset: one row per document (a file holding a top-level array is one document per element).",
+    )
+    dest_file_naming: str = Field(
+        default="format_extension",
+        description=(
+            "dest_format in wildcard mode (preserve / flatten) only: how each output file is named. "
+            "'format_extension' (default): the source name with its extension (and any compression extension) "
+            "replaced by dest_format's, e.g. orders.csv.gz -> orders.parquet. 'source_name': the source name "
+            "unchanged. An extension starting with '.', e.g. '.json': that extension instead of dest_format's."
+        ),
+    )
+    dest_csv_delimiter: Optional[str] = Field(default=None, description="dest_format='csv' only. Column delimiter written (default ',').")
+    dest_csv_quotechar: Optional[str] = Field(default=None, description="dest_format='csv' only. Quote character written (default '\"').")
+    dest_csv_escapechar: Optional[str] = Field(default=None, description="dest_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled).")
+    dest_csv_quote_all: bool = Field(default=False, description="dest_format='csv' only. Quote every field, not just the ones that need it.")
+    dest_csv_header: bool = Field(default=True, description="dest_format='csv' only. Write the header row (default true).")
+    dest_csv_line_terminator: Optional[str] = Field(default=None, description="dest_format='csv' only. Row separator: 'lf', 'crlf' or 'cr', or the literal characters. Unset: the OS default.")
+    dest_null_value: Optional[str] = Field(default=None, description="dest_format='csv' only. Text written for null cells (default: empty).")
+    dest_encoding: Optional[str] = Field(default=None, description="dest_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8).")
+    dest_json_date_format: Optional[Literal["epoch", "iso"]] = Field(default=None, description="dest_format json/jsonl only. Datetimes as 'epoch' (milliseconds) or 'iso' (ISO-8601 text). Unset: pandas' default.")
+    dest_json_force_ascii: bool = Field(default=True, description="dest_format json/jsonl only. True (default): non-ASCII characters are written as \\u escapes. False: written as UTF-8 text.")
+    dest_json_escape_slashes: bool = Field(default=True, description="dest_format json/jsonl only. True (default): '/' is written as '\\/' (pandas' behaviour). False: '/' is written as-is.")
+
+    # ── table destination (instead of dest_url) ──
+    dest_table: Optional[str] = Field(
+        default=None,
+        description=(
+            "Table destination: load the source file(s) into this database table instead of copying them to "
+            "dest_url. Each file is read with source_format and the read options; in wildcard mode every matched "
+            "file's rows go in one load. Needs table_resource_key or table_url_env_var. Set this OR dest_url."
+        ),
+    )
+    table_schema: Optional[str] = Field(default=None, description="dest_table only. Schema of the table (default: the connection's default schema).")
+    table_resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "dest_table only. Key of a registered database resource to load into, e.g. a postgres_resource, "
+            "duckdb_resource or sql_url_resource: its get_engine(), else an engine on its connection_string, else "
+            "its get_connection() is used. Set this OR table_url_env_var."
+        ),
+    )
+    table_url_env_var: Optional[str] = Field(
+        default=None,
+        description="dest_table only. Name of the env var holding the SQLAlchemy URL of the database (e.g. postgresql://..., sqlite:///..., duckdb:///...), read at run time. Set this OR table_resource_key.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
+    table_if_exists: Literal["append", "replace", "fail", "upsert"] = Field(
+        default="append",
+        description=(
+            "dest_table only. 'append' (default): add the rows (the table is created if missing). 'replace': drop "
+            "and recreate the table from these rows. 'fail': fail if the table already exists. 'upsert': delete the "
+            "table's rows whose table_upsert_keys match a loaded row, then insert, in one transaction (an "
+            "idempotent reload of a partition or file)."
+        ),
+    )
+    table_upsert_keys: Optional[List[str]] = Field(default=None, description="table_if_exists='upsert' only (required then). Columns identifying a row, e.g. ['order_id'].")
+    table_column_mapping: Optional[Dict[str, str]] = Field(default=None, description="dest_table only. Rename columns before loading: {file column: table column}. Other columns keep their names.")
+    table_pre_sql: Optional[str] = Field(default=None, description="dest_table only. SQL run on the database right before the load, e.g. 'DELETE FROM staging.orders' or 'TRUNCATE TABLE staging.orders'.")
+
+    # ── integrity check ──
+    verify_manifest: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "File destinations only. Adds an asset check comparing the copied files with a manifest the sender "
+            "wrote: a JSON list of {<file_field>: path, <hash_field>: hash} objects. Keys: path (required, the "
+            "manifest's URL; read with the destination's storage options when on the destination's filesystem), "
+            "hash_field (required), file_field (default 'file'; relative to dest_url in wildcard mode, else "
+            "compared with dest_url's file name), hash_algorithm (default 'md5', any hashlib name), blocking "
+            "(default true). Fails if a listed file is missing or its hash differs. With template_vars, path "
+            "takes run-time values too."
+        ),
+    )
+
+    # ── partitions ──
+    partition_type: Optional[str] = Field(default=None, description="Partition the asset: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static' or 'dynamic'. Put the partition in the paths with template_vars: true ({partition_key}, {partition_date}, {partition_<dimension>}).")
+    partition_start: Optional[str] = Field(default=None, description="Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types.")
+    partition_values: Optional[Any] = Field(default=None, description="partition_type='static' only: the partition keys, as a list or a comma-separated string.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="partition_type='dynamic' only: the DynamicPartitionsDefinition name.")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Multi-axis partitions: a list of {name, type, start, values, dynamic_partition_name, cron_schedule} dicts. Not with partition_type.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron'. e.g. '0 0 * * 1-5' for weekdays only.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="strftime format for partition keys produced by partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="0 (default): a time-based partition set only holds COMPLETED windows. 1: include the current, in-progress window.")
+    partition_timezone: Optional[str] = Field(default=None, description="IANA timezone for the time-based partitions (default UTC).")
 
     group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
@@ -969,14 +1996,105 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds'), csv=(), tags=('asset_tags', 'source_storage_options_env_vars', 'dest_storage_options_env_vars'))
+        return coerce_field_shapes(data, lists=('deps', 'owners', 'kinds', 'table_upsert_keys'), csv=(), tags=('asset_tags', 'source_storage_options_env_vars', 'dest_storage_options_env_vars', 'table_column_mapping'))
+
+    @field_validator("json_path_mappings", mode="before")
+    @classmethod
+    def _restore_rendered_json_paths(cls, v):
+        return _restore_json_path_mappings(v)
+
+    @field_validator("collection_reference", mode="before")
+    @classmethod
+    def _restore_rendered_collection_reference(cls, v):
+        return _restore_json_path(v)
+
+    @model_validator(mode="after")
+    def _validate_destination_and_options(self):
+        name = "ObjectStoreCopyAssetComponent"
+        wildcard_mode = _wildcard_mode(self)
+        if not self.dest_url and not self.dest_table:
+            raise ValueError(f"{name}: dest_url is required (or dest_table, to load the files into a table instead).")
+        if self.dest_url and self.dest_table:
+            raise ValueError(f"{name}: set dest_url (copy to files) or dest_table (load into a table), not both.")
+        table_fields = ("table_schema", "table_resource_key", "table_url_env_var", "table_upsert_keys", "table_column_mapping", "table_pre_sql")
+        if self.dest_table:
+            if bool(self.table_resource_key) == bool(self.table_url_env_var):
+                raise ValueError(f"{name}: dest_table needs exactly one of table_resource_key or table_url_env_var.")
+            for field, bad in (
+                ("mode='sync'", self.mode == "sync"), ("text_mode", self.text_mode), ("compression", bool(self.compression)),
+                ("dest_format", bool(self.dest_format)), ("dest_write_options", bool(self.dest_write_options)),
+                ("copy_behavior flatten/merge", self.copy_behavior != "preserve"), ("verify_manifest", bool(self.verify_manifest)),
+                ("overwrite: false (use table_if_exists: fail)", not self.overwrite),
+            ):
+                if bad:
+                    raise ValueError(f"{name}: {field} applies to file destinations, not dest_table.")
+        else:
+            set_fields = [f for f in table_fields if getattr(self, f)] + (["table_if_exists"] if self.table_if_exists != "append" else [])
+            if set_fields:
+                raise ValueError(f"{name}: {', '.join(set_fields)} only apply with dest_table.")
+        if self.table_if_exists == "upsert" and not self.table_upsert_keys:
+            raise ValueError(f"{name}: table_if_exists='upsert' needs table_upsert_keys.")
+        if self.table_upsert_keys and self.table_if_exists != "upsert":
+            raise ValueError(f"{name}: table_upsert_keys needs table_if_exists='upsert'.")
+        converting = bool(self.dest_format or self.dest_table)
+        if not converting:
+            read_write = [
+                f for f, default in (
+                    ("source_format", "auto"), ("csv_delimiter", None), ("csv_quotechar", None), ("csv_escapechar", None),
+                    ("header_row", 0), ("headerless_column_prefix", None), ("encoding", None), ("null_value", None),
+                    ("read_as_text", False), ("json_path_mappings", None), ("collection_reference", None),
+                ) if getattr(self, f) != default
+            ]
+            if read_write:
+                raise ValueError(f"{name}: {', '.join(read_write)} only apply when the files are read (dest_format or dest_table).")
+        if not self.dest_format:
+            written = [
+                f for f, default in (
+                    ("dest_file_naming", "format_extension"), ("dest_csv_delimiter", None), ("dest_csv_quotechar", None),
+                    ("dest_csv_escapechar", None), ("dest_csv_quote_all", False), ("dest_csv_header", True),
+                    ("dest_csv_line_terminator", None), ("dest_null_value", None), ("dest_encoding", None),
+                    ("dest_json_date_format", None), ("dest_json_force_ascii", True), ("dest_json_escape_slashes", True),
+                ) if getattr(self, f) != default
+            ]
+            if written:
+                raise ValueError(f"{name}: {', '.join(written)} only apply with dest_format.")
+        if self.dest_format:
+            if self.mode == "sync" or self.text_mode:
+                raise ValueError(f"{name}: dest_format rewrites the files, so it can't be combined with mode='sync' or text_mode.")
+            v = self.dest_file_naming
+            import re as _re
+            if v not in ("format_extension", "source_name") and not _re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9._-]*", v or ""):
+                raise ValueError(f"{name}: dest_file_naming must be 'format_extension', 'source_name' or an extension starting with '.' such as '.json' (got {v!r}).")
+        if self.compression and (not self.dest_format or self.dest_format in ("csv", "json", "jsonl")) and self.compression not in _STREAM_COMPRESSIONS:
+            raise ValueError(f"{name}: compression must be one of {list(_STREAM_COMPRESSIONS)} (codecs such as snappy are for dest_format parquet / avro / orc).")
+        if self.collection_reference and not self.json_path_mappings:
+            raise ValueError(f"{name}: collection_reference needs json_path_mappings.")
+        if not wildcard_mode:
+            for field in ("modified_after", "modified_before"):
+                if getattr(self, field):
+                    raise ValueError(f"{name}: {field} needs wildcard or wildcard_folder.")
+            if self.copy_behavior != "preserve":
+                raise ValueError(f"{name}: copy_behavior flatten/merge needs wildcard or wildcard_folder.")
+        if self.mode == "sync" and self.copy_behavior != "preserve":
+            raise ValueError(f"{name}: mode='sync' keeps each file at its relative path, so it needs copy_behavior='preserve'.")
+        if self.merge_skip_header_rows and (self.copy_behavior != "merge" or self.dest_format):
+            raise ValueError(f"{name}: merge_skip_header_rows needs copy_behavior='merge' without dest_format (a converted merge writes one header on its own).")
+        for field in ("modified_after", "modified_before"):
+            value = getattr(self, field)
+            if value and not (self.template_vars and "{" in value):
+                try:
+                    _parse_utc(value)
+                except ValueError:
+                    raise ValueError(f"{name}: {field}={value!r} is not an ISO-8601 date/datetime.") from None
+        if self.verify_manifest is not None:
+            if not isinstance(self.verify_manifest, dict) or not self.verify_manifest.get("path") or not self.verify_manifest.get("hash_field"):
+                raise ValueError(f"{name}: verify_manifest needs 'path' and 'hash_field'.")
+        return self
 
     @model_validator(mode="after")
     def _validate_urls(self):
         if not self.source_url:
             raise ValueError("ObjectStoreCopyAssetComponent: source_url is required.")
-        if not self.dest_url:
-            raise ValueError("ObjectStoreCopyAssetComponent: dest_url is required.")
         if self.after_transfer == "archive" and not self.archive_url:
             raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='archive' requires archive_url.")
         if self.after_transfer == "rename" and not self.after_transfer_suffix:
@@ -1010,10 +2128,23 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
         _has_run_window = bool(component.run_window or component.run_window_only_on)
+        _required_keys = set()
+        if component.resource_gate and not component.dry_run:
+            _required_keys.add(_resource_gate_key(component.resource_gate))
+        if component.dest_table and component.table_resource_key and not component.dry_run:
+            _required_keys.add(component.table_resource_key)
+        _partitions_def = _build_partitions_def(
+            component.partition_type, component.partition_start, component.partition_values,
+            component.dynamic_partition_name, component.partition_dimensions,
+            cron_schedule=component.partition_cron_schedule,
+            cron_fmt=component.partition_cron_fmt or "%Y-%m-%d",
+            end_offset=component.partition_end_offset, timezone=component.partition_timezone,
+        )
+        _asset_key = dg.AssetKey.from_user_string(component.asset_name)
 
         @dg.asset(
-            key=dg.AssetKey.from_user_string(component.asset_name),
-            description=component.description or f"Copy {component.source_url} -> {component.dest_url}",
+            key=_asset_key,
+            description=component.description or f"Copy {component.source_url} -> {component.dest_url or component.dest_table}",
             group_name=component.group_name,
             deps=deps_keys,
             owners=component.owners or [],
@@ -1021,7 +2152,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(component.kinds) if component.kinds else None,
             retry_policy=_retry_policy,
             pool=component.pool,
-            required_resource_keys={_resource_gate_key(component.resource_gate)} if (component.resource_gate and not component.dry_run) else None,
+            partitions_def=_partitions_def,
+            required_resource_keys=_required_keys or None,
             freshness_policy=_freshness_policy_compat(component.freshness_max_lag_minutes, component.freshness_cron) if component.freshness_max_lag_minutes is not None else None,
             # Only with a window configured: lets on_window_closed='skip_downstream' skip (no
             # materialization, downstream skips). Unset -> required output, as before.
@@ -1057,7 +2189,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return  # skip_downstream: no output -> not materialized, downstream skips
             yield _copy_once(_render_paths(component, context) if component.template_vars else component, context)
 
-        return dg.Definitions(assets=[_object_store_copy])
+        checks = [_make_verify_manifest_check(component, _asset_key)] if component.verify_manifest else []
+        return dg.Definitions(assets=[_object_store_copy], asset_checks=checks or None)
 
 
 def _copy_once(component, context) -> "dg.MaterializeResult":
@@ -1070,8 +2203,9 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
     else:
         _run_local_command(component, "pre_command", component.pre_command, context)
 
-    if component.wildcard:
-        result = _run_with_timeout(_transfer_matching, component.timeout_seconds, component, context)
+    if component.dest_format or component.dest_table or _wildcard_mode(component):
+        transfer = _transfer_frames if (component.dest_format or component.dest_table) else _transfer_matching
+        result = _run_with_timeout(transfer, component.timeout_seconds, component, context)
         if not component.dry_run:
             _run_local_command(component, "post_command", component.post_command, context)
         return result
@@ -1146,7 +2280,10 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
     return dg.MaterializeResult(metadata=metadata)
 
 
-_TEMPLATED_FIELDS = ("source_url", "dest_url", "wildcard", "archive_url", "pre_command", "post_command")
+_TEMPLATED_FIELDS = (
+    "source_url", "dest_url", "wildcard", "wildcard_folder", "archive_url", "pre_command", "post_command",
+    "modified_after", "modified_before", "dest_table", "table_pre_sql",
+)
 
 
 def _render_paths(component, context):
@@ -1183,7 +2320,7 @@ def _run_local_command(component, label: str, cmd: Optional[str], context) -> No
     import subprocess
 
     context.log.info(f"{label}: $ {cmd}")
-    env = {**os.environ, "OBJECT_STORE_COPY_SOURCE": component.source_url, "OBJECT_STORE_COPY_DEST": component.dest_url}
+    env = {**os.environ, "OBJECT_STORE_COPY_SOURCE": component.source_url, "OBJECT_STORE_COPY_DEST": component.dest_url or component.dest_table}
     proc = subprocess.run(cmd, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     if proc.stdout.strip():
         context.log.info(f"{label} stdout:\n{proc.stdout.strip()[-4000:]}")
@@ -1197,15 +2334,13 @@ def _newline_bytes(component) -> Optional[bytes]:
     return b"\r\n" if component.newline == "crlf" else b"\n"
 
 
-import contextlib  # noqa: E402
-
-
 @contextlib.contextmanager
-def _open_dest(component, dst_fs, dst_path: str):
+def _open_dest(component, dst_fs, dst_path: str, compress: bool = True):
     """The destination file opened for writing with dest_write_options, wrapped in a compressor when
-    `compression` is set (fsspec's own registered gzip / bz2 / xz writers)."""
+    `compression` is set (fsspec's own registered gzip / bz2 / xz writers). compress=False: a parquet / avro /
+    orc file, whose `compression` is the format's own codec, applied by its writer."""
     with dst_fs.open(dst_path, "wb", **(component.dest_write_options or {})) as raw:
-        if not component.compression:
+        if not component.compression or not compress:
             yield raw
             return
         from fsspec.compression import compr
@@ -1305,47 +2440,109 @@ def _after_transfer(component, src_fs, src_path: str, rel: str) -> None:
         src_fs.mv(src_path, target)
 
 
+class _Prefixed:
+    """A readable whose first read() returns `first`, then reads on from `f` (merge: a peeked chunk)."""
+
+    def __init__(self, first: bytes, f):
+        self._first, self._f = first, f
+
+    def read(self, n: int = -1) -> bytes:
+        if self._first:
+            out, self._first = self._first, b""
+            return out
+        return self._f.read(n)
+
+
+class _LastByteWriter:
+    """Passes writes through, remembering the last byte written (merge_skip_header_rows' newline check)."""
+
+    def __init__(self, f):
+        self._f, self.last = f, b""
+
+    def write(self, data: bytes):
+        if data:
+            self.last = data[-1:]
+        return self._f.write(data)
+
+
+def _merge_into(component, src_fs, plan, dst_fs, dst_path: str) -> int:
+    """copy_behavior='merge' (bytes): every planned file, in order, into the one file dst_path."""
+    total = 0
+    newline = _newline_bytes(component)
+    _ensure_parent(dst_fs, dst_path)
+    with _open_dest(component, dst_fs, dst_path) as raw:
+        out = _LastByteWriter(raw)
+        for i, (src_path, _rel) in enumerate(plan):
+            with src_fs.open(src_path, "rb") as sf:
+                if component.merge_skip_header_rows and i > 0:
+                    sf.readline()  # drop this file's header row (through its \n, so \r\n too)
+                first = sf.read(component.chunk_size_bytes)
+                if not first:
+                    continue
+                if component.merge_skip_header_rows and out.last and out.last not in (b"\n", b"\r"):
+                    out.write(newline or b"\n")  # the previous file had no trailing newline
+                    total += len(newline or b"\n")
+                total += _copy_stream(_Prefixed(first, sf), out, component.chunk_size_bytes, newline)
+    return total
+
+
 def _transfer_matching(component, context) -> "dg.MaterializeResult":
-    """wildcard mode: copy every file under source_url matching wildcard to the same relative path under
-    dest_url, then apply after_transfer to each source file once ALL were copied (a failed copy leaves every
-    source file in place)."""
+    """wildcard mode: copy every file under source_url matching wildcard (inside folders matching wildcard_folder,
+    filtered on modified time) to dest_url -- at its relative path (preserve), in dest_url's root (flatten) or
+    concatenated into the one file dest_url (merge) -- then apply after_transfer to each source file once ALL were
+    copied (a failed copy leaves every source file in place)."""
     import fsspec
 
     src_fs, src_root = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
     dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
     src_root = src_root.rstrip("/")
     dst_root = dst_root.rstrip("/")
-    suffix = ("**/" if component.recursive else "") + component.wildcard
-    matches = [m for m in sorted(src_fs.glob(f"{src_root}/{suffix}")) if not src_fs.isdir(m)]
-    plan = [(m, m[len(src_root):].lstrip("/")) for m in matches]
+    wildcard = component.wildcard or "*"
+    plan, all_matches, skipped_by_modified = _select_files(component, src_fs, src_root)
+    merge = component.copy_behavior == "merge"
+    dst_rels = [] if merge else _dest_rels(component, [rel for _m, rel in plan])
+    dest_of = {rel: f"{dst_root}/{d}" for (_m, rel), d in zip(plan, dst_rels)}
 
     sync = component.mode == "sync"
     actions: Dict[str, str] = {}
     extra: List[str] = []
     if sync:
-        actions = {rel: _sync_action(component, src_fs, m, dst_fs, f"{dst_root}/{rel}") for m, rel in plan}
+        actions = {rel: _sync_action(component, src_fs, m, dst_fs, dest_of[rel]) for m, rel in plan}
         if component.delete_extra:
-            source_rels = {rel for _m, rel in plan}
+            # every source match counts, so files left out by modified_after / modified_before are not deleted
+            source_rels = {rel for _m, rel in all_matches}
             try:
-                dest_matches = [d for d in sorted(dst_fs.glob(f"{dst_root}/{suffix}")) if not dst_fs.isdir(d)]
+                dest_matches = _glob_files(component, dst_fs, dst_root)
             except FileNotFoundError:
                 dest_matches = []
-            extra = [d for d in dest_matches if d[len(dst_root):].lstrip("/") not in source_rels]
+            extra = [d for d, rel in dest_matches if rel not in source_rels]
     to_copy = [(m, rel) for m, rel in plan if not sync or actions[rel] == "copy"]
     skipped = [rel for _m, rel in plan if sync and actions[rel] != "copy"]
     extra_rels = [d[len(dst_root):].lstrip("/") for d in extra]
+
+    def _extra_metadata(md):
+        if component.wildcard_folder:
+            md["wildcard_folder"] = dg.MetadataValue.text(component.wildcard_folder)
+        if component.copy_behavior != "preserve":
+            md["copy_behavior"] = dg.MetadataValue.text(component.copy_behavior)
+        if component.copy_behavior == "flatten":
+            md["destinations"] = dg.MetadataValue.json([dest_of[rel][len(dst_root):].lstrip("/") for _m, rel in to_copy])
+        if component.modified_after or component.modified_before:
+            md["files_skipped_by_modified"] = dg.MetadataValue.int(skipped_by_modified)
+        return md
 
     if component.dry_run:
         for _m, rel in plan:
             verb = actions.get(rel, "copy")
             verb = "copy" if verb == "copy" else f"skip ({verb})"
-            context.log.info(f"[dry_run] would {verb} {rel} -> {component.dest_url.rstrip('/')}/{rel}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+            target = component.dest_url if merge else f"{component.dest_url.rstrip('/')}/{dest_of[rel][len(dst_root):].lstrip('/')}"
+            context.log.info(f"[dry_run] would {verb} {rel} -> {target}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
         for rel in extra_rels:
             context.log.info(f"[dry_run] would delete {component.dest_url.rstrip('/')}/{rel} (no source file)")
         metadata = {
             "source": dg.MetadataValue.text(component.source_url),
             "destination": dg.MetadataValue.text(component.dest_url),
-            "wildcard": dg.MetadataValue.text(component.wildcard),
+            "wildcard": dg.MetadataValue.text(wildcard),
             "files_matched": dg.MetadataValue.int(len(plan)),
             "files": dg.MetadataValue.json([rel for _m, rel in plan]),
             "dry_run": dg.MetadataValue.bool(True),
@@ -1357,20 +2554,27 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
                 "files_to_skip": dg.MetadataValue.int(len(skipped)),
                 "files_to_delete": dg.MetadataValue.json(extra_rels),
             })
-        return dg.MaterializeResult(metadata=metadata)
+        return dg.MaterializeResult(metadata=_extra_metadata(metadata))
 
     if not sync and not component.overwrite:
-        existing = [rel for _m, rel in plan if dst_fs.exists(f"{dst_root}/{rel}")]
+        if merge:
+            existing = [component.dest_url] if (to_copy and dst_fs.exists(dst_root)) else []
+        else:
+            existing = [dest_of[rel][len(dst_root):].lstrip("/") for _m, rel in to_copy if dst_fs.exists(dest_of[rel])]
         if existing:
             raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and these already exist under {component.dest_url!r}: {existing}")
 
     total = 0
-    for src_path, rel in to_copy:
-        dst_path = f"{dst_root}/{rel}"
-        _ensure_parent(dst_fs, dst_path)
-        with src_fs.open(src_path, "rb") as sf, _open_dest(component, dst_fs, dst_path) as df:
-            total += _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
-    context.log.info(f"Copied {len(to_copy)} file(s) matching {component.wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
+    if merge:
+        if to_copy:
+            total = _merge_into(component, src_fs, to_copy, dst_fs, dst_root)
+    else:
+        for src_path, rel in to_copy:
+            dst_path = dest_of[rel]
+            _ensure_parent(dst_fs, dst_path)
+            with src_fs.open(src_path, "rb") as sf, _open_dest(component, dst_fs, dst_path) as df:
+                total += _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
+    context.log.info(f"Copied {len(to_copy)} file(s) matching {wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
 
     for dst_path in extra:
         dst_fs.rm(dst_path)
@@ -1385,7 +2589,7 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
     metadata = {
         "source": dg.MetadataValue.text(component.source_url),
         "destination": dg.MetadataValue.text(component.dest_url),
-        "wildcard": dg.MetadataValue.text(component.wildcard),
+        "wildcard": dg.MetadataValue.text(wildcard),
         "files_copied": dg.MetadataValue.int(len(to_copy)),
         "files": dg.MetadataValue.json([rel for _m, rel in to_copy]),
         "bytes_copied": dg.MetadataValue.int(total),
@@ -1402,6 +2606,101 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
         metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
     if component.text_mode:
         metadata["newline"] = dg.MetadataValue.text(component.newline)
+    return dg.MaterializeResult(metadata=_extra_metadata(metadata))
+
+
+def _transfer_frames(component, context) -> "dg.MaterializeResult":
+    """dest_format / dest_table: read the source file(s) into DataFrames and write them in dest_format (one output
+    per input, or one merged file) or load them into dest_table (every file's rows in one load). after_transfer
+    applies to every read source file once everything was written."""
+    import posixpath
+
+    import fsspec
+    import pandas as pd
+
+    src_fs, src_root = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
+    wildcard_mode = _wildcard_mode(component)
+    skipped_by_modified = 0
+    if wildcard_mode:
+        src_root = src_root.rstrip("/")
+        plan, _all, skipped_by_modified = _select_files(component, src_fs, src_root)
+    else:
+        plan = [(src_root, posixpath.basename(src_root.rstrip("/")))]
+    target = component.dest_table if component.dest_table else component.dest_url
+    metadata: Dict[str, Any] = {
+        "source": dg.MetadataValue.text(component.source_url),
+        "destination": dg.MetadataValue.text(target),
+        "files": dg.MetadataValue.json([rel for _m, rel in plan]),
+    }
+    if wildcard_mode:
+        metadata["wildcard"] = dg.MetadataValue.text(component.wildcard or "*")
+        if component.wildcard_folder:
+            metadata["wildcard_folder"] = dg.MetadataValue.text(component.wildcard_folder)
+        if component.modified_after or component.modified_before:
+            metadata["files_skipped_by_modified"] = dg.MetadataValue.int(skipped_by_modified)
+    if component.copy_behavior != "preserve":
+        metadata["copy_behavior"] = dg.MetadataValue.text(component.copy_behavior)
+
+    if component.dry_run:
+        what = f"load into table {component.dest_table}" if component.dest_table else f"convert to {component.dest_format} under {component.dest_url}"
+        context.log.info(f"[dry_run] would read {len(plan)} file(s) and {what}: {[rel for _m, rel in plan][:50]}")
+        metadata.update({"files_matched": dg.MetadataValue.int(len(plan)), "dry_run": dg.MetadataValue.bool(True)})
+        return dg.MaterializeResult(metadata=metadata)
+
+    rows = 0
+    if component.dest_table:
+        frames = [_read_frame(component, src_fs, path) for path, _rel in plan]
+        df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+        if component.table_column_mapping:
+            df = df.rename(columns=component.table_column_mapping)
+        if frames:
+            result = _load_table(context, component, df)
+            rows = result["rows"]
+            context.log.info(f"Loaded {rows} row(s) from {len(plan)} file(s) into {result['qualified']} ({result['mode']}, {result['path']})")
+            metadata.update({
+                "table": dg.MetadataValue.text(result["qualified"]),
+                "table_if_exists": dg.MetadataValue.text(result["mode"]),
+            })
+        else:
+            context.log.info(f"No file matched under {component.source_url}; nothing loaded.")
+        metadata["num_columns"] = dg.MetadataValue.int(len(df.columns))
+    else:
+        dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
+        if not wildcard_mode or component.copy_behavior == "merge":
+            outputs = [(dst_root, plan)]
+        else:
+            dst_root = dst_root.rstrip("/")
+            rels = _dest_rels(component, [rel for _m, rel in plan])
+            outputs = [(f"{dst_root}/{d}", [item]) for d, item in zip(rels, plan)]
+        if not component.overwrite:
+            existing = [path for path, items in outputs if items and dst_fs.exists(path)]
+            if existing:
+                raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and these already exist: {existing}")
+        written = []
+        for dst_path, items in outputs:
+            if not items:
+                continue
+            frames = [_read_frame(component, src_fs, path) for path, _rel in items]
+            df = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+            _write_frame(component, df, dst_fs, dst_path)
+            rows += len(df)
+            written.append(dst_path)
+        context.log.info(f"Wrote {rows} row(s) from {len(plan)} file(s) as {component.dest_format} to {component.dest_url}")
+        metadata.update({
+            "dest_format": dg.MetadataValue.text(component.dest_format),
+            "outputs": dg.MetadataValue.json(written[:500]),
+        })
+        if component.compression:
+            metadata["compression"] = dg.MetadataValue.text(component.compression)
+
+    if component.after_transfer != "none":
+        for src_path, rel in plan:
+            _after_transfer(component, src_fs, src_path, rel)
+        metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
+    metadata.update({
+        "files_read": dg.MetadataValue.int(len(plan)),
+        "num_rows": dg.MetadataValue.int(rows),
+    })
     return dg.MaterializeResult(metadata=metadata)
 
 

@@ -3235,7 +3235,7 @@
           "title": "Start From"
         },
         "storage_account_name": {
-          "description": "Azure Storage account name (e.g., 'mydatalake')",
+          "default": "",
           "title": "Storage Account Name",
           "type": "string"
         },
@@ -3254,7 +3254,6 @@
       },
       "required": [
         "sensor_name",
-        "storage_account_name",
         "container_name",
         "job_name"
       ],
@@ -11081,7 +11080,7 @@
       "additionalProperties": false,
       "properties": {
         "account_name": {
-          "description": "Azure storage account name",
+          "default": "",
           "title": "Account Name",
           "type": "string"
         },
@@ -11158,7 +11157,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "account_name",
         "container_name"
       ],
       "title": "Adls Observation Sensor",
@@ -22018,19 +22016,37 @@
           "title": "Group Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "workspace_id": {
-          "description": "Airbyte Cloud workspace ID.",
-          "title": "Workspace Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Id"
         }
       },
-      "required": [
-        "workspace_id"
-      ],
       "title": "Airbyte Assets",
       "type": "object",
       "ui:order": [
         "workspace_id",
+        "resource_key",
         "client_id_env_var",
         "client_secret_env_var",
         "connection_filter",
@@ -31178,6 +31194,19 @@
           "default": null,
           "title": "Required Tool Calls"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -31283,6 +31312,7 @@
         "system_prompt",
         "context_notes",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "base_url_env_var",
         "temperature",
@@ -31340,9 +31370,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key": {
-          "description": "Anthropic API key. Use ${ANTHROPIC_API_KEY} for environment variables.",
-          "title": "Api Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
         },
         "asset_name": {
           "description": "Name of the asset that will hold the enriched data",
@@ -31838,6 +31875,19 @@
           "default": 0.2,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -32005,13 +32055,13 @@
       },
       "required": [
         "asset_name",
-        "api_key",
         "upstream_asset_key"
       ],
       "title": "Anthropic LLM",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key",
         "model_id",
         "system_prompt",
@@ -32411,6 +32461,19 @@
           "default": null,
           "title": "Prompt Template"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -32568,6 +32631,7 @@
         "timeout_seconds",
         "sensor_minimum_interval_seconds",
         "sensor_default_status",
+        "resource_key",
         "api_key_env_var",
         "on_orphaned_intent",
         "group_name",
@@ -46286,6 +46350,19 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "exponential",
           "title": "Retry Policy Backoff",
@@ -46356,6 +46433,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env",
         "site",
         "service",
@@ -48549,9 +48627,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Auth0 Machine-to-Machine application client ID (authorized for the Management API).",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -49102,6 +49187,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "users,roles",
           "title": "Resources",
@@ -49143,9 +49241,16 @@
           "title": "Retry Policy Max Retries"
         },
         "tenant_domain": {
-          "description": "Your Auth0 tenant domain.",
-          "title": "Tenant Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Domain"
         },
         "write_disposition": {
           "anyOf": [
@@ -49169,9 +49274,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "tenant_domain",
-        "client_id"
+        "asset_name"
       ],
       "title": "Auth0 Management Ingestion",
       "type": "object",
@@ -49180,6 +49283,7 @@
         "tenant_domain",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "resources",
         "asset_shape",
@@ -51602,7 +51706,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The three cron-tick shapes also take 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
+          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The three cron-tick shapes also take 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
           "title": "Rules"
         }
       },
@@ -60553,9 +60657,16 @@
           "ui:widget": "env_var"
         },
         "account_id": {
-          "description": "Basecamp account ID (from your Basecamp URL).",
-          "title": "Account Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
         },
         "asset_name": {
           "description": "Name of the asset that will hold the data",
@@ -61166,6 +61277,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "projects",
           "title": "Resources",
@@ -61228,8 +61352,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "account_id"
+        "asset_name"
       ],
       "title": "Basecamp Ingestion",
       "type": "object",
@@ -61237,6 +61360,7 @@
         "asset_name",
         "account_id",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "resources",
         "hash_columns",
@@ -61762,7 +61886,7 @@
   },
   "BeamPipelineResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via\n    subprocess as a reusable resource method) for use by other components --\n    the Airflow `BeamRunPythonPipelineOperator` equivalent as an injectable\n    resource.\n    ",
+    "doc": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via\n    subprocess as a reusable resource method) for use by other components.\n    Deprecated: use shell_command_asset or pipes_python_asset.\n    ",
     "module": "dagster_community_components.resources.beam_pipeline_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -63354,6 +63478,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "products,customers",
           "title": "Resources",
@@ -63395,9 +63532,16 @@
           "title": "Retry Policy Max Retries"
         },
         "store_hash": {
-          "description": "BigCommerce store hash (from your store's API path).",
-          "title": "Store Hash",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Store Hash"
         },
         "write_disposition": {
           "anyOf": [
@@ -63421,8 +63565,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "store_hash"
+        "asset_name"
       ],
       "title": "Big Commerce Ingestion",
       "type": "object",
@@ -63430,6 +63573,7 @@
         "asset_name",
         "store_hash",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "resources",
         "asset_shape",
@@ -64295,6 +64439,19 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Query Params"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -64390,6 +64547,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -64877,6 +65035,19 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Query Params"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -64974,6 +65145,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -65357,6 +65529,19 @@
           "default": null,
           "title": "Project Id"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -65523,6 +65708,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -65842,6 +66028,19 @@
           "default": null,
           "title": "Project Id"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -65941,6 +66140,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -66214,6 +66414,19 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Query Params"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -66287,6 +66500,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -66649,6 +66863,19 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Query Params"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -66732,6 +66959,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -67116,6 +67344,19 @@
           "default": null,
           "title": "Project Id"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "severity": {
           "anyOf": [
             {
@@ -67147,6 +67388,7 @@
       "ui:order": [
         "asset_key",
         "check_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -67238,6 +67480,19 @@
           "description": "Max age of the table's last_modified_time. Check fails if exceeded.",
           "title": "Max Age Minutes"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "severity": {
           "anyOf": [
             {
@@ -67282,6 +67537,7 @@
       "ui:order": [
         "asset_key",
         "check_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "table_id",
@@ -67605,6 +67861,19 @@
           "default": null,
           "title": "Query Vectors"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -67730,6 +67999,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -82331,6 +82601,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "customers,subscriptions,invoices",
           "title": "Resources",
@@ -82372,9 +82655,16 @@
           "title": "Retry Policy Max Retries"
         },
         "site": {
-          "description": "Chargebee site name (for mysite.chargebee.com).",
-          "title": "Site",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Site"
         },
         "write_disposition": {
           "anyOf": [
@@ -82398,8 +82688,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "site"
+        "asset_name"
       ],
       "title": "Chargebee Ingestion",
       "type": "object",
@@ -82407,6 +82696,7 @@
         "asset_name",
         "site",
         "api_key",
+        "resource_key",
         "api_key_env_var",
         "resources",
         "asset_shape",
@@ -85949,6 +86239,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -86050,6 +86353,7 @@
         "asset_name",
         "chroma_host",
         "chroma_port",
+        "resource_key",
         "chroma_api_key_env_var",
         "collection_name",
         "chroma_resource_key",
@@ -90445,6 +90749,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "spaces,folders,lists",
           "title": "Resources",
@@ -90521,6 +90838,7 @@
         "asset_name",
         "team_id",
         "api_token",
+        "resource_key",
         "api_token_env_var",
         "resources",
         "asset_shape",
@@ -92369,6 +92687,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "leads,contacts,activities,opportunities",
           "title": "Resources",
@@ -92438,6 +92769,7 @@
       "ui:order": [
         "asset_name",
         "api_key",
+        "resource_key",
         "api_key_env_var",
         "resources",
         "asset_shape",
@@ -102705,7 +103037,7 @@
           "title": "Branches"
         },
         "callable_path": {
-          "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task ids) -- every named branch materializes, an empty list skips them all.",
+          "description": "'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names -- every named branch materializes, an empty list skips them all.",
           "title": "Callable Path",
           "type": "string"
         },
@@ -102986,9 +103318,16 @@
           "title": "Ancestor Page Id"
         },
         "api_token_env_var": {
-          "description": "Env var holding the Confluence Cloud API token (paired with email_env_var for Basic auth).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Token Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -103227,9 +103566,16 @@
           "title": "Dynamic Partition Name"
         },
         "email_env_var": {
-          "description": "Env var holding the Atlassian account email for Basic auth (Confluence Cloud: base64(email:api_token), NOT a bearer token).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Email Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "exclude_columns": {
@@ -103622,6 +103968,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -103689,15 +104048,14 @@
       },
       "required": [
         "asset_name",
-        "base_url",
-        "email_env_var",
-        "api_token_env_var"
+        "base_url"
       ],
       "title": "Confluence Documents",
       "type": "object",
       "ui:order": [
         "asset_name",
         "base_url",
+        "resource_key",
         "email_env_var",
         "api_token_env_var",
         "space_key",
@@ -104022,9 +104380,16 @@
           "title": "Dynamic Partition Name"
         },
         "email": {
-          "description": "Atlassian account email for HTTP Basic auth.",
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
         },
         "exclude_columns": {
           "anyOf": [
@@ -104421,6 +104786,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "pages,spaces",
           "title": "Resources",
@@ -104462,9 +104840,16 @@
           "title": "Retry Policy Max Retries"
         },
         "site_domain": {
-          "description": "Your Atlassian site subdomain (for yoursite.atlassian.net).",
-          "title": "Site Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Site Domain"
         },
         "space_id": {
           "anyOf": [
@@ -104500,9 +104885,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "site_domain",
-        "email"
+        "asset_name"
       ],
       "title": "Confluence Ingestion",
       "type": "object",
@@ -104511,6 +104894,7 @@
         "site_domain",
         "email",
         "api_token",
+        "resource_key",
         "api_token_env_var",
         "space_id",
         "resources",
@@ -112796,6 +113180,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "people,activities,projects",
           "title": "Resources",
@@ -112837,9 +113234,16 @@
           "title": "Retry Policy Max Retries"
         },
         "user_email": {
-          "description": "Email of the Copper user the API key belongs to (required by Copper as X-PW-UserEmail).",
-          "title": "User Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Email"
         },
         "write_disposition": {
           "anyOf": [
@@ -112863,14 +113267,14 @@
         }
       },
       "required": [
-        "asset_name",
-        "user_email"
+        "asset_name"
       ],
       "title": "Copper Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
         "api_key",
+        "resource_key",
         "api_key_env_var",
         "user_email",
         "resources",
@@ -113865,6 +114269,19 @@
           "title": "Query",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -113911,6 +114328,7 @@
       "ui:order": [
         "asset_name",
         "endpoint_env_var",
+        "resource_key",
         "key_env_var",
         "database",
         "container",
@@ -131583,9 +132001,16 @@
           "title": "Monitor Jobs"
         },
         "org": {
-          "description": "InfluxDB org name (URL query param).",
-          "title": "Org",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Org"
         },
         "request_timeout_seconds": {
           "anyOf": [
@@ -131601,23 +132026,41 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Dagster sensor name.",
           "title": "Sensor Name",
           "type": "string"
         },
         "token_env_var": {
-          "description": "Env var with the InfluxDB write token.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Token Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         }
       },
       "required": [
         "sensor_name",
         "base_url_env_var",
-        "token_env_var",
-        "org",
         "bucket"
       ],
       "title": "Dagster Runs To Influxdb Sensor",
@@ -131625,6 +132068,7 @@
       "ui:order": [
         "sensor_name",
         "base_url_env_var",
+        "resource_key",
         "token_env_var",
         "org",
         "bucket",
@@ -139491,6 +139935,19 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -139576,6 +140033,7 @@
       "ui:order": [
         "asset_name",
         "host_env_var",
+        "resource_key",
         "token_env_var",
         "clean_room_name",
         "notebook_name",
@@ -139936,6 +140394,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -140024,6 +140495,7 @@
       "ui:order": [
         "asset_name",
         "host_env_var",
+        "resource_key",
         "token_env_var",
         "space_id",
         "question",
@@ -140155,7 +140627,7 @@
   },
   "DatabricksJobsResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a `DatabricksJobsResource` for use by any op/asset in this code location.\n\n    Call `context.resources.<resource_key>.run_now_and_wait(job_id=...)` from your own\n    asset/op body -- this is the reusable Airflow-`DatabricksRunNowOperator`-equivalent\n    action. Wrap it in your own `@dg.asset` only when you want the trigger itself to\n    participate in the Dagster asset graph (deps, freshness, automation conditions).\n    Distinct from `integrations/databricks_asset_bundle` (submits ad-hoc tasks defined\n    inline from a `databricks.yml` bundle) and `integrations/databricks_clean_room_notebook_run`\n    (ad-hoc Clean Rooms notebook submission) -- neither of those calls `run_now` against a\n    pre-existing job.\n    ",
+    "doc": "Register a `DatabricksJobsResource` for use by any op/asset in this code location.\n\n    Call `context.resources.<resource_key>.run_now_and_wait(job_id=...)` from your own\n    asset/op body. Wrap it in your own `@dg.asset` only when you want the trigger itself to\n    participate in the Dagster asset graph (deps, freshness, automation conditions).\n    Distinct from `integrations/databricks_asset_bundle` (submits ad-hoc tasks defined\n    inline from a `databricks.yml` bundle) and `integrations/databricks_clean_room_notebook_run`\n    (ad-hoc Clean Rooms notebook submission) -- neither of those calls `run_now` against a\n    pre-existing job.\n    ",
     "module": "dagster_community_components.resources.databricks_jobs_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -140855,11 +141327,49 @@
   },
   "DatabricksResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a Databricks resource for use by other components.\n\n    Compatible with Azure Databricks via the standard host URL pattern.\n    Supports both PAT (token_env_var) and Entra OAuth (env-var-driven).\n    ",
+    "doc": "Register a Databricks resource for use by other components.\n\n    Compatible with Azure Databricks via the standard host URL pattern. Auth: a personal\n    access token (token_env_var), or databricks-sdk unified auth when token_env_var is empty\n    (auth_profile, OAuth M2M via client_id_env_var/client_secret_env_var, DATABRICKS_* env\n    vars, Azure CLI, Entra or managed identity).\n\n    Besides get_client(), the resource runs jobs and waits for them:\n\n    ```python\n    @dg.asset(required_resource_keys={\"databricks_resource\"})\n    def nightly(context):\n        return context.resources.databricks_resource.run_now_and_wait(job_name=\"nightly-etl\")\n    ```\n    ",
     "module": "dagster_community_components.resources.databricks_resource.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "auth_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auth Profile"
+        },
+        "client_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "client_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret Env Var",
+          "ui:widget": "env_var"
+        },
         "cluster_id": {
           "anyOf": [
             {
@@ -140873,9 +141383,16 @@
           "title": "Cluster Id"
         },
         "host": {
-          "description": "Databricks workspace URL. Examples: 'https://adb-1234567890.azuredatabricks.net' (Azure Databricks), 'https://dbc-abcdef12-3456.cloud.databricks.com' (Databricks on AWS).",
-          "title": "Host",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
         },
         "resource_key": {
           "default": "databricks_resource",
@@ -140896,15 +141413,15 @@
           "ui:widget": "env_var"
         }
       },
-      "required": [
-        "host"
-      ],
       "title": "Databricks Resource",
       "type": "object",
       "ui:order": [
         "resource_key",
         "host",
         "token_env_var",
+        "auth_profile",
+        "client_id_env_var",
+        "client_secret_env_var",
         "cluster_id"
       ],
       "x-app-managed": true
@@ -141082,7 +141599,7 @@
           "ui:widget": "env_var"
         },
         "workspace_url": {
-          "description": "Databricks workspace URL",
+          "default": "",
           "title": "Workspace Url",
           "type": "string"
         }
@@ -141090,7 +141607,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "workspace_url",
         "schema_name",
         "table_name"
       ],
@@ -148531,6 +149047,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -148604,6 +149133,7 @@
         "container",
         "blob_path",
         "format",
+        "resource_key",
         "account_key_env_var",
         "connection_string_env_var",
         "compression",
@@ -149879,6 +150409,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -149959,6 +150502,7 @@
         "upstream_asset_key",
         "table_id",
         "write_disposition",
+        "resource_key",
         "credentials_env_var",
         "location",
         "chunksize",
@@ -152458,9 +153002,16 @@
       "additionalProperties": false,
       "properties": {
         "api_token_env_var": {
-          "description": "Env var holding the API token (events.ingest scope)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Token Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -152579,9 +153130,16 @@
           "title": "Entity Selector"
         },
         "environment_url": {
-          "description": "Dynatrace environment URL",
-          "title": "Environment Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Environment Url"
         },
         "event_type": {
           "default": "CUSTOM_INFO",
@@ -152765,6 +153323,19 @@
           "default": null,
           "title": "Properties Columns"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -152840,9 +153411,7 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
-        "environment_url",
-        "api_token_env_var"
+        "upstream_asset_key"
       ],
       "title": "Dataframe To Dynatrace Events",
       "type": "object",
@@ -152850,6 +153419,7 @@
         "asset_name",
         "upstream_asset_key",
         "environment_url",
+        "resource_key",
         "api_token_env_var",
         "event_type",
         "title_column",
@@ -154236,6 +154806,19 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -154324,9 +154907,16 @@
           "title": "Use Azure Cli"
         },
         "workspace_id": {
-          "description": "Fabric workspace ID (GUID)",
-          "title": "Workspace Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Id"
         },
         "write_mode": {
           "default": "overwrite",
@@ -154337,7 +154927,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "workspace_id",
         "lakehouse_name",
         "table"
       ],
@@ -154350,6 +154939,7 @@
         "lakehouse_name",
         "table",
         "write_mode",
+        "resource_key",
         "tenant_id_env_var",
         "client_id_env_var",
         "client_secret_env_var",
@@ -154823,6 +155413,19 @@
           "title": "Project Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -154894,6 +155497,7 @@
         "bucket_env_var",
         "blob_path",
         "format",
+        "resource_key",
         "credentials_env_var",
         "compression",
         "project_env_var",
@@ -155465,6 +156069,19 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "response_json_path": {
           "anyOf": [
             {
@@ -155640,6 +156257,7 @@
         "batch_mode",
         "batch_size",
         "auth_type",
+        "resource_key",
         "auth_username_env_var",
         "auth_password_env_var",
         "auth_token_env_var",
@@ -156494,6 +157112,19 @@
           "ge": 100,
           "title": "Request Timeout Ms"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "tag_columns": {
           "anyOf": [
             {
@@ -156591,6 +157222,7 @@
         "tag_columns",
         "field_columns",
         "url_env_var",
+        "resource_key",
         "token_env_var",
         "org_env_var",
         "batch_size",
@@ -158556,9 +159188,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key_env_var": {
-          "description": "Env var holding the License Key or User API Key",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Key Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -158867,6 +159506,19 @@
           "title": "Region",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -158942,14 +159594,14 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
-        "api_key_env_var"
+        "upstream_asset_key"
       ],
       "title": "Dataframe To New Relic Logs",
       "type": "object",
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "region",
         "log_type",
@@ -159468,6 +160120,19 @@
           "default": 120,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -159511,9 +160176,16 @@
           "title": "Retry Policy Max Retries"
         },
         "service_url": {
-          "description": "Base service URL",
-          "title": "Service Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Url"
         },
         "skip_columns": {
           "anyOf": [
@@ -159564,7 +160236,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "service_url",
         "entity_set"
       ],
       "title": "Dataframe To O Data",
@@ -159578,6 +160249,7 @@
         "mode",
         "key_column",
         "auth_type",
+        "resource_key",
         "auth_username_env_var",
         "auth_password_env_var",
         "auth_token_env_var",
@@ -167217,6 +167889,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "tags": {
           "anyOf": [
             {
@@ -167294,6 +167979,7 @@
         "value_column",
         "label_columns",
         "base_url_env_var",
+        "resource_key",
         "bearer_token_env_var",
         "request_timeout_seconds",
         "group_name",
@@ -192210,9 +192896,16 @@
       "additionalProperties": false,
       "properties": {
         "database": {
-          "description": "Database to discover (single DB per workspace).",
-          "title": "Database",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
         },
         "exclude_patterns": {
           "anyOf": [
@@ -192245,9 +192938,16 @@
           "title": "Group Name"
         },
         "host": {
-          "description": "Doris FE host.",
-          "title": "Host",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
         },
         "import_materialized_views": {
           "anyOf": [
@@ -192390,6 +193090,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schemas": {
           "anyOf": [
             {
@@ -192443,16 +193156,18 @@
           "title": "Tags"
         },
         "username": {
-          "description": "Doris user with read access to information_schema + target tables.",
-          "title": "Username",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
         }
       },
-      "required": [
-        "host",
-        "database",
-        "username"
-      ],
       "title": "Doris Workspace",
       "type": "object",
       "ui:order": [
@@ -192461,6 +193176,7 @@
         "database",
         "username",
         "password",
+        "resource_key",
         "password_env_var",
         "ssl",
         "schemas",
@@ -198436,6 +199152,19 @@
           "title": "Prompt",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -198541,6 +199270,7 @@
         "prompt",
         "instructions",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "max_turns",
         "journal_dir",
@@ -200166,6 +200896,18 @@
           "default": null,
           "title": "Minimum Interval Seconds"
         },
+        "process_existing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Process Existing"
+        },
         "product_separator": {
           "default": "|",
           "title": "Product Separator",
@@ -200296,6 +201038,7 @@
         "segment_mappers",
         "job_name",
         "upstream_asset_key",
+        "process_existing",
         "minimum_interval_seconds",
         "default_status",
         "prune_stale_after_days",
@@ -200953,9 +201696,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Azure AD app registration client ID (with API permissions granted for Dataverse).",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -201274,9 +202024,16 @@
           "title": "On Schema Change"
         },
         "org_url": {
-          "description": "Your Dynamics 365 organization URL.",
-          "title": "Org Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Org Url"
         },
         "owners": {
           "anyOf": [
@@ -201511,6 +202268,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "accounts,contacts",
           "title": "Resources",
@@ -201552,9 +202322,16 @@
           "title": "Retry Policy Max Retries"
         },
         "tenant_id": {
-          "description": "Azure AD (Entra ID) tenant ID.",
-          "title": "Tenant Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Id"
         },
         "write_disposition": {
           "anyOf": [
@@ -201578,10 +202355,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "org_url",
-        "tenant_id",
-        "client_id"
+        "asset_name"
       ],
       "title": "Dynamics Crm Ingestion",
       "type": "object",
@@ -201591,6 +202365,7 @@
         "tenant_id",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "resources",
         "asset_shape",
@@ -202894,6 +203669,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -202945,6 +203733,7 @@
         "asset_name",
         "table_name",
         "aws_region",
+        "resource_key",
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
         "endpoint_url",
@@ -203409,6 +204198,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -203484,6 +204286,7 @@
         "upstream_asset_key",
         "table",
         "aws_region",
+        "resource_key",
         "aws_access_key_env_var",
         "aws_secret_key_env_var",
         "include_preview_metadata",
@@ -203533,9 +204336,16 @@
       "additionalProperties": false,
       "properties": {
         "api_token_env_var": {
-          "description": "Env var holding the API token (metrics.read scope)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Token Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -203654,9 +204464,16 @@
           "title": "Entity Selector"
         },
         "environment_url": {
-          "description": "Dynatrace environment URL",
-          "title": "Environment Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Environment Url"
         },
         "freshness_cron": {
           "anyOf": [
@@ -203785,6 +204602,19 @@
           "title": "Resolution",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -203828,8 +204658,6 @@
       },
       "required": [
         "asset_name",
-        "environment_url",
-        "api_token_env_var",
         "metric_selector"
       ],
       "title": "Dynatrace Metrics Query",
@@ -203837,6 +204665,7 @@
       "ui:order": [
         "asset_name",
         "environment_url",
+        "resource_key",
         "api_token_env_var",
         "metric_selector",
         "resolution",
@@ -208107,6 +208936,19 @@
           "title": "Query",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -208219,6 +209061,7 @@
       "ui:order": [
         "asset_name",
         "elasticsearch_url_env_var",
+        "resource_key",
         "api_key_env_var",
         "username_env_var",
         "password_env_var",
@@ -208832,6 +209675,19 @@
           "default": "filter",
           "title": "Query Mode"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -208940,6 +209796,7 @@
         "index_name",
         "host",
         "host_env_var",
+        "resource_key",
         "api_key_env_var",
         "username_env_var",
         "password_env_var",
@@ -213883,7 +214740,7 @@
               "description": "Single-column shorthand for `columns: [...]` (auto-wrapped into a one-element list)."
             },
             "columns": {
-              "description": "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/leq_to + tolerance), set {column, target_value, tolerance_pct, tolerance_check_type?} instead -- min_value/max_value are derived from target_value +/- abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set min_value/max_value always wins over a derived one. Also accepts a flat single-column shorthand at this check's top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} without the `columns: [...]` wrapper, or a bare `columns: {...}` single dict instead of a one-element list -- both auto-wrapped.",
+              "description": "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. As a tolerance-based shortcut, set {column, target_value, tolerance_pct, tolerance_check_type?} instead -- min_value/max_value are derived from target_value +/- abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set min_value/max_value always wins over a derived one. Also accepts a flat single-column shorthand at this check's top level -- {column, min_value?, max_value?, target_value?, tolerance_pct?, tolerance_check_type?} without the `columns: [...]` wrapper, or a bare `columns: {...}` single dict instead of a one-element list -- both auto-wrapped.",
               "items": {
                 "$ref": "#/$defs/RangeCheckColumnSpec"
               },
@@ -225120,6 +225977,19 @@
           "title": "Job Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -225170,6 +226040,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "api_key_env",
         "intake_url",
         "service",
@@ -227012,7 +227883,7 @@
       "additionalProperties": false,
       "properties": {
         "account_name": {
-          "description": "Azure storage account name",
+          "default": "",
           "title": "Account Name",
           "type": "string"
         },
@@ -227252,7 +228123,6 @@
       },
       "required": [
         "asset_key",
-        "account_name",
         "container_name"
       ],
       "title": "External Adls Asset",
@@ -228800,14 +229670,13 @@
           "ui:widget": "env_var"
         },
         "workspace_url": {
-          "description": "Databricks workspace URL (e.g. https://myorg.azuredatabricks.net)",
+          "default": "",
           "title": "Workspace Url",
           "type": "string"
         }
       },
       "required": [
         "asset_key",
-        "workspace_url",
         "schema_name",
         "table_name"
       ],
@@ -230599,7 +231468,7 @@
           "title": "Asset Key"
         },
         "bootstrap_servers": {
-          "description": "Comma-separated Kafka broker addresses",
+          "default": "",
           "title": "Bootstrap Servers",
           "type": "string"
         },
@@ -230885,9 +231754,6 @@
           "title": "Topics"
         }
       },
-      "required": [
-        "bootstrap_servers"
-      ],
       "title": "External Kafka Asset",
       "type": "object",
       "ui:order": [
@@ -233859,7 +234725,7 @@
           "title": "Group Name"
         },
         "host": {
-          "description": "SFTP host",
+          "default": "",
           "title": "Host",
           "type": "string"
         },
@@ -234087,9 +234953,6 @@
           "ui:widget": "env_var"
         }
       },
-      "required": [
-        "host"
-      ],
       "title": "External Sftp Path Asset",
       "type": "object",
       "ui:order": [
@@ -234639,7 +235502,7 @@
       "additionalProperties": false,
       "properties": {
         "account": {
-          "description": "Snowflake account identifier (e.g. myorg-us-east-1)",
+          "default": "",
           "title": "Account",
           "type": "string"
         },
@@ -234999,7 +235862,6 @@
       },
       "required": [
         "asset_key",
-        "account",
         "database",
         "schema_name",
         "table_name"
@@ -235081,7 +235943,7 @@
           "title": "Check Interval Seconds"
         },
         "connection_string_env_var": {
-          "description": "Env var containing the SQLAlchemy connection string",
+          "default": "",
           "title": "Connection String Env Var",
           "type": "string",
           "ui:widget": "env_var"
@@ -235326,9 +236188,6 @@
           "title": "Watermark Column"
         }
       },
-      "required": [
-        "connection_string_env_var"
-      ],
       "title": "External Sql Asset",
       "type": "object",
       "ui:order": [
@@ -237019,6 +237878,19 @@
           "default": null,
           "title": "Pre Copy Script"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sql_query": {
           "anyOf": [
             {
@@ -237161,6 +238033,7 @@
         "table_option",
         "write_mode",
         "chunk_size",
+        "resource_key",
         "tenant_id_env_var",
         "client_id_env_var",
         "client_secret_env_var",
@@ -246009,6 +246882,18 @@
           "default": "",
           "title": "Group Name"
         },
+        "include_folders": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Folders"
+        },
         "include_preview_metadata": {
           "anyOf": [
             {
@@ -246198,6 +247083,18 @@
           "title": "Path",
           "type": "string"
         },
+        "prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prefix"
+        },
         "preview_rows": {
           "anyOf": [
             {
@@ -246275,6 +247172,8 @@
         "download_dir",
         "recursive",
         "column_set",
+        "prefix",
+        "include_folders",
         "max_files",
         "description",
         "group_name",
@@ -252237,6 +253136,19 @@
           "default": null,
           "title": "Project Id"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -252322,6 +253234,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -252818,6 +253731,19 @@
           "title": "Project Id Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -252864,6 +253790,7 @@
         "asset_name",
         "collection",
         "project_id_env_var",
+        "resource_key",
         "credentials_env_var",
         "filters",
         "order_by",
@@ -253853,6 +254780,19 @@
           "title": "Project Id Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -253923,6 +254863,7 @@
         "upstream_asset_key",
         "collection",
         "project_id_env_var",
+        "resource_key",
         "credentials_env_var",
         "id_column",
         "merge",
@@ -253973,9 +254914,16 @@
       "additionalProperties": false,
       "properties": {
         "account_id": {
-          "description": "Fivetran account ID.",
-          "title": "Account Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
         },
         "api_key_env_var": {
           "default": "FIVETRAN_API_KEY",
@@ -254011,15 +254959,26 @@
           "default": "fivetran",
           "title": "Group Name",
           "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
         }
       },
-      "required": [
-        "account_id"
-      ],
       "title": "Fivetran Assets",
       "type": "object",
       "ui:order": [
         "account_id",
+        "resource_key",
         "api_key_env_var",
         "api_secret_env_var",
         "connector_filter",
@@ -254296,6 +255255,19 @@
           "default": 15,
           "title": "Poll Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -254365,6 +255337,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "api_key_env",
         "api_secret_env",
         "connector_id",
@@ -260711,9 +261684,16 @@
           "title": "Destination File Format"
         },
         "domain": {
-          "description": "Freshservice domain.",
-          "title": "Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Domain"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -261122,6 +262102,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "tickets,requesters",
           "title": "Resources",
@@ -261184,8 +262177,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "domain"
+        "asset_name"
       ],
       "title": "Freshservice Ingestion",
       "type": "object",
@@ -261240,6 +262232,7 @@
         "column_lineage",
         "pool",
         "write_disposition",
+        "resource_key",
         "api_key_env_var"
       ],
       "x-app-managed": true
@@ -263495,6 +264488,41 @@
           "title": "Path",
           "type": "string"
         },
+        "paths": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paths"
+        },
+        "paths_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paths Asset Key"
+        },
+        "paths_column": {
+          "default": "path",
+          "title": "Paths Column",
+          "type": "string"
+        },
         "pool": {
           "anyOf": [
             {
@@ -263679,6 +264707,9 @@
         "path",
         "wildcard",
         "recursive",
+        "paths",
+        "paths_asset_key",
+        "paths_column",
         "modified_after",
         "modified_before",
         "remove_empty_folders",
@@ -268659,7 +269690,7 @@
   },
   "GcsCopyAssetComponent": {
     "deps_missing": false,
-    "doc": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's `GCSToGCSOperator` (single\n    object, `mode: object`) and `GCSSynchronizeBucketsOperator` (prefix sync, `mode: prefix`).",
+    "doc": "Deprecated: use object_store_copy_asset. Copy GCS object(s) as a Dagster asset: one object\n    (`mode: object`) or a prefix sync (`mode: prefix`).",
     "module": "dagster_community_components.assets.infrastructure.gcs_copy_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -269867,7 +270898,7 @@
   },
   "GcsObjectResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a GcsObjectResource (upload/download/list/delete/exists for objects within a\n    bucket) for use by other components.\n\n    ```yaml\n    type: dagster_community_components.GcsObjectResourceComponent\n    attributes:\n      resource_key: gcs_object_resource\n      credentials_env_var: GCP_SERVICE_ACCOUNT_JSON_PATH\n    ```\n    ",
+    "doc": "Register a GcsObjectResource (upload/download/list/delete/exists/copy for objects, and\n    create_bucket/ensure_bucket/delete_bucket for buckets) for use by other components.\n\n    ```yaml\n    type: dagster_community_components.GcsObjectResourceComponent\n    attributes:\n      resource_key: gcs_object_resource\n      credentials_env_var: GCP_SERVICE_ACCOUNT_JSON_PATH\n    ```\n    ",
     "module": "dagster_community_components.resources.gcs_object_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -270589,6 +271620,19 @@
           "default": null,
           "title": "Required Tool Calls"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -270694,6 +271738,7 @@
         "system_prompt",
         "context_notes",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "temperature",
         "max_output_tokens",
@@ -271100,6 +272145,19 @@
           "default": 0.5,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -271194,6 +272252,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "image_model",
         "prompt_column",
@@ -271569,6 +272628,19 @@
           "default": 0.2,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -271737,6 +272809,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "text_model",
         "system_prompt",
@@ -277744,6 +278817,19 @@
           "title": "Repo",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "files,issues,prs",
           "title": "Resources",
@@ -277843,6 +278929,7 @@
         "asset_name",
         "owner",
         "repo",
+        "resource_key",
         "access_token_env_var",
         "api_base_url",
         "ref",
@@ -277974,6 +279061,19 @@
           "title": "Repo",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -277999,6 +279099,7 @@
         "minimum_interval_seconds",
         "default_status",
         "repo",
+        "resource_key",
         "token_env_var",
         "event_types"
       ],
@@ -278445,6 +279546,19 @@
           "title": "Repo",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "default": "github_pull_request_agent_sensor",
           "title": "Sensor Name",
@@ -278573,6 +279687,7 @@
         "sensor_name",
         "asset_keys",
         "repo",
+        "resource_key",
         "token_env_var",
         "api_base_url",
         "branch_prefix",
@@ -283929,9 +285044,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Google OAuth Client ID.",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -283980,9 +285102,16 @@
           "title": "Column Lineage"
         },
         "customer_id": {
-          "description": "Google Ads Customer ID (10-digit number, format: XXX-XXX-XXXX or XXXXXXXXXX)",
-          "title": "Customer Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Customer Id"
         },
         "dataset_name": {
           "anyOf": [
@@ -284574,6 +285703,19 @@
           "title": "Refresh Token Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "customers,campaigns",
           "title": "Resources",
@@ -284690,9 +285832,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "customer_id",
-        "client_id"
+        "asset_name"
       ],
       "title": "Google Ads Ingestion",
       "type": "object",
@@ -284757,6 +285897,7 @@
         "backfill_policy_max_partitions_per_run",
         "pool",
         "write_disposition",
+        "resource_key",
         "developer_token_env_var",
         "client_secret_env_var",
         "refresh_token_env_var",
@@ -293729,6 +294870,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "applications,candidates,jobs,job_posts,offers",
           "title": "Resources",
@@ -293845,6 +294999,7 @@
         "column_lineage",
         "pool",
         "write_disposition",
+        "resource_key",
         "api_key_env_var"
       ],
       "x-app-managed": true
@@ -296566,19 +297721,6 @@
           "title": "Client Cert Pfx Env Var",
           "ui:widget": "env_var"
         },
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "oauth2_audience": {
           "anyOf": [
             {
@@ -296744,7 +297886,6 @@
       "ui:order": [
         "resource_key",
         "base_url",
-        "connection_uri_env_var",
         "auth_header_env_var",
         "auth_header_name",
         "auth_type",
@@ -324502,6 +325643,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "contacts,leads,organisations,opportunities,projects",
           "title": "Resources",
@@ -324620,6 +325774,7 @@
         "column_lineage",
         "pool",
         "write_disposition",
+        "resource_key",
         "api_key_env_var"
       ],
       "x-app-managed": true
@@ -333594,9 +334749,16 @@
           "title": "Asset Keys"
         },
         "base_url": {
-          "description": "Jira base URL (e.g. https://mycompany.atlassian.net).",
-          "title": "Base Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
         },
         "default_status": {
           "default": "STOPPED",
@@ -333616,9 +334778,16 @@
           "title": "Dynamic Partition Name"
         },
         "email": {
-          "description": "Atlassian email.",
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
         },
         "event_payload_op": {
           "anyOf": [
@@ -333731,6 +334900,19 @@
           "default": false,
           "title": "Per Event Runs"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retrigger_on_update": {
           "anyOf": [
             {
@@ -333755,8 +334937,6 @@
       "required": [
         "sensor_name",
         "asset_keys",
-        "base_url",
-        "email",
         "jql"
       ],
       "title": "Jira Issue Sensor",
@@ -333768,6 +334948,7 @@
         "default_status",
         "base_url",
         "email",
+        "resource_key",
         "api_token_env_var",
         "jql",
         "fields",
@@ -334603,9 +335784,16 @@
           "title": "Dynamic Partition Name"
         },
         "email": {
-          "description": "Atlassian account email for HTTP Basic auth.",
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
         },
         "exclude_columns": {
           "anyOf": [
@@ -335002,6 +336190,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "servicedesks,requests",
           "title": "Resources",
@@ -335043,9 +336244,16 @@
           "title": "Retry Policy Max Retries"
         },
         "site_domain": {
-          "description": "Your Atlassian site subdomain (for mysite.atlassian.net).",
-          "title": "Site Domain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Site Domain"
         },
         "write_disposition": {
           "anyOf": [
@@ -335069,9 +336277,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "site_domain",
-        "email"
+        "asset_name"
       ],
       "title": "Jira Service Management Ingestion",
       "type": "object",
@@ -335127,6 +336333,7 @@
         "column_lineage",
         "pool",
         "write_disposition",
+        "resource_key",
         "api_token_env_var"
       ],
       "x-app-managed": true
@@ -340736,7 +341943,7 @@
       "additionalProperties": false,
       "properties": {
         "bootstrap_servers": {
-          "description": "Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092')",
+          "default": "",
           "title": "Bootstrap Servers",
           "type": "string"
         },
@@ -340895,7 +342102,6 @@
       },
       "required": [
         "sensor_name",
-        "bootstrap_servers",
         "topic",
         "group_id",
         "job_name"
@@ -340944,7 +342150,7 @@
           "type": "string"
         },
         "bootstrap_servers": {
-          "description": "Comma-separated Kafka broker addresses (ignored when resource_key is set)",
+          "default": "",
           "title": "Bootstrap Servers",
           "type": "string"
         },
@@ -340998,7 +342204,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "bootstrap_servers",
         "topic"
       ],
       "title": "Kafka Observation Sensor",
@@ -352358,19 +353563,6 @@
           "title": "Aws Session Token Env Var",
           "ui:widget": "env_var"
         },
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "profile_name": {
           "anyOf": [
             {
@@ -352409,8 +353601,7 @@
         "profile_name",
         "aws_access_key_id_env_var",
         "aws_secret_access_key_env_var",
-        "aws_session_token_env_var",
-        "connection_uri_env_var"
+        "aws_session_token_env_var"
       ],
       "x-app-managed": true
     },
@@ -358747,6 +359938,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "opportunities,postings,users,stages",
           "title": "Resources",
@@ -358863,6 +360067,7 @@
         "column_lineage",
         "pool",
         "write_disposition",
+        "resource_key",
         "api_key_env_var"
       ],
       "x-app-managed": true
@@ -362907,6 +364112,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "issues,projects,teams",
           "title": "Resources",
@@ -363016,6 +364234,7 @@
         "retry_policy_backoff",
         "column_lineage",
         "pool",
+        "resource_key",
         "api_key_env_var",
         "partition_date_column",
         "partition_static_column"
@@ -363075,6 +364294,19 @@
           "default": 60,
           "title": "Minimum Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -363119,6 +364351,7 @@
         "asset_keys",
         "minimum_interval_seconds",
         "default_status",
+        "resource_key",
         "api_key_env_var",
         "team_id",
         "state_types"
@@ -378064,6 +379297,19 @@
           "title": "Password Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "run_config": {
           "anyOf": [
             {
@@ -378126,6 +379372,7 @@
         "target_job",
         "minimum_interval_seconds",
         "max_new_runs_per_tick",
+        "resource_key",
         "username_env_var",
         "password_env_var",
         "run_config"
@@ -378440,6 +379687,19 @@
           "title": "Password Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "tracking_uri_env_var": {
           "description": "Env var holding the MLflow Tracking URI.",
           "title": "Tracking Uri Env Var",
@@ -378508,6 +379768,7 @@
         "partition_static_column",
         "partition_static_dim",
         "asset_key_prefix",
+        "resource_key",
         "username_env_var",
         "password_env_var"
       ],
@@ -378615,6 +379876,19 @@
           "title": "Password Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "source_stage": {
           "anyOf": [
             {
@@ -378670,6 +379944,7 @@
         "description_prefix",
         "group_name",
         "asset_key_prefix",
+        "resource_key",
         "username_env_var",
         "password_env_var"
       ],
@@ -378846,6 +380121,19 @@
           "default": null,
           "title": "Required Version"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "severity": {
           "default": "ERROR",
           "title": "Severity",
@@ -378888,6 +380176,7 @@
         "required_version",
         "max_age_days",
         "severity",
+        "resource_key",
         "username_env_var",
         "password_env_var"
       ],
@@ -382430,9 +383719,16 @@
           "title": "Include Preview Metadata"
         },
         "instance_url": {
-          "description": "Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain).",
-          "title": "Instance Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance Url"
         },
         "kinds": {
           "anyOf": [
@@ -382717,6 +384013,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "products,orders",
           "title": "Resources",
@@ -382779,8 +384088,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "instance_url"
+        "asset_name"
       ],
       "title": "Magento Ingestion",
       "type": "object",
@@ -382788,6 +384096,7 @@
         "asset_name",
         "instance_url",
         "admin_token",
+        "resource_key",
         "admin_token_env_var",
         "resources",
         "asset_shape",
@@ -403007,6 +404316,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "boards,users",
           "title": "Resources",
@@ -403073,6 +404395,7 @@
       "ui:order": [
         "asset_name",
         "api_token",
+        "resource_key",
         "api_token_env_var",
         "board_id",
         "resources",
@@ -409187,9 +410510,16 @@
           "title": "Emit Materialization"
         },
         "host": {
-          "description": "MySQL host",
-          "title": "Host",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
         },
         "ignore_table_patterns": {
           "anyOf": [
@@ -409297,6 +410627,19 @@
           "title": "Position Mode",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique name for this sensor",
           "title": "Sensor Name",
@@ -409354,15 +410697,20 @@
           "title": "Table Patterns"
         },
         "username": {
-          "description": "MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges",
-          "title": "Username",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
         }
       },
       "required": [
         "sensor_name",
-        "host",
-        "username",
         "server_id",
         "table_patterns",
         "job_name"
@@ -409374,6 +410722,7 @@
         "host",
         "port",
         "username",
+        "resource_key",
         "password_env_var",
         "ssl_disabled",
         "server_id",
@@ -414395,9 +415744,16 @@
       "additionalProperties": false,
       "properties": {
         "account_id": {
-          "description": "NetSuite account ID (used in the tenant-specific SuiteTalk hostname).",
-          "title": "Account Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
         },
         "asset_name": {
           "description": "Name of the asset that will hold the data",
@@ -414522,9 +415878,16 @@
           "title": "Column Lineage"
         },
         "consumer_key": {
-          "description": "OAuth1.0a consumer key from a NetSuite Integration record.",
-          "title": "Consumer Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Key"
         },
         "consumer_secret": {
           "anyOf": [
@@ -415054,6 +416417,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "customer,invoice",
           "title": "Resources",
@@ -415113,9 +416489,16 @@
           "title": "Table Name Map"
         },
         "token_id": {
-          "description": "OAuth1.0a access token ID.",
-          "title": "Token Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Id"
         },
         "token_secret": {
           "anyOf": [
@@ -415164,10 +416547,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "account_id",
-        "consumer_key",
-        "token_id"
+        "asset_name"
       ],
       "title": "Net Suite Ingestion",
       "type": "object",
@@ -415176,6 +416556,7 @@
         "account_id",
         "consumer_key",
         "consumer_secret",
+        "resource_key",
         "consumer_secret_env_var",
         "token_id",
         "token_secret",
@@ -417151,14 +418532,28 @@
       "additionalProperties": false,
       "properties": {
         "account_id": {
-          "description": "New Relic Account ID",
-          "title": "Account Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
         },
         "api_key_env_var": {
-          "description": "Env var holding the User API Key",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Api Key Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "asset_name": {
@@ -417391,6 +418786,19 @@
           "title": "Region",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -417429,14 +418837,13 @@
       },
       "required": [
         "asset_name",
-        "api_key_env_var",
-        "account_id",
         "query"
       ],
       "title": "New Relic Nrql Query",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key_env_var",
         "account_id",
         "region",
@@ -417917,6 +419324,19 @@
           "default": 50,
           "title": "Page Size"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -417936,6 +419356,7 @@
         "minimum_interval_seconds",
         "default_status",
         "database_id",
+        "resource_key",
         "api_key_env_var",
         "page_size"
       ],
@@ -418984,6 +420405,19 @@
           "ge": 0,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -419068,6 +420502,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key_env_var",
         "database_id",
         "root_page_ids",
@@ -422529,10 +423964,30 @@
           "title": "Odata Version",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "service_url": {
-          "description": "Base OData service URL",
-          "title": "Service Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Url"
         },
         "severity": {
           "default": "ERROR",
@@ -422566,7 +424021,6 @@
       },
       "required": [
         "asset_key",
-        "service_url",
         "entity_set"
       ],
       "title": "O Data Check",
@@ -422582,6 +424036,7 @@
         "max_rows",
         "expect_columns",
         "auth_type",
+        "resource_key",
         "auth_username_env_var",
         "auth_password_env_var",
         "auth_token_env_var",
@@ -423086,6 +424541,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -423200,6 +424668,7 @@
         "top",
         "extra_query",
         "auth_type",
+        "resource_key",
         "auth_username_env_var",
         "auth_password_env_var",
         "auth_token_env_var",
@@ -423479,6 +424948,38 @@
           "default": 8388608,
           "title": "Chunk Size Bytes"
         },
+        "compression": {
+          "anyOf": [
+            {
+              "enum": [
+                "gzip",
+                "bz2",
+                "xz"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compression"
+        },
+        "delete_extra": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Delete Extra"
+        },
         "deps": {
           "anyOf": [
             {
@@ -423548,6 +425049,22 @@
           "title": "Dest Url",
           "type": "string"
         },
+        "dest_write_options": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dest Write Options"
+        },
         "dry_run": {
           "anyOf": [
             {
@@ -423609,6 +425126,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "copy",
+                "sync"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "copy",
+          "title": "Mode"
         },
         "newline": {
           "anyOf": [
@@ -423974,6 +425507,10 @@
         "archive_url",
         "dry_run",
         "overwrite",
+        "mode",
+        "delete_extra",
+        "compression",
+        "dest_write_options",
         "chunk_size_bytes",
         "group_name",
         "description",
@@ -428247,9 +429784,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented).",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -428805,6 +430349,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "files",
           "title": "Resources",
@@ -428846,9 +430403,16 @@
           "title": "Retry Policy Max Retries"
         },
         "tenant_id": {
-          "description": "Azure AD (Entra ID) tenant ID.",
-          "title": "Tenant Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Id"
         },
         "write_disposition": {
           "anyOf": [
@@ -428873,8 +430437,6 @@
       },
       "required": [
         "asset_name",
-        "tenant_id",
-        "client_id",
         "drive_id"
       ],
       "title": "One Drive Ingestion",
@@ -428884,6 +430446,7 @@
         "tenant_id",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "drive_id",
         "resources",
@@ -431490,6 +433053,19 @@
           "default": null,
           "title": "Required Tool Calls"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -431580,6 +433156,7 @@
         "system_prompt",
         "context_notes",
         "model_id",
+        "resource_key",
         "api_key_env_var",
         "base_url_env_var",
         "organization_env_var",
@@ -431636,9 +433213,16 @@
       "additionalProperties": false,
       "properties": {
         "api_key": {
-          "description": "OpenAI API key. Use ${OPENAI_API_KEY} for environment variables.",
-          "title": "Api Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
         },
         "asset_name": {
           "description": "Name of the asset that will hold the enriched data",
@@ -432173,6 +433757,19 @@
           "default": 0.1,
           "title": "Rate Limit Delay"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "response_format": {
           "anyOf": [
             {
@@ -432313,13 +433910,13 @@
       },
       "required": [
         "asset_name",
-        "api_key",
         "upstream_asset_key"
       ],
       "title": "Open AILLM",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key",
         "model_id",
         "system_prompt",
@@ -435071,6 +436668,19 @@
           "default": null,
           "title": "Prompt Template"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -435229,6 +436839,7 @@
         "timeout_seconds",
         "sensor_minimum_interval_seconds",
         "sensor_default_status",
+        "resource_key",
         "api_key_env_var",
         "group_name",
         "partition_type",
@@ -438632,9 +440243,16 @@
           "title": "Emit Materialization"
         },
         "host": {
-          "description": "Oracle host",
-          "title": "Host",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
         },
         "job_name": {
           "description": "Name of the job to trigger when changes are detected",
@@ -438710,6 +440328,19 @@
           "default": 1521,
           "title": "Port"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schema_name": {
           "description": "Which Oracle schema (SEG_OWNER) to track. This sensor tracks exactly ONE schema -- declare one sensor per schema if you need more than one.",
           "title": "Schema Name",
@@ -438772,15 +440403,20 @@
           "title": "Table Patterns"
         },
         "username": {
-          "description": "Oracle username. Needs SELECT_CATALOG_ROLE (or explicit SELECT on V$LOGMNR_CONTENTS/V$ARCHIVED_LOG/V$DATABASE) and EXECUTE on DBMS_LOGMNR, plus LogMiner access to the tracked schema's supplementally-logged columns.",
-          "title": "Username",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
         }
       },
       "required": [
         "sensor_name",
-        "host",
-        "username",
         "schema_name",
         "table_patterns",
         "job_name"
@@ -438794,6 +440430,7 @@
         "service_name",
         "sid",
         "username",
+        "resource_key",
         "password_env_var",
         "schema_name",
         "table_patterns",
@@ -442120,6 +443757,19 @@
           "default": 60,
           "title": "Minimum Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -442167,6 +443817,7 @@
         "asset_keys",
         "minimum_interval_seconds",
         "default_status",
+        "resource_key",
         "api_key_env_var",
         "statuses",
         "urgencies",
@@ -443211,6 +444862,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "incidents,services,schedules",
           "title": "Resources",
@@ -443280,6 +444944,7 @@
       "ui:order": [
         "asset_name",
         "api_token",
+        "resource_key",
         "api_token_env_var",
         "resources",
         "asset_shape",
@@ -443436,6 +445101,19 @@
           "title": "Job Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "routing_key_env": {
           "default": "PAGERDUTY_ROUTING_KEY",
           "title": "Routing Key Env",
@@ -443501,6 +445179,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "routing_key_env",
         "summary",
         "source",
@@ -444638,6 +446317,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "documents,templates",
           "title": "Resources",
@@ -444706,6 +446398,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "api_key",
         "api_key_env_var",
         "resources",
@@ -455110,6 +456803,19 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "response_headers_column": {
           "anyOf": [
             {
@@ -455242,6 +456948,7 @@
         "output_file_column",
         "output_file_template",
         "auth_type",
+        "resource_key",
         "auth_username_env_var",
         "auth_password_env_var",
         "auth_token_env_var",
@@ -462973,6 +464680,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "campaigns,analytics",
           "title": "Resources",
@@ -463055,6 +464775,7 @@
       "ui:order": [
         "asset_name",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "ad_account_ids",
         "app_id",
@@ -471005,6 +472726,19 @@
           "title": "Pg User Env",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -471056,6 +472790,7 @@
         "pg_host",
         "pg_port",
         "pg_user_env",
+        "resource_key",
         "pg_password_env",
         "pg_database",
         "pg_dump_bin",
@@ -471080,9 +472815,16 @@
       "additionalProperties": false,
       "properties": {
         "database": {
-          "description": "PostgreSQL database to connect to",
-          "title": "Database",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
         },
         "default_status": {
           "default": "running",
@@ -471102,9 +472844,16 @@
           "title": "Emit Materialization"
         },
         "host": {
-          "description": "PostgreSQL host",
-          "title": "Host",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
         },
         "job_name": {
           "description": "Name of the job to trigger when changes are detected",
@@ -471180,6 +472929,19 @@
           "title": "Publication Name",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schema": {
           "default": "public",
           "title": "Schema",
@@ -471241,16 +473003,20 @@
           "title": "Table Patterns"
         },
         "username": {
-          "description": "PostgreSQL username with the REPLICATION attribute and SELECT on tracked tables",
-          "title": "Username",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
         }
       },
       "required": [
         "sensor_name",
-        "host",
-        "username",
-        "database",
         "slot_name",
         "publication_name",
         "table_patterns",
@@ -471263,6 +473029,7 @@
         "host",
         "port",
         "username",
+        "resource_key",
         "password_env_var",
         "database",
         "schema_name",
@@ -474421,6 +476188,19 @@
           "default": 5.0,
           "title": "Poll Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -474546,6 +476326,7 @@
         "timeout_seconds",
         "poll_interval_seconds",
         "api_url",
+        "resource_key",
         "api_key_env_var",
         "ui_url",
         "fail_on_task_run_failure",
@@ -475018,6 +476799,19 @@
           "default": 5.0,
           "title": "Poll Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -475173,6 +476967,7 @@
         "idempotency_key",
         "work_queue_name",
         "api_url",
+        "resource_key",
         "api_key_env_var",
         "ui_url",
         "fail_on_flow_run_failure",
@@ -475319,6 +477114,19 @@
           "title": "Partition Mode",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Sensor name.",
           "title": "Sensor Name",
@@ -475366,6 +477174,7 @@
         "states",
         "look_back_minutes",
         "api_url",
+        "resource_key",
         "api_key_env_var",
         "ui_url",
         "minimum_interval_seconds",
@@ -481720,6 +483529,19 @@
           "default": null,
           "title": "Project Id"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -481815,6 +483637,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "credentials",
         "credentials_path",
         "project_id",
@@ -492269,9 +494092,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "QuickBooks app client ID (used for the OAuth2 refresh-token exchange).",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -492823,9 +494653,16 @@
           "title": "Preview Rows"
         },
         "realm_id": {
-          "description": "QuickBooks company (realm) ID.",
-          "title": "Realm Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Realm Id"
         },
         "refresh_token": {
           "anyOf": [
@@ -492851,6 +494688,19 @@
           "default": null,
           "title": "Refresh Token Env Var",
           "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
         },
         "resources": {
           "default": "Customer,Invoice",
@@ -492932,9 +494782,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "client_id",
-        "realm_id"
+        "asset_name"
       ],
       "title": "Quick Books Ingestion",
       "type": "object",
@@ -492942,6 +494790,7 @@
         "asset_name",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
@@ -503003,6 +504852,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "accounts,subscriptions,invoices",
           "title": "Resources",
@@ -503072,6 +504934,7 @@
       "ui:order": [
         "asset_name",
         "api_key",
+        "resource_key",
         "api_key_env_var",
         "resources",
         "asset_shape",
@@ -517039,7 +518902,7 @@
   },
   "S3CopyObjectAssetComponent": {
     "deps_missing": false,
-    "doc": "Copy an S3 object to another location as a Dagster asset -- mirrors Airflow's\n    `S3CopyObjectOperator`.",
+    "doc": "Deprecated: use object_store_copy_asset. Copy an S3 object to another location as a Dagster asset.",
     "module": "dagster_community_components.assets.infrastructure.s3_copy_object_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -517366,7 +519229,7 @@
   },
   "S3CreateObjectAssetComponent": {
     "deps_missing": false,
-    "doc": "Write a literal string/bytes value to an S3 object as a Dagster asset -- mirrors\n    Airflow's `S3CreateObjectOperator`.",
+    "doc": "Write a literal string/bytes value to an S3 object as a Dagster asset.",
     "module": "dagster_community_components.assets.infrastructure.s3_create_object_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -517784,7 +519647,7 @@
   },
   "S3DeleteObjectsAssetComponent": {
     "deps_missing": false,
-    "doc": "Delete a list of S3 objects as a Dagster asset -- mirrors Airflow's\n    `S3DeleteObjectsOperator`.",
+    "doc": "Deprecated: use fsspec_delete_asset. Delete a list of S3 objects as a Dagster asset.",
     "module": "dagster_community_components.assets.infrastructure.s3_delete_objects_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -518734,7 +520597,8 @@
           "default": null,
           "title": "Resource Key",
           "x-dagster-resource-type": [
-            "S3BucketResource"
+            "S3BucketResource",
+            "S3Resource"
           ]
         },
         "retry_policy_backoff": {
@@ -518905,7 +520769,7 @@
   },
   "S3ListKeysAssetComponent": {
     "deps_missing": false,
-    "doc": "List S3 object keys under a bucket/prefix as a Dagster asset -- mirrors Airflow's\n    `S3ListOperator`.",
+    "doc": "Deprecated: use file_lister. List S3 object keys under a bucket/prefix as a Dagster asset.",
     "module": "dagster_community_components.assets.sources.s3_list_keys_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -519570,7 +521434,7 @@
   },
   "S3ResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a dagster-aws S3Resource for use by other components.",
+    "doc": "Register a dagster-aws S3Resource for use by other components.\n\n    The registered resource is a dagster-aws S3Resource (get_client() returns a boto3 S3\n    client) that also offers create_bucket(), ensure_bucket() and delete_bucket():\n\n    ```python\n    @dg.asset\n    def my_asset(s3_resource):\n        s3_resource.ensure_bucket(\"my-bucket\", region=\"us-west-2\")\n    ```\n    ",
     "module": "dagster_community_components.resources.aws_s3_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -520503,7 +522367,7 @@
   },
   "S3UploadFileAssetComponent": {
     "deps_missing": false,
-    "doc": "Upload a local file to S3 as a Dagster asset -- mirrors Airflow's\n    `LocalFilesystemToS3Operator` / `S3Hook.load_file`.",
+    "doc": "Deprecated: use object_store_copy_asset. Upload a local file to S3 as a Dagster asset.",
     "module": "dagster_community_components.assets.infrastructure.s3_upload_file_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -521788,19 +523652,6 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "host": {
           "anyOf": [
             {
@@ -521873,7 +523724,6 @@
       "ui:order": [
         "resource_key",
         "host",
-        "connection_uri_env_var",
         "port",
         "username",
         "password_env_var",
@@ -523159,19 +525009,6 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "connection_url": {
           "anyOf": [
             {
@@ -523221,8 +525058,7 @@
         "resource_key",
         "connection_url",
         "connection_url_env_var",
-        "no_parameters",
-        "connection_uri_env_var"
+        "no_parameters"
       ],
       "x-app-managed": true
     },
@@ -524192,9 +526028,16 @@
           "type": "string"
         },
         "host_env_var": {
-          "description": "Name of the environment variable containing the hostname or IP address of the remote host.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Host Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "kinds": {
@@ -524491,6 +526334,19 @@
           "default": null,
           "title": "Resource Gate"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -524679,9 +526535,16 @@
           "title": "Timeout Seconds"
         },
         "username_env_var": {
-          "description": "Name of the environment variable containing the SSH username.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Username Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "working_dir": {
@@ -524699,14 +526562,13 @@
       },
       "required": [
         "asset_name",
-        "host_env_var",
-        "username_env_var",
         "commands"
       ],
       "title": "SSH Asset",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "host_env_var",
         "username_env_var",
         "private_key_env_var",
@@ -524778,19 +526640,6 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "host": {
           "anyOf": [
             {
@@ -524928,7 +526777,6 @@
         "resource_key",
         "host",
         "host_env_var",
-        "connection_uri_env_var",
         "username",
         "username_env_var",
         "port",
@@ -526269,6 +528117,19 @@
           "default": 20,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "default": "exponential",
           "title": "Retry Policy Backoff",
@@ -526325,6 +528186,7 @@
         "asset_name",
         "instance_url",
         "username_env",
+        "resource_key",
         "password_env",
         "security_token_env",
         "event_type",
@@ -535357,6 +537219,19 @@
           "default": "slack",
           "title": "Platform"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -535473,6 +537348,7 @@
         "announce_text",
         "period_hours",
         "first_run_delay_hours",
+        "resource_key",
         "slack_bot_token_env_var",
         "extra_tags",
         "set_isolation_disabled_tag",
@@ -547248,7 +549124,7 @@
           "title": "Emit Materialization"
         },
         "host": {
-          "description": "SFTP host",
+          "default": "",
           "title": "Host",
           "type": "string"
         },
@@ -547322,7 +549198,6 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "host",
         "remote_path"
       ],
       "title": "Sftp Path Observation Sensor",
@@ -547916,15 +549791,29 @@
           "title": "Bucket Url"
         },
         "client_id_env_var": {
-          "description": "Env var holding the Azure AD app registration client ID, granted Sites.Read.All (and Files.Read.All if only 'files' is used) application permission, admin-consented.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Client Id Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "client_secret_env_var": {
-          "description": "Env var holding the Azure AD app registration client secret.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Client Secret Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "column_lineage": {
@@ -548451,6 +550340,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "files",
           "title": "Resources",
@@ -548502,9 +550404,16 @@
           "type": "string"
         },
         "tenant_id_env_var": {
-          "description": "Env var holding the Azure AD (Entra ID) tenant ID.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Tenant Id Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "write_disposition": {
@@ -548530,9 +550439,6 @@
       },
       "required": [
         "asset_name",
-        "tenant_id_env_var",
-        "client_id_env_var",
-        "client_secret_env_var",
         "site_hostname",
         "site_path"
       ],
@@ -548540,6 +550446,7 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "resource_key",
         "tenant_id_env_var",
         "client_id_env_var",
         "client_secret_env_var",
@@ -554750,7 +556657,7 @@
           "title": "Agent Tools"
         },
         "asset_name": {
-          "description": "Asset each request materializes, e.g. airflow_migration.",
+          "description": "Asset each request materializes, e.g. report_build.",
           "title": "Asset Name",
           "type": "string"
         },
@@ -555556,6 +557463,19 @@
           "default": true,
           "title": "Resolve Requester Email"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "run_tags": {
           "anyOf": [
             {
@@ -555693,6 +557613,7 @@
         "slack_channel_id",
         "slack_channel_ids",
         "asset_selection",
+        "resource_key",
         "slack_bot_token_env_var",
         "bot_user_id",
         "trigger_mode",
@@ -556093,6 +558014,19 @@
           "default": 1,
           "title": "Required Approvers"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "run_request_asset_selection": {
           "anyOf": [
             {
@@ -556287,6 +558221,7 @@
         "upstream_asset_key",
         "approval_dir",
         "slack_channel",
+        "resource_key",
         "slack_bot_token_env_var",
         "approve_emoji",
         "reject_emoji",
@@ -558091,6 +560026,19 @@
           "title": "Message",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -558154,6 +560102,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "webhook_url_env",
         "message",
         "channel",
@@ -558354,6 +560303,19 @@
           "title": "Repo",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "reviewer_login": {
           "anyOf": [
             {
@@ -558453,6 +560415,7 @@
         "api_base_url",
         "branch_prefix",
         "slack_channel",
+        "resource_key",
         "slack_bot_token_env_var",
         "history_lookback_hours",
         "post_branch_deployment_link",
@@ -558810,6 +560773,19 @@
           "default": true,
           "title": "Resolve Rater Email"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "run_link_label": {
           "default": "View run",
           "title": "Run Link Label",
@@ -558882,6 +560858,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "slack_bot_token_env_var",
         "answer_field",
         "convert_markdown",
@@ -558933,19 +560910,6 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
-        "connection_uri_env_var": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Connection Uri Env Var",
-          "ui:widget": "env_var"
-        },
         "resource_key": {
           "default": "slack_resource",
           "title": "Resource Key",
@@ -558983,8 +560947,7 @@
       "ui:order": [
         "resource_key",
         "token_env_var",
-        "webhook_url_env_var",
-        "connection_uri_env_var"
+        "webhook_url_env_var"
       ],
       "x-app-managed": true
     },
@@ -559240,6 +561203,19 @@
           "default": true,
           "title": "Resolve Requester Email"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -559310,6 +561286,7 @@
         "sensor_name",
         "slack_channel_id",
         "triggers",
+        "resource_key",
         "slack_bot_token_env_var",
         "require_owner_authorization",
         "resolve_requester_email",
@@ -560485,6 +562462,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "sheets,users",
           "title": "Resources",
@@ -560566,6 +562556,7 @@
       "ui:order": [
         "asset_name",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "sheet_id",
         "resources",
@@ -561911,6 +563902,19 @@
           "default": 587,
           "title": "Port"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -562084,6 +564088,7 @@
         "use_ssl",
         "use_starttls",
         "username_env_var",
+        "resource_key",
         "password_env_var",
         "sender",
         "sender_env_var",
@@ -564483,7 +566488,7 @@
   },
   "SnowflakeCopyIntoAssetComponent": {
     "deps_missing": false,
-    "doc": "Bulk-load files from a Snowflake stage into a table via COPY INTO -- mirrors Airflow's\n    `CopyFromExternalStageToSnowflakeOperator`.\n\n    One component instance, N COPY INTO assets: set `loads:` (a list of per-table overrides)\n    instead of the single-instance fields (asset_key/database/schema/table/stage) -- mutually\n    exclusive, same convention as `sql_transform`'s `transforms:` / `external_sftp_path`'s `paths:`.\n    ",
+    "doc": "Bulk-load files from a Snowflake stage, or an external location, into a table via COPY INTO.\n\n    One component instance, N COPY INTO assets: set `loads:` (a list of per-table overrides)\n    instead of the single-instance fields (asset_key/database/schema/table/stage) -- mutually\n    exclusive, same convention as `sql_transform`'s `transforms:` / `external_sftp_path`'s `paths:`.\n    ",
     "module": "dagster_community_components.assets.data-warehouse.snowflake_copy_into_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -570253,7 +572258,7 @@
   },
   "SnowflakeSqlAssetComponent": {
     "deps_missing": false,
-    "doc": "Run one or more SQL statements against Snowflake as a Dagster asset -- mirrors Airflow's\n    `SnowflakeOperator` / `SQLExecuteQueryOperator`.",
+    "doc": "Deprecated: use `sql_asset` (SqlAssetComponent) with `resource_key` pointing at a\n    snowflake_resource. Runs one or more SQL statements against Snowflake as a Dagster asset.",
     "module": "dagster_community_components.assets.data-warehouse.snowflake_sql_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -571958,7 +573963,7 @@
       "additionalProperties": false,
       "properties": {
         "account": {
-          "description": "Snowflake account identifier",
+          "default": "",
           "title": "Account",
           "type": "string"
         },
@@ -572116,7 +574121,7 @@
           "ui:widget": "env_var"
         },
         "username_env_var": {
-          "description": "Env var with Snowflake username",
+          "default": "",
           "title": "Username Env Var",
           "type": "string",
           "ui:widget": "env_var"
@@ -572137,11 +574142,9 @@
       "required": [
         "sensor_name",
         "asset_key",
-        "account",
         "database",
         "schema_name",
-        "table_name",
-        "username_env_var"
+        "table_name"
       ],
       "title": "Snowflake Table Observation Sensor",
       "type": "object",
@@ -582545,6 +584548,32 @@
           "default": false,
           "title": "Commit Per Statement"
         },
+        "connection_env": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Env",
+          "ui:widget": "env_var"
+        },
+        "connection_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Env Var",
+          "ui:widget": "env_var"
+        },
         "connection_string_env_var": {
           "anyOf": [
             {
@@ -582737,6 +584766,21 @@
           ],
           "default": false,
           "title": "Named Parameters"
+        },
+        "num_statements": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Num Statements"
         },
         "on_window_closed": {
           "anyOf": [
@@ -583234,11 +585278,14 @@
         "asset_key",
         "resource_key",
         "connection_string_env_var",
+        "connection_env_var",
+        "connection_env",
         "dry_run",
         "sql",
         "sql_file",
         "sql_statements",
         "split_statements",
+        "num_statements",
         "parameters",
         "named_parameters",
         "paramstyle",
@@ -583298,7 +585345,7 @@
   },
   "SqlCheckComponent": {
     "deps_missing": false,
-    "doc": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).\n\n    `SELECT COUNT(*) FROM foo` fails only if the count is 0. `SELECT a, b FROM foo LIMIT 1`\n    fails if either `a` or `b` is falsy (0, '', NULL, false). Zero rows returned is always\n    a failure, not a pass.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SqlCheckComponent\n        attributes:\n          asset_key: warehouse/orders\n          connection_string_env_var: DATABASE_URL\n          sql: \"SELECT COUNT(*) = 0 FROM orders WHERE status = 'error' AND dt = '{partition_date}'\"\n        ```\n    ",
+    "doc": "Run a SQL query; fail if the first row's values aren't all truthy.\n\n    `SELECT COUNT(*) FROM foo` fails only if the count is 0. `SELECT a, b FROM foo LIMIT 1`\n    fails if either `a` or `b` is falsy (0, '', NULL, false). Zero rows returned is always\n    a failure, not a pass.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SqlCheckComponent\n        attributes:\n          asset_key: warehouse/orders\n          connection_string_env_var: DATABASE_URL\n          sql: \"SELECT COUNT(*) = 0 FROM orders WHERE status = 'error' AND dt = '{partition_date}'\"\n        ```\n    ",
     "module": "dagster_community_components.asset_checks.sql_check.component",
     "schema": {
       "additionalProperties": false,
@@ -592538,7 +594585,7 @@
                 }
               ],
               "default": null,
-              "description": "route_field value -> asset key to launch, e.g. {airflow: airflow_migration, adf: adf_migration}. Every value must be one of the field's options.",
+              "description": "route_field value -> asset key to launch, e.g. {dbt: dbt_migration, adf: adf_migration}. Every value must be one of the field's options.",
               "title": "Asset Routes"
             },
             "blob_prefix": {
@@ -592658,7 +594705,7 @@
                 }
               ],
               "default": null,
-              "description": "A select field whose value picks the asset to launch from asset_routes, e.g. tool: one skill_run asset per skill (airflow, adf, ...), each its own run history.",
+              "description": "A select field whose value picks the asset to launch from asset_routes, e.g. tool: one skill_run asset per skill (dbt, adf, ...), each its own run history.",
               "title": "Route Field"
             },
             "run_tags": {
@@ -592855,7 +594902,7 @@
                 }
               ],
               "default": null,
-              "description": "Show this field only while each named select or checkbox field has one of the listed values, e.g. {tool: [airflow]} (a checkbox's values are true and false). A hidden field is not sent and is not required; the host function drops its value too.",
+              "description": "Show this field only while each named select or checkbox field has one of the listed values, e.g. {tool: [dbt]} (a checkbox's values are true and false). A hidden field is not sent and is not required; the host function drops its value too.",
               "title": "Show When"
             },
             "type": {
@@ -599941,6 +601988,19 @@
           "default": 60,
           "title": "Minimum Interval Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique sensor name.",
           "title": "Sensor Name",
@@ -599958,6 +602018,7 @@
         "asset_keys",
         "minimum_interval_seconds",
         "default_status",
+        "resource_key",
         "api_key_env_var",
         "event_types",
         "limit_per_tick"
@@ -601087,6 +603148,19 @@
           "default": null,
           "title": "Reason Column"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "skip_already_refunded": {
           "anyOf": [
             {
@@ -601146,6 +603220,7 @@
       "ui:order": [
         "asset_name",
         "upstream_asset_key",
+        "resource_key",
         "api_key_env_var",
         "charge_id_column",
         "payment_intent_id_column",
@@ -615812,7 +617887,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run in order; the FIRST step to fail stops the chain (a later step never runs) and fails the whole asset. `type`:\nEvery step also accepts `timeout_seconds` (fail the step past this many seconds; a command step's process is killed), `retries` (re-run a failed step this many more times before giving up; default 0), `retry_delay_seconds` (default 0) and `continue_on_failure` (record the step as failed and carry on with the next step; the asset still materializes, with the failure in `step_results`/`failed_steps`).\n- `command`: `command` or `script` (one required; supports `{partition_key}`), `interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, python, or a path to one; default bash -- `/bin/bash -c` on Linux/macOS, Git Bash else cmd on Windows; `script` is written to a temp file and run as a file), `cwd`, `env_vars`, `success_exit_codes` (List[int], additional codes treated as success), `skip_on_exit_code` (int, treated as a no-op success), `fail_on_output_pattern` (regex; a match in stdout/stderr fails the step even on exit 0).\n- `sql`: exactly one of `resource_key` (a registered resource exposing .get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, connected directly -- no Dagster resource needed; the old key `connection_env` still works too, for back-compat), unless the chain's own `dry_run` is True, which needs neither. Plus exactly one of `sql`/`sql_file`/`sql_statements`, `parameters`, `pre_sql` (same shapes as `sql_asset`). A sql step's `resource_key` is only ever declared as a required_resource_key when it's actually in play (not dry_run) -- see `sql_asset`'s own README for why that specific constraint can't be deferred further; `connection_env_var` or the chain's `dry_run` avoid it entirely.\n- `python`: `callable_path` (required, 'module.path:function_name'), `args`, `kwargs` (same shape as `python_callable_asset`'s static-call mode -- no Airflow execution-context injection here; use `python_callable_asset` directly for that).\n- `email`: send one email over SMTP (smtplib, no resource needed): `to` (required; list or comma-separated), `cc`, `bcc`, `subject` (required), `body`, `html_body`, `from_addr` (default: the SMTP username), `smtp_host` or `smtp_host_env_var` (required), `smtp_port` (default 587; 465 for smtp_security=ssl), `smtp_security` (starttls default | ssl | none), `smtp_username_env_var`, `smtp_password_env_var`. `{partition_key}` is substituted into subject/body.\n- `sap_job`: start an SAP background job over XBP and wait for it (same calls as `sap_job_trigger_asset`'s background_job mode): `resource_key` (a registered sap_rfc_resource; not needed under the chain's dry_run), `job_name` (required), and `job_count` (start that scheduled job) or `program_name` (+ `variant_name`; create a one-step job). `copy_job: true` (needs `job_count`) copies that template job with BAPI_XBP_JOB_COPY (to `target_job_name`, default job_name) and starts the copy, leaving the template untouched. Optional `external_user_name` (default DAGSTER), `target_server`, `job_class`, `poll_interval_seconds` (default 15), `timeout_seconds` (wait limit, default 3600), `success_statuses` (default ['F']), `failure_statuses` (default ['A']), `xmi_ext_company`/`xmi_ext_product`/`xmi_interface`/`xmi_version`.",
+          "description": "Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run in order; the FIRST step to fail stops the chain (a later step never runs) and fails the whole asset. `type`:\nEvery step also accepts `timeout_seconds` (fail the step past this many seconds; a command step's process is killed), `retries` (re-run a failed step this many more times before giving up; default 0), `retry_delay_seconds` (default 0) and `continue_on_failure` (record the step as failed and carry on with the next step; the asset still materializes, with the failure in `step_results`/`failed_steps`).\n- `command`: `command` or `script` (one required; supports `{partition_key}`), `interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, python, or a path to one; default bash -- `/bin/bash -c` on Linux/macOS, Git Bash else cmd on Windows; `script` is written to a temp file and run as a file), `cwd`, `env_vars`, `success_exit_codes` (List[int], additional codes treated as success), `skip_on_exit_code` (int, treated as a no-op success), `fail_on_output_pattern` (regex; a match in stdout/stderr fails the step even on exit 0).\n- `sql`: exactly one of `resource_key` (a registered resource exposing .get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, connected directly -- no Dagster resource needed; the old key `connection_env` still works too, for back-compat), unless the chain's own `dry_run` is True, which needs neither. Plus exactly one of `sql`/`sql_file`/`sql_statements`, `parameters`, `pre_sql` (same shapes as `sql_asset`). A sql step's `resource_key` is only ever declared as a required_resource_key when it's actually in play (not dry_run) -- see `sql_asset`'s own README for why that specific constraint can't be deferred further; `connection_env_var` or the chain's `dry_run` avoid it entirely.\n- `python`: `callable_path` (required, 'module.path:function_name'), `args`, `kwargs` (same shape as `python_callable_asset`'s static-call mode -- no execution-context injection here; use `python_callable_asset` directly for that).\n- `email`: send one email over SMTP (smtplib, no resource needed): `to` (required; list or comma-separated), `cc`, `bcc`, `subject` (required), `body`, `html_body`, `from_addr` (default: the SMTP username), `smtp_host` or `smtp_host_env_var` (required), `smtp_port` (default 587; 465 for smtp_security=ssl), `smtp_security` (starttls default | ssl | none), `smtp_username_env_var`, `smtp_password_env_var`. `{partition_key}` is substituted into subject/body.\n- `sap_job`: start an SAP background job over XBP and wait for it (same calls as `sap_job_trigger_asset`'s background_job mode): `resource_key` (a registered sap_rfc_resource; not needed under the chain's dry_run), `job_name` (required), and `job_count` (start that scheduled job) or `program_name` (+ `variant_name`; create a one-step job). `copy_job: true` (needs `job_count`) copies that template job with BAPI_XBP_JOB_COPY (to `target_job_name`, default job_name) and starts the copy, leaving the template untouched. Optional `external_user_name` (default DAGSTER), `target_server`, `job_class`, `poll_interval_seconds` (default 15), `timeout_seconds` (wait limit, default 3600), `success_statuses` (default ['F']), `failure_statuses` (default ['A']), `xmi_ext_company`/`xmi_ext_product`/`xmi_interface`/`xmi_version`.",
           "title": "Steps"
         },
         "template_vars": {
@@ -630007,6 +632082,19 @@
           "title": "Report Type",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "campaigns,reports",
           "title": "Resources",
@@ -630114,6 +632202,7 @@
       "ui:order": [
         "asset_name",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "advertiser_ids",
         "app_id",
@@ -638735,6 +640824,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "boards,cards,lists",
           "title": "Resources",
@@ -638804,6 +640906,7 @@
       "ui:order": [
         "asset_name",
         "api_key",
+        "resource_key",
         "api_key_env_var",
         "api_token",
         "api_token_env_var",
@@ -642548,15 +644651,29 @@
       "additionalProperties": false,
       "properties": {
         "account_sid_env_var": {
-          "description": "Name of the environment variable that holds the Twilio Account SID (e.g., TWILIO_ACCOUNT_SID).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Account Sid Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "auth_token_env_var": {
-          "description": "Name of the environment variable that holds the Twilio Auth Token (e.g., TWILIO_AUTH_TOKEN).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Auth Token Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "channel": {
@@ -642628,6 +644745,19 @@
           "default": false,
           "title": "On Success"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Unique name for this sensor.",
           "title": "Sensor Name",
@@ -642651,8 +644781,6 @@
       },
       "required": [
         "sensor_name",
-        "account_sid_env_var",
-        "auth_token_env_var",
         "from_number",
         "to_numbers"
       ],
@@ -642660,6 +644788,7 @@
       "type": "object",
       "ui:order": [
         "sensor_name",
+        "resource_key",
         "account_sid_env_var",
         "auth_token_env_var",
         "from_number",
@@ -642764,6 +644893,19 @@
           "title": "Message",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -642825,6 +644967,7 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
         "account_sid_env",
         "auth_token_env",
         "from_number",
@@ -643382,9 +645525,16 @@
           "title": "Column Lineage"
         },
         "consumer_key": {
-          "description": "Twitter API Consumer Key (API Key). Use ${TWITTER_CONSUMER_KEY} for env vars.",
-          "title": "Consumer Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Key"
         },
         "consumer_secret": {
           "anyOf": [
@@ -643929,6 +646079,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "campaigns,analytics",
           "title": "Resources",
@@ -644004,7 +646167,6 @@
       },
       "required": [
         "asset_name",
-        "consumer_key",
         "account_ids"
       ],
       "title": "Twitter Ads Ingestion",
@@ -644013,6 +646175,7 @@
         "asset_name",
         "consumer_key",
         "consumer_secret",
+        "resource_key",
         "consumer_secret_env_var",
         "access_token",
         "access_token_env_var",
@@ -655570,6 +657733,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sensor_name": {
           "description": "Dagster sensor name.",
           "title": "Sensor Name",
@@ -655644,6 +657820,7 @@
         "interval_seconds",
         "default_status",
         "base_url_env_var",
+        "resource_key",
         "bearer_token_env_var",
         "threshold_series",
         "top_n_metrics",
@@ -655970,6 +658147,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "step_seconds": {
           "anyOf": [
             {
@@ -656020,6 +658210,7 @@
         "range_lookback_minutes",
         "step_seconds",
         "base_url_env_var",
+        "resource_key",
         "bearer_token_env_var",
         "request_timeout_seconds",
         "group_name",
@@ -656231,6 +658422,19 @@
           "ge": 1,
           "title": "Request Timeout Seconds"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retention_hours": {
           "anyOf": [
             {
@@ -656306,6 +658510,7 @@
         "tags",
         "base_url_env_var",
         "snapshot_auth_key_env_var",
+        "resource_key",
         "bearer_token_env_var",
         "retention_hours",
         "request_timeout_seconds",
@@ -662462,9 +664667,29 @@
           "title": "Preview Rows"
         },
         "project": {
-          "description": "W&B project name to log runs into.",
-          "title": "Project",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
         },
         "retry_policy_backoff": {
           "anyOf": [
@@ -662593,8 +664818,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "project"
+        "asset_name"
       ],
       "title": "Wandb Asset",
       "type": "object",
@@ -662602,6 +664826,7 @@
         "asset_name",
         "source",
         "upstream_asset_key",
+        "resource_key",
         "wandb_api_key_env_var",
         "project",
         "entity",
@@ -663096,9 +665321,29 @@
           "title": "Preview Rows"
         },
         "project": {
-          "description": "W&B project name",
-          "title": "Project",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
         },
         "retry_policy_backoff": {
           "default": "fixed",
@@ -663137,8 +665382,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "project"
+        "asset_name"
       ],
       "title": "Wandb Reader",
       "type": "object",
@@ -663146,6 +665390,7 @@
         "asset_name",
         "project",
         "entity",
+        "resource_key",
         "api_key_env_var",
         "filters",
         "n_runs",
@@ -672407,9 +674652,16 @@
           "title": "Column Lineage"
         },
         "consumer_key": {
-          "description": "WooCommerce REST API consumer key, used as the HTTP Basic auth username.",
-          "title": "Consumer Key",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Key"
         },
         "consumer_secret": {
           "anyOf": [
@@ -672939,6 +675191,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "products,orders",
           "title": "Resources",
@@ -672980,9 +675245,16 @@
           "title": "Retry Policy Max Retries"
         },
         "store_url": {
-          "description": "Base URL of your WooCommerce store (the /wp-json/wc/v3 path is appended automatically).",
-          "title": "Store Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Store Url"
         },
         "write_disposition": {
           "anyOf": [
@@ -673006,9 +675278,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "store_url",
-        "consumer_key"
+        "asset_name"
       ],
       "title": "Woo Commerce Ingestion",
       "type": "object",
@@ -673017,6 +675287,7 @@
         "store_url",
         "consumer_key",
         "consumer_secret",
+        "resource_key",
         "consumer_secret_env_var",
         "resources",
         "asset_shape",
@@ -675897,6 +678168,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "anyOf": [
             {
@@ -675948,9 +678232,16 @@
           "title": "Retry Policy Max Retries"
         },
         "subdomain": {
-          "description": "Workable subdomain (e.g., 'your-company' from your-company.workable.com)",
-          "title": "Subdomain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subdomain"
         },
         "write_disposition": {
           "anyOf": [
@@ -675974,14 +678265,14 @@
         }
       },
       "required": [
-        "asset_name",
-        "subdomain"
+        "asset_name"
       ],
       "title": "Workable Ingestion",
       "type": "object",
       "ui:order": [
         "asset_name",
         "api_token",
+        "resource_key",
         "api_token_env_var",
         "subdomain",
         "resources",
@@ -677677,6 +679968,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "tasks,folders",
           "title": "Resources",
@@ -677746,6 +680050,7 @@
       "ui:order": [
         "asset_name",
         "access_token",
+        "resource_key",
         "access_token_env_var",
         "resources",
         "asset_shape",
@@ -679305,9 +681610,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Xero app client ID (used for the OAuth2 refresh-token exchange).",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -679883,6 +682195,19 @@
           "title": "Refresh Token Env Var",
           "ui:widget": "env_var"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "Invoices,Contacts",
           "title": "Resources",
@@ -679945,8 +682270,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "client_id"
+        "asset_name"
       ],
       "title": "Xero Ingestion",
       "type": "object",
@@ -679954,6 +682278,7 @@
         "asset_name",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
@@ -681701,9 +684026,16 @@
           "title": "Dynamic Partition Name"
         },
         "email": {
-          "description": "Zendesk user email used with the API token.",
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
         },
         "event_payload_op": {
           "anyOf": [
@@ -681796,6 +684128,19 @@
           "default": false,
           "title": "Per Event Runs"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "retrigger_on_update": {
           "anyOf": [
             {
@@ -681835,16 +684180,21 @@
           "title": "Statuses"
         },
         "subdomain": {
-          "description": "Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).",
-          "title": "Subdomain",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subdomain"
         }
       },
       "required": [
         "sensor_name",
-        "asset_keys",
-        "subdomain",
-        "email"
+        "asset_keys"
       ],
       "title": "Zendesk Ticket Sensor",
       "type": "object",
@@ -681855,6 +684205,7 @@
         "default_status",
         "subdomain",
         "email",
+        "resource_key",
         "api_token_env_var",
         "statuses",
         "retrigger_on_update",
@@ -682072,6 +684423,19 @@
           "title": "Remove Tags Column",
           "type": "string"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "status_column": {
           "default": "status",
           "title": "Status Column",
@@ -682151,6 +684515,7 @@
         "subdomain_env_var",
         "email",
         "email_env_var",
+        "resource_key",
         "api_token_env_var",
         "ticket_id_column",
         "comment_column",
@@ -688232,9 +690597,16 @@
           "title": "Backfill Policy Max Partitions Per Run"
         },
         "base_url": {
-          "description": "Your Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host).",
-          "title": "Base Url",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
         },
         "bucket_url": {
           "anyOf": [
@@ -688249,9 +690621,16 @@
           "title": "Bucket Url"
         },
         "client_id": {
-          "description": "Zuora OAuth client ID.",
-          "title": "Client Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
         },
         "client_secret": {
           "anyOf": [
@@ -688802,6 +691181,19 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "resources": {
           "default": "accounts,subscriptions",
           "title": "Resources",
@@ -688864,9 +691256,7 @@
         }
       },
       "required": [
-        "asset_name",
-        "base_url",
-        "client_id"
+        "asset_name"
       ],
       "title": "Zuora Ingestion",
       "type": "object",
@@ -688875,6 +691265,7 @@
         "base_url",
         "client_id",
         "client_secret",
+        "resource_key",
         "client_secret_env_var",
         "resources",
         "asset_shape",

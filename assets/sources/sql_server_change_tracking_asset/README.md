@@ -21,11 +21,16 @@ SQL Server only retains change history back to `CHANGE_TRACKING_MIN_VALID_VERSIO
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset key. |
-| `connection_url_env_var` | `str` | Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'. |
 | `schema_name` | `str` | SQL Server schema the table lives in, e.g. 'dbo'. |
 | `table_name` | `str` | Table name (without schema). |
 | `primary_key_columns` | `List[str]` | The table's primary key column(s), in order. Required -- CHANGETABLE only carries these plus change metadata; other columns are joined back from the base table. |
 | `columns` | `List[str]` | Every column to read, including primary_key_columns. Required -- CHANGETABLE can't be queried with SELECT *. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the SQL Server connection to use, set up once in this project. Its login is used instead of connection_url_env_var. |
 
 ### Catalog metadata
 
@@ -51,7 +56,13 @@ SQL Server only retains change history back to `CHANGE_TRACKING_MIN_VALID_VERSIO
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `connection_url_env_var` | `str` | — | Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'. |
 
 [//]: # (FIELDS:END)
 

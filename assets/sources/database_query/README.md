@@ -26,6 +26,7 @@ Run SQL queries against any SQLAlchemy-compatible database and materialize the r
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var. |
 | `database_url_env_var` | `str` | — | Name of an env var holding the connection URL, read at run time (keeps the secret out of YAML). Use this or database_url. |
 
 ### Catalog metadata

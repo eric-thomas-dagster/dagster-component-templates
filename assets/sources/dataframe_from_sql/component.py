@@ -2,6 +2,8 @@
 
 Run a SQL query against a database and return the results as a DataFrame.
 """
+import re
+import contextlib
 import os
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -250,11 +252,155 @@ def _substitute_partition(value, tokens):
 # END partition-vars helper
 
 
+# BEGIN sql engine helper (inlined per component; keep copies identical, see tests/test_sql_connections.py)
+_SQL_PARAM = re.compile(r"(?<!:):([A-Za-z_]\w*)")
+
+
+class _PlainRow(tuple):
+    """A row that also knows its column names, like SQLAlchemy's."""
+
+    columns = ()
+
+    @property
+    def _mapping(self):
+        return dict(zip(self.columns, self))
+
+
+class _PlainResult:
+    def __init__(self, cursor):
+        self._columns = [c[0] for c in cursor.description or []]
+        named = type("_Row", (_PlainRow,), {"columns": self._columns})
+        self._rows = [named(row) for row in cursor.fetchall()] if cursor.description else []
+
+    def keys(self):
+        return self._columns
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchmany(self, size):
+        return self._rows[:size]
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _PlainConnection:
+    def __init__(self, connection):
+        self._cursor = connection.cursor()
+
+    def exec_driver_sql(self, statement):
+        self._cursor.execute(statement)
+        return _PlainResult(self._cursor)
+
+    def execute(self, statement, params=None):
+        def literal(match):
+            if match.group(1) not in (params or {}):
+                return match.group(0)
+            value = params[match.group(1)]
+            if value is None:
+                return "NULL"
+            if isinstance(value, (int, float)):
+                return str(value)
+            if "\\" in str(value):  # some databases read a backslash as an escape
+                raise ValueError(f"Can't use {value!r} in a query: it contains a backslash.")
+            return "'" + str(value).replace("'", "''") + "'"
+
+        return self.exec_driver_sql(_SQL_PARAM.sub(literal, getattr(statement, "text", statement)))
+
+
+class _PlainEngine:
+    """The part of a SQLAlchemy engine this component uses, over a connection that only has get_connection(): Snowflake, DuckDB,
+    MySQL, Redshift, Databricks, Trino and so on."""
+
+    def __init__(self, resource, autocommit=False):
+        self._resource, self._autocommit = resource, autocommit
+
+    @contextlib.contextmanager
+    def _open(self):
+        with contextlib.ExitStack() as stack:
+            opened = self._resource.get_connection()
+            if hasattr(opened, "cursor"):
+                stack.callback(opened.close)
+            else:  # get_connection() is a context manager
+                opened = stack.enter_context(opened)
+            yield opened
+
+    @contextlib.contextmanager
+    def connect(self):
+        with self._open() as opened:
+            if self._autocommit and callable(getattr(opened, "autocommit", None)):
+                opened.autocommit(True)
+            elif self._autocommit and hasattr(opened, "autocommit"):
+                opened.autocommit = True
+            yield _PlainConnection(opened)
+
+    @contextlib.contextmanager
+    def begin(self):
+        with self._open() as opened:
+            connection = _PlainConnection(opened)
+            commit, rollback = getattr(opened, "commit", None), getattr(opened, "rollback", None)
+            if "duckdb" in type(opened).__module__:  # its cursors have transactions of their own, and none is open yet
+                connection.exec_driver_sql("BEGIN")
+                commit, rollback = (lambda end=end: connection.exec_driver_sql(end) for end in ("COMMIT", "ROLLBACK"))
+            try:
+                yield connection
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    rollback()
+                raise
+            if commit:
+                commit()
+
+    def dispose(self):
+        pass
+
+
+def _sql_engine(context, resource_key, autocommit=False):
+    """What runs SQL with the database connection chosen in resource_key."""
+    resource = getattr(context.resources, resource_key)
+    if hasattr(resource, "get_engine"):
+        engine = resource.get_engine()
+    elif isinstance(getattr(resource, "connection_string", None), str):
+        from sqlalchemy import create_engine
+
+        engine = create_engine(resource.connection_string)
+    elif hasattr(resource, "get_connection"):
+        return _PlainEngine(resource, autocommit)
+    else:
+        raise TypeError(f"{resource_key!r} ({type(resource).__name__}) isn't a database connection.")
+    return engine.execution_options(isolation_level="AUTOCOMMIT") if autocommit else engine
+
+
+def _read_sql(statement, source, params=None, parse_dates=None):
+    """pandas.read_sql, which also reads from the connections above."""
+    import pandas
+
+    if isinstance(source, _PlainEngine):
+        with source.connect() as connection:
+            return _read_sql(statement, connection, params, parse_dates)
+    if not isinstance(source, _PlainConnection):
+        return pandas.read_sql(statement, source, params=params, parse_dates=parse_dates)
+    result = source.execute(statement, params)
+    frame = pandas.DataFrame([tuple(row) for row in result], columns=result.keys())
+    for column in parse_dates or []:
+        frame[column] = pandas.to_datetime(frame[column])
+    return frame
+# END sql engine helper
+
+
 class DataframeFromSqlComponent(Component, Model, Resolvable):
     """Run a SQL query and return results as a DataFrame."""
 
     asset_name: str = Field(description="Output Dagster asset name")
     query: str = Field(description="SQL query to execute")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url_env_var.")
     database_url_env_var: str = Field(
         default="DATABASE_URL",
         description="Environment variable containing the database connection URL",
@@ -452,6 +598,7 @@ class DataframeFromSqlComponent(Component, Model, Resolvable):
         preview_rows = self.preview_rows
         query = self.query
         database_url_env_var = self.database_url_env_var
+        resource_key = self.resource_key
         parse_dates = self.parse_dates
         deps = self.deps
         group_name = self.group_name
@@ -550,7 +697,8 @@ class DataframeFromSqlComponent(Component, Model, Resolvable):
             )
 
         _query_template = query  # unsubstituted value; the asset body rebinds query per partition
-        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj,
+            required_resource_keys={resource_key} if resource_key and not dry_run else None,
             key=AssetKey.from_user_string(asset_name),
             deps=[AssetKey.from_user_string(d) for d in (deps or [])],
             partitions_def=partitions_def,
@@ -580,10 +728,10 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("sqlalchemy required: pip install sqlalchemy")
 
-            engine = sqlalchemy.create_engine(_require_env(database_url_env_var))
+            engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(_require_env(database_url_env_var))
             context.log.info(f"Executing query: {query[:200]}{'...' if len(query) > 200 else ''}")
 
-            df = pd.read_sql(
+            df = _read_sql(
                 query,
                 engine,
                 parse_dates=parse_dates,

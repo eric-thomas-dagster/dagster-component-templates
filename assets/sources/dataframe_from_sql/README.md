@@ -19,8 +19,8 @@ Executes an arbitrary SQL query against a relational database and returns the re
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url_env_var. |
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Environment variable containing the database connection URL |
-| `dry_run` | `bool` | `false` | Log the resolved query and return an empty DataFrame (columns from `column_lineage` when declared, else none) without creating an engine or reading `database_url_env_var`. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 
@@ -70,6 +70,7 @@ Executes an arbitrary SQL query against a relational database and returns the re
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `dry_run` | `bool` | `false` | Log the fully-resolved query and return an empty DataFrame without running it -- no SQLAlchemy engine is created, no connection is opened, and database_url_env_var is never read (so it need not be set). The empty frame c… _(full docs in schema.json + component README)_ |
 | `parse_dates` | `List[str]` | — | Columns to parse as dates |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

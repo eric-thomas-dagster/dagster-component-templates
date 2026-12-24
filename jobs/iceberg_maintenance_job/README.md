@@ -17,6 +17,12 @@ Cron-driven Iceberg maintenance — OPTIMIZE (compaction), expire snapshots, rem
 | `engine` | `str` | spark \| trino \| athena |
 | `tables` | `list` | List of fully-qualified table names (e.g. ['catalog.db.orders']) |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_string_env. |
+
 ### Retry policy
 
 | Field | Type | Default | Description |

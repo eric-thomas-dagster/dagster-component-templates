@@ -46,6 +46,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var. |
 | `database_url_env_var` | `str` | — | Env var with the URL. Set this OR database_url. |
 
 ### Catalog metadata
@@ -88,7 +89,7 @@ attributes:
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy URL. Set this OR database_url_env_var. |
 | `keep_existing` | `bool` | `true` | If true (default): SELECT *, <expressions> — adds the new columns alongside all originals. If false + keep_columns set: project only those originals plus the new columns. If false + keep_columns unset: ONLY the new columns. |
-| `keep_columns` | `List[str]` | — | Explicit projection of original columns to retain when keep_existing=false. |
+| `keep_columns` | `_StrList` | — | Explicit projection of original columns to retain when keep_existing=false. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
 | `include_preview_metadata` | `bool` | `false` | — |

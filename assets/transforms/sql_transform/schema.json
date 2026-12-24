@@ -29,6 +29,35 @@
       "required": false,
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "DatabricksSqlResource",
+        "Db2Resource",
+        "DorisResource",
+        "DuckDBResource",
+        "MssqlResource",
+        "MySQLResource",
+        "OracleResource",
+        "PostgresResource",
+        "PrestoResource",
+        "RedshiftResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "SnowflakeResource",
+        "StarRocksResource",
+        "StarburstResource",
+        "TeradataResource",
+        "TimescaleDBResource",
+        "TrinoResource"
+      ]
+    },
     "connection_url_env_var": {
       "type": "string",
       "label": "Connection URL Env Var",
@@ -91,7 +120,9 @@
     },
     "checks": {
       "type": "array",
-      "items": {"type": "object"},
+      "items": {
+        "type": "object"
+      },
       "label": "Checks",
       "description": "Optional blocking/non-blocking checks run after the transform writes. Each entry: name (required), sql (required -- a query whose first row's first column is a violation count; 0 passes, any other value fails), blocking (bool, default false).",
       "required": false,

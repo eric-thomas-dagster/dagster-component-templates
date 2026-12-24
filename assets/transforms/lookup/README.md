@@ -24,7 +24,6 @@ This is a different problem than a plain left join (already covered by `datafram
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url_env_var` | `str` | — | Env var holding the SQLAlchemy URL reference_query runs on. |
-| `dry_run` | `bool` | `false` | No database access. With `reference_query` the query is logged, not run, and the output is the primary frame plus the lookup's known output columns as nulls (`columns_to_add` after `rename`, `match_flag_column`, or `output_column` for `is_match`). If `columns_to_add` is unset, the primary frame passes through unchanged. A `source` query yields an empty frame. A `lookup_asset_key` lookup runs normally. Records `dry_run: true` metadata. |
 
 ### Catalog metadata
 
@@ -86,6 +85,8 @@ This is a different problem than a plain left join (already covered by `datafram
 | `source` | `Dict[str, Any]` | — | Pull the primary stream directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream… _(full docs in schema.json + component README)_ |
 | `lookup_asset_key` | `str` | — | LOOKUP (secondary/reference) stream asset key -- the table rows are matched against. Set this OR reference_query. |
 | `reference_query` | `str` | — | Read the lookup (reference) side with this SQL query instead of from lookup_asset_key (SSIS Lookup's reference query). Runs once per materialization on database_url_env_var. |
+| `reference_resource_key` | `str` | — | Name (resource_key) of the database connection that reference_query runs on, set up once in this project. Its login is used instead of database_url_env_var. |
+| `dry_run` | `bool` | `false` | No database access. reference_query is logged, not run: the output is the primary frame with the lookup's known output columns added as nulls (columns_to_add after rename, match_flag_column, or output_column for output_m… _(full docs in schema.json + component README)_ |
 | `no_match` | `Literal['fail', 'ignore', 'output']` | — | SSIS Lookup's no-match handling; overrides on_no_match when set. fail: raise when a row has no match (on_no_match='error'). ignore: the row passes with null lookup columns (on_no_match='pass'). output: unmatched rows lea… _(full docs in schema.json + component README)_ |
 | `no_match_asset_name` | `str` | — | Asset key for the unmatched rows with no_match='output' (default: <asset_name>_no_match). |
 | `on` | `_StrList` | — | Column(s) to match on (same name in both streams) |

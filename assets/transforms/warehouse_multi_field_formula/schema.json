@@ -14,19 +14,52 @@
     }
   },
   "attributes": {
-    "asset_name": {"label": "Asset Name", 
+    "asset_name": {
+      "label": "Asset Name",
       "description": "Output Dagster asset name",
       "type": "string",
       "required": true
     },
-    "database_url": {"label": "Database URL", 
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "DatabricksSqlResource",
+        "Db2Resource",
+        "DorisResource",
+        "DuckDBResource",
+        "MssqlResource",
+        "MySQLResource",
+        "OracleResource",
+        "PostgresResource",
+        "PrestoResource",
+        "RedshiftResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "SnowflakeResource",
+        "StarRocksResource",
+        "StarburstResource",
+        "TeradataResource",
+        "TimescaleDBResource",
+        "TrinoResource"
+      ]
+    },
+    "database_url": {
+      "label": "Database URL",
       "type": "string"
     },
-    "database_url_env_var": {"label": "Database URL Env Var", 
+    "database_url_env_var": {
+      "label": "Database URL Env Var",
       "type": "string",
       "ui:widget": "env_var"
     },
-    "dialect": {"label": "Dialect", 
+    "dialect": {
+      "label": "Dialect",
       "description": "`f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'`",
       "type": "string",
       "required": true,
@@ -42,22 +75,26 @@
         "mysql"
       ]
     },
-    "upstream_table": {"label": "Upstream Table", 
+    "upstream_table": {
+      "label": "Upstream Table",
       "description": "Source table name",
       "type": "string",
       "required": true
     },
-    "output_table": {"label": "Output Table", 
+    "output_table": {
+      "label": "Output Table",
       "description": "Destination table name",
       "type": "string",
       "required": true
     },
-    "expression": {"label": "Expression", 
+    "expression": {
+      "label": "Expression",
       "type": "string",
       "required": true,
       "description": "Formula template with {col} as the column-name placeholder. e.g. 'UPPER(TRIM({col}))'."
     },
-    "columns": {"label": "Columns", 
+    "columns": {
+      "label": "Columns",
       "description": "Columns to apply the expression to.",
       "type": "array",
       "items": {
@@ -66,7 +103,8 @@
       "required": true,
       "x-dagster-widget": "columns"
     },
-    "output_mode": {"label": "Output Mode", 
+    "output_mode": {
+      "label": "Output Mode",
       "description": "'replace' — transformed values overwrite the original columns (uses SELECT * EXCEPT(); duckdb/bigquery/snowflake/databricks only). 'add_suffix' — original passes through plus new <col><suffix> columns. 'add_prefix' — same with prefix instead of suffix.",
       "type": "string",
       "enum": [
@@ -76,17 +114,20 @@
       ],
       "default": "add_suffix"
     },
-    "suffix": {"label": "Suffix", 
+    "suffix": {
+      "label": "Suffix",
       "description": "Used when output_mode='add_suffix'.",
       "type": "string",
       "default": "_calc"
     },
-    "prefix": {"label": "Prefix", 
+    "prefix": {
+      "label": "Prefix",
       "description": "Used when output_mode='add_prefix'.",
       "type": "string",
       "default": "calc_"
     },
-    "mode": {"label": "Mode", 
+    "mode": {
+      "label": "Mode",
       "description": "'replace' or 'create_if_not_exists'",
       "type": "string",
       "enum": [
@@ -95,7 +136,8 @@
       ],
       "default": "replace"
     },
-    "group_name": {"label": "Group Name", 
+    "group_name": {
+      "label": "Group Name",
       "description": "Dagster asset group name.",
       "type": "string"
     },
@@ -179,41 +221,48 @@
       "required": false,
       "default": null
     },
-    "deps": {"label": "Deps", 
+    "deps": {
+      "label": "Deps",
       "description": "Lineage-only upstream asset keys (no data passed at runtime).",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "owners": {"label": "Owners", 
+    "owners": {
+      "label": "Owners",
       "description": "Asset owners.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "description": {"label": "Description", 
+    "description": {
+      "label": "Description",
       "description": "Asset description.",
       "type": "string"
     },
-    "asset_tags": {"label": "Asset Tags", 
+    "asset_tags": {
+      "label": "Asset Tags",
       "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
       "type": "object"
     },
-    "kinds": {"label": "Kinds", 
+    "kinds": {
+      "label": "Kinds",
       "description": "Asset kinds for the Dagster catalog.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "include_preview_metadata": {"label": "Include Preview Metadata", 
+    "include_preview_metadata": {
+      "label": "Include Preview Metadata",
       "description": "Include a preview of the output data in metadata (sample rows) for builder UIs.",
       "type": "boolean",
       "default": false
     },
-    "preview_rows": {"label": "Preview Rows", 
+    "preview_rows": {
+      "label": "Preview Rows",
       "description": "Rows to include in the preview metadata when `include_preview_metadata` is True.",
       "type": "integer",
       "default": 25,

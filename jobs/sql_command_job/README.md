@@ -16,6 +16,12 @@ Execute a SQL maintenance command (VACUUM, ANALYZE, REFRESH MATERIALIZED VIEW, e
 | `job_name` | `str` | Dagster job name |
 | `sql` | `str` | SQL statement to execute (one or many, separated by semicolons) |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_string_env. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

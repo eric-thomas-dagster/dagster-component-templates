@@ -16,6 +16,12 @@ Compound op job: run warehouse maintenance (VACUUM / ANALYZE / REFRESH MATERIALI
 | `job_name` | `str` | Dagster job name |
 | `statements` | `list` | List of SQL statements run sequentially as ops |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_string_env. |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |

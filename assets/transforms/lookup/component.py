@@ -469,6 +469,7 @@ class LookupComponent(Component, Model, Resolvable):
             "(SSIS Lookup's reference query). Runs once per materialization on database_url_env_var."
         ),
     )
+    reference_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the database connection that reference_query runs on, set up once in this project. Its login is used instead of database_url_env_var.")
     database_url_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the SQLAlchemy URL reference_query runs on.",
@@ -757,8 +758,8 @@ class LookupComponent(Component, Model, Resolvable):
             raise ValueError("LookupComponent: set exactly one of `upstream_asset_key` or `source`.")
         if bool(self.lookup_asset_key) == bool(self.reference_query):
             raise ValueError("LookupComponent: set exactly one of `lookup_asset_key` or `reference_query`.")
-        if self.reference_query and not self.database_url_env_var:
-            raise ValueError("LookupComponent: `reference_query` needs `database_url_env_var`.")
+        if self.reference_query and not (self.reference_resource_key or self.database_url_env_var):
+            raise ValueError("LookupComponent: `reference_query` needs `database_url_env_var` or `reference_resource_key`.")
         if self.no_match_asset_name and self.no_match != "output":
             raise ValueError("LookupComponent: `no_match_asset_name` only applies with no_match='output'.")
         if not (self.on or (self.left_on and self.right_on)):
@@ -825,6 +826,8 @@ class LookupComponent(Component, Model, Resolvable):
         no_match_asset_name = self.no_match_asset_name or f"{self.asset_name}_no_match"
         reference_query = self.reference_query
         reference_url_env_var = self.database_url_env_var
+        reference_resource_key = self.reference_resource_key
+        _query_keys = {k for k in (reference_resource_key, (self.source or {}).get("resource_key")) if k and not self.dry_run}
         match_sort_by = self.match_sort_by
         match_sort_ascending = self.match_sort_ascending
         output_mode = self.output_mode
@@ -936,7 +939,8 @@ class LookupComponent(Component, Model, Resolvable):
                 context.add_output_metadata({"dry_run": MetadataValue.bool(True)})
             if lookup is None and not dry_run:
                 lookup = _ingest_warehouse_query(
-                    {"sql": reference_query, "database_url_env_var": reference_url_env_var}, context
+                    {"sql": reference_query, "database_url_env_var": reference_url_env_var,
+                     "resource_key": reference_resource_key}, context
                 )
             primary = kwargs.get("primary")
             if primary is None:
@@ -1275,7 +1279,7 @@ class LookupComponent(Component, Model, Resolvable):
             @asset(
                 key=AssetKey.from_user_string(asset_name),
                 ins=ins,
-                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not dry_run) else None),
+                required_resource_keys=_query_keys or None,
                 partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 owners=owners,
                 tags=_all_tags,
@@ -1319,7 +1323,7 @@ class LookupComponent(Component, Model, Resolvable):
             @multi_asset(
                 outs=_outs,
                 ins=ins,
-                required_resource_keys=({self.source["resource_key"]} if (self.source and self.source.get("resource_key") and not dry_run) else None),
+                required_resource_keys=_query_keys or None,
                 partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
                 retry_policy=_retry_policy,
                 deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],

@@ -21,8 +21,14 @@
     "oauth_dir": {
       "type": "string",
       "label": "Oauth Dir",
-      "description": "Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret.",
-      "required": true
+      "description": "Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret. Set this, state_key, or both.",
+      "required": false
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Where oauth_dir holds no sign-in (a deployment), read it from Dagster's own defs_state_storage under this key. Written there by mcp_oauth_login --state-key (--url https://mcp.notion.com/mcp) and kept fresh by McpTokenRefresherComponent, the only thing that renews it.",
+      "required": false
     },
     "allow": {
       "type": "array",

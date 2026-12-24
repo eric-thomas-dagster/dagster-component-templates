@@ -22,7 +22,7 @@ process (every concurrent tool call from the agent shares it), not per call.
 """
 import os
 import sys
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import dagster as dg
 from pydantic import Field, model_validator
@@ -292,6 +292,64 @@ def _nmo_call_tool(
 # END notion mcp oauth
 
 
+# BEGIN mcp state token store (inlined per component; keep copies identical — see tests/test_mcp_state_token_store_drift.py)
+def _read_mcp_state_token_blob(state_key: str) -> Dict[str, Any]:
+    """Reads the current {access_token, expires_at, refresh_token, client_id, client_secret,
+    token_endpoint} blob for state_key from the Dagster instance's configured
+    defs_state_storage. Only ever called from build_defs (component load time) or a refresher's
+    own run body -- never from the stdio subprocess itself, which gets a resolved access token
+    baked into its env instead (see token_store='state' in the module docstring)."""
+    from dagster._core.storage.defs_state.base import DefsStateStorage
+
+    storage = DefsStateStorage.get()
+    if storage is None:
+        raise RuntimeError(
+            "token_store='state' requires a defs_state_storage configured on this Dagster "
+            "instance (dagster.yaml's defs_state_storage: section) -- none is configured here."
+        )
+    version = storage.get_latest_version(state_key)
+    if version is None:
+        raise RuntimeError(
+            f"No token found in defs_state_storage for state_key={state_key!r}. Sign in first: "
+            f"python -m dagster_community_components.resources.mcp_oauth_login --url <mcp url> "
+            f"--state-key {state_key!r}"
+        )
+    import json as _json
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+
+    with _tempfile.TemporaryDirectory() as tmp_dir:
+        path = _Path(tmp_dir) / "blob.json"
+        storage.download_state_to_path(state_key, version, path)
+        return _json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write_mcp_state_token_blob(state_key: str, blob: Dict[str, Any]) -> None:
+    """The ONE place this should ever be called from -- a scheduled refresher
+    (McpTokenRefresherComponent), per this component family's 'one writer' contract (everything
+    else only reads the latest version). upload_state_from_path also sets the latest-version
+    pointer (confirmed against Dagster's own UPathDefsStateStorage implementation -- it calls
+    set_latest_version itself after writing the blob)."""
+    from dagster._core.storage.defs_state.base import DefsStateStorage
+
+    storage = DefsStateStorage.get()
+    if storage is None:
+        raise RuntimeError(
+            "token_store='state' requires a defs_state_storage configured on this Dagster "
+            "instance (dagster.yaml's defs_state_storage: section) -- none is configured here."
+        )
+    import json as _json
+    import tempfile as _tempfile
+    import uuid as _uuid
+    from pathlib import Path as _Path
+
+    with _tempfile.TemporaryDirectory() as tmp_dir:
+        path = _Path(tmp_dir) / "blob.json"
+        path.write_text(_json.dumps(blob), encoding="utf-8")
+        storage.upload_state_from_path(state_key, version=str(_uuid.uuid4()), path=path)
+# END mcp state token store
+
+
 _ALL_TOOLS = ("notion-search", "notion-fetch")
 
 
@@ -300,7 +358,9 @@ class NotionMcpProxyTools:
     below) uses -- allow-list + rate limiting + rate-limit-text retry + error shaping, never a
     raw exception escaping to an agent loop."""
 
-    def __init__(self, oauth_dir: str, *, allow: Optional[List[str]] = None, max_requests_per_second: float = 2.0, max_retries: int = 5):
+    def __init__(self, oauth_dir: str, *, allow: Optional[List[str]] = None, max_requests_per_second: float = 2.0, max_retries: int = 5,
+                 problem: Optional[str] = None):
+        self.problem = problem  # why no call can work, e.g. a sign-in that ran out
         self.oauth_dir = oauth_dir
         if allow is None:
             allow = list(_ALL_TOOLS)
@@ -326,6 +386,8 @@ class NotionMcpProxyTools:
             return {"error": f"unknown tool {tool!r}; available: {self.tool_names()}"}
         if tool not in self.allow:
             return {"error": f"tool {tool!r} is not enabled (allowed: {self.tool_names()})"}
+        if self.problem:
+            return {"error": self.problem}
         try:
             text = _nmo_call_tool(
                 self.oauth_dir, tool, args, self.rate_limiter,
@@ -405,13 +467,35 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _stored_access_token(state_key: str) -> Tuple[Optional[str], Optional[str]]:
+    """(access token, None), or (None, what is wrong). Never raises: the job that renews the sign-in is usually in the same
+    definitions, and could never run again if a sign-in that ran out kept them from loading."""
+    try:
+        blob = _read_mcp_state_token_blob(state_key)
+    except Exception as e:  # noqa: BLE001 -- shown to the agent on each call
+        return None, f"The sign-in stored under {state_key!r} can't be read: {e}"
+    if not blob.get("access_token") or blob.get("expires_at", 0) <= _nmo_time.time():
+        return None, (f"The sign-in stored under {state_key!r} is expired and the scheduled refresher has not run recently "
+                      "enough. Check McpTokenRefresherComponent's run history for this key.")
+    return blob["access_token"], None
+
+
 class NotionMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers a local stdio MCP server proxying `notion-search`/`notion-fetch` to Notion's
     hosted MCP server, refreshing the signed-in person's OAuth token as needed. Any
     mcp_servers-aware agent component references it via `server_resource_key`."""
 
     resource_key: str = Field(default="notion_mcp", description="Dagster resource key other components reference via server_resource_key.")
-    oauth_dir: str = Field(description="Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret.")
+    oauth_dir: Optional[str] = Field(default=None, description="Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret. Set this, state_key, or both.")
+    state_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Where oauth_dir holds no sign-in (a deployment), read it from Dagster's own "
+            "defs_state_storage under this key. Written there by mcp_oauth_login --state-key "
+            "(--url https://mcp.notion.com/mcp) and kept fresh by McpTokenRefresherComponent, the "
+            "only thing that renews it."
+        ),
+    )
     allow: Optional[List[str]] = Field(default=None, description=f"Hard allow-list of tools (default: both). Valid: {', '.join(_ALL_TOOLS)}.")
     max_requests_per_second: float = Field(default=2.0, description="Shared by every tool call this server process makes -- see NotionMcpRateLimiter.")
     max_retries: int = Field(default=5, description="Retries on Notion's own text-based rate-limit signal or a transient error before returning {'error': ...} to the agent.")
@@ -430,6 +514,12 @@ class NotionMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=("allow",), csv=(), tags=())
 
+    @model_validator(mode="after")
+    def _needs_a_sign_in(self):
+        if not (self.oauth_dir or self.state_key):
+            raise ValueError("NotionMcpServerComponent: set `oauth_dir`, `state_key`, or both.")
+        return self
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -443,10 +533,14 @@ class NotionMcpServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError(f"unknown tool(s) in allow: {bad}; valid: {list(_ALL_TOOLS)}")
 
         mcp_env: Dict[str, str] = {
-            "NOTION_MCP_OAUTH_DIR": self.oauth_dir,
             "NOTION_MCP_MAX_REQUESTS_PER_SECOND": str(self.max_requests_per_second),
             "NOTION_MCP_MAX_RETRIES": str(self.max_retries),
         }
+        if self.oauth_dir and (not self.state_key or os.path.isfile(_nmo_tokens_path(self.oauth_dir))):
+            mcp_env["NOTION_MCP_OAUTH_DIR"] = self.oauth_dir
+        else:
+            token, problem = _stored_access_token(self.state_key)
+            mcp_env.update({"NOTION_MCP_ACCESS_TOKEN": token} if token else {"NOTION_MCP_PROBLEM": problem})
         if allow:
             mcp_env["NOTION_MCP_ALLOW"] = ",".join(allow)
 
@@ -521,12 +615,18 @@ def build_mcp_server(tools: "NotionMcpProxyTools"):
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    """Env: NOTION_MCP_OAUTH_DIR (required), NOTION_MCP_ALLOW (csv), _MAX_REQUESTS_PER_SECOND, _MAX_RETRIES."""
+    """Env: NOTION_MCP_OAUTH_DIR or NOTION_MCP_ACCESS_TOKEN (a stored sign-in: this process never renews it), NOTION_MCP_ALLOW (csv), _MAX_REQUESTS_PER_SECOND, _MAX_RETRIES."""
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     oauth_dir = os.environ.get("NOTION_MCP_OAUTH_DIR")
+    token, problem = os.environ.get("NOTION_MCP_ACCESS_TOKEN"), os.environ.get("NOTION_MCP_PROBLEM")
+    if token or problem:  # a folder whose token never runs out, so the shared code reads it and never tries to renew it
+        import tempfile
+        oauth_dir = tempfile.mkdtemp(prefix="notion_mcp_state_")
+        _nmo_atomic_write(_nmo_tokens_path(oauth_dir), {"access_token": token or "none", "refresh_token": None, "expires_at": _nmo_time.time() + 10**9})
+        _nmo_atomic_write(_nmo_client_info_path(oauth_dir), {"client_id": "stored_sign_in"})
     if not oauth_dir:
-        raise SystemExit("NOTION_MCP_OAUTH_DIR must be set")
+        raise SystemExit("NOTION_MCP_OAUTH_DIR or NOTION_MCP_ACCESS_TOKEN must be set")
     allow_env = os.environ.get("NOTION_MCP_ALLOW")
     allow = [t.strip() for t in allow_env.split(",") if t.strip()] if allow_env else None
 
@@ -535,6 +635,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         allow=allow,
         max_requests_per_second=float(os.environ.get("NOTION_MCP_MAX_REQUESTS_PER_SECOND", "2.0")),
         max_retries=int(os.environ.get("NOTION_MCP_MAX_RETRIES", "5")),
+        problem=problem,
     )
     build_mcp_server(tools).run(transport="stdio")
 

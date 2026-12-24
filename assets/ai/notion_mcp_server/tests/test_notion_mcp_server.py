@@ -103,3 +103,23 @@ def test_build_mcp_server_exposes_only_allowed_tools(mod, tmp_path):
     # FastMCP/MCPServer both expose list_tools via an internal registry; check the allow-list
     # logic ran by confirming the proxy's own tool_names() matches what we configured.
     assert tools.tool_names() == ["notion-search"]
+
+
+def test_the_folder_is_used_where_it_holds_a_sign_in_and_the_stored_one_elsewhere(mod, monkeypatch, tmp_path):
+    import time
+    make = lambda **kw: mod.NotionMcpServerComponent(**kw).build_defs(None).resources["notion_mcp"].env  # noqa: E731
+    monkeypatch.setattr(mod, "_read_mcp_state_token_blob", lambda k: {"access_token": "stored", "expires_at": time.time() + 99})
+    assert make(oauth_dir=str(tmp_path), state_key="n")["NOTION_MCP_ACCESS_TOKEN"] == "stored"
+    assert make(state_key="n")["NOTION_MCP_ACCESS_TOKEN"] == "stored"
+    assert make(oauth_dir=str(tmp_path))["NOTION_MCP_OAUTH_DIR"] == str(tmp_path)
+    (tmp_path / "tokens.json").write_text("{}", encoding="utf-8")
+    assert make(oauth_dir=str(tmp_path), state_key="n")["NOTION_MCP_OAUTH_DIR"] == str(tmp_path)
+    with pytest.raises(ValueError, match="state_key"):
+        mod.NotionMcpServerComponent()
+
+
+def test_an_expired_stored_sign_in_is_told_on_each_call(mod, monkeypatch):
+    monkeypatch.setattr(mod, "_read_mcp_state_token_blob", lambda k: {"access_token": "old", "expires_at": 0})
+    env = mod.NotionMcpServerComponent(state_key="n").build_defs(None).resources["notion_mcp"].env
+    assert "expired" in env["NOTION_MCP_PROBLEM"]
+    assert mod.NotionMcpProxyTools("x", problem=env["NOTION_MCP_PROBLEM"]).call("notion-search", {"query": "a"}) == {"error": env["NOTION_MCP_PROBLEM"]}

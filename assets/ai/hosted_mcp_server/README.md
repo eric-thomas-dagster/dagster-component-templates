@@ -61,8 +61,13 @@ attributes:
 
 This component (and the stdio proxy subprocess it spawns) only ever **reads** the latest version
 and uses the access token as given — it never refreshes. If the token is already expired and the
-refresher hasn't run recently enough, `build_defs` fails with a clear "refresh job has not run"
-message rather than loading with a stale/expired token. See
+refresher hasn't run recently enough, the definitions still load (the refresher is usually one of
+them) and each tool call says what is wrong.
+
+Set both `oauth_dir` and `state_key` (with the default `token_store`) to use one definition in both
+places: the folder where it holds a sign-in (your computer), the stored sign-in elsewhere (a
+deployment). Sign in once for each: two copies of one sign-in would end each other's when renewed.
+In Dagster+, `defs_state_storage` is built in, so there is nothing to configure. See
 [`McpTokenRefresherComponent`](../mcp_token_refresher/README.md)'s own README for the scheduled
 refresher, the "no portable version pruning" limitation, and why your `defs_state_storage`
 backend needs the same access control as any other secret store.
@@ -181,7 +186,7 @@ heading with this resource's `resource_key` name.
 |---|---|---|---|
 | `token_store` | `Literal['folder', 'state']` | `"folder"` | 'folder' (default): read tokens.json/client_info.json from oauth_dir, refreshing in place when the access token expires -- needs persistent storage with exactly one writer, which is hard to guarantee in a Hybrid/containe… _(full docs in schema.json + component README)_ |
 | `oauth_dir` | `str` | — | token_store='folder' only (required then). Directory holding tokens.json + client_info.json from `python -m dagster_community_components.resources.mcp_oauth_login`. Treat as a secret. |
-| `state_key` | `str` | — | token_store='state' only (required then). The defs_state_storage key this server's token is stored under -- must match the --state-key used at sign-in (`mcp_oauth_login --state-key ...`) and McpTokenRefresherComponent's own state_key. |
+| `state_key` | `str` | — | Required for token_store='state'. With token_store='folder' it is the fallback: used where oauth_dir holds no sign-in, so one definition works on your computer (folder) and once deployed (state). The defs_state_storage k… _(full docs in schema.json + component README)_ |
 | `allow` | `List[str]` | `list()` | Tool allow-list -- default EMPTY, so no tools are exposed until you explicitly choose some (unlike notion_mcp_server's 'both tools by default': an arbitrary hosted server's tool surface is unknown ahead of time and may i… _(full docs in schema.json + component README)_ |
 | `max_requests_per_second` | `float` | `2.0` | Shared by every tool call this server process makes -- see HostedMcpRateLimiter. |
 | `soft_rate_limit_pattern` | `str` | — | Regex matched against a tool result's TEXT to detect a server that signals rate limits as ordinary text instead of HTTP 429 (Notion's hosted server is the confirmed example -- see notion_mcp_documents). Unset: a generic… _(full docs in schema.json + component README)_ |

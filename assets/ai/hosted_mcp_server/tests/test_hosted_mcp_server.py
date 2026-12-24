@@ -6,6 +6,8 @@ hosted MCP server), per this repo's "mock only the paid/external call" conventio
 import asyncio
 import sys
 
+import time
+
 import pytest
 
 
@@ -68,11 +70,29 @@ def test_build_defs_state_mode_bakes_access_token_into_env_not_oauth_dir(mod, mo
     assert "HOSTED_MCP_OAUTH_DIR" not in resource.env
 
 
-def test_build_defs_state_mode_raises_when_token_expired_and_no_fresher_version(mod, monkeypatch):
-    monkeypatch.setattr(mod, "_read_mcp_state_token_blob", lambda state_key: {"access_token": "stale", "expires_at": 0})
-    component = mod.HostedMcpServerComponent(url="https://mcp.example.com/mcp", token_store="state", state_key="linear")
-    with pytest.raises(RuntimeError, match="refresher"):
-        component.build_defs(context=None)
+@pytest.mark.parametrize("stored", [{"access_token": "stale", "expires_at": 0}, None])
+def test_a_sign_in_that_ran_out_or_is_missing_does_not_stop_the_definitions_from_loading(mod, monkeypatch, stored):
+    def read(state_key):
+        if stored is None:
+            raise RuntimeError("No token found")
+        return stored
+    monkeypatch.setattr(mod, "_read_mcp_state_token_blob", read)
+    component = mod.HostedMcpServerComponent(url="https://mcp.example.com/mcp", token_store="state", state_key="linear", allow=["get"])
+    env = component.build_defs(context=None).resources["mcp"].env
+    assert "HOSTED_MCP_ACCESS_TOKEN" not in env
+    assert ("expired" if stored else "No token found") in env["HOSTED_MCP_PROBLEM"]
+    tools = mod.HostedMcpProxyTools("https://mcp.example.com/mcp", "x", "", allow=["get"], problem=env["HOSTED_MCP_PROBLEM"])
+    assert tools.call("get", {}) == {"error": env["HOSTED_MCP_PROBLEM"]}
+
+
+def test_the_folder_is_used_where_it_holds_a_sign_in_and_the_stored_one_elsewhere(mod, monkeypatch, tmp_path):
+    monkeypatch.setattr(mod, "_read_mcp_state_token_blob", lambda k: {"access_token": "stored", "expires_at": time.time() + 99})
+    component = mod.HostedMcpServerComponent(url="https://mcp.example.com/mcp", oauth_dir=str(tmp_path), state_key="linear")
+    env = component.build_defs(context=None).resources["mcp"].env
+    assert env["HOSTED_MCP_ACCESS_TOKEN"] == "stored" and "HOSTED_MCP_OAUTH_DIR" not in env
+    (tmp_path / "tokens.json").write_text("{}", encoding="utf-8")
+    env = component.build_defs(context=None).resources["mcp"].env
+    assert env["HOSTED_MCP_OAUTH_DIR"] == str(tmp_path) and "HOSTED_MCP_ACCESS_TOKEN" not in env
 
 
 def test_read_mcp_state_token_blob_raises_clearly_with_no_storage_configured(mod, monkeypatch):

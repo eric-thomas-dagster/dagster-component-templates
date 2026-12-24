@@ -30,6 +30,7 @@ type: dagster_community_components.NotionMcpServerComponent
 attributes:
   resource_key: notion_mcp
   oauth_dir: /home/dagster/.notion_mcp
+  # state_key: notion   # in a deployment without that folder: the sign-in kept by McpTokenRefresher
   max_requests_per_second: 2
 ```
 
@@ -72,12 +73,6 @@ heading with this resource's `resource_key` name.
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `oauth_dir` | `str` | Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret. |
-
 ### Connection
 
 | Field | Type | Default | Description |
@@ -94,6 +89,8 @@ heading with this resource's `resource_key` name.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `oauth_dir` | `str` | — | Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret. Set this, state_key, or both. |
+| `state_key` | `str` | — | Where oauth_dir holds no sign-in (a deployment), read it from Dagster's own defs_state_storage under this key. Written there by mcp_oauth_login --state-key (--url https://mcp.notion.com/mcp) and kept fresh by McpTokenRef… _(full docs in schema.json + component README)_ |
 | `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: both). Valid: {', '.join(_ALL_TOOLS)}."` |
 | `max_requests_per_second` | `float` | `2.0` | Shared by every tool call this server process makes -- see NotionMcpRateLimiter. |
 | `instructions` | `str` | — | Free-text usage guidance for this server -- read by the litellm/openai/anthropic/gemini agent components and appended to their system prompt under a heading with this resource's name, so every agent referencing it via se… _(full docs in schema.json + component README)_ |

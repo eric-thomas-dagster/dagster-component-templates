@@ -35,9 +35,14 @@ attributes:
 ## If the token is already expired and the refresher hasn't run
 
 `HostedMcpServerComponent` (and anything else reading this `state_key` directly) never
-refreshes — it fails with a clear "the scheduled refresher has not run recently enough" message
-instead of silently loading with a stale/expired token. Check this refresher job's own run
+refreshes — its tool calls fail with a clear "the scheduled refresher has not run recently enough" message
+on each tool call. Check this refresher job's own run
 history for the `state_key` in question.
+
+## The same project on your computer and in Dagster+
+
+Set `only_in_dagster_plus: true` so the schedule starts only in a full Dagster+ deployment, not
+locally or in branch deployments.
 
 ## Pruning old versions — not portable, documented honestly
 
@@ -97,6 +102,7 @@ This component never does the initial OAuth sign-in — that's
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `cron_schedule` | `str` | — | Optional cron expression (e.g. '0 */4 * * *' for every 4 hours). When set, a ScheduleDefinition fires this job on this cadence -- pick something comfortably inside the access token's own lifetime (commonly ~1-8h). Leave… _(full docs in schema.json + component README)_ |
+| `only_in_dagster_plus` | `bool` | `false` | Start the schedule only in a full Dagster+ deployment. Locally and in branch deployments it stays off: two copies renewing the same sign-in would end each other's. |
 
 [//]: # (FIELDS:END)
 

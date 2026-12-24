@@ -82,6 +82,18 @@
       },
       "description": "Job-level (DAG-level) callback(s) for a failed run; same context, with reason / failed_tasks / exception."
     },
+    "show_loggers": {
+      "type": "array",
+      "label": "Show Loggers",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "airflow.task"
+      ],
+      "description": "Python loggers whose records (INFO and up) a python step writes to its stdout, the run's compute log, while it runs. Code ported from Airflow logs through `airflow.task`, which Dagster shows only when configured. An empty list shows none."
+    },
     "steps": {
       "type": "array",
       "label": "Steps",

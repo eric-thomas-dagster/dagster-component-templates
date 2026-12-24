@@ -103,11 +103,11 @@ attributes:
 | `dest_bucket` | `str` | — | Destination bucket name. In mode=object, set with dest_key (or use dest_gs_url instead). In mode=prefix, required. |
 | `dest_key` | `str` | — | Destination object key. Set with dest_bucket, or use dest_gs_url instead. Only used in mode=object. |
 | `dest_prefix` | `str` | — | Destination prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object. |
-| `allow_overwrite` | `bool` | `false` | Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. Tru… _(full docs in schema.json + component README)_ |
-| `delete_extra_files` | `bool` | `false` | Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync. |
+| `allow_overwrite` | `bool` | `false` | mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. Tru… _(full docs in schema.json + component README)_ |
+| `delete_extra_files` | `bool` | `false` | mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync. |
 | `skip_if_identical` | `bool` | `true` | mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they matc… _(full docs in schema.json + component README)_ |
 | `credentials_env_var` | `str` | — | Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource/gcs_object_resource). |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

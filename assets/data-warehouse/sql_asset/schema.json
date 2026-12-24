@@ -154,7 +154,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "timeout_seconds": {
@@ -193,7 +193,7 @@
     "expose_rows_as_output": {
       "type": "boolean",
       "label": "Expose Rows As Output",
-      "description": "Requires `fetch_last_statement_rows: true`. When set, the captured rows (same list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO yielded as this asset's real Output value -- not just metadata -- through the project's default IO manager, so a downstream asset can declare this one as a dependency and actually receive the rows (Dagster's equivalent of Airflow's XCom return-value passthrough for SQLExecuteQueryOperator). Off by default to preserve existing metadata-only behavior; when off (or when the last statement returned no rows this run), the asset yields a plain MaterializeResult exactly as before.",
+      "description": "Requires `fetch_last_statement_rows: true`. When set, the captured rows (same list-of-dicts shape as `last_statement_rows` metadata, capped at 1000 rows) are ALSO yielded as this asset's real Output value -- not just metadata -- through the project's default IO manager, so a downstream asset can declare this one as a dependency and actually receive the rows. Off by default to preserve existing metadata-only behavior; when off (or when the last statement returned no rows this run), the asset yields a plain MaterializeResult exactly as before.",
       "required": false
     },
     "connection_env_var": {
@@ -256,13 +256,13 @@
     "template_vars": {
       "type": "boolean",
       "label": "Template Vars",
-      "description": "Opt-in: substitute run-time values written as `{name}` into pre_sql and the main SQL when the run starts: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written `{ds}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced, so other braces are left alone. With named_parameters, the same names are also bind parameters (`:ds`, `:partition_key`, ...) -- prefer those for values and keep `{name}` for identifiers such as table names. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: the SQL runs exactly as written.",
+      "description": "Opt-in: substitute run-time values written as `{name}` into pre_sql and the main SQL when the run starts: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not `{{ ds }}` (double braces are rendered by Dagster when the YAML loads, not at run time). Only these names are replaced, so other braces are left alone. With named_parameters, the same names are also bind parameters (`:ds`, `:partition_key`, ...) -- prefer those for values and keep `{name}` for identifiers such as table names. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values (using one fails the run). Default False: the SQL runs exactly as written.",
       "required": false
     },
     "autocommit": {
       "type": "boolean",
       "label": "Autocommit",
-      "description": "Turn the DBAPI connection's autocommit on before any statement runs (Airflow SQLExecuteQueryOperator's `autocommit`): each statement commits as it runs -- needed for statements that can't run inside a transaction (VACUUM, CREATE DATABASE, CREATE INDEX CONCURRENTLY). A driver with no autocommit switch logs a warning and runs as before. Default False: one transaction, committed at the end (or per statement with commit_per_statement), exactly as before.",
+      "description": "Turn the DBAPI connection's autocommit on before any statement runs: each statement commits as it runs -- needed for statements that can't run inside a transaction (VACUUM, CREATE DATABASE, CREATE INDEX CONCURRENTLY). A driver with no autocommit switch logs a warning and runs as before. Default False: one transaction, committed at the end (or per statement with commit_per_statement), exactly as before.",
       "required": false
     },
     "partition_type": {
@@ -424,7 +424,7 @@
     "depends_on_past": {
       "type": "boolean",
       "label": "Depends On Past",
-      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "description": "Run a partition only after this asset's previous partition has materialized (time-window partitions only: daily, hourly, weekly, monthly, cron): backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
       "default": false,
       "required": false
     },

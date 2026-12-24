@@ -1063,48 +1063,50 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Ordered list of step dicts, each `{id, type, ...type-specific fields}`. Steps run "
             "in order; the FIRST step to fail stops the chain (a later step never runs) and "
             "fails the whole asset. `type`:\n"
-            "Every step also accepts `timeout_seconds` (fail the step past this many seconds; a "
-            "command step's process is killed), `retries` (re-run a failed step this many more "
-            "times before giving up; default 0), `retry_delay_seconds` (default 0) and "
+            "Every step also accepts `timeout_seconds` (fail the step past this many seconds; "
+            "a command step's process is killed), `retries` (re-run a failed step this many "
+            "more times before giving up; default 0), `retry_delay_seconds` (default 0) and "
             "`continue_on_failure` (record the step as failed and carry on with the next step; "
             "the asset still materializes, with the failure in `step_results`/`failed_steps`).\n"
             "- `command`: `command` or `script` (one required; supports `{partition_key}`), "
-            "`interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, python, "
-            "or a path to one; default bash -- `/bin/bash -c` on Linux/macOS, Git Bash else cmd "
-            "on Windows; `script` is written to a temp file and run as a file), "
+            "`interpreter` (bash, sh, zsh, ksh, csh, tcsh, pwsh, powershell, cmd, perl, "
+            "python, or a path to one; default bash -- `/bin/bash -c` on Linux/macOS, Git Bash "
+            "else cmd on Windows; `script` is written to a temp file and run as a file), "
             "`cwd`, `env_vars`, `success_exit_codes` (List[int], additional codes treated as "
             "success), `skip_on_exit_code` (int, treated as a no-op success), "
             "`fail_on_output_pattern` (regex; a match in stdout/stderr fails the step even on "
             "exit 0).\n"
             "- `sql`: exactly one of `resource_key` (a registered resource exposing "
-            ".get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, connected "
-            "directly -- no Dagster resource needed; the old key `connection_env` still works too, "
-            "for back-compat), unless the chain's own `dry_run` is True, "
+            ".get_connection()) or `connection_env_var` (env var holding a SQLAlchemy URL, "
+            "connected directly -- no Dagster resource needed; the old key `connection_env` "
+            "still works too, for back-compat), unless the chain's own `dry_run` is True, "
             "which needs neither. Plus exactly one of `sql`/`sql_file`/`sql_statements`, "
-            "`parameters`, `pre_sql` (same shapes as `sql_asset`). A sql step's `resource_key` is "
-            "only ever declared as a required_resource_key when it's actually in play (not "
-            "dry_run) -- see `sql_asset`'s own README for why that specific constraint can't be "
-            "deferred further; `connection_env_var` or the chain's `dry_run` avoid it entirely.\n"
+            "`parameters`, `pre_sql` (same shapes as `sql_asset`). A sql step's `resource_key` "
+            "is only ever declared as a required_resource_key when it's actually in play (not "
+            "dry_run) -- see `sql_asset`'s own README for why that specific constraint can't "
+            "be deferred further; `connection_env_var` or the chain's `dry_run` avoid it "
+            "entirely.\n"
             "- `python`: `callable_path` (required, 'module.path:function_name'), `args`, "
-            "`kwargs` (same shape as `python_callable_asset`'s static-call mode -- no Airflow "
+            "`kwargs` (same shape as `python_callable_asset`'s static-call mode -- no "
             "execution-context injection here; use `python_callable_asset` directly for that).\n"
-            "- `email`: send one email over SMTP (smtplib, no resource needed): `to` (required; "
-            "list or comma-separated), `cc`, `bcc`, `subject` (required), `body`, `html_body`, "
-            "`from_addr` (default: the SMTP username), `smtp_host` or `smtp_host_env_var` "
-            "(required), `smtp_port` (default 587; 465 for smtp_security=ssl), `smtp_security` "
-            "(starttls default | ssl | none), `smtp_username_env_var`, `smtp_password_env_var`. "
-            "`{partition_key}` is substituted into subject/body.\n"
+            "- `email`: send one email over SMTP (smtplib, no resource needed): `to` "
+            "(required; list or comma-separated), `cc`, `bcc`, `subject` (required), `body`, "
+            "`html_body`, `from_addr` (default: the SMTP username), `smtp_host` or "
+            "`smtp_host_env_var` (required), `smtp_port` (default 587; 465 for "
+            "smtp_security=ssl), `smtp_security` (starttls default | ssl | none), "
+            "`smtp_username_env_var`, `smtp_password_env_var`. `{partition_key}` is "
+            "substituted into subject/body.\n"
             "- `sap_job`: start an SAP background job over XBP and wait for it (same calls as "
             "`sap_job_trigger_asset`'s background_job mode): `resource_key` (a registered "
-            "sap_rfc_resource; not needed under the chain's dry_run), `job_name` (required), and "
-            "`job_count` (start that scheduled job) or `program_name` (+ `variant_name`; create a "
-            "one-step job). `copy_job: true` (needs `job_count`) copies that template job with "
-            "BAPI_XBP_JOB_COPY (to `target_job_name`, default job_name) and starts the copy, "
-            "leaving the template untouched. Optional `external_user_name` (default DAGSTER), "
-            "`target_server`, `job_class`, `poll_interval_seconds` (default 15), "
+            "sap_rfc_resource; not needed under the chain's dry_run), `job_name` (required), "
+            "and `job_count` (start that scheduled job) or `program_name` (+ `variant_name`; "
+            "create a one-step job). `copy_job: true` (needs `job_count`) copies that template "
+            "job with BAPI_XBP_JOB_COPY (to `target_job_name`, default job_name) and starts "
+            "the copy, leaving the template untouched. Optional `external_user_name` (default "
+            "DAGSTER), `target_server`, `job_class`, `poll_interval_seconds` (default 15), "
             "`timeout_seconds` (wait limit, default 3600), `success_statuses` (default ['F']), "
-            "`failure_statuses` (default ['A']), `xmi_ext_company`/`xmi_ext_product`/"
-            "`xmi_interface`/`xmi_version`."
+            "`failure_statuses` (default ['A']), "
+            "`xmi_ext_company`/`xmi_ext_product`/`xmi_interface`/`xmi_version`."
         ),
     )
 
@@ -1169,18 +1171,19 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     template_vars: bool = Field(
         default=False,
         description=(
-            "Opt-in: besides {partition_key} (always substituted into command/email steps on a "
-            "partitioned run, as before), substitute these run-time values written as `{name}` "
-            "into every step's command, script, cwd, env_vars, sql, sql_statements, pre_sql, "
-            "subject, body and html_body: {partition_date}, {partition_start}, "
-            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
-            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
-            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
-            "time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` are "
-            "left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) and it "
-            "has no {partition_*} values (using one fails the run). Default False: only "
-            "{partition_key}, exactly as before."
+            "Opt-in: besides {partition_key} (always substituted into command/email steps on "
+            "a partitioned run, as before), substitute these run-time values written as "
+            "`{name}` into every step's command, script, cwd, env_vars, sql, sql_statements, "
+            "pre_sql, subject, body and html_body: {partition_date}, {partition_start}, "
+            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, "
+            "{next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also "
+            "takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not "
+            "`{{ ds }}` (double braces are rendered by Dagster when the YAML loads, not at "
+            "run time). Only these names are replaced: awk's '{print $1}', JSON and `${ds}` "
+            "are left alone. An unpartitioned run's ds is its schedule tick (else now, UTC) "
+            "and it has no {partition_*} values (using one fails the run). Default False: "
+            "only {partition_key}, exactly as before."
         ),
     )
     dry_run: bool = Field(
@@ -1221,24 +1224,22 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     backfill_policy: Optional[Literal["single_run", "multi_run"]] = Field(default=None, description="Backfill execution strategy for a partitioned asset.")
     backfill_policy_max_partitions_per_run: Optional[int] = Field(default=None, description="For backfill_policy='multi_run' only.")
 
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy. Retries the WHOLE chain from step 1, not just the failing step.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of "
-            "slots shared across every asset/op using the same pool name). The pool's own slot "
-            "count is configured at the deployment level (dagster.yaml's concurrency: pools:, or "
-            "the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared across every "
+            "asset/op using the same pool name). The pool's own slot count is configured at the "
+            "deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
         ),
     )
     timeout_seconds: Optional[float] = Field(

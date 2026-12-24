@@ -713,8 +713,8 @@ class DocumentChunkerComponent(Component, Model, Resolvable):
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'."
         ),
     )
 

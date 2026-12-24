@@ -438,9 +438,9 @@ class ToolField(dg.Model):
     placeholder: Optional[str] = Field(default=None, description="Placeholder text.")
     accept: Optional[str] = Field(default=None, description="file: file types the picker offers, e.g. .zip,.py,.json.")
     show_when: Optional[Dict[str, List[str]]] = Field(default=None, description=
-        "Show this field only while each named select or checkbox field has one of the listed values, e.g. {tool: [airflow]} "
-        "(a checkbox's values are true and false). A hidden field is not sent and is not required; the host function drops "
-        "its value too.")
+        "Show this field only while each named select or checkbox field has one of the listed values, e.g. {tool: [dbt]} (a "
+        "checkbox's values are true and false). A hidden field is not sent and is not required; the host function drops its "
+        "value too.")
     group: Optional[str] = Field(default=None, description="Put the field in a collapsed section with this title (e.g. Options), "
                                                           "placed where the group's first field is. Fields keep their order inside it.")
 
@@ -455,10 +455,10 @@ class ToolConfig(dg.Model):
     asset_keys: Optional[List[str]] = Field(default=None, description="More assets launched in the same run after asset_key, e.g. a chain "
                                                                       "(convert -> upload -> notify). The request's config goes to asset_key; the page's "
                                                                       "progress bar counts finished steps across the chain.")
-    route_field: Optional[str] = Field(default=None, description="A select field whose value picks the asset to launch from asset_routes, "
-                                                                 "e.g. tool: one skill_run asset per skill (airflow, adf, ...), each its own run history.")
-    asset_routes: Optional[Dict[str, str]] = Field(default=None, description="route_field value -> asset key to launch, e.g. "
-                                                                             "{airflow: airflow_migration, adf: adf_migration}. Every value must be one "
+    route_field: Optional[str] = Field(default=None, description="A select field whose value picks the asset to launch from asset_routes, e.g. tool: one "
+                                                                 "skill_run asset per skill (dbt, adf, ...), each its own run history.")
+    asset_routes: Optional[Dict[str, str]] = Field(default=None, description="route_field value -> asset key to launch, e.g. {dbt: "
+                                                                             "dbt_migration, adf: adf_migration}. Every value must be one "
                                                                              "of the field's options.")
     token_env_var: str = Field(default="DAGSTER_API_TOKEN", description="Env var on the host with the Dagster+ API token. Never sent to the browser.",
                                json_schema_extra={"ui:widget": "env_var"})

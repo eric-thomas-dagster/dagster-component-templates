@@ -745,7 +745,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
     response_options: Optional[List[str]] = Field(
         default=None,
         description=(
-            "Optional branch-selection mode (the Airflow HITLBranchOperator use case): instead of a "
+            "Optional branch-selection mode (a person picks which branch runs next): instead of a "
             "binary approve/reject, the responder picks ONE of these named options (>= 2 required) -- "
             "same matching convention as approve/reject (subject `[OPTION ...]`, or the reply's first "
             "body line starting with the option name, case-insensitive), scanned against every option "
@@ -755,10 +755,10 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             "that entry as the 'positive'/default-branch option). A downstream pipeline branches on "
             "`selected_option` the same way `conditional_asset` branches today: read the token, then "
             "yield only the `AssetOut(is_required=False)` output matching the selected option so every "
-            "dependent on the others skips. `approve_keyword`/`reject_keyword` are ignored in this mode. "
-            "If replies from different approvers pick different options, each option accumulates its "
-            "own quorum independently and whichever reaches `required_approvers` first wins (same race "
-            "the binary approve/reject quorums already run)."
+            "dependent on the others skips. `approve_keyword`/`reject_keyword` are ignored in this "
+            "mode. If replies from different approvers pick different options, each option accumulates "
+            "its own quorum independently and whichever reaches `required_approvers` first wins (same "
+            "race the binary approve/reject quorums already run)."
         ),
     )
 

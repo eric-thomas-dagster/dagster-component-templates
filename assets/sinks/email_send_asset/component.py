@@ -1025,9 +1025,9 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Plain-text email body. Optional when run config supplies it instead -- same "
             "run-config/static-field resolution precedence as `to`/`subject`, via "
-            "`ops.<asset_name>.config.body`. Optional when `html_body` resolves (an HTML-only "
-            "email, like Airflow EmailOperator's `html_content` alone); otherwise must resolve "
-            "to a non-empty value, or the asset fails clearly at run time."
+            "`ops.<asset_name>.config.body`. Optional when `html_body` resolves (an "
+            "HTML-only email); otherwise must resolve to a non-empty value, or the asset "
+            "fails clearly at run time."
         ),
     )
     html_body: Optional[str] = Field(
@@ -1062,17 +1062,19 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description=(
             "Opt-in: substitute run-time values written as `{name}` into subject, body, "
-            "html_body and attachment_paths when the email is sent (after run-config / env-var "
-            "resolution): {partition_key}, {partition_date}, {partition_start}, {partition_end}, "
-            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
-            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
-            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
-            "time). The values come from the run: this asset\'s own partition when partition_type "
-            "is set; else, inside a partitioned run (e.g. a daily job downstream of daily assets) they are that run's "
-            "partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} "
-            "fails the run. Only these names are replaced; other braces are left alone. "
-            "Default False: sent exactly as written."
+            "html_body and attachment_paths when the email is sent (after run-config / "
+            "env-var resolution): {partition_key}, {partition_date}, {partition_start}, "
+            "{partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, "
+            "{logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, "
+            "{next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also "
+            "takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not "
+            "`{{ ds }}` (double braces are rendered by Dagster when the YAML loads, not at "
+            "run time). The values come from the run: this asset's own partition when "
+            "partition_type is set; else, inside a partitioned run (e.g. a daily job "
+            "downstream of daily assets) they are that run's partition; otherwise ds is the "
+            "schedule tick (else now, UTC) and {partition_*} fails the run. Only these names "
+            "are replaced; other braces are left alone. Default False: sent exactly as "
+            "written."
         ),
     )
 
@@ -1144,10 +1146,10 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number "
-            "of slots shared across every asset/op using the same pool name, e.g. an SMTP-server "
-            "connection-rate cap). The pool's own slot count is configured at the deployment "
-            "level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared across "
+            "every asset/op using the same pool name, e.g. an SMTP-server connection-rate "
+            "cap). The pool's own slot count is configured at the deployment level "
+            "(dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
         ),
     )
 
@@ -1192,11 +1194,11 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_type: Optional[str] = Field(
         default=None,
         description=(
-            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
-            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
-            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
-            "partitioned schedule over unpartitioned assets. With template_vars, {ds} / {partition_key} "
-            "are this asset's own partition."
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', "
+            "'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a "
+            "partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster "
+            "refuses a partitioned schedule over unpartitioned assets. With template_vars, {ds} / "
+            "{partition_key} are this asset's own partition."
         ),
     )
     partition_cron_schedule: Optional[str] = Field(
@@ -1266,15 +1268,14 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on asset failure. Defines a RetryPolicy.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
 

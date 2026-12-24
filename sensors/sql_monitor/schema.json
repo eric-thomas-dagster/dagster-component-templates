@@ -122,7 +122,7 @@
     "partition_mode": {
       "type": "string",
       "label": "Partition Mode",
-      "description": "How the sensor surfaces detected rows to downstream assets: 'run_config' (default) — yields RunRequest with the row's data in run_config, same as today. 'dynamic_partition' — registers each new row as a dynamic partition via context.instance.add_dynamic_partitions(), then yields RunRequest(partition_key=...). Lets you track every processed row and re-run any specific one on demand from the UI -- the dynamic-task-mapping-by-items pattern (Airflow's `.expand()` over a SQL query). 'both' — does both: registers a dynamic partition AND embeds the row's data in run_config.",
+      "description": "How the sensor surfaces detected rows to downstream assets: 'run_config' (default) — yields RunRequest with the row's data in run_config, same as today. 'dynamic_partition' — registers each new row as a dynamic partition via context.instance.add_dynamic_partitions(), then yields RunRequest(partition_key=...). Lets you track every processed row and re-run any specific one on demand from the UI -- one partition per processed row. 'both' — does both: registers a dynamic partition AND embeds the row's data in run_config.",
       "required": false
     },
     "dynamic_partitions_name": {

@@ -164,7 +164,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 | Field | Type | Description |
 |---|---|---|
 | `mode` | `Literal['short_circuit', 'branch']` | 'short_circuit': one asset, materializes or not. 'branch': pick exactly one of several statically-declared branches. |
-| `callable_path` | `str` | 'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names (Airflow's list of followed task id… _(full docs in schema.json + component README)_ |
+| `callable_path` | `str` | 'module.path:function_name'. short_circuit: returns a truthy/falsy value. branch: returns a branch name (str), (branch_name, payload) for an explicit payload, or a list of branch names -- every named branch materializes,… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -190,7 +190,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Applies to the whole decision op (both the gate and, in branch mode, every branch), same as any other multi_asset. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -202,7 +202,7 @@ Mix freely with plain (undecorated) ops/assets: a bare value flowing into `af_ga
 | `branches` | `Dict[str, str]` | — | mode='branch' only (required then): {branch_name: asset_key}. asset_key is slash-delimited. The callable must return one of these branch_name values. |
 | `decision_asset_key` | `str` | — | Slash-delimited key for an always-materialized decision asset, recording the outcome as metadata -- whether the gate passed (short_circuit) or which branch was chosen (branch) -- regardless of whether the gated/branch as… _(full docs in schema.json + component README)_ |
 | `decision_value` | `Literal['summary', 'result']` | `"summary"` | What the always-materialized decision asset stores as its value. 'summary' (default): {'passed': bool} (short_circuit) or {'chosen': branch} (branch; {'chosen': [branches]} when the callable returned a list). 'result': e… _(full docs in schema.json + component README)_ |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

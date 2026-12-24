@@ -113,9 +113,9 @@ class GcsCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     # mode: prefix
     source_prefix: Optional[str] = Field(default=None, description="Source prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.")
     dest_prefix: Optional[str] = Field(default=None, description="Destination prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object.")
-    allow_overwrite: bool = Field(default=False, description="Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.")
-    delete_extra_files: bool = Field(default=False, description="Same field name as Airflow's GCSSynchronizeBucketsOperator. mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.")
-    skip_if_identical: bool = Field(default=True, description="mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Not an Airflow field name; this repo's own addition to avoid needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True (otherwise an existing destination object is already skipped unconditionally).")
+    allow_overwrite: bool = Field(default=False, description="mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites, matching GCSToGCSOperator's own unconditional-copy behavior.")
+    delete_extra_files: bool = Field(default=False, description="mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync.")
+    skip_if_identical: bool = Field(default=True, description="mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they match. Avoids needless re-copies on a repeated sync. Only takes effect when allow_overwrite=True (otherwise an existing destination object is already skipped unconditionally).")
 
     credentials_env_var: Optional[str] = Field(default=None, description="Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource/gcs_object_resource).", json_schema_extra={"ui:widget": "env_var"})
     resource_key: Optional[str] = Field(default=None, description="Optional key of a registered gcs_object_resource (or any resource exposing a `_client()`-style google-cloud-storage Client). When set, credentials come from that resource instead of credentials_env_var.")
@@ -132,18 +132,17 @@ class GcsCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name). The "
-            "pool's own slot count is configured at the deployment level (dagster.yaml's "
-            "concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared "
+            "across every asset/op using the same pool name). The pool's own slot count "
+            "is configured at the deployment level (dagster.yaml's concurrency: pools:, "
+            "or the Dagster+ UI), not here."
         ),
     )
     timeout_seconds: Optional[float] = Field(

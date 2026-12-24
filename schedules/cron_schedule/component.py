@@ -679,37 +679,35 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         default="scheduled",
         description=(
             "'scheduled' (default): normal cron/partitioned schedule, as below. "
-            "'once': mirrors Airflow's @once -- fires a single run the first time "
-            "this component's sensor evaluates while RUNNING, then never fires "
-            "again. Builds a sensor instead of a schedule, so it's mutually "
-            "exclusive with cron_expression, partition_type/partition_dimensions, "
-            "end_date, and add_logical_date_tag (none of those apply to a one-shot "
-            "trigger)."
+            "'once': fires a single run the first time this component's sensor "
+            "evaluates while RUNNING, then never fires again. Builds a sensor "
+            "instead of a schedule, so it's mutually exclusive with "
+            "cron_expression, partition_type/partition_dimensions, end_date, and "
+            "add_logical_date_tag (none of those apply to a one-shot trigger)."
         ),
     )
     end_date: Optional[str] = Field(
         default=None,
         description=(
-            "ISO date or datetime (e.g. '2026-06-01'; a value with no timezone is "
-            "assumed UTC) after which this schedule stops firing -- mirrors "
-            "Airflow's DAG end_date. Un-partitioned: each tick is skipped once "
-            "scheduled_execution_time reaches this date. Partitioned: ALSO passed "
-            "to the partitions_def's own end_date (no partition past it is ever "
-            "offered), in addition to the same tick-level skip. Only valid with "
-            "cadence='scheduled'; requires cron_expression to be set explicitly "
-            "even in the partitioned path (the auto-inferred-cadence cron used "
-            "when end_date/add_logical_date_tag are both unset doesn't apply here)."
+            "ISO date or datetime (e.g. '2026-06-01'; a value with no timezone "
+            "is assumed UTC) after which this schedule stops firing. "
+            "Un-partitioned: each tick is skipped once scheduled_execution_time "
+            "reaches this date. Partitioned: ALSO passed to the partitions_def's "
+            "own end_date (no partition past it is ever offered), in addition to "
+            "the same tick-level skip. Only valid with cadence='scheduled'; "
+            "requires cron_expression to be set explicitly even in the "
+            "partitioned path (the auto-inferred-cadence cron used when "
+            "end_date/add_logical_date_tag are both unset doesn't apply here)."
         ),
     )
     add_logical_date_tag: bool = Field(
         default=False,
         description=(
-            "If true, tags each run with 'logical_date' -- Airflow's run-"
-            "identifying timestamp. Partitioned: the partition window's start "
-            "(Airflow's own definition: logical_date = start of the data "
-            "interval). Un-partitioned: the scheduled trigger time. Only valid "
-            "with cadence='scheduled'; requires cron_expression in the "
-            "partitioned path (see end_date)."
+            "If true, tags each run with 'logical_date', the timestamp "
+            "that identifies the run. Partitioned: the partition window's "
+            "start. Un-partitioned: the scheduled trigger time. Only "
+            "valid with cadence='scheduled'; requires cron_expression in "
+            "the partitioned path (see end_date)."
         ),
     )
     add_interval_tags: bool = Field(
@@ -787,8 +785,8 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this "
             "schedule does not fire: each tick whose scheduled_execution_time is earlier is "
-            "skipped (Control-M StartDate / ACTIVE_FROM, Airflow start_date). Does not change "
-            "partition_start. Only valid with cadence='scheduled'."
+            "skipped (Control-M StartDate / ACTIVE_FROM). Does not change partition_start. "
+            "Only valid with cadence='scheduled'."
         ),
     )
     only_on_dates: Optional[List[str]] = Field(

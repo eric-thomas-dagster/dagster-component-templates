@@ -90,7 +90,7 @@
     "detect": {
       "type": "string",
       "label": "Detect",
-      "description": "How failed runs are detected: `events` (default; Dagster's run_failure_sensor, RUN_FAILURE events), `runs` (a sensor polling run records with status FAILURE -- also sees runs written to run storage without a failure event), or `both` (a run is never triaged twice). dagster-airlift's Airflow runs emit the event, so `events` already covers them.",
+      "description": "How failed runs are detected: `events` (default; Dagster's run_failure_sensor, RUN_FAILURE events), `runs` (a sensor polling run records with status FAILURE -- also sees runs written to run storage without a failure event), or `both` (a run is never triaged twice).",
       "enum": [
         "events",
         "runs",
@@ -105,7 +105,7 @@
         "type": "string"
       },
       "label": "Only Tags",
-      "description": "Only triage failed runs carrying ALL of these tags: {tag_key: value}; value '*' (or '') matches any value. E.g. {'dagster-airlift/airflow-dag-id': '*'}. Applies to every detection mode.",
+      "description": "Only triage failed runs carrying ALL of these tags: {tag_key: value}; value '*' (or '') matches any value. E.g. {'team': 'data-eng'}. Applies to every detection mode.",
       "required": false,
       "ui:widget": "key-value"
     },

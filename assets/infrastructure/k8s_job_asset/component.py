@@ -223,7 +223,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     args: Optional[List[str]] = Field(
         default=None,
-        description="Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field, analogous to Airflow's KubernetesPodOperator arguments.",
+        description="Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field.",
     )
     labels: Optional[Dict[str, str]] = Field(
         default=None,
@@ -276,11 +276,11 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     use_pipes: bool = Field(
         default=False,
         description=(
-            "Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- the Airflow "
-            "KubernetesPodOperator equivalent WITH the Dagster Pipes protocol: the pod streams "
-            "logs AND structured messages (custom metadata, asset checks, a real materialized "
-            "value) back live, instead of execute_k8s_job's plain log tailing + a fixed "
-            "metadata dict after the fact. Requires the container's entrypoint to use the "
+            "Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- runs the pod "
+            "WITH the Dagster Pipes protocol: the pod streams logs AND structured "
+            "messages (custom metadata, asset checks, a real materialized value) back "
+            "live, instead of execute_k8s_job's plain log tailing + a fixed metadata dict "
+            "after the fact. Requires the container's entrypoint to use the "
             "`dagster-pipes` package itself (`with dagster_pipes.open_dagster_pipes() as "
             "context: ...`) -- a plain, Pipes-unaware image works with execute_k8s_job "
             "(use_pipes=False, the default) but not here."
@@ -310,9 +310,8 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
 

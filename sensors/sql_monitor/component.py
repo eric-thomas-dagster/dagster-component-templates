@@ -217,16 +217,15 @@ class SQLMonitorSensorComponent(Component, Model, Resolvable):
         default="run_config",
         description=(
             "How the sensor surfaces detected rows to downstream assets:\n"
-            "  'run_config' (default) — yields RunRequest with the row's data "
-            "in run_config, same as today.\n"
+            "  'run_config' (default) — yields RunRequest with the row's "
+            "data in run_config, same as today.\n"
             "  'dynamic_partition' — registers each new row as a dynamic "
-            "partition via context.instance.add_dynamic_partitions(), then "
-            "yields RunRequest(partition_key=...). Lets you track every "
-            "processed row and re-run any specific one on demand from the UI "
-            "-- the dynamic-task-mapping-by-items pattern (Airflow's "
-            "`.expand()` over a SQL query).\n"
-            "  'both' — does both: registers a dynamic partition AND embeds "
-            "the row's data in run_config."
+            "partition via context.instance.add_dynamic_partitions(), "
+            "then yields RunRequest(partition_key=...). Lets you track "
+            "every processed row and re-run any specific one on demand "
+            "from the UI -- one partition per processed row.\n"
+            "  'both' — does both: registers a dynamic partition AND "
+            "embeds the row's data in run_config."
         ),
     )
     dynamic_partitions_name: Optional[str] = Field(

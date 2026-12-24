@@ -349,12 +349,12 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 class SkillRunComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a skill's script on a request (an upload, a URL, form fields, credentials) in a Dagster run; upload the result."""
 
-    asset_name: str = Field(description="Asset each request materializes, e.g. airflow_migration.")
+    asset_name: str = Field(description="Asset each request materializes, e.g. report_build.")
     skill_repo: Optional[str] = Field(default=None, description="GitHub repo holding the skill (or any scripts), owner/name, e.g. "
                                                                 "eric-thomas-dagster/dagster-community-components-cli. Leave unset for a job that needs no "
                                                                 "repo: commands from `packages` (a converter CLI, an analyzer) or a script shipped with the "
                                                                 "code location.")
-    skill_path: str = Field(default="", description="The skill's folder in that repo, e.g. skills/migrating-airflow-to-dagster ({skill} in commands).")
+    skill_path: str = Field(default="", description="The skill's folder in that repo, e.g. skills/build-report ({skill} in commands).")
     skill_ref: str = Field(default="main", description="Branch, tag or commit to fetch on every run. A branch means every run uses the latest "
                                                        "published skill; the commit it resolved to is recorded on the run.")
     github_token_env_var: Optional[str] = Field(default=None, description="Env var with a GitHub token, for a private skill repo (and private repo URLs as input).",

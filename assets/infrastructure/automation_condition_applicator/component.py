@@ -1350,22 +1350,23 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
 
     rules: List[Dict[str, Any]] = Field(
         description=(
-            "Ordered list of rules. First selection-match wins (fall-through). "
-            "Each rule has 'selection' + one of: 'cron' (with optional "
+            "Ordered list of rules. First selection-match wins (fall-through). Each "
+            "rule has 'selection' + one of: 'cron' (with optional "
             "'ignore_selection'/'allow_selection'), 'preset' (also takes optional "
-            "'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the "
-            "Airflow-trigger-rule presets 'all_upstream_done', 'any_upstream_failed', "
-            "'none_failed_min_one_success', 'any_of_updated'), "
-            "'all_deps_updated_since_cron' (wait for every dependency since a cron tick, "
-            "then run once), 'any_deps_updated_since_cron' (run once when ANY dependency "
-            "has updated since a cron tick), 'derive_from_upstreams: true' (+ optional "
-            "'strategy'), or 'python' (escape hatch). Any rule can also set "
-            "'require_blocking_checks_passed: true' to additionally gate on "
+            "'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. "
+            "'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', "
+            "'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), "
+            "'all_deps_updated_since_cron' (wait for every dependency since a cron "
+            "tick, then run once), 'any_deps_updated_since_cron' (run once when ANY "
+            "dependency has updated since a cron tick), 'derive_from_upstreams: true' "
+            "(+ optional 'strategy'), or 'python' (escape hatch). Any rule can also "
+            "set 'require_blocking_checks_passed: true' to additionally gate on "
             "all_deps_blocking_checks_passed(). The three cron-tick shapes also take "
-            "'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / "
-            "'holiday_calendar'; cron_schedule's vocabulary: business_day, "
-            "last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which "
-            "gates the rule on the date of the cron's latest tick."
+            "'cron_timezone' (default UTC) and 'calendar_condition' (+ optional "
+            "'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: "
+            "business_day, last_business_day, month_end, mon..sun, day_of_month:N, "
+            "holiday, ...), which gates the rule on the date of the cron's latest "
+            "tick."
         ),
     )
 

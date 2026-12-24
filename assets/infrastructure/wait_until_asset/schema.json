@@ -27,13 +27,13 @@
     "callable_path": {
       "type": "string",
       "label": "Callable Path",
-      "description": "condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute (Airflow's PokeReturnValue, or any look-alike) is judged by `is_done`.",
+      "description": "condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute is judged by `is_done`.",
       "required": false
     },
     "return_check_value": {
       "type": "boolean",
       "label": "Return Check Value",
-      "description": "condition='callable' only: when the condition is met, the callable's value becomes this asset's value (Airflow's PokeReturnValue(is_done, xcom_value) -> XCom), instead of None. The callable may return an object with `is_done` + `xcom_value` attributes (e.g. Airflow's PokeReturnValue), a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), or any other value (truthy = done, and that value is the asset value). Default false: the asset value is None, as before.",
+      "description": "condition='callable' only: when the condition is met, the callable's value becomes this asset's value, instead of None. The callable may return an object with `is_done` + `xcom_value` attributes, a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), or any other value (truthy = done, and that value is the asset value). Default false: the asset value is None, as before.",
       "required": false,
       "default": false
     },
@@ -46,7 +46,7 @@
     "retry_exit_code": {
       "type": "integer",
       "label": "Retry Exit Code",
-      "description": "condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling' (Airflow BashSensor's retry_exit_code). Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately.",
+      "description": "condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling'. Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately.",
       "required": false
     },
     "file_pattern": {
@@ -252,7 +252,7 @@
         "skip"
       ],
       "label": "On Timeout",
-      "description": "'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not materialized, matching Airflow's soft_fail semantics. Same mechanism conditional_asset uses for its gate/branch outputs.",
+      "description": "'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not materialized. Same mechanism conditional_asset uses for its gate/branch outputs.",
       "required": false
     },
     "group_name": {
@@ -395,7 +395,7 @@
     "pool": {
       "type": "string",
       "label": "Pool",
-      "description": "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
+      "description": "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here.",
       "required": false
     },
     "freshness_max_lag_minutes": {

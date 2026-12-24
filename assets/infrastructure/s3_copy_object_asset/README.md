@@ -79,7 +79,7 @@ Both source and destination accept either a single `s3://bucket/key` URL, or `so
 | `acl` | `str` | `"private"` | Canned ACL for the destination object (e.g. 'private', 'public-read', 'bucket-owner-full-control'). |
 | `metadata_directive` | `str` | — | 'COPY' (default, keeps the source object's metadata) or 'REPLACE' (use this component's own metadata -- not yet exposed as a separate field; set via the python escape hatch if needed). |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

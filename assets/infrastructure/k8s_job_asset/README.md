@@ -117,7 +117,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -135,7 +135,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 | `service_account_name` | `str` | — | Kubernetes service account under which to run the Job. Defaults to the cluster's 'default' service account. |
 | `volumes` | `List[Dict[str, Any]]` | — | Raw Kubernetes Volume specs for the Job's Pod (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volume-v1-core). Pass straight through -- not simplified, since volume types vary too much (hostPath, co… _(full docs in schema.json + component README)_ |
 | `volume_mounts` | `List[Dict[str, Any]]` | — | Raw Kubernetes VolumeMount specs for the Job's container (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volumemount-v1-core). Pass straight through. |
-| `args` | `List[str]` | — | Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field, analogous to Airflow's KubernetesPodOperator arguments. |
+| `args` | `List[str]` | — | Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field. |
 | `labels` | `Dict[str, str]` | — | Kubernetes labels applied to the Job's Pod metadata. |
 | `node_selector` | `Dict[str, str]` | — | Kubernetes nodeSelector for the Pod (e.g. {'disktype': 'ssd'}) -- constrains scheduling to nodes with matching labels. |
 | `tolerations` | `List[Dict[str, Any]]` | — | Raw Kubernetes Toleration specs for the Pod (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#toleration-v1-core), e.g. [{'key': 'dedicated', 'operator': 'Equal', 'value': 'ml', 'effect': 'NoSchedule'… _(full docs in schema.json + component README)_ |
@@ -148,7 +148,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 | `k8s_job_name` | `str` | — | Override the Kubernetes Job name. Leave unset (recommended): dagster-k8s then derives a name that is already unique per run AND per op/asset. Setting this explicitly is only for when you need a fixed, predictable name --… _(full docs in schema.json + component README)_ |
 | `delete_failed_k8s_jobs` | `bool` | — | Whether to immediately delete a failed Kubernetes Job object (dagster-k8s's own default: True). Set False to leave failed Jobs/Pods in the cluster for inspection -- pair with ttl_seconds_after_finished for automatic clea… _(full docs in schema.json + component README)_ |
 | `ttl_seconds_after_finished` | `int` | — | Sets the Job's native Kubernetes .spec.ttlSecondsAfterFinished -- the cluster's own TTL controller deletes the finished Job (success OR failure) after this many seconds, regardless of delete_failed_k8s_jobs. Only applies… _(full docs in schema.json + component README)_ |
-| `use_pipes` | `bool` | `false` | Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- the Airflow KubernetesPodOperator equivalent WITH the Dagster Pipes protocol: the pod streams logs AND structured messages (custom metadata, asset checks, a… _(full docs in schema.json + component README)_ |
+| `use_pipes` | `bool` | `false` | Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- runs the pod WITH the Dagster Pipes protocol: the pod streams logs AND structured messages (custom metadata, asset checks, a… _(full docs in schema.json + component README)_ |
 | `pipes_extras` | `Dict[str, Any]` | — | use_pipes=True only: extra key-value data passed to the pod's PipesContext (read inside the container via `context.get_extra(key)`). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (partition_type='dynamic'). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. |

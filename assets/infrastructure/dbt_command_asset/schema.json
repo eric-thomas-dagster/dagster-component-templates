@@ -249,7 +249,7 @@
     "template_vars": {
       "type": "boolean",
       "label": "Template Vars",
-      "description": "Opt-in: substitute run-time values written as `{name}` into vars, macro_args, select, exclude, extra_args and env values when the run starts: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id}; a date/time name also takes a strftime format, e.g. {ts:%H}. Airflow's `dbt run --vars '{\"ds\": \"{{ ds }}\"}'` becomes `vars: {ds: '{ds}'}`. Only these names are replaced. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values. Default False: everything is passed as written.",
+      "description": "Opt-in: substitute run-time values written as `{name}` into vars, macro_args, select, exclude, extra_args and env values when the run starts: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id}; a date/time name also takes a strftime format, e.g. {ts:%H}. For example, `vars: {ds: '{ds}'}` passes the run's date to dbt. Only these names are replaced. An unpartitioned run's ds is its schedule tick (else now, UTC) and it has no {partition_*} values. Default False: everything is passed as written.",
       "required": false
     },
     "partition_type": {
@@ -338,7 +338,7 @@
     "depends_on_past": {
       "type": "boolean",
       "label": "Depends On Past",
-      "description": "Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only: daily, hourly, weekly, monthly, cron), so backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
+      "description": "Run a partition only after this asset's previous partition has materialized (time-window partitions only: daily, hourly, weekly, monthly, cron): backfills run partitions in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead. Raises at load with static, dynamic or multi partitions.",
       "default": false,
       "required": false
     }

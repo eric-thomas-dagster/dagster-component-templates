@@ -284,7 +284,7 @@
         "type": "string"
       },
       "label": "Args",
-      "description": "Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field, analogous to Airflow's KubernetesPodOperator arguments.",
+      "description": "Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field.",
       "required": false
     },
     "labels": {
@@ -373,7 +373,7 @@
     "use_pipes": {
       "type": "boolean",
       "label": "Use Pipes",
-      "description": "Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- the Airflow KubernetesPodOperator equivalent WITH the Dagster Pipes protocol: the pod streams logs AND structured messages (custom metadata, asset checks, a real materialized value) back live, instead of execute_k8s_job's plain log tailing + a fixed metadata dict after the fact. Requires the container's entrypoint to use the `dagster-pipes` package itself (`with dagster_pipes.open_dagster_pipes() as context: ...`) -- a plain, Pipes-unaware image works with execute_k8s_job (use_pipes=False, the default) but not here.",
+      "description": "Use dagster-k8s's PipesK8sClient instead of execute_k8s_job -- runs the pod WITH the Dagster Pipes protocol: the pod streams logs AND structured messages (custom metadata, asset checks, a real materialized value) back live, instead of execute_k8s_job's plain log tailing + a fixed metadata dict after the fact. Requires the container's entrypoint to use the `dagster-pipes` package itself (`with dagster_pipes.open_dagster_pipes() as context: ...`) -- a plain, Pipes-unaware image works with execute_k8s_job (use_pipes=False, the default) but not here.",
       "required": false
     },
     "pipes_extras": {

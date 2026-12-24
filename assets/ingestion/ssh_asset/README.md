@@ -108,7 +108,7 @@ depends_on_past: true
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -123,7 +123,7 @@ depends_on_past: true
 | `template_vars` | `bool` | `false` | Opt-in: besides {partition_key} (always substituted, as before), substitute these run-time values written as `{name}` into commands, working_dir and environment values: {partition_date}, {partition_start}, {partition_end… _(full docs in schema.json + component README)_ |
 | `success_exit_codes` | `List[int]` | — | Additional exit codes treated as success (besides 0) when fail_on_non_zero is true -- for remote scripts that exit nonzero on 'nothing to do'. Unset (default): only 0. |
 | `dry_run` | `bool` | `false` | If True, log every fully-resolved remote command (after {partition_key} / template_vars substitution, with working_dir and environment applied) and skip the run: no SSH connection, no SFTP, and the host / credential env… _(full docs in schema.json + component README)_ |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` or a Control-M quantitative resource). The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's slot count is configured at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here. |
 | `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `run_window` | `str` | — | 'HH:MM-HH:MM tz [day,day,...]' (e.g. '09:00-17:00 America/New_York mon,tue,wed,thu,fri'). Outside this window, the asset SKIPS cleanly instead of running or failing -- the command does not run, and real downstream depend… _(full docs in schema.json + component README)_ |
 | `run_window_exclude_dates` | `List[str]` | — | Dates excluded from run_window even if the time-of-day/day-of-week otherwise matches: either a literal ISO date ('YYYY-MM-DD', e.g. a one-off holiday) or a named recurring rule -- 'last_business_day', 'first_business_day… _(full docs in schema.json + component README)_ |

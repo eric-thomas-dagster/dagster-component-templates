@@ -62,7 +62,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient S3/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -83,7 +83,7 @@ Set `resource_key` to source credentials from a registered `aws_s3_resource` com
 | `acl_policy` | `Literal['private', 'public-read', 'public-read-write', 'aut…` | — | Sets ExtraArgs['ACL'] -- one of boto3's own real PutObject canned-ACL values. |
 | `extra_args` | `Dict[str, Any]` | — | Passed to boto3's upload_file(ExtraArgs=...), e.g. {'ContentType': 'text/csv'}. Merged with (and wins any key in common with) gzip/server_side_encryption/sse_kms_key_id/acl_policy above. |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

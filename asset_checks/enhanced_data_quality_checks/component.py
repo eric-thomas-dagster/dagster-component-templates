@@ -1678,16 +1678,16 @@ class RangeCheckConfig(BaseCheckConfig):
     """Configuration for range validation checks."""
     model_config = ConfigDict(json_schema_extra=_allow_flat_column_shorthand)
     columns: List[RangeCheckColumnSpec] = Field(..., description=(
-        "Column configurations with min/max values. Each entry: {column, min_value?, max_value?}. "
-        "As a tolerance-based shortcut (matching Airflow's SQLColumnCheckOperator equal_to/geq_to/"
-        "leq_to + tolerance), set {column, target_value, tolerance_pct, tolerance_check_type?} "
-        "instead -- min_value/max_value are derived from target_value +/- "
-        "abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, derives "
-        "both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An explicitly-set "
-        "min_value/max_value always wins over a derived one. Also accepts a flat single-column "
-        "shorthand at this check's top level -- {column, min_value?, max_value?, target_value?, "
-        "tolerance_pct?, tolerance_check_type?} without the `columns: [...]` wrapper, or a bare "
-        "`columns: {...}` single dict instead of a one-element list -- both auto-wrapped."
+        "Column configurations with min/max values. Each entry: {column, min_value?, "
+        "max_value?}. As a tolerance-based shortcut, set {column, target_value, tolerance_pct, "
+        "tolerance_check_type?} instead -- min_value/max_value are derived from target_value +/- "
+        "abs(target_value)*tolerance_pct/100. tolerance_check_type is 'equal_to' (default, "
+        "derives both bounds), 'geq_to' (only min_value), or 'leq_to' (only max_value). An "
+        "explicitly-set min_value/max_value always wins over a derived one. Also accepts a flat "
+        "single-column shorthand at this check's top level -- {column, min_value?, max_value?, "
+        "target_value?, tolerance_pct?, tolerance_check_type?} without the `columns: [...]` "
+        "wrapper, or a bare `columns: {...}` single dict instead of a one-element list -- both "
+        "auto-wrapped."
     ))
 
     @model_validator(mode="before")

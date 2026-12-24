@@ -57,7 +57,7 @@ class S3ListKeysAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     prefix: str = Field(default="", description="Only list keys starting with this prefix.")
     delimiter: Optional[str] = Field(
         default=None,
-        description="Group keys by this delimiter (e.g. '/'): only keys immediately under `prefix` are returned as `keys`, and one level of subfolder names is returned separately as `common_prefixes` -- matches boto3's real list_objects_v2(Delimiter=...) semantics (Airflow's S3ListOperator exposes the same split).",
+        description="Group keys by this delimiter (e.g. '/'): only keys immediately under `prefix` are returned as `keys`, and one level of subfolder names is returned separately as `common_prefixes` -- matches boto3's real list_objects_v2(Delimiter=...) semantics.",
     )
     region_name: Optional[str] = Field(default=None, description="AWS region.")
     resource_key: Optional[str] = Field(default=None, description="Optional key of a registered aws_s3_resource (resources/aws_s3_resource). When set, credentials/session come from that resource instead of a bare boto3.client('s3', region_name=...).")

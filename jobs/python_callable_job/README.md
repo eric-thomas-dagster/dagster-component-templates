@@ -44,7 +44,7 @@ ops:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `params` | `Dict[str, Any]` | — | Default params for the callable -- Airflow's DAG `params` / `dag_run.conf`. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Overri… _(full docs in schema.json + component README)_ |
+| `params` | `Dict[str, Any]` | — | Default params for the callable. The callable receives them as the keyword argument `params` (a dict), next to `kwargs`, if its signature declares `params` or `**kwargs`. Overri… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -56,9 +56,9 @@ ops:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `retry_policy_max_retries` | `int` | — | Max retries when the callable raises (Airflow `retries`). Defines a RetryPolicy on the op. Unset: no retries. |
-| `retry_policy_delay_seconds` | `float` | — | Seconds before each retry (Airflow `retry_delay`; default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry, Airflow's default), 'linear', or 'exponential' (Airflow `retry_exponential_backoff`). Any other value is rejected. |
+| `retry_policy_max_retries` | `int` | — | Max retries when the callable raises. Defines a RetryPolicy on the op. Unset: no retries. |
+| `retry_policy_delay_seconds` | `float` | — | Seconds to wait before each retry (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the delay grows between retries: 'fixed' (default -- the same delay every retry), 'linear', or 'exponential'. Any other value is rejected. |
 | `retry_policy_jitter` | `str` | — | Random jitter added to each retry delay: 'full' or 'plus_minus' (Dagster's Jitter). Unset: no jitter. |
 
 ### Sensor configuration
@@ -73,7 +73,7 @@ ops:
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `kwargs` | `dict` | — | Keyword arguments passed to the callable |
-| `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. the Airflow task_id 'extract_orders'). Unset (default): '<job_name>_op', as before. |
+| `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. 'extract_orders'). Unset (default): '<job_name>_op', as before. |
 
 [//]: # (FIELDS:END)
 

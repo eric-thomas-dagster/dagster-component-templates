@@ -898,13 +898,14 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=False,
         description=(
             "Opt-in: besides {partition_key} (always substituted, as before), substitute these "
-            "run-time values written as `{name}` into commands, working_dir and environment values: "
-            "{partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {ds}, "
-            "{ds_nodash}, {ts}, {ts_nodash}, {logical_date}, {data_interval_start}, "
-            "{data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, {next_ds_nodash}, {run_id} "
-            "(a date/time name also takes a strftime format: {ts:%H}). Airflow's `{{ ds }}` is "
-            "written `{ds}`. Only these names are replaced: awk's '{print $1}', JSON and `${ds}` "
-            "(remote shell expansion) are left alone. Default False: only {partition_key}, as before."
+            "run-time values written as `{name}` into commands, working_dir and environment "
+            "values: {partition_date}, {partition_start}, {partition_end}, "
+            "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
+            "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, {prev_ds_nodash}, "
+            "{next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}). "
+            "Write `{ds}`, not `{{ ds }}`. Only these names are replaced: awk's '{print $1}', JSON "
+            "and `${ds}` (remote shell expansion) are left alone. Default False: only "
+            "{partition_key}, as before."
         ),
     )
     success_exit_codes: Optional[List[int]] = Field(
@@ -942,9 +943,10 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` or a Control-M "
-            "quantitative resource). The pool's slot count is configured at the deployment level "
-            "(dagster.yaml's concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared across "
+            "every asset/op using the same pool name). The pool's slot count is configured "
+            "at the deployment level (dagster.yaml's concurrency: pools:, or the Dagster+ "
+            "UI), not here."
         ),
     )
     on_window_closed: Literal["skip_downstream", "continue"] = Field(
@@ -1096,7 +1098,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
 
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(
 
 
@@ -1124,9 +1126,8 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: str = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
 

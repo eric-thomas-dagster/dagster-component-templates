@@ -187,10 +187,10 @@ class SnowflakeStoredProcedureCallAssetComponent(Component, Model, Resolvable):
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name). The "
-            "pool's own slot count is configured at the deployment level (dagster.yaml's "
-            "concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared "
+            "across every asset/op using the same pool name). The pool's own slot count "
+            "is configured at the deployment level (dagster.yaml's concurrency: pools:, "
+            "or the Dagster+ UI), not here."
         ),
     )
 

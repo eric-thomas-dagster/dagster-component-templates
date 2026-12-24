@@ -98,7 +98,7 @@ def connect_and_execute(self, sql: str) -> None:
 | `pat_env_var` | `str` | — | Env var with Snowflake PAT. |
 | `private_key_path_env_var` | `str` | — | Env var with RSA private key path. |
 | `private_key_passphrase_env_var` | `str` | — | Env var with private-key passphrase. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name, e.g. warehouse concurrency limits). The pool's own slot count is configured… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

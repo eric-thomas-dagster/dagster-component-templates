@@ -212,7 +212,7 @@ Three fixes from a real ~800-page workspace crawl:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure (distinct from max_retries, which retries individual MCP tool calls). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between asset-level retries (default 1). |
-| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own BashOperator default), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

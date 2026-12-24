@@ -511,8 +511,8 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_keys: Optional[List[str]] = Field(default=None, description="Asset keys in definitions_module to run as an ad-hoc selection job. Set this or job_name, not both.")
     run_config: Optional[Dict[str, Any]] = Field(default=None, description="Run config passed to the triggered run.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Extra tags on the triggered run (in addition to dagster-community/triggered-by).")
-    conf: Optional[Dict[str, Any]] = Field(default=None, description="Airflow's TriggerDagRunOperator conf: a dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config), and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before it is launched, so a conf key the target's config schema does not accept fails this step instead of the triggered run. With template_vars, string values are rendered like run_config.")
-    conf_to: Optional[List[str]] = Field(default=None, description="Ops or asset keys (slash-delimited; the op is key.to_python_identifier()) in the target job that receive conf as their config -- in Airflow terms, the tasks that read dag_run.conf. Required with conf; a name that is not in the target job fails the step before launching.")
+    conf: Optional[Dict[str, Any]] = Field(default=None, description="A dict passed to the triggered run as config of every op or asset named in conf_to (ops: {<op>: {config: conf}}, merged over run_config), and recorded on the run as the tag dagster-community/conf (JSON). The merged run_config is validated against the target job before it is launched, so a conf key the target's config schema does not accept fails this step instead of the triggered run. With template_vars, string values are rendered like run_config.")
+    conf_to: Optional[List[str]] = Field(default=None, description="Ops or asset keys (slash-delimited; the op is key.to_python_identifier()) in the target job that receive conf as their config. Required with conf; a name that is not in the target job fails the step before launching.")
     partition_key: Optional[str] = Field(default=None, description="Partition key for the triggered run, if the target job/assets are partitioned. With template_vars it can be computed from this run at run time, e.g. '{partition_key}' (the same key), '{prev_ds}' (the previous day) or '{ds_nodash}'.")
     template_vars: bool = Field(
         default=False,
@@ -522,25 +522,26 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "{partition_key}, {partition_date}, {partition_start}, {partition_end}, "
             "{partition_<dimension>}, {ds}, {ds_nodash}, {ts}, {ts_nodash}, {logical_date}, "
             "{data_interval_start}, {data_interval_end}, {prev_ds}, {next_ds}, "
-            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- Airflow's `{{ ds }}` is written "
-            "`{ds}` (double braces are rendered by Dagster when the YAML loads, not at run "
-            "time). The values come from the run: this asset\'s own partition when partition_type "
-            "is set; else, inside a partitioned run they are that run's partition; otherwise ds is the schedule tick "
-            "(else now, UTC) and {partition_*} fails the run. Only these names are replaced. "
-            "Default False: partition_key, run_config and tags are used exactly as written."
+            "{prev_ds_nodash}, {next_ds_nodash}, {run_id} (a date/time name also takes a "
+            "strftime format: {ts:%H}, {logical_date:%Y/%m/%d}) -- write `{ds}`, not `{{ ds "
+            "}}` (double braces are rendered by Dagster when the YAML loads, not at run "
+            "time). The values come from the run: this asset's own partition when "
+            "partition_type is set; else, inside a partitioned run they are that run's "
+            "partition; otherwise ds is the schedule tick (else now, UTC) and {partition_*} "
+            "fails the run. Only these names are replaced. Default False: partition_key, "
+            "run_config and tags are used exactly as written."
         ),
     )
     deps: Optional[List[str]] = Field(default=None, description="Upstream Dagster asset keys for this trigger asset's own lineage (in this component's own pipeline, separate from definitions_module's graph).")
     wait: bool = Field(
         default=True,
         description=(
-            "True (default): wait synchronously for the triggered job to finish -- Airflow's "
-            "TriggerDagRunOperator(wait_for_completion=True). False: fire-and-forget -- create "
-            "the run (a real run_id is returned immediately) and return, without waiting for "
-            "it -- Airflow's wait_for_completion=False. The triggered run keeps executing in a "
+            "True (default): wait synchronously for the triggered job to finish. False: "
+            "fire-and-forget -- create the run (a real run_id is returned immediately) and "
+            "return, without waiting for it. The triggered run keeps executing in a "
             "background thread; this asset has no way to report its eventual success/failure "
-            "(look it up by `triggered_run_id` in the Dagster UI/API). Mutually exclusive with "
-            "`timeout_seconds` (nothing to time out if not waiting)."
+            "(look it up by `triggered_run_id` in the Dagster UI/API). Mutually exclusive "
+            "with `timeout_seconds` (nothing to time out if not waiting)."
         ),
     )
 
@@ -553,11 +554,11 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_type: Optional[str] = Field(
         default=None,
         description=(
-            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', "
-            "or None for unpartitioned (default). Partitioning this asset lets it share a partitioned job "
-            "(e.g. a ds-partitioned Airflow DAG) with other partitioned assets -- Dagster refuses a "
-            "partitioned schedule over unpartitioned assets. With template_vars, {ds} / {partition_key} "
-            "are this asset's own partition."
+            "Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', "
+            "'dynamic', or None for unpartitioned (default). Partitioning this asset lets it share a "
+            "partitioned job (e.g. a daily-partitioned job) with other partitioned assets -- Dagster "
+            "refuses a partitioned schedule over unpartitioned assets. With template_vars, {ds} / "
+            "{partition_key} are this asset's own partition."
         ),
     )
     partition_cron_schedule: Optional[str] = Field(
@@ -616,24 +617,23 @@ class TriggerJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
-    depends_on_past: bool = Field(default=False, description="Airflow's depends_on_past: the asset depends on its own previous partition (time-window partitions only), so backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
+    depends_on_past: bool = Field(default=False, description="Run a partition only after this asset's previous partition has materialized (time-window partitions only): backfills run in order, and a partition fails before doing any work when the previous one is not materialized. The definition's first partition goes ahead.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="Max retries on THIS trigger asset's own step if it fails. Defines a RetryPolicy -- re-triggers the downstream job again on retry (dagster.execute_job has no built-in retry of its own).")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between retries (default 1).")
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name). The "
-            "pool's own slot count is configured at the deployment level (dagster.yaml's "
-            "concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared "
+            "across every asset/op using the same pool name). The pool's own slot count "
+            "is configured at the deployment level (dagster.yaml's concurrency: pools:, "
+            "or the Dagster+ UI), not here."
         ),
     )
     timeout_seconds: Optional[float] = Field(

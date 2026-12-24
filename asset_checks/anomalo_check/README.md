@@ -39,7 +39,7 @@ requests
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `run_date` | `str` | — | ISO date (YYYY-MM-DD) identifying which interval to run checks against (Anomalo's own 'interval_id'). Defaults to yesterday (UTC), matching the official Airflow provider's own default. |
+| `run_date` | `str` | — | ISO date (YYYY-MM-DD) identifying which interval to run checks against (Anomalo's own 'interval_id'). Defaults to yesterday (UTC). |
 | `must_pass` | `bool` | `true` | When true (default), a failed/anomalous check is a BLOCKING asset check failure. When false, it's reported but non-blocking. |
 
 [//]: # (FIELDS:END)

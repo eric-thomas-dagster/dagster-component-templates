@@ -90,11 +90,11 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     prefix: Optional[str] = Field(
         default=None,
         description=(
-            "Delete every object under this key prefix (listed via ListObjectsV2, no leading "
-            "slash). Set exactly one of keys/keys_asset_key/prefix. Combine with "
+            "Delete every object under this key prefix (listed via ListObjectsV2, no "
+            "leading slash). Set exactly one of keys/keys_asset_key/prefix. Combine with "
             "from_datetime/to_datetime to narrow by LastModified -- a bare prefix with no "
-            "datetime window deletes every object under it, which is deliberate (mirrors "
-            "Airflow's S3DeleteObjectsOperator prefix mode), not a safety gap."
+            "datetime window deletes every object under it, which is deliberate, not a "
+            "safety gap."
         ),
     )
     from_datetime: Optional[str] = Field(
@@ -120,18 +120,17 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     retry_policy_backoff: Optional[str] = Field(
         default="fixed",
         description=(
-            "Backoff strategy: 'fixed' (default -- same delay every retry, Airflow's own "
-            "BashOperator default), 'linear', or 'exponential'. null/None is treated the same "
-            "as 'fixed'."
+            "Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or "
+            "'exponential'. null/None is treated the same as 'fixed'."
         ),
     )
     pool: Optional[str] = Field(
         default=None,
         description=(
-            "Dagster's native named concurrency pool (e.g. Airflow's `pool` -- a fixed "
-            "number of slots shared across every asset/op using the same pool name). The "
-            "pool's own slot count is configured at the deployment level (dagster.yaml's "
-            "concurrency: pools:, or the Dagster+ UI), not here."
+            "Dagster's native named concurrency pool (a fixed number of slots shared "
+            "across every asset/op using the same pool name). The pool's own slot count "
+            "is configured at the deployment level (dagster.yaml's concurrency: pools:, "
+            "or the Dagster+ UI), not here."
         ),
     )
     timeout_seconds: Optional[float] = Field(

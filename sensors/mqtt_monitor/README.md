@@ -15,7 +15,6 @@ This sensor connects to an MQTT broker, subscribes to a topic, collects messages
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `broker_host` | `str` | MQTT broker hostname or IP address |
 | `topic` | `str` | MQTT topic to subscribe to. Supports wildcards: + (single level), # (multi-level) |
 | `job_name` | `str` | Name of the job to trigger when messages are received |
 
@@ -26,7 +25,7 @@ This sensor connects to an MQTT broker, subscribes to a topic, collects messages
 | `client_id` | `str` | — | MQTT client ID. Auto-generated if not set. |
 | `username_env_var` | `str` | — | Name of the environment variable containing the MQTT username |
 | `password_env_var` | `str` | — | Name of the environment variable containing the MQTT password |
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of an MQTT connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 
@@ -39,6 +38,7 @@ This sensor connects to an MQTT broker, subscribes to a topic, collects messages
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `broker_host` | `str` | — | MQTT broker hostname or IP address |
 | `broker_port` | `int` | `1883` | MQTT broker port (default: 1883, TLS: 8883) |
 | `qos` | `int` | `1` | MQTT Quality of Service level (0=at most once, 1=at least once, 2=exactly once) |
 | `collect_window_seconds` | `float` | `5.0` | Seconds to listen for messages before disconnecting each evaluation |

@@ -21,19 +21,19 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalPulsarAsset to observe |
-| `service_url` | `str` | Pulsar service URL |
 | `topic` | `str` | Pulsar topic name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Optional Dagster resource key. |
+| `resource_key` | `str` | — | Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `service_url` | `str` | — | Pulsar service URL |
 | `admin_url` | `str` | — | Pulsar admin URL (default: HTTP port of service_url) |
 | `jwt_token_env_var` | `str` | — | Env var with JWT auth token |
 | `check_interval_seconds` | `int` | `300` | Seconds between health checks |

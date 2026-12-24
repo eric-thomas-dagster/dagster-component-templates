@@ -15,7 +15,6 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `host` | `str` | RabbitMQ broker hostname or IP address |
 | `queue_name` | `str` | Name of the RabbitMQ queue to monitor |
 | `job_name` | `str` | Name of the job to trigger when messages are received |
 
@@ -23,10 +22,11 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | RabbitMQ broker hostname or IP address |
 | `port` | `int` | `5672` | RabbitMQ AMQP port (default: 5672, TLS: 5671) |
 | `username_env_var` | `str` | — | Name of the environment variable containing the RabbitMQ username |
 | `password_env_var` | `str` | — | Name of the environment variable containing the RabbitMQ password |
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 

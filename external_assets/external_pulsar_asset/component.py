@@ -173,7 +173,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    service_url: str = Field(description="Pulsar service URL")
+    service_url: str = Field(default="", description="Pulsar service URL")
     topic: str = Field(description="Pulsar topic name")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     description: Optional[str] = Field(default=None, description="Human-readable description")
@@ -206,7 +206,11 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key exposing `.observe(source) -> dict`. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -277,6 +281,8 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Pulsar Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.service_url):
+            raise ValueError("external_pulsar_asset: choose a connection (resource_key) or fill in service_url.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -319,13 +325,14 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
             required_resource_keys=required_resource_keys,
             asset_selection=dg.AssetSelection.keys(dg.AssetKey.from_user_string(self.asset_key)),
         )
-        def _pulsar_obs(context: dg.SensorEvaluationContext):
+        def _pulsar_obs(context: dg.SensorEvaluationContext, **_resources):
             import json as _json
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
 
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -342,12 +349,13 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
 
             import os, urllib.request
             # Use Pulsar admin REST API to get topic stats
-            admin_url = _self.admin_url
+            service_url = getattr(connection, "service_url", _self.service_url)
+            admin_url = getattr(connection, "admin_url", "") or _self.admin_url
             if not admin_url:
                 # Derive admin URL from service URL
-                admin_url = _self.service_url.replace("pulsar://", "http://").replace("pulsar+ssl://", "https://")
+                admin_url = service_url.replace("pulsar://", "http://").replace("pulsar+ssl://", "https://")
                 # Replace broker port 6650 with admin port 8080
-                admin_url = admin_url.replace(":6650", ":8080")
+                admin_url = admin_url.replace(":6650", ":8080").replace(":6651", ":8443")
 
             # Build topic REST path: persistent/public/default/my-topic
             topic = _self.topic
@@ -359,12 +367,11 @@ class ExternalPulsarAsset(dg.Component, dg.Model, dg.Resolvable):
                 stats_url = f"{admin_url}/admin/v2/persistent/public/default/{topic}/stats"
 
             headers = {}
-            if _self.jwt_token_env_var:
-                token = os.environ.get(_self.jwt_token_env_var, "")
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
+            token = os.environ.get(_self.jwt_token_env_var or "", "") if connection is None else connection.jwt_token
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
 
-            metadata = {"topic": _self.topic, "service_url": _self.service_url}
+            metadata = {"topic": _self.topic, "service_url": service_url}
             try:
                 req = urllib.request.Request(stats_url, headers=headers)
                 with urllib.request.urlopen(req, timeout=10) as resp:

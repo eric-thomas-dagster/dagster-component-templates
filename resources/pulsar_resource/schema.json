@@ -1,0 +1,48 @@
+{
+  "component_type": "dagster_community_components.PulsarResourceComponent",
+  "name": "Apache Pulsar Resource",
+  "description": "Set up one Apache Pulsar login and use it in every component that talks to Apache Pulsar, through its resource_key.",
+  "summary": "Share one Apache Pulsar login with other components.",
+  "category": "resource",
+  "icon": "si:apachepulsar",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "pulsar_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "pulsar_resource"
+    },
+    "service_url": {
+      "type": "string",
+      "label": "Service URL",
+      "description": "Pulsar service address, e.g. 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651'.",
+      "required": true
+    },
+    "admin_url": {
+      "type": "string",
+      "label": "Admin URL",
+      "description": "Pulsar admin address, used to read topic statistics, e.g. 'http://localhost:8080'. Leave empty to work it out from the service address.",
+      "required": false,
+      "default": null
+    },
+    "jwt_token_env_var": {
+      "type": "string",
+      "label": "Access Token Env Var",
+      "description": "Environment variable holding the Pulsar access token (JWT).",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    }
+  },
+  "tags": [
+    "resource",
+    "pulsar",
+    "streaming",
+    "messaging"
+  ]
+}

@@ -1,0 +1,5 @@
+type: dagster_community_components.NATSResourceComponent
+attributes:
+  resource_key: nats_resource
+  servers: nats://localhost:4222
+  credentials_env_var: NATS_CREDENTIALS_PATH

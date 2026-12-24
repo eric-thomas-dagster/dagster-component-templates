@@ -48,7 +48,7 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
 
     sensor_name: str = Field(description="Unique name for this sensor")
 
-    broker_host: str = Field(description="MQTT broker hostname or IP address")
+    broker_host: str = Field(default="", description="MQTT broker hostname or IP address")
 
     topic: str = Field(
         description="MQTT topic to subscribe to. Supports wildcards: + (single level), # (multi-level)"
@@ -102,9 +102,10 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of an MQTT connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -118,11 +119,13 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='MQTT Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.broker_host):
+            raise ValueError("mqtt_monitor: choose a connection (resource_key) or fill in broker_host.")
         sensor_name = self.sensor_name
-        broker_host = self.broker_host
+        configured_host = self.broker_host
         topic = self.topic
         job_name = self.job_name
-        broker_port = self.broker_port
+        configured_port = self.broker_port
         qos = self.qos
         collect_window_seconds = self.collect_window_seconds
         max_messages_per_poll = self.max_messages_per_poll
@@ -151,8 +154,14 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
         )
         def mqtt_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that subscribes to an MQTT topic and collects messages."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import os
             import uuid
+
+            broker_host = getattr(connection, "broker_host", configured_host)
+            broker_port = getattr(connection, "broker_port", configured_port)
 
             try:
                 import paho.mqtt.client as mqtt
@@ -184,15 +193,18 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
                     done_event.set()
 
             cid = client_id or f"dagster-sensor-{uuid.uuid4().hex[:8]}"
-            client = mqtt.Client(client_id=cid)
+            if connection is not None:
+                client = connection.get_client(client_id=cid)
+            else:
+                client = mqtt.Client(client_id=cid)
 
-            if use_tls:
-                client.tls_set()
+                if use_tls:
+                    client.tls_set()
 
-            if username_env_var:
-                username = os.environ.get(username_env_var, "")
-                password = os.environ.get(password_env_var, "") if password_env_var else ""
-                client.username_pw_set(username, password)
+                if username_env_var:
+                    username = os.environ.get(username_env_var, "")
+                    password = os.environ.get(password_env_var, "") if password_env_var else ""
+                    client.username_pw_set(username, password)
 
             client.on_connect = on_connect
             client.on_message = on_message

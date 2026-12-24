@@ -24,10 +24,11 @@
       "required": true
     },
     "host": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Host",
       "description": "RabbitMQ host",
-      "required": true
+      "required": false
     },
     "queue_name": {
       "type": "string",
@@ -73,10 +74,10 @@
       "default": 60
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": ["RabbitMQResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key.",
+      "description": "Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

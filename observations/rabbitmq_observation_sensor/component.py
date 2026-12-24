@@ -9,14 +9,21 @@ from pydantic import Field
 class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalRabbitmqAsset to observe")
-    host: str = Field(description="RabbitMQ host")
+    host: str = Field(default="", description="RabbitMQ host")
     queue_name: str = Field(description="RabbitMQ queue name")
     virtual_host: str = Field(default="/", description="RabbitMQ virtual host")
     port: int = Field(default=5672, description="AMQP port")
     username_env_var: Optional[str] = Field(default=None, description="Env var with username", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: Optional[str] = Field(default=None, description="Env var with password", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=60, description="Seconds between health checks")
-    resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (resource_key) of a RabbitMQ connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
+    )
 
     emit_materialization: bool = Field(
         default=True,
@@ -39,6 +46,8 @@ class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Rabbitmq Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.host):
+            raise ValueError("rabbitmq_observation_sensor: choose a connection (resource_key) or fill in host.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -54,8 +63,9 @@ class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         def _rabbit_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -79,8 +89,8 @@ class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             password = os.environ.get(_self.password_env_var, "guest") if _self.password_env_var else "guest"
 
             try:
-                if resource_key:
-                    conn = getattr(context.resources, resource_key)
+                if connection is not None:
+                    conn = connection.get_connection(socket_timeout=5)
                     ch = conn.channel()
                 else:
                     creds = pika.PlainCredentials(username, password)
@@ -106,7 +116,7 @@ class RabbitmqObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 "message_count": message_count,
                 "consumer_count": consumer_count,
                 "queue_name": _self.queue_name,
-                "host": _self.host,
+                "host": getattr(connection, "host", _self.host),
             }
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),

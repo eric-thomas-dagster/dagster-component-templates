@@ -1,0 +1,4 @@
+type: dagster_community_components.EventHubsResourceComponent
+attributes:
+  resource_key: eventhubs_resource
+  connection_string_env_var: EVENTHUBS_CONNECTION_STRING

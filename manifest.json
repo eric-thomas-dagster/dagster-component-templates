@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "repository": "https://github.com/eric-thomas-dagster/dagster-component-templates",
-  "last_updated": "2026-12-22",
+  "last_updated": "2026-12-23",
   "components": [
     {
       "id": "ab_controls",
@@ -9550,7 +9550,7 @@
       "component_type": "dagster_community_components.S3ResourceComponent",
       "name": "AWS S3 Resource",
       "category": "resource",
-      "description": "Register a dagster-aws S3Resource for use by other components",
+      "description": "Register a dagster-aws S3Resource for use by other components. Besides get_client(), it offers bucket lifecycle helpers: create_bucket, ensure_bucket and delete_bucket.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/aws_s3_resource",
@@ -10599,7 +10599,7 @@
       "component_type": "dagster_community_components.BeamPipelineResourceComponent",
       "name": "Beam Pipeline Resource",
       "category": "resource",
-      "description": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components -- the Airflow BeamRunPythonPipelineOperator equivalent as an injectable resource.",
+      "description": "Deprecated: use `shell_command_asset`. Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components.",
       "path": "resources/beam_pipeline_resource",
       "tags": [
         "resource",
@@ -10647,7 +10647,7 @@
         "connect"
       ],
       "first_added": "2026-11-30T19:42:45+00:00",
-      "summary": "Run an Apache Beam Python pipeline as a reusable resource."
+      "summary": "Deprecated: use `shell_command_asset`. Run an Apache Beam Python pipeline as a reusable resource."
     },
     {
       "id": "bedrock_converse_asset",
@@ -15151,7 +15151,7 @@
       "id": "cloud_storage_copy_asset",
       "name": "Cloud Storage Copy Asset",
       "category": "ingestion",
-      "description": "A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
+      "description": "Deprecated: use `object_store_copy_asset`. (file_operation's directory operations, which object_store_copy_asset does not do, stay supported here.) A generic Copy-activity stand-in: moves data from one cloud-storage (or local) path to another (single file, or every file matching a wildcard pattern), or into a warehouse table. copy_mode=binary does a raw byte-stream copy; copy_mode=dataframe reads/writes with format conversion or loads a warehouse table.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ingestion/cloud_storage_copy_asset",
@@ -15198,7 +15198,7 @@
       "vertical": "cloud-storage",
       "icon": "Copy",
       "first_added": "2026-11-21T01:30:12+00:00",
-      "summary": "Copy files between cloud storage paths, or load them into a warehouse table, like a generic Copy activity."
+      "summary": "Deprecated: use `object_store_copy_asset`. Copy files between cloud storage paths, or load them into a warehouse table, like a generic Copy activity."
     },
     {
       "id": "cloud_tasks_enqueue_asset",
@@ -21046,7 +21046,7 @@
       "id": "databricks_jobs_resource",
       "name": "Databricks Jobs Resource",
       "category": "resource",
-      "description": "Register a DatabricksJobsResource (run_now + wait for an existing job) for use by any op/asset -- the reusable Airflow DatabricksRunNowOperator-equivalent action, not itself an asset.",
+      "description": "Deprecated: use `databricks_resource`. Register a DatabricksJobsResource (run_now + wait for an existing job) for use by any op/asset (not itself an asset).",
       "path": "resources/databricks_jobs_resource",
       "tags": [
         "resource",
@@ -21103,13 +21103,13 @@
         "connect"
       ],
       "first_added": "2026-11-27T03:04:50+00:00",
-      "summary": "Trigger and wait on an existing Databricks job run."
+      "summary": "Deprecated: use `databricks_resource`. Trigger and wait on an existing Databricks job run."
     },
     {
       "id": "databricks_pipeline",
       "name": "Databricks Pipeline",
       "category": "integration",
-      "description": "Chain Databricks jobs, notebooks, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse in one asset, waiting for each run, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts. Check steps become Dagster asset checks, persist_variables keeps watermarks in a workspace table between runs, and write assets carry row count, column schema and their SELECT.",
+      "description": "Chain Databricks jobs, notebooks, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse in one asset, waiting for each run, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
       "path": "assets/data-warehouse/databricks_pipeline",
       "tags": [
         "databricks",
@@ -21174,7 +21174,7 @@
       "component_type": "dagster_community_components.DatabricksResourceComponent",
       "name": "Databricks Resource",
       "category": "resource",
-      "description": "Register a Databricks workspace resource for use by other components",
+      "description": "Register a Databricks workspace resource for use by other components. Auth: a personal access token or databricks-sdk unified auth (config profile, OAuth M2M service principal, DATABRICKS_* env vars, Azure CLI, Entra, managed identity). Its resource also runs Databricks jobs and waits for them: run_now_and_wait, submit_run_and_wait and repair_run_and_wait.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/databricks_resource",
@@ -31382,6 +31382,60 @@
       "summary": "Observe an Azure Event Hub on a schedule without re-running the ingestion pipeline."
     },
     {
+      "id": "eventhubs_resource",
+      "component_type": "dagster_community_components.EventHubsResourceComponent",
+      "name": "Azure Event Hubs Resource",
+      "category": "resource",
+      "description": "Set up one Azure Event Hubs login and use it in every component that talks to Azure Event Hubs, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/eventhubs_resource",
+      "tags": [
+        "resource",
+        "azure",
+        "eventhubs",
+        "streaming"
+      ],
+      "dependencies": {
+        "pip": [
+          "azure-eventhub>=5.11.0",
+          "azure-identity>=1.12.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/eventhubs_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/eventhubs_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/eventhubs_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/eventhubs_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/eventhubs_resource/requirements.txt",
+      "icon": "Radar",
+      "x-dagster-provides": [
+        "eventhubs_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Azure Event Hubs login and use it in every component that talks to Azure Event Hubs, through its resource_key.",
+        "requires_pip": [
+          "azure-eventhub>=5.11.0",
+          "azure-identity>=1.12.0"
+        ]
+      },
+      "keywords": [
+        "azure event hubs",
+        "event hub",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Microsoft",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one Azure Event Hubs login with other components."
+    },
+    {
       "id": "eventhubs_to_database_asset",
       "name": "EventHubs to Database",
       "category": "ingestion",
@@ -37283,7 +37337,7 @@
       "id": "gcs_bucket_resource",
       "name": "GCS Bucket Resource",
       "category": "resource",
-      "description": "Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow GCSCreateBucketOperator/GCSDeleteBucketOperator equivalent as reusable, injectable logic.",
+      "description": "Deprecated: use `gcs_object_resource`. Register a GcsBucketResource (bucket create/delete/ensure-exists) for use by other components.",
       "path": "resources/gcs_bucket_resource",
       "tags": [
         "resource",
@@ -37333,7 +37387,7 @@
         "gcp bucket"
       ],
       "first_added": "2026-11-27T04:54:52+00:00",
-      "summary": "Create, delete, and check Google Cloud Storage buckets."
+      "summary": "Deprecated: use `gcs_object_resource`. Create, delete, and check Google Cloud Storage buckets."
     },
     {
       "id": "gcs_cleanup_job",
@@ -37389,7 +37443,7 @@
       "id": "gcs_copy_asset",
       "name": "GcsCopyAsset",
       "category": "infrastructure",
-      "description": "Copy GCS object(s) as a Dagster asset -- mirrors Airflow's GCSToGCSOperator (single object) and GCSSynchronizeBucketsOperator (prefix/bucket sync).",
+      "description": "Deprecated: use `object_store_copy_asset`. Copy GCS object(s) as a Dagster asset: one object, or every object under a prefix (a sync).",
       "path": "assets/infrastructure/gcs_copy_asset",
       "tags": [
         "infrastructure",
@@ -37439,7 +37493,7 @@
         "infra"
       ],
       "first_added": "2026-11-30T19:36:18+00:00",
-      "summary": "Copy or sync objects between GCS locations as a Dagster asset."
+      "summary": "Deprecated: use `object_store_copy_asset`. Copy or sync objects between GCS locations."
     },
     {
       "id": "gcs_ingestion",
@@ -37566,7 +37620,7 @@
       "id": "gcs_object_resource",
       "name": "GCS Object Resource",
       "category": "resource",
-      "description": "Register a GcsObjectResource (upload/download/list/delete/exists for objects within a bucket) for use by other components -- fills the gap left by gcs_resource (raw client only) and gcs_bucket_resource (bucket lifecycle only).",
+      "description": "Register a GcsObjectResource for use by other components: object operations (upload/download/list/delete/exists/copy) and bucket lifecycle (create_bucket/ensure_bucket/delete_bucket).",
       "path": "resources/gcs_object_resource",
       "tags": [
         "resource",
@@ -37616,7 +37670,7 @@
         "gcp bucket"
       ],
       "first_added": "2026-11-27T22:27:45+00:00",
-      "summary": "Upload, download, list, and delete objects in a GCS bucket."
+      "summary": "Upload, download, list, and delete GCS objects, and create or delete buckets."
     },
     {
       "id": "gcs_observation_sensor",
@@ -42111,7 +42165,7 @@
       "component_type": "dagster_community_components.HiveQueryAssetComponent",
       "name": "Hive Query Asset",
       "category": "infrastructure",
-      "description": "Run HiveQL (inline or file, ${param} substitution, hiveconf) on HiveServer2 via PyHive or impyla as a Dagster asset, optionally returning the last statement's rows as a DataFrame. Airflow HiveOperator.",
+      "description": "Run HiveQL (inline or file, ${param} substitution, hiveconf) on HiveServer2 via PyHive or impyla as a Dagster asset, optionally returning the last statement's rows as a DataFrame.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/hive_query_asset",
@@ -47601,6 +47655,58 @@
       "summary": "Observe a Kinesis stream on a schedule without re-running the ingestion pipeline."
     },
     {
+      "id": "kinesis_resource",
+      "component_type": "dagster_community_components.KinesisResourceComponent",
+      "name": "AWS Kinesis Resource",
+      "category": "resource",
+      "description": "Set up one AWS Kinesis login and use it in every component that talks to AWS Kinesis, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/kinesis_resource",
+      "tags": [
+        "resource",
+        "aws",
+        "kinesis",
+        "streaming"
+      ],
+      "dependencies": {
+        "pip": [
+          "boto3>=1.26.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/kinesis_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/kinesis_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/kinesis_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/kinesis_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/kinesis_resource/requirements.txt",
+      "icon": "si:amazonwebservices",
+      "x-dagster-provides": [
+        "kinesis_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one AWS Kinesis login and use it in every component that talks to AWS Kinesis, through its resource_key.",
+        "requires_pip": [
+          "boto3>=1.26.0"
+        ]
+      },
+      "keywords": [
+        "aws kinesis",
+        "amazon kinesis",
+        "connection",
+        "connect"
+      ],
+      "vendor": "AWS",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one AWS Kinesis login with other components."
+    },
+    {
       "id": "kinesis_to_database_asset",
       "name": "Kinesis to Database",
       "category": "ingestion",
@@ -51987,7 +52093,7 @@
       "component_type": "dagster_community_components.LoopGateAssetComponent",
       "name": "Loop Gate Asset",
       "category": "infrastructure",
-      "description": "Repeat a step's work until a condition is met -- Airflow 3.4's task-loop (@task_group.loop(max_iterations=, until=)).",
+      "description": "Deprecated: use `python_asset`. Set callable_path and loop_max_iterations (until_callable_path -> loop_until_callable_path, feedback_mode -> loop_mode: feedback). Repeat a callable until a condition is met, as one asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/loop_gate_asset",
@@ -52025,7 +52131,7 @@
       ],
       "icon": "Repeat",
       "first_added": "2026-11-18T18:24:45+00:00",
-      "summary": "Repeat a step's work until a condition is met."
+      "summary": "Deprecated: use `python_asset`. Repeat a callable until a condition is met."
     },
     {
       "id": "ltv_prediction",
@@ -54591,7 +54697,7 @@
       "category": "analytics",
       "author": "Eric Thomas",
       "version": "1.2.0",
-      "description": "Standardized end-to-end ML pipeline in one YAML \u2014 source + steps + outputs. 36 ops covering feature engineering, hyperparameter tuning (grid / random / **bayesian** via Optuna), evaluation, interpretability, and model persistence. Any sklearn / XGBoost / LightGBM estimator via `sklearn_class:` escape hatch. Opt-in `experiment_tracking:` block auto-logs params / metrics / model artifacts to MLflow and/or Weights & Biases from every train / evaluate / *_search / cross_validate step. Rich per-step metadata (elapsed_seconds, model_class, hyperparams, CV mean/std, evaluate metrics, top feature) surfaces as `MetadataValue` on emitted assets \u2014 promote to Dagster+ Insights for training-cost / accuracy dashboards. Warehouse-connected via any Dagster resource. Partition-aware. Optional pipeline mode: run-config parameters and ADF-style control flow (foreach / if / switch / until, depends_on, retries) around the ML ops, e.g. a quality gate on evaluate's metrics or one model per segment.",
+      "description": "Standardized end-to-end ML pipeline in one YAML \u2014 source + steps + outputs. 36 ops covering feature engineering, hyperparameter tuning (grid / random / **bayesian** via Optuna), evaluation, interpretability, and model persistence. Any sklearn / XGBoost / LightGBM estimator via `sklearn_class:` escape hatch. Opt-in `experiment_tracking:` block auto-logs params / metrics / model artifacts to MLflow and/or Weights & Biases from every train / evaluate / *_search / cross_validate step. Rich per-step metadata (elapsed_seconds, model_class, hyperparams, CV mean/std, evaluate metrics, top feature) surfaces as `MetadataValue` on emitted assets \u2014 promote to Dagster+ Insights for training-cost / accuracy dashboards. Warehouse-connected via any Dagster resource. Partition-aware.",
       "tags": [],
       "produces": [
         "multi_asset"
@@ -56234,6 +56340,59 @@
       "summary": "Observe an MQTT topic on a schedule without re-running the ingestion pipeline."
     },
     {
+      "id": "mqtt_resource",
+      "component_type": "dagster_community_components.MQTTResourceComponent",
+      "name": "MQTT Resource",
+      "category": "resource",
+      "description": "Set up one MQTT login and use it in every component that talks to MQTT, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/mqtt_resource",
+      "tags": [
+        "resource",
+        "mqtt",
+        "iot",
+        "messaging"
+      ],
+      "dependencies": {
+        "pip": [
+          "paho-mqtt>=1.6.1"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/mqtt_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/mqtt_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/mqtt_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/mqtt_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/mqtt_resource/requirements.txt",
+      "icon": "si:mqtt",
+      "x-dagster-provides": [
+        "mqtt_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one MQTT login and use it in every component that talks to MQTT, through its resource_key.",
+        "requires_pip": [
+          "paho-mqtt>=1.6.1"
+        ]
+      },
+      "keywords": [
+        "mqtt broker",
+        "iot messaging",
+        "mosquitto",
+        "connection",
+        "connect"
+      ],
+      "vendor": "MQTT",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one MQTT login with other components."
+    },
+    {
       "id": "mqtt_to_database_asset",
       "name": "MQTT to Database",
       "category": "ingestion",
@@ -57158,7 +57317,7 @@
       ],
       "dependencies": {
         "pip": [
-          "nats-py>=2.3.0"
+          "nats-py[nkeys]>=2.10.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/nats_monitor/README.md",
@@ -57209,7 +57368,7 @@
       ],
       "dependencies": {
         "pip": [
-          "nats-py>=2.3.0"
+          "nats-py[nkeys]>=2.10.0"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/observations/nats_observation_sensor/README.md",
@@ -57243,6 +57402,57 @@
       ],
       "first_added": "2026-03-12T16:36:48+00:00",
       "summary": "Observe a NATS subject on a schedule without re-running the ingestion pipeline."
+    },
+    {
+      "id": "nats_resource",
+      "component_type": "dagster_community_components.NATSResourceComponent",
+      "name": "NATS Resource",
+      "category": "resource",
+      "description": "Set up one NATS login and use it in every component that talks to NATS, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/nats_resource",
+      "tags": [
+        "resource",
+        "nats",
+        "jetstream",
+        "messaging"
+      ],
+      "dependencies": {
+        "pip": [
+          "nats-py[nkeys]>=2.10.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/nats_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/nats_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/nats_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/nats_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/nats_resource/requirements.txt",
+      "icon": "favicon:nats.io",
+      "x-dagster-provides": [
+        "nats_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one NATS login and use it in every component that talks to NATS, through its resource_key.",
+        "requires_pip": [
+          "nats-py[nkeys]>=2.10.0"
+        ]
+      },
+      "keywords": [
+        "nats.io",
+        "nats jetstream",
+        "connection",
+        "connect"
+      ],
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one NATS login with other components."
     },
     {
       "id": "nats_to_database_asset",
@@ -58726,7 +58936,7 @@
       "component_type": "dagster_community_components.ObjectStoreCopyAssetComponent",
       "name": "ObjectStoreCopyAsset",
       "category": "infrastructure",
-      "description": "Copy a file/object from one object store to a possibly DIFFERENT one (any two fsspec URLs) as a Dagster asset.",
+      "description": "Copy, sync or convert files between any two fsspec URLs (S3, GCS, Azure, SFTP, FTP, local, HTTP source), or load them into a database table, as a Dagster asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/object_store_copy_asset",
@@ -58734,7 +58944,9 @@
         "infrastructure",
         "fsspec",
         "object-storage",
-        "copy"
+        "copy",
+        "database",
+        "load"
       ],
       "dependencies": {
         "pip": [
@@ -58775,7 +58987,7 @@
       ],
       "icon": "Copy",
       "first_added": "2026-12-09T15:14:39+00:00",
-      "summary": "Copy a file between two different object stores via fsspec."
+      "summary": "Copy, sync, convert or load files between object stores, file servers and database tables."
     },
     {
       "id": "observability_heartbeat_job",
@@ -61598,7 +61810,7 @@
       "component_type": "dagster_community_components.PandasPipelineComponent",
       "name": "Pandas Pipeline",
       "category": "transformation",
-      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
+      "description": "Multi-step pandas DataFrame pipeline in a single Dagster asset \u2014 the pandas-engine sibling to polars_pipeline.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pandas_pipeline",
@@ -63830,7 +64042,7 @@
       "component_type": "dagster_community_components.PipesPythonAssetComponent",
       "name": "PipesPythonAsset",
       "category": "infrastructure",
-      "description": "Run a Python script in a fresh virtualenv or a given external interpreter, through Dagster Pipes -- the Airflow @task.virtualenv / @task.external_python equivalent.",
+      "description": "Run a Python script (or an importable function) through Dagster Pipes in an isolated environment: a cached virtualenv, an existing interpreter, or a uv environment built at run time. Upstream values reach the script as extras; optionally its last custom message becomes the asset value.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/pipes_python_asset",
@@ -63875,7 +64087,7 @@
       ],
       "icon": "Terminal",
       "first_added": "2026-11-18T01:55:11+00:00",
-      "summary": "Run a Python script in a fresh virtualenv through Dagster Pipes."
+      "summary": "Run a Python script through Dagster Pipes in a virtualenv, external interpreter or uv environment."
     },
     {
       "id": "pivot",
@@ -64321,7 +64533,7 @@
       "component_type": "dagster_community_components.PolarsPipelineComponent",
       "name": "Polars Pipeline",
       "category": "transformation",
-      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries, timeouts, and steps that call registry components, resources or project functions.",
+      "description": "Multi-step polars LazyFrame pipeline in a single Dagster asset (query-plan fusion across all steps).",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/polars_pipeline",
@@ -66414,6 +66626,57 @@
       "summary": "Observe a Pulsar topic on a schedule without re-running the ingestion pipeline."
     },
     {
+      "id": "pulsar_resource",
+      "component_type": "dagster_community_components.PulsarResourceComponent",
+      "name": "Apache Pulsar Resource",
+      "category": "resource",
+      "description": "Set up one Apache Pulsar login and use it in every component that talks to Apache Pulsar, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/pulsar_resource",
+      "tags": [
+        "resource",
+        "pulsar",
+        "streaming",
+        "messaging"
+      ],
+      "dependencies": {
+        "pip": [
+          "pulsar-client>=3.0.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/pulsar_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/pulsar_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/pulsar_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/pulsar_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/pulsar_resource/requirements.txt",
+      "icon": "si:apachepulsar",
+      "x-dagster-provides": [
+        "pulsar_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Apache Pulsar login and use it in every component that talks to Apache Pulsar, through its resource_key.",
+        "requires_pip": [
+          "pulsar-client>=3.0.0"
+        ]
+      },
+      "keywords": [
+        "apache pulsar",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Apache Pulsar",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one Apache Pulsar login with other components."
+    },
+    {
       "id": "pulsar_to_database_asset",
       "name": "Pulsar to Database",
       "category": "ingestion",
@@ -66747,7 +67010,7 @@
       "component_type": "dagster_community_components.PySparkPipelineComponent",
       "name": "PySpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Spark. Runs on a local session, Spark Connect (spark_remote) or Databricks compute (databricks_connect). Pipeline mode adds check steps that become Dagster asset checks and persist_variables for watermarks kept between runs.",
+      "description": "Multi-step PySpark DataFrame pipeline in a single Dagster asset (Catalyst-optimized across all steps).",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/pyspark_pipeline",
@@ -66858,7 +67121,7 @@
       "component_type": "dagster_community_components.PythonAssetComponent",
       "name": "Python Asset",
       "category": "infrastructure",
-      "description": "Run UI-authored, inline Python source as a Dagster asset -- the plain 'write Python here' case, no callable_path module needed.",
+      "description": "Run Python as a Dagster asset: inline code (in a subprocess) or an importable function by callable_path with args/kwargs/inputs, optionally in a loop (until a condition, or feeding a DataFrame back). The general-purpose Python component.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/python_asset",
@@ -66899,14 +67162,14 @@
       ],
       "icon": "Function",
       "first_added": "2026-12-08T03:00:51+00:00",
-      "summary": "Run inline, UI-authored Python source as a Dagster asset."
+      "summary": "Run inline Python code or an importable function as a Dagster asset."
     },
     {
       "id": "python_callable_asset",
       "component_type": "dagster_community_components.PythonCallableAssetComponent",
       "name": "PythonCallableAsset",
       "category": "infrastructure",
-      "description": "Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / @task equivalent, with an optional Airflow-compatible execution context.",
+      "description": "Run a Python callable as a Dagster asset with an optional emulated Airflow task context (context_mode: airflow). For general Python use python_asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/python_callable_asset",
@@ -66951,7 +67214,7 @@
       ],
       "icon": "Function",
       "first_added": "2026-11-18T00:30:19+00:00",
-      "summary": "Run an arbitrary Python callable as a Dagster asset."
+      "summary": "Run a Python callable with an optional emulated Airflow task context."
     },
     {
       "id": "python_callable_job",
@@ -66990,46 +67253,6 @@
       "icon": "Play",
       "first_added": "2026-05-03T01:34:10+00:00",
       "summary": "Run an arbitrary Python callable as a Dagster job."
-    },
-    {
-      "id": "task_graph_job",
-      "component_type": "dagster_community_components.TaskGraphJobComponent",
-      "name": "Task Graph Job",
-      "category": "jobs",
-      "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing.",
-      "version": "1.0.0",
-      "author": "Eric Thomas",
-      "path": "jobs/task_graph_job",
-      "tags": [],
-      "dependencies": {
-        "pip": []
-      },
-      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/README.md",
-      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/component.py",
-      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/schema.json",
-      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/example.yaml",
-      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/requirements.txt",
-      "produces": [
-        "job",
-        "schedule"
-      ],
-      "agent_hints": {
-        "outputs": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing."
-      },
-      "keywords": [
-        "job",
-        "airflow dag",
-        "task graph",
-        "trigger rule",
-        "task group",
-        "bash operator",
-        "python operator",
-        "branch operator",
-        "callbacks"
-      ],
-      "icon": "Workflow",
-      "first_added": "2026-12-23T01:52:43+00:00",
-      "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks)."
     },
     {
       "id": "python_sensor",
@@ -68306,6 +68529,58 @@
       "unavailable_reason": "pip install pika (missing in the environment that generated this manifest)",
       "first_added": "2026-03-12T16:36:48+00:00",
       "summary": "Observe a RabbitMQ queue on a schedule without re-running the ingestion pipeline."
+    },
+    {
+      "id": "rabbitmq_resource",
+      "component_type": "dagster_community_components.RabbitMQResourceComponent",
+      "name": "RabbitMQ Resource",
+      "category": "resource",
+      "description": "Set up one RabbitMQ login and use it in every component that talks to RabbitMQ, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/rabbitmq_resource",
+      "tags": [
+        "resource",
+        "rabbitmq",
+        "queue",
+        "messaging"
+      ],
+      "dependencies": {
+        "pip": [
+          "pika>=1.3.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rabbitmq_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rabbitmq_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rabbitmq_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rabbitmq_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/rabbitmq_resource/requirements.txt",
+      "icon": "si:rabbitmq",
+      "x-dagster-provides": [
+        "rabbitmq_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one RabbitMQ login and use it in every component that talks to RabbitMQ, through its resource_key.",
+        "requires_pip": [
+          "pika>=1.3.0"
+        ]
+      },
+      "keywords": [
+        "rabbit mq",
+        "amqp",
+        "connection",
+        "connect"
+      ],
+      "vendor": "RabbitMQ",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one RabbitMQ login with other components."
     },
     {
       "id": "rabbitmq_to_database_asset",
@@ -71283,7 +71558,7 @@
       "id": "s3_bucket_resource",
       "name": "S3 Bucket Resource",
       "category": "resource",
-      "description": "Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components -- the Airflow S3CreateBucketOperator/S3DeleteBucketOperator equivalent as reusable, injectable logic.",
+      "description": "Deprecated: use `aws_s3_resource`. Register an S3BucketResource (bucket create/delete/ensure-exists) for use by other components.",
       "path": "resources/s3_bucket_resource",
       "tags": [
         "resource",
@@ -71334,7 +71609,7 @@
         "bucket"
       ],
       "first_added": "2026-11-27T04:54:52+00:00",
-      "summary": "Create, delete, or ensure an S3 bucket exists for other components."
+      "summary": "Deprecated: use `aws_s3_resource`. Create, delete, or ensure an S3 bucket exists for other components."
     },
     {
       "id": "s3_cleanup_job",
@@ -71389,7 +71664,7 @@
       "component_type": "dagster_community_components.S3CopyObjectAssetComponent",
       "name": "S3CopyObjectAsset",
       "category": "infrastructure",
-      "description": "Copy an S3 object to another location as a Dagster asset -- mirrors Airflow's S3CopyObjectOperator.",
+      "description": "Deprecated: use `object_store_copy_asset`. Copy an S3 object to another location as a Dagster asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/s3_copy_object_asset",
@@ -71440,14 +71715,14 @@
       "icon": "si:amazons3",
       "vendor": "AWS",
       "first_added": "2026-11-18T02:19:55+00:00",
-      "summary": "Copy an S3 object to another location as a Dagster asset."
+      "summary": "Deprecated: use `object_store_copy_asset`. Copy an S3 object to another location."
     },
     {
       "id": "s3_create_object_asset",
       "component_type": "dagster_community_components.S3CreateObjectAssetComponent",
       "name": "S3 Create Object Asset",
       "category": "infrastructure",
-      "description": "Write a literal string/bytes value to an S3 object as a Dagster asset -- mirrors Airflow's S3CreateObjectOperator.",
+      "description": "Write a literal string/bytes value to an S3 object as a Dagster asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/s3_create_object_asset",
@@ -71557,7 +71832,7 @@
       "component_type": "dagster_community_components.S3DeleteObjectsAssetComponent",
       "name": "S3DeleteObjectsAsset",
       "category": "infrastructure",
-      "description": "Delete a list of S3 objects as a Dagster asset -- mirrors Airflow's S3DeleteObjectsOperator.",
+      "description": "Deprecated: use `fsspec_delete_asset`. Delete a list of S3 objects as a Dagster asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/s3_delete_objects_asset",
@@ -71608,7 +71883,7 @@
       "icon": "si:amazons3",
       "vendor": "AWS",
       "first_added": "2026-11-18T02:19:55+00:00",
-      "summary": "Delete a list of S3 objects as a Dagster asset."
+      "summary": "Deprecated: use `fsspec_delete_asset`. Delete a list of S3 objects."
     },
     {
       "id": "s3_ingestion",
@@ -71680,7 +71955,7 @@
       "component_type": "dagster_community_components.S3ListKeysAssetComponent",
       "name": "S3ListKeysAsset",
       "category": "source",
-      "description": "List the files in an S3 bucket or folder.",
+      "description": "Deprecated: use `file_lister`. List the files in an S3 bucket or folder.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/sources/s3_list_keys_asset",
@@ -71732,7 +72007,7 @@
       "icon": "si:amazons3",
       "vendor": "AWS",
       "first_added": "2026-11-18T02:19:55+00:00",
-      "summary": "List S3 object keys under a bucket and prefix into a DataFrame."
+      "summary": "Deprecated: use `file_lister`. List S3 object keys under a bucket and prefix."
     },
     {
       "id": "s3_monitor",
@@ -71970,7 +72245,7 @@
       "component_type": "dagster_community_components.S3UploadFileAssetComponent",
       "name": "S3UploadFileAsset",
       "category": "infrastructure",
-      "description": "Upload a local file to S3 as a Dagster asset -- mirrors Airflow's LocalFilesystemToS3Operator / S3Hook.load_file.",
+      "description": "Deprecated: use `object_store_copy_asset`. Upload a local file to S3 as a Dagster asset.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/infrastructure/s3_upload_file_asset",
@@ -72021,7 +72296,7 @@
       "icon": "si:amazons3",
       "vendor": "AWS",
       "first_added": "2026-11-18T02:19:55+00:00",
-      "summary": "Upload a local file to S3 as a Dagster asset."
+      "summary": "Deprecated: use `object_store_copy_asset`. Upload a local file to S3."
     },
     {
       "id": "sage_intacct_ar_invoices_ingestion",
@@ -74792,6 +75067,59 @@
       "summary": "Observe an Azure Service Bus queue or topic on a schedule without re-running the pipeline."
     },
     {
+      "id": "servicebus_resource",
+      "component_type": "dagster_community_components.ServiceBusResourceComponent",
+      "name": "Azure Service Bus Resource",
+      "category": "resource",
+      "description": "Set up one Azure Service Bus login and use it in every component that talks to Azure Service Bus, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/servicebus_resource",
+      "tags": [
+        "resource",
+        "azure",
+        "servicebus",
+        "queue"
+      ],
+      "dependencies": {
+        "pip": [
+          "azure-servicebus>=7.11.0",
+          "azure-identity>=1.12.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/servicebus_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/servicebus_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/servicebus_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/servicebus_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/servicebus_resource/requirements.txt",
+      "icon": "Radar",
+      "x-dagster-provides": [
+        "servicebus_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one Azure Service Bus login and use it in every component that talks to Azure Service Bus, through its resource_key.",
+        "requires_pip": [
+          "azure-servicebus>=7.11.0",
+          "azure-identity>=1.12.0"
+        ]
+      },
+      "keywords": [
+        "azure service bus",
+        "connection",
+        "connect"
+      ],
+      "vendor": "Microsoft",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one Azure Service Bus login with other components."
+    },
+    {
       "id": "servicebus_to_database_asset",
       "name": "Service Bus to Database",
       "category": "ingestion",
@@ -77316,7 +77644,8 @@
       ],
       "dependencies": {
         "pip": [
-          "requests>=2.28"
+          "requests>=2.28",
+          "litellm>=1.40"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/smart_retry/README.md",
@@ -77981,7 +78310,7 @@
       "id": "snowflake_copy_into_asset",
       "name": "Snowflake Copy Into Asset",
       "category": "integration",
-      "description": "Bulk-load files from a Snowflake stage into a table via COPY INTO -- mirrors Airflow's CopyFromExternalStageToSnowflakeOperator. One component instance, N COPY INTO assets: set loads: (a list of per-table overrides) instead of the single-instance asset_key/database/schema/table/stage fields. Supports partitions_def with {partition_key} substitution in stage_path, and replace_partition_column to DELETE the partition before COPY INTO so a re-run is idempotent.",
+      "description": "Bulk-load files from a Snowflake stage into a table via COPY INTO. One component instance, N COPY INTO assets: set loads: (a list of per-table overrides) instead of the single-instance asset_key/database/schema/table/stage fields. Supports partitions_def with {partition_key} substitution in stage_path, and replace_partition_column to DELETE the partition before COPY INTO so a re-run is idempotent.",
       "path": "assets/data-warehouse/snowflake_copy_into_asset",
       "tags": [],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_copy_into_asset/schema.json",
@@ -78850,7 +79179,7 @@
       "id": "snowflake_sql_asset",
       "name": "Snowflake SQL Asset",
       "category": "integration",
-      "description": "Run one or more SQL statements against Snowflake as a Dagster asset -- mirrors Airflow's SnowflakeOperator / SQLExecuteQueryOperator.",
+      "description": "Deprecated: use `sql_asset`. Run one or more SQL statements against Snowflake as a Dagster asset. sql_asset does the same on a snowflake_resource (resource_key), with session overrides as pre_sql USE statements and num_statements: 0 for multi-statement SQL.",
       "path": "assets/data-warehouse/snowflake_sql_asset",
       "tags": [],
       "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/snowflake_sql_asset/schema.json",
@@ -78896,7 +79225,7 @@
         "external system"
       ],
       "first_added": "2026-11-18T02:45:00+00:00",
-      "summary": "Run one or more SQL statements against Snowflake as a Dagster asset."
+      "summary": "Deprecated: use `sql_asset`. Run one or more SQL statements against Snowflake as a Dagster asset."
     },
     {
       "id": "snowflake_stored_procedure",
@@ -79384,7 +79713,7 @@
       "component_type": "dagster_community_components.SnowparkPipelineComponent",
       "name": "Snowpark Pipeline",
       "category": "transformation",
-      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset). Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in Snowflake.",
+      "description": "Multi-step Snowpark pipeline \u2014 all compute pushed to Snowflake (one query plan per asset).",
       "version": "1.2.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/snowpark_pipeline",
@@ -80345,7 +80674,7 @@
       "component_type": "dagster_community_components.SqlCheckComponent",
       "name": "SQL Check",
       "category": "check",
-      "description": "Run a SQL query; fail if the first row's values aren't all truthy (Airflow `SQLCheckOperator` parity).",
+      "description": "Run a SQL query; fail if the first row's values aren't all truthy.",
       "path": "asset_checks/sql_check",
       "tags": [
         "check",
@@ -80390,7 +80719,7 @@
         "external system"
       ],
       "first_added": "2026-12-09T18:10:23+00:00",
-      "summary": "Fail the check if a SQL query's first row has any falsy value, matching Airflow's SQLCheckOperator."
+      "summary": "Fail the check if a SQL query's first row has any falsy value."
     },
     {
       "id": "sql_command_job",
@@ -81103,6 +81432,59 @@
       ],
       "first_added": "2026-03-12T16:36:48+00:00",
       "summary": "Observe an SQS queue on a schedule without re-running the ingestion pipeline."
+    },
+    {
+      "id": "sqs_resource",
+      "component_type": "dagster_community_components.SQSResourceComponent",
+      "name": "AWS SQS Resource",
+      "category": "resource",
+      "description": "Set up one AWS SQS login and use it in every component that talks to AWS SQS, through its resource_key.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/sqs_resource",
+      "tags": [
+        "resource",
+        "aws",
+        "sqs",
+        "queue"
+      ],
+      "dependencies": {
+        "pip": [
+          "boto3>=1.26.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/sqs_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/sqs_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/sqs_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/sqs_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/sqs_resource/requirements.txt",
+      "icon": "si:amazonwebservices",
+      "x-dagster-provides": [
+        "sqs_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-23"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "outputs": "Set up one AWS SQS login and use it in every component that talks to AWS SQS, through its resource_key.",
+        "requires_pip": [
+          "boto3>=1.26.0"
+        ]
+      },
+      "keywords": [
+        "aws sqs",
+        "amazon sqs",
+        "simple queue",
+        "connection",
+        "connect"
+      ],
+      "vendor": "AWS",
+      "first_added": "2026-12-24T03:19:43+00:00",
+      "summary": "Share one AWS SQS login with other components."
     },
     {
       "id": "sqs_to_database_asset",
@@ -84172,6 +84554,46 @@
       "icon": "ListOrdered",
       "first_added": "2026-11-20T00:31:53+00:00",
       "summary": "Run an ordered list of command/SQL/Python steps as one Dagster asset."
+    },
+    {
+      "id": "task_graph_job",
+      "component_type": "dagster_community_components.TaskGraphJobComponent",
+      "name": "Task Graph Job",
+      "category": "jobs",
+      "description": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "jobs/task_graph_job",
+      "tags": [],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/jobs/task_graph_job/requirements.txt",
+      "produces": [
+        "job",
+        "schedule"
+      ],
+      "agent_hints": {
+        "outputs": "A Dagster job of several dependent command/python steps declared in YAML -- an Airflow DAG of tasks (BashOperator/PythonOperator, >>, trigger rules, retries, params, TaskGroups, exit-99 skip, branching, named inputs and multiple outputs, run-time Jinja templating, task and DAG callbacks) that saves nothing."
+      },
+      "keywords": [
+        "job",
+        "airflow dag",
+        "task graph",
+        "trigger rule",
+        "task group",
+        "bash operator",
+        "python operator",
+        "branch operator",
+        "callbacks"
+      ],
+      "icon": "Workflow",
+      "first_added": "2026-12-23T01:52:43+00:00",
+      "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks)."
     },
     {
       "id": "tavily_ingestion",
@@ -88588,7 +89010,7 @@
       "component_type": "dagster_community_components.UvScriptAssetComponent",
       "name": "Uv Script Asset",
       "category": "infrastructure",
-      "description": "Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>): the Airflow @task.virtualenv / PythonVirtualenvOperator equivalent with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
+      "description": "Deprecated: use `pipes_python_asset` (mode: uv, value_from_custom_message: true). Run a Python script through Dagster Pipes in an environment uv builds at run time (uv run --no-project --isolated --with dagster-pipes --with <requirements>), with no venv to manage. extras and upstream asset values reach the script as Pipes extras; its reported metadata and last custom message become the asset's metadata and value.",
       "path": "assets/infrastructure/uv_script_asset",
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -88641,7 +89063,7 @@
         "last_validated": "2026-12-14"
       },
       "first_added": "2026-12-14T22:05:22+00:00",
-      "summary": "Run a Python script through Dagster Pipes in a uv-built environment."
+      "summary": "Deprecated: use `pipes_python_asset`. Run a Python script through Dagster Pipes in a uv-built environment."
     },
     {
       "id": "vanta_controls_ingestion",
@@ -90836,7 +91258,7 @@
       "component_type": "dagster_community_components.WarehousePipelineComponent",
       "name": "Warehouse Pipeline",
       "category": "transformation",
-      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape. Optional ADF-style control flow: parameters from run config, variables, foreach / if / switch / until / execute_pipeline, depends_on with Succeeded/Failed/Completed/Skipped, retries and timeouts, with the data kept in the warehouse.",
+      "description": "Multi-step warehouse-native pipeline compiled to one CTE-CTAS plan per sink. YAML-defined stored-procedure shape.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/transforms/warehouse_pipeline",
@@ -93700,5 +94122,5 @@
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",
   "schema_spec_local": "schema-spec.json",
-  "total": 1640
+  "total": 1650
 }

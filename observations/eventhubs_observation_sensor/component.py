@@ -9,11 +9,18 @@ from pydantic import Field
 class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     sensor_name: str = Field(description="Unique sensor name")
     asset_key: str = Field(description="Asset key of the ExternalEventHubsAsset to observe")
-    namespace: str = Field(description="Azure Event Hubs namespace")
+    namespace: str = Field(default="", description="Azure Event Hubs namespace")
     eventhub_name: str = Field(description="Event Hub name")
     connection_string_env_var: Optional[str] = Field(default=None, description="Env var with connection string", json_schema_extra={"ui:widget": "env_var"})
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
-    resource_key: Optional[str] = Field(default=None, description="Optional Dagster resource key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of "
+            "the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
+    )
 
     emit_materialization: bool = Field(
         default=True,
@@ -36,6 +43,8 @@ class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable)
         return ComponentFormConfig(label='Event Hubs Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.namespace):
+            raise ValueError("eventhubs_observation_sensor: choose a connection (resource_key) or fill in namespace.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()
@@ -51,8 +60,9 @@ class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable)
         def _eventhubs_obs(context: SensorEvaluationContext, **_resources):
             _event_cls = AssetMaterialization if _self.emit_materialization else AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -72,8 +82,8 @@ class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable)
                 return SensorResult(skip_reason="azure-eventhub not installed")
 
             try:
-                if resource_key:
-                    client = getattr(context.resources, resource_key)
+                if connection is not None:
+                    client = connection.get_consumer_client(_self.eventhub_name)
                 elif _self.connection_string_env_var:
                     import os
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
@@ -110,7 +120,7 @@ class EventHubsObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable)
                 "partition_count": partition_count,
                 "max_last_enqueued_sequence_number": last_seq,
                 "eventhub_name": _self.eventhub_name,
-                "namespace": _self.namespace,
+                "namespace": _self.namespace or getattr(connection, "fully_qualified_namespace", ""),
             }
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),

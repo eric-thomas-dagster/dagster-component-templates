@@ -1,0 +1,4 @@
+type: dagster_community_components.ServiceBusResourceComponent
+attributes:
+  resource_key: servicebus_resource
+  connection_string_env_var: SERVICEBUS_CONNECTION_STRING

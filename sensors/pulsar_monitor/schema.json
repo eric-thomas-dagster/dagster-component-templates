@@ -18,10 +18,11 @@
       "required": true
     },
     "service_url": {
+      "x-dagster-required-unless": ["resource_key"],
       "type": "string",
       "label": "Service Url",
       "description": "Pulsar service URL (e.g., 'pulsar://localhost:6650' or 'pulsar+ssl://host:6651')",
-      "required": true
+      "required": false
     },
     "topic": {
       "type": "string",
@@ -80,10 +81,10 @@
       "default": 30
     },
     "resource_key": {
-      "x-dagster-resource-type": [],
+      "x-dagster-resource-type": ["PulsarResource"],
       "type": "string",
       "label": "Resource Key",
-      "description": "Optional Dagster resource key providing a pre-configured client. ",
+      "description": "Name (resource_key) of a Pulsar connection in this project. Its login is used instead of the connection settings here.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

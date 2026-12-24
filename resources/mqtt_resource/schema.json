@@ -1,0 +1,63 @@
+{
+  "component_type": "dagster_community_components.MQTTResourceComponent",
+  "name": "MQTT Resource",
+  "description": "Set up one MQTT login and use it in every component that talks to MQTT, through its resource_key.",
+  "summary": "Share one MQTT login with other components.",
+  "category": "resource",
+  "icon": "si:mqtt",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "mqtt_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name of this connection. Other components choose it in their resource_key.",
+      "required": false,
+      "default": "mqtt_resource"
+    },
+    "broker_host": {
+      "type": "string",
+      "label": "Broker Host",
+      "description": "Address of the MQTT broker, e.g. 'mqtt.example.com'.",
+      "required": true
+    },
+    "broker_port": {
+      "type": "integer",
+      "label": "Broker Port",
+      "description": "Port of the MQTT broker: usually 1883, or 8883 with TLS.",
+      "required": false,
+      "default": 1883
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the MQTT username.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Environment variable holding the MQTT password.",
+      "required": false,
+      "default": null,
+      "ui:widget": "env_var"
+    },
+    "use_tls": {
+      "type": "boolean",
+      "label": "Use TLS",
+      "description": "Whether to connect over TLS.",
+      "required": false,
+      "default": false
+    }
+  },
+  "tags": [
+    "resource",
+    "mqtt",
+    "iot",
+    "messaging"
+  ]
+}

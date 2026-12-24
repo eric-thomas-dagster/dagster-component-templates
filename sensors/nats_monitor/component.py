@@ -46,6 +46,7 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
     sensor_name: str = Field(description="Unique name for this sensor")
 
     servers: str = Field(
+        default="",
         description="Comma-separated NATS server URLs (e.g., 'nats://localhost:4222')"
     )
 
@@ -97,9 +98,10 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key providing a pre-configured client. "
-                    "When set, context.resources.<resource_key> is used instead of creating "
-                    "a connection from the other fields. See README for the expected interface."
+        description=(
+            "Name (resource_key) of a NATS connection in this project. Its login is used instead of the "
+            "connection settings here."
+        ),
     )
 
     default_status: str = Field(
@@ -113,6 +115,8 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='NATS Monitor Sensor', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        if not (self.resource_key or self.servers):
+            raise ValueError("nats_monitor: choose a connection (resource_key) or fill in servers.")
         sensor_name = self.sensor_name
         servers = self.servers
         stream_name = self.stream_name
@@ -145,6 +149,9 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
         )
         def nats_sensor(context: SensorEvaluationContext, **_resources):
             """Sensor that fetches messages from a NATS JetStream consumer."""
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and connection is None:
+                return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
             import asyncio
 
             try:
@@ -154,22 +161,24 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
                     skip_reason="nats-py is not installed. Run: pip install nats-py"
                 )
 
-            server_list = [s.strip() for s in servers.split(",")]
+            if connection is not None:
+                connect_kwargs = connection.connect_options()
+            else:
+                connect_kwargs = {"servers": [s.strip() for s in servers.split(",")]}
+                if credentials_env_var:
+                    creds_path = os.environ.get(credentials_env_var)
+                    if not creds_path:
+                        return SensorResult(
+                            skip_reason=f"Environment variable '{credentials_env_var}' is not set"
+                        )
+                    connect_kwargs["user_credentials"] = creds_path
+                elif jwt_env_var and nkey_env_var:
+                    from nats.aio.client import RawCredentials
 
-            # Build connect kwargs
-            connect_kwargs = {"servers": server_list}
-            if credentials_env_var:
-                creds_path = os.environ.get(credentials_env_var)
-                if not creds_path:
-                    return SensorResult(
-                        skip_reason=f"Environment variable '{credentials_env_var}' is not set"
+                    connect_kwargs["user_credentials"] = RawCredentials(
+                        f"-----BEGIN NATS USER JWT-----\n{os.environ.get(jwt_env_var, '')}\n------END NATS USER JWT------\n\n"
+                        f"-----BEGIN USER NKEY SEED-----\n{os.environ.get(nkey_env_var, '')}\n------END USER NKEY SEED------\n"
                     )
-                connect_kwargs["credentials"] = creds_path
-            elif jwt_env_var and nkey_env_var:
-                connect_kwargs["user_credentials"] = (
-                    os.environ.get(jwt_env_var, ""),
-                    os.environ.get(nkey_env_var, ""),
-                )
 
             run_requests = []
 
@@ -178,11 +187,14 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
                 js = nc.jetstream()
 
                 try:
-                    consumer = await js.consumer(stream_name, consumer_name)
-                    msgs = await consumer.fetch(
-                        batch=max_messages_per_poll,
-                        timeout=fetch_timeout_seconds,
-                    )
+                    consumer = await js.pull_subscribe_bind(consumer_name, stream=stream_name)
+                    try:
+                        msgs = await consumer.fetch(
+                            batch=max_messages_per_poll,
+                            timeout=fetch_timeout_seconds,
+                        )
+                    except nats.errors.TimeoutError:
+                        msgs = []  # nothing new
 
                     for msg in msgs:
                         subject = msg.subject

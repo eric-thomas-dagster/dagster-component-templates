@@ -181,7 +181,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    broker_host: str = Field(description="MQTT broker hostname")
+    broker_host: str = Field(default="", description="MQTT broker hostname")
     topic: str = Field(description="MQTT topic (supports + and # wildcards)")
     broker_port: int = Field(default=1883, description="MQTT broker port")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -210,7 +210,11 @@ class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of an MQTT connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -281,6 +285,8 @@ class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Mqtt Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.broker_host):
+            raise ValueError("external_mqtt_asset: choose a connection (resource_key) or fill in broker_host.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -294,7 +300,7 @@ class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
         spec = dg.AssetSpec(
             key=dg.AssetKey.from_user_string(self.asset_key),
             group_name=self.group_name,
-            description=self.description or f"MQTT topic {self.broker_host}/{self.topic}",
+            description=self.description or (f"MQTT topic {self.broker_host}/{self.topic}" if self.broker_host else f"MQTT topic {self.topic}"),
             kinds={"mqtt", "iot", "messaging"},
             metadata={
                 "broker_host": self.broker_host,
@@ -323,8 +329,9 @@ class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -353,25 +360,23 @@ class ExternalMqttAsset(dg.Component, dg.Model, dg.Resolvable):
                     broker_reachable = True
                 connected.set()
 
-            if resource_key:
-                # resource is expected to be a connected client
-                broker_reachable = True
-            else:
-                try:
-                    client = mqtt.Client()
-                    client.on_connect = on_connect
-                    client.connect(_self.broker_host, _self.broker_port, keepalive=10)
-                    client.loop_start()
-                    connected.wait(timeout=_self.connect_timeout_seconds)
-                    client.loop_stop()
-                    client.disconnect()
-                except Exception as e:
-                    pass
+            broker_host = getattr(connection, "broker_host", _self.broker_host)
+            broker_port = getattr(connection, "broker_port", _self.broker_port)
+            try:
+                client = mqtt.Client() if connection is None else connection.get_client()
+                client.on_connect = on_connect
+                client.connect(broker_host, broker_port, keepalive=10)
+                client.loop_start()
+                connected.wait(timeout=_self.connect_timeout_seconds)
+                client.loop_stop()
+                client.disconnect()
+            except Exception as e:
+                context.log.warning(f"Could not reach the MQTT broker {broker_host}:{broker_port}: {e}")
 
             obs_metadata = {
                 "broker_reachable": broker_reachable,
-                "broker_host": _self.broker_host,
-                "broker_port": _self.broker_port,
+                "broker_host": broker_host,
+                "broker_port": broker_port,
                 "topic": _self.topic,
             }
             return dg.SensorResult(asset_events=[_event_cls(

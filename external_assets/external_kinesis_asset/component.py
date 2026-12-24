@@ -204,7 +204,11 @@ class ExternalKinesisAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the "
+            "connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -316,8 +320,9 @@ class ExternalKinesisAsset(dg.Component, dg.Model, dg.Resolvable):
             from dagster._core.definitions.data_version import DATA_VERSION_TAG
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -337,8 +342,8 @@ class ExternalKinesisAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason="boto3 not installed")
 
             try:
-                if resource_key:
-                    kinesis = getattr(context.resources, resource_key).get_client()
+                if connection is not None:
+                    kinesis = connection.get_client()
                 else:
                     kinesis = boto3.client("kinesis", region_name=_self.region_name)
             except Exception as e:

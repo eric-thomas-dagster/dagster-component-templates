@@ -22,7 +22,7 @@ This sensor receives messages from a Service Bus queue or topic subscription on 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `connection_string_env_var` | `str` | — | Name of the environment variable containing the Service Bus connection string. If not provided, DefaultAzureCredential is used with fully_qualified_namespace. |
-| `resource_key` | `str` | — | Optional Dagster resource key providing a pre-configured client. When set, context.resources.<resource_key> is used instead of creating a connection from the other fields. See README for the expected interface. |
+| `resource_key` | `str` | — | Name (resource_key) of a Service Bus connection in this project. Its login is used instead of the connection settings here. |
 
 ### Sensor configuration
 

@@ -175,7 +175,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Dagster asset key")
-    namespace: str = Field(description="Azure Event Hubs namespace (without .servicebus.windows.net)")
+    namespace: str = Field(default="", description="Azure Event Hubs namespace (without .servicebus.windows.net)")
     eventhub_name: str = Field(description="Event Hub name")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     description: Optional[str] = Field(default=None, description="Human-readable description")
@@ -204,7 +204,11 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Optional Dagster resource key. Only used when create_observation_sensor=True.",
+        description=(
+            "Name (resource_key) of an Event Hubs connection in this project. Its login is used instead of "
+            "the connection settings here. A resource written in Python with .observe(source) -> "
+            "{'data_version': ..., **metadata} also works, and is asked instead."
+        ),
     )
     emit_materialization: bool = Field(
         default=True,
@@ -278,6 +282,8 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Event Hubs Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        if not (self.resource_key or self.namespace):
+            raise ValueError("external_eventhubs_asset: choose a connection (resource_key) or fill in namespace.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -291,7 +297,7 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
         spec = dg.AssetSpec(
             key=dg.AssetKey.from_user_string(self.asset_key),
             group_name=self.group_name,
-            description=self.description or f"Event Hub {self.namespace}/{self.eventhub_name}",
+            description=self.description or "Event Hub " + f"{self.namespace}/{self.eventhub_name}".lstrip("/"),
             kinds={"eventhubs", "azure", "streaming"},
             metadata={
                 "namespace": self.namespace,
@@ -318,8 +324,9 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
         def _eventhubs_obs(context: dg.SensorEvaluationContext, **_resources):
             _event_cls = dg.AssetMaterialization if _self.emit_materialization else dg.AssetObservation
             # ── Resource-backed path (v0.10.46) ─────────────────────────────
-            if resource_key:
-                _rk_client = getattr(context.resources, resource_key, None)
+            connection = getattr(context.resources, resource_key, None) if resource_key else None
+            if resource_key and (connection is None or hasattr(connection, "observe")):
+                _rk_client = connection
                 if _rk_client is None:
                     return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
@@ -339,8 +346,8 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SensorResult(skip_reason="azure-eventhub not installed")
 
             try:
-                if resource_key:
-                    client = getattr(context.resources, resource_key)
+                if connection is not None:
+                    client = connection.get_consumer_client(_self.eventhub_name)
                 elif _self.connection_string_env_var:
                     import os
                     conn_str = os.environ.get(_self.connection_string_env_var, "")
@@ -377,7 +384,7 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
                 "partition_count": partition_count,
                 "max_last_enqueued_sequence_number": last_seq,
                 "eventhub_name": _self.eventhub_name,
-                "namespace": _self.namespace,
+                "namespace": _self.namespace or getattr(connection, "fully_qualified_namespace", ""),
             }
             return dg.SensorResult(asset_events=[_event_cls(
                 asset_key=dg.AssetKey.from_user_string(_self.asset_key),

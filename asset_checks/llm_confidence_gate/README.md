@@ -26,6 +26,7 @@ Attach a confidence/quality threshold to any existing asset and gate it when the
 | `check_name` | `str` | — | Name for the generated check. Defaults to '{asset_key sanitized}_confidence_gate'. |
 | `blocking` | `bool` | `true` | If True (default), a below-threshold result blocks downstream assets. Set False for a warn-only gate. |
 | `severity_on_failure` | `Literal['error', 'warn']` | `"error"` | AssetCheckSeverity shown in the UI for a below-threshold result -- independent of `blocking` (a 'warn' severity can still block if `blocking=True`, and vice versa). |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Only for scorer.kind llm_judge. Its key and address are used instead of its api_key_env_var. |
 | `threshold` | `float` | `0.5` | Score floor (0.0-1.0). Below this, the check fails. |
 | `op_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags on the check's underlying op. Note: Dagster's asset_check decorator has no group_name/owners of its own (unlike @asset) -- those live on the TARGET asset's own component. |
 

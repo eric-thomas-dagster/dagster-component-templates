@@ -42,6 +42,8 @@ Separate calls per candidate suffer from **judge-drift**: the same rubric criter
 | `partition_type` | `str` | — | Partition type: 'daily' \| 'weekly' \| 'monthly' \| 'hourly' \| 'static' \| 'dynamic' \| 'multi' \| None. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | ISO date for time-based partition types. |
 | `partition_values` | `Any` | — | Comma-separated string OR list for static/multi partitioning. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name}. |
@@ -50,6 +52,7 @@ Separate calls per candidate suffer from **judge-drift**: the same rubric criter
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base_env_var in the judge. |
 | `min_winner_score` | `int` | — | 0-100. When set, emits an asset check `winner_meets_threshold` that fails ERROR when the winner's score is below this. Wire into branch-deploy CI to gate merges on quality holding above a baseline. |
 | `baseline_alias` | `str` | — | Optional baseline candidate alias for delta metrics. When set, the payload includes `delta_vs_baseline: {alias: score_delta}` — useful for 'how much did switching to Ollama drop us vs OpenAI'. |
 | `include_reasoning` | `bool` | `false` | Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped; when true it is also returned as a 'judge_reasoning' key on the output dict (distinct from the per-candidate 'reasoni… _(full docs in schema.json + component README)_ |

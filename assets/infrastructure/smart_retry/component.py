@@ -330,13 +330,14 @@ def _llm_classify(exc: BaseException, cfg: Dict[str, Any]) -> Optional[str]:
         return None
     kwargs: Dict[str, Any] = {}
     key_env = cfg.get("api_key_env_var")
-    if key_env:
+    if key_env and not cfg.get("login"):
         api_key = os.environ.get(key_env)
         if not api_key:
             return None
         kwargs["api_key"] = api_key
     if cfg.get("api_base"):
         kwargs["api_base"] = cfg["api_base"]
+    kwargs.update(cfg.get("login") or {})  # from a model connection
     exc_class = type(exc).__name__
     exc_msg = str(exc)[:600]
     status = _extract_http_status(exc)
@@ -650,6 +651,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
     """Retry an asset's compute with classification-aware policies.
 
@@ -735,6 +758,7 @@ class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base in llm_fallback.")
     llm_fallback: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
@@ -918,8 +942,11 @@ class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
+        model_connection = self.llm_resource_key
+
         @dg.asset(
             key=dg.AssetKey.from_user_string(asset_name),
+            required_resource_keys={model_connection} if model_connection else None,
             backfill_policy=_backfill_policy_obj,
             description=self.description or f"Smart-retry-wrapped compute for {asset_name}",
             group_name=self.group_name,
@@ -984,7 +1011,10 @@ class SmartRetryComponent(dg.Component, dg.Model, dg.Resolvable):
                 # sub-component). Don't reclassify — propagate as-is.
                 raise
             except BaseException as exc:  # noqa: BLE001
-                classification = _classify(exc, rules, llm_fallback=llm_fallback_cfg)
+                fallback = llm_fallback_cfg
+                if fallback and model_connection:
+                    fallback = {**fallback, "login": _model_login(context, model_connection)}
+                classification = _classify(exc, rules, llm_fallback=fallback)
                 exc_summary = f"{type(exc).__name__}: {str(exc)[:200]}"
                 status = _extract_http_status(exc)
                 status_str = f" (status={status})" if status is not None else ""

@@ -20,10 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 MARK = re.compile(r"# BEGIN model login.*?# END model login\n", re.S)
 CATALOG = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]
 SOURCES = {c["id"]: (ROOT / c["path"], c["component_type"].rsplit(".", 1)[-1]) for c in CATALOG if (ROOT / c["path"] / "component.py").exists()}
-TEXT = {i: (p / "component.py").read_text(encoding="utf-8") for i, (p, _) in SOURCES.items() if p.parent.name in ("ai", "analytics", "sources", "source", "asset_checks")}
+TEXT = {i: (p / "component.py").read_text(encoding="utf-8") for i, (p, _) in SOURCES.items() if p.parent.name in ("ai", "analytics", "sources", "source", "asset_checks", "infrastructure")}
 COPIES = sorted(i for i, t in TEXT.items() if "# BEGIN model login" in t)
 # The pipelines hand their connections to the steps in them: see tests/test_store_connections.py.
 STEPS = [i for i in COPIES if "model_connection = self." in TEXT[i]]
+# These need more than their example to get to the model: each has a test of its own at the end.
+OWN_TEST = {"chromadb_asset", "llm_confidence_gate", "llm_multi_path_router", "smart_retry"}
 KEYS = {i: re.search(r"model_connection = self\.(\w+)", TEXT[i])[1] for i in STEPS}
 
 MODELS = {"LiteLLMResource", "OpenAIResource", "AnthropicResource", "GeminiResource"}
@@ -101,6 +103,8 @@ EXTRA = {  # what makes the example of a step reach its model: PDF, PNG and DB s
     "structured_document_extractor": {"input_type": "text"},
     "synthetic_prompt_generator": {"paraphrase_model": "gpt-4o-mini"},
     "financial_table_extractor": {"classify_tables": True},
+    "vector_index_snapshot": {"embedder_provider": "openai"},
+    "inference_provider_ab_test": {"providers": [{"alias": "a", "model": "gpt-4o-mini"}, {"alias": "b", "model": "claude", "resource_key": "shared"}]},
 }
 FILES = {"image_captioner": "PNG", "image_llm_extractor": "PNG", "document_section_splitter": "PDF", "financial_table_extractor": "PDF",
          "footnote_reference_linker": "PDF"}
@@ -140,7 +144,7 @@ def _build(step, **more):
     return settings, getattr(module, name)(**settings)
 
 
-@pytest.mark.parametrize("step", [s for s in STEPS if s not in NOT_RUN])
+@pytest.mark.parametrize("step", [s for s in STEPS if s not in NOT_RUN | OWN_TEST])
 def test_signs_in_with_the_connection(step, monkeypatch, tmp_path):
     litellm, openai, anthropic, cohere = (pytest.importorskip(m) for m in ("litellm", "openai", "anthropic", "cohere"))
     if FILES.get(step) == "PDF":
@@ -157,6 +161,9 @@ def test_signs_in_with_the_connection(step, monkeypatch, tmp_path):
         seen.append((given.get("api_key"), given.get("api_base") or given.get("base_url")))
         raise RuntimeError("signed in")
 
+    if step == "vector_index_snapshot":
+        functions = pytest.importorskip("chromadb.utils.embedding_functions")
+        monkeypatch.setattr(functions, "OpenAIEmbeddingFunction", signed_in)
     for client, names in ((litellm, ("completion", "embedding", "rerank")), (openai, ("OpenAI", "AsyncOpenAI")), (anthropic, ("Anthropic",)), (cohere, ("Client",))):
         for name in names:
             monkeypatch.setattr(client, name, signed_in)
@@ -167,6 +174,8 @@ def test_signs_in_with_the_connection(step, monkeypatch, tmp_path):
     assert any("shared" in a.required_resource_keys for a in assets)
     text = {"PDF": lambda: _pdf(tmp_path / "a.pdf"), "PNG": lambda: _png(tmp_path / "a.png")}.get(FILES.get(step), lambda: "some text")()
     named = [n for k, v in settings.items() if re.search("column|field", k) for n in (v if isinstance(v, list) else str(v).split(","))]
+    if step == "vector_index_snapshot":
+        named += ["doc_id", "content", "content_hash"]
     rows = pd.DataFrame({"id": [1], "text": [text], **{n: [text] for n in named if isinstance(n, str)}})
     if step == "llm_evaluator":
         rows = {"final_answer": text}  # what the agent steps return
@@ -179,3 +188,198 @@ def test_signs_in_with_the_connection(step, monkeypatch, tmp_path):
     why = [((e.cause or e).cls_name, (e.cause or e).message.strip()) for e in why]
     assert seen, why
     assert set(seen) == {("from-connection", "http://from-connection")}
+
+
+# ---- steps with a test of their own
+
+LOGIN = ("from-connection", "http://from-connection")
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Stands in for LiteLLM: every call is recorded and answered."""
+    litellm = pytest.importorskip("litellm")
+    calls = []
+
+    def completion(**given):
+        calls.append((given["model"], given.get("api_key"), given.get("api_base")))
+        answer = "transient" if "ONE word" in str(given["messages"]) else '{"score": 9, "reason": "good"}'
+        message = SimpleNamespace(content=answer, reasoning_content=None, tool_calls=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")], usage=None)
+
+    monkeypatch.setattr(litellm, "completion", completion)
+    monkeypatch.setenv("OWN_KEY", "from-environment")
+    return calls
+
+
+def _component(step, **settings):
+    folder, name = SOURCES[step]
+    spec = importlib.util.spec_from_file_location(f"own_{step}", folder / "component.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module, getattr(module, name)(**settings)
+
+
+def test_confidence_gate_judges_with_the_connection(calls):
+    _, gate = _component("llm_confidence_gate", asset_key="reply", llm_resource_key="shared", scorer={"kind": "llm_judge", "model": "m"})
+
+    @dg.asset
+    def reply():
+        return "some text"
+
+    result = dg.materialize([reply, *gate.build_defs(None).asset_checks], resources={"shared": _Connection()})
+    assert result.success and calls == [("m", *LOGIN)]
+
+
+def test_smart_retry_asks_the_connection_about_an_unknown_error(calls):
+    module, _ = _component("smart_retry", asset_name="x", compute={"kind": "python", "python": "a:b"})
+    assert module._llm_classify(OSError("?"), {"model": "m", "login": {"api_key": LOGIN[0], "api_base": LOGIN[1]}}) == "transient"
+    assert module._llm_classify(OSError("?"), {"model": "m", "api_key_env_var": "OWN_KEY"}) == "transient"
+    assert calls == [("m", *LOGIN), ("m", "from-environment", None)]
+    _, retry = _component("smart_retry", asset_name="x", compute={"kind": "python", "python": "json:nothing_here"}, llm_resource_key="shared",
+                          llm_fallback={"model": "m"}, retry_policy={"max_attempts": 1})
+    del calls[:]
+    assert not dg.materialize(list(retry.build_defs(None).assets), resources={"shared": _Connection()}, raise_on_error=False).success
+    assert calls == [("m", *LOGIN)]
+
+
+def test_chromadb_asset_makes_embeddings_with_the_connection(monkeypatch):
+    openai = pytest.importorskip("openai")
+    pytest.importorskip("chromadb")
+    seen, added = [], []
+    create = lambda model, input: SimpleNamespace(data=[SimpleNamespace(embedding=[1.0], index=i) for i, _ in enumerate(input)], usage=None)
+    monkeypatch.setattr(openai, "OpenAI", lambda api_key, base_url: seen.append((api_key, base_url)) or SimpleNamespace(embeddings=SimpleNamespace(create=create)))
+
+    class Chroma(dg.ConfigurableResource):
+        def get_client(self):
+            import contextlib
+            collection = SimpleNamespace(upsert=lambda **kw: added.append(kw), add=lambda **kw: added.append(kw), count=lambda: 1)
+            return contextlib.nullcontext(SimpleNamespace(get_or_create_collection=lambda **_: collection))
+
+    _, step = _component("chromadb_asset", asset_name="c", upstream_asset_key="rows", collection_name="things", id_column="id", text_column="text",
+                         chroma_resource_key="chroma", embedding_resource_key="shared")
+
+    @dg.asset
+    def rows():
+        return pd.DataFrame({"id": ["a"], "text": ["x"]})
+
+    assert dg.materialize([rows, *step.build_defs(None).assets], resources={"shared": _Connection(), "chroma": Chroma()}).success
+    assert seen == [LOGIN] and added
+
+
+def test_vector_store_query_embeds_and_ranks_with_its_connections(monkeypatch):
+    litellm = pytest.importorskip("litellm")
+    pytest.importorskip("chromadb")
+    pytest.importorskip("dagster_chroma")
+    seen = []
+
+    def embedding(**kw):
+        seen.append(("embed", kw.get("api_key"), kw.get("api_base")))
+        return SimpleNamespace(data=[{"embedding": [1.0, 0.0]}])
+
+    def rerank(**kw):
+        seen.append(("rerank", kw.get("api_key"), kw.get("api_base")))
+        return SimpleNamespace(results=[{"index": i, "relevance_score": 1.0} for i, _ in enumerate(kw["documents"])])
+
+    monkeypatch.setattr(litellm, "embedding", embedding)
+    monkeypatch.setattr(litellm, "rerank", rerank)
+
+    class Chroma(dg.ConfigurableResource):
+        def get_client(self):
+            import contextlib
+            found = {"ids": [["a"]], "documents": [["apples"]], "metadatas": [[{}]], "distances": [[0.1]]}
+            return contextlib.nullcontext(SimpleNamespace(get_collection=lambda **_: SimpleNamespace(query=lambda **_: found)))
+
+    _, step = _component("vector_store_query", asset_name="found", upstream_asset_key="rows", provider="chromadb", collection_name="things",
+                         chroma_resource_key="chroma", query_text="fruit", embed_provider="litellm", embedding_resource_key="shared",
+                         rerank_model="m", rerank_resource_key="shared")
+
+    @dg.asset
+    def rows():
+        return pd.DataFrame({"query": ["fruit"]})
+
+    result = dg.materialize([rows, *step.build_defs(None).assets], resources={"shared": _Connection(), "chroma": Chroma()}, raise_on_error=False)
+    assert result.success, [e.step_failure_data.error.cause or e.step_failure_data.error for e in result.all_events if e.is_step_failure]
+    assert seen == [("embed", *LOGIN), ("rerank", *LOGIN)]
+
+
+def test_video_step_uses_the_gemini_connection(monkeypatch, tmp_path):
+    module, step = _component("veo_video_generation", asset_name="v", upstream_asset_key="rows", prompt_template="{name}", output_dir=str(tmp_path), resource_key="shared")
+    seen = []
+
+    def make_client(*_, api_key=None, **__):
+        seen.append(api_key)
+        raise RuntimeError("signed in")
+
+    monkeypatch.setattr(module, "make_client", make_client)
+
+    class Gemini(dg.ConfigurableResource):
+        api_key: str = "from-connection"
+
+    @dg.asset
+    def rows():
+        return pd.DataFrame({"name": ["a"]})
+
+    dg.materialize([rows, *step.build_defs(None).assets], resources={"shared": Gemini()}, raise_on_error=False)
+    assert seen == ["from-connection"]
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+def test_agentic_pipeline_signs_in_unless_a_step_has_its_own_key(calls, per_step_ops):
+    module, pipeline = _component(
+        "agentic_pipeline", asset_name_prefix="bot", source={"kind": "literal", "text": "hello"}, llm_resource_key="shared", per_step_ops=per_step_ops,
+        steps=[{"id": "one", "op": "llm_call", "model": "gpt-shared"},
+               {"id": "two", "op": "llm_call", "model": "gpt-own", "api_key_env_var": "OWN_KEY"},
+               {"id": "three", "op": "debate", "proposers": [{"model": "gpt-shared"}, {"model": "gpt-own", "api_key_env_var": "OWN_KEY"}],
+                "arbitrator": {"model": "gpt-shared"}},
+               {"id": "four", "op": "sub_pipeline", "steps": [{"id": "inner", "op": "llm_call", "model": "gpt-shared"}]},
+               {"id": "five", "op": "plan", "max_steps": 1, "model": "gpt-shared"}],
+        outputs={"assets": ["one", "two", "three", "four"]})
+    saved = []
+
+    class Keep(dg.InMemoryIOManager):
+        def handle_output(self, context, obj):
+            saved.append(repr(obj))
+            super().handle_output(context, obj)
+
+    made = pipeline.build_defs(None)
+    result = dg.materialize([a for a in made.assets if isinstance(a, dg.AssetsDefinition)], resources={"shared": _Connection(), "io_manager": Keep()}, raise_on_error=False)
+    why = [e.step_failure_data.error.cause or e.step_failure_data.error for e in result.all_events if e.is_step_failure]
+    assert not [e for e in why if "bot_five" not in str(e) and "plan" not in str(e)], why
+    assert len(calls) >= 6 and {c for c in calls} == {("gpt-shared", *LOGIN), ("gpt-own", "from-environment", None)}
+    assert saved and not any(LOGIN[0] in s for s in saved)  # the key never gets into what is stored between steps
+    assert module._MODEL_LOGIN.get() is None or per_step_ops
+
+
+def test_agentic_pipeline_without_a_connection_is_unchanged(calls):
+    _, pipeline = _component("agentic_pipeline", asset_name_prefix="bot", source={"kind": "literal", "text": "hello"},
+                             steps=[{"id": "one", "op": "llm_call", "model": "gpt-x"}], outputs={"assets": ["one"]})
+    assert dg.materialize([a for a in pipeline.build_defs(None).assets if isinstance(a, dg.AssetsDefinition)]).success
+    assert calls == [("gpt-x", None, None)]
+
+
+@pytest.mark.parametrize("shape", [{"use_dynamic_partitions": False}, {"use_dynamic_partitions": True}, {"fanout_mode": True, "fanout_mapping_key_column": "case_id"}])
+def test_router_plans_and_classifies_with_the_connection(monkeypatch, shape):
+    openai = pytest.importorskip("openai")
+    seen = []
+
+    def client(**given):
+        seen.append((given.get("api_key"), given.get("base_url")))
+        message = SimpleNamespace(content='{"done": true, "reasoning": "r", "emit": [], "summary": "s"}')
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=None))))
+
+    monkeypatch.setattr(openai, "OpenAI", client)
+    partitions = {} if "fanout_mode" in shape else {"partition_type": "static", "partition_values": "c1,c2", "partition_static_column": "case_id"}
+    _, router = _component("llm_multi_path_router", asset_name="router", upstream_asset_key="cases", task_template="Look at {case_id}", max_iterations=1,
+                           llm_resource_key="shared", tools=[{"name": "t", "description": "d", "system_message": "s"}],
+                           outputs=[{"name": "branch", "description": "b"}], **partitions, **shape)
+
+    @dg.asset
+    def cases():
+        return pd.DataFrame({"case_id": ["c1"]})
+
+    assets = [a for a in router.build_defs(None).assets if "shared" in a.required_resource_keys]
+    result = dg.materialize([cases, *assets], resources={"shared": _Connection()}, partition_key="c1" if partitions else None, raise_on_error=False)
+    assert result.success, [(e.step_failure_data.error.cause or e.step_failure_data.error).message for e in result.all_events if e.is_step_failure]
+    assert len(seen) >= (1 if "fanout_mode" in shape else 2) and set(seen) == {LOGIN}

@@ -242,6 +242,7 @@ def _call_judge(
     temperature: float,
     max_tokens: int,
     candidates_ordered: List[Dict[str, str]],
+    login: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """One LiteLLM call, tool-call-forced JSON so downstream parsing is
     deterministic. Returns {scores, latency_ms, cost_usd, tokens_total}."""
@@ -293,6 +294,7 @@ def _call_judge(
         kwargs["api_key"] = _require_env(api_key_env_var)
     if api_base_env_var and os.environ.get(api_base_env_var):
         kwargs["api_base"] = _require_env(api_base_env_var)
+    kwargs.update(login or {})  # from a model connection
 
     t0 = time.time()
     response = litellm.completion(**kwargs)
@@ -383,6 +385,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class ProviderABEvaluatorComponent(dg.Component, dg.Model, dg.Resolvable):
     """LLM-as-judge that scores N candidate outputs against a rubric in
     ONE pass. Pairs with `InferenceProviderABTestComponent` (upstream)
@@ -410,6 +434,7 @@ class ProviderABEvaluatorComponent(dg.Component, dg.Model, dg.Resolvable):
             "Include specific criteria + point weights."
         )
     )
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base_env_var in the judge.")
     judge: Dict[str, Any] = Field(
         description=(
             "Judge model config: `{model, api_key_env_var, "
@@ -551,8 +576,11 @@ class ProviderABEvaluatorComponent(dg.Component, dg.Model, dg.Resolvable):
     cron_fmt=self.partition_cron_fmt or "%Y-%m-%d", end_offset=self.partition_end_offset, timezone=self.partition_timezone,
 )
 
+        model_connection = self.llm_resource_key
+
         @dg.asset(
             key=dg.AssetKey.from_user_string(asset_name),
+            required_resource_keys={model_connection} if model_connection else None,
             description=description or f"LLM-as-judge scores for {candidate_keys}",
             group_name=self.group_name,
             owners=self.owners or [],
@@ -604,6 +632,7 @@ class ProviderABEvaluatorComponent(dg.Component, dg.Model, dg.Resolvable):
                 temperature=judge_config.get("temperature", 0.0),
                 max_tokens=judge_config.get("max_tokens", 1500),
                 candidates_ordered=candidates_ordered,
+                login=_model_login(context, model_connection) if model_connection else None,
             )
 
             scores_map: Dict[str, Dict[str, Any]] = judge_result["scores"]

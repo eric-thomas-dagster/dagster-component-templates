@@ -29,6 +29,7 @@ Default embedder is ChromaDB's built-in ONNX MiniLM (no API key needed). Swap to
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var, when embedder_provider is openai. |
 | `api_key_env_var` | `str` | — | For openai provider: env var holding the API key (e.g. OPENAI_API_KEY) |
 
 ### Execution
@@ -66,7 +67,7 @@ Default embedder is ChromaDB's built-in ONNX MiniLM (no API key needed). Swap to
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure (opt-in). |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Other
 

@@ -53,13 +53,14 @@ Veo is billed **per second of generated video**, so a 500-row table should never
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output asset name. |
-| `upstream_asset_key` | `str` | Upstream DataFrame; each row (up to max_videos) becomes one video. |
+| `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame; each row (up to max_videos) becomes one video. |
 | `output_dir` | `str` | Folder for the MP4 files. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the Gemini connection to use, set up once in this project. Its key is used instead of api_key_env_var, when backend is gemini_api. |
 | `api_key_env_var` | `str` | `"GEMINI_API_KEY"` | gemini_api: env var with the API key (GOOGLE_API_KEY also works). |
 
 ### Execution
@@ -83,7 +84,7 @@ Veo is billed **per second of generated video**, so a 500-row table should never
 | `prompt_column` | `str` | — | Column holding each row's video prompt. |
 | `prompt_template` | `str` | — | Prompt built from the row's columns, e.g. 'A slow drone shot over {city} at sunset, {style}'. Used when prompt_column is not set. |
 | `image_column` | `str` | — | Optional column with a local image path or gs:// URI to use as the first frame (image-to-video). |
-| `video_model` | `str` | `"veo-3.1-generate-001"` | Veo model id, e.g. veo-3.1-generate-001 or veo-3.1-fast-generate-001. |
+| `video_model` | `str` | `"veo-3.1-generate-001"` | Veo model id (veo-3.1-generate-001, veo-3.1-fast-generate-001), or a Gemini Omni model (gemini-omni-1.2-flash; Gemini API key only), which uses the interactions API. |
 | `backend` | `Literal['gemini_api', 'vertex_ai']` | `"gemini_api"` | gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials). |
 | `project_env_var` | `str` | `"GOOGLE_CLOUD_PROJECT"` | vertex_ai: env var with the Google Cloud project id. |
 | `location` | `str` | `"us-central1"` | vertex_ai: region. |

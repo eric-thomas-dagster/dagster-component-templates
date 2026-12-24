@@ -44,7 +44,8 @@ class VectorStoreQueryRunConfig(Config):
     score_threshold: Optional[float] = Field(default=None, description="Override the component's own score_threshold for this run only.")
 
 
-def _embed_query_text(text: str, provider: str, model: Optional[str], api_key_env_var: Optional[str]) -> List[float]:
+def _embed_query_text(text: str, provider: str, model: Optional[str], api_key_env_var: Optional[str],
+                      login: Optional[Dict[str, Any]] = None) -> List[float]:
     """Embeds ONE query string with the given provider/model -- same dispatch convention as
     `context_engineering_pipeline`'s `_do_embed_raw` and `resources/context_receipt_store/
     component.py`'s `KnowledgeSearch._embed_query` (single query, not batched, since this runs
@@ -60,27 +61,28 @@ def _embed_query_text(text: str, provider: str, model: Optional[str], api_key_en
             import openai
         except ImportError:
             raise ImportError("embed_provider='openai' requires: pip install openai")
-        client = openai.OpenAI(api_key=os.environ.get(api_key_env_var or "OPENAI_API_KEY"))
+        login = login or {"api_key": os.environ.get(api_key_env_var or "OPENAI_API_KEY")}
+        client = openai.OpenAI(api_key=login["api_key"], base_url=login.get("api_base"))
         return client.embeddings.create(model=model or "text-embedding-3-small", input=[text]).data[0].embedding
     if provider == "cohere":
         try:
             import cohere
         except ImportError:
             raise ImportError("embed_provider='cohere' requires: pip install cohere")
-        client = cohere.Client(api_key=os.environ.get(api_key_env_var or "COHERE_API_KEY"))
+        client = cohere.Client(api_key=(login or {}).get("api_key") or os.environ.get(api_key_env_var or "COHERE_API_KEY"))
         return client.embed(texts=[text], model=model or "embed-english-v3.0", input_type="search_query").embeddings[0]
     if provider == "litellm":
         try:
             import litellm
         except ImportError:
             raise ImportError("embed_provider='litellm' requires: pip install litellm")
-        api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
-        return litellm.embedding(model=model or "text-embedding-3-small", input=[text], api_key=api_key).data[0]["embedding"]
+        login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
+        return litellm.embedding(model=model or "text-embedding-3-small", input=[text], **login).data[0]["embedding"]
     if provider == "voyage":
         import json as _json
         import urllib.request as _urlreq
         _req = _urlreq.Request("https://api.voyageai.com/v1/embeddings", data=_json.dumps({"input": [text], "model": model or "voyage-4", "input_type": "query"}).encode("utf-8"),
-                               headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get(api_key_env_var or "VOYAGE_API_KEY", "")})
+                               headers={"Content-Type": "application/json", "Authorization": "Bearer " + ((login or {}).get("api_key") or os.environ.get(api_key_env_var or "VOYAGE_API_KEY", ""))})
         with _urlreq.urlopen(_req, timeout=60) as _resp:
             return _json.loads(_resp.read())["data"][0]["embedding"]
     raise ValueError(f"VectorStoreQueryComponent: unsupported embed_provider {provider!r}. Valid: sentence_transformers, openai, cohere, litellm, voyage.")
@@ -449,7 +451,8 @@ def _reciprocal_rank_fusion(rankings: List[List[int]], k: int = 60) -> List[floa
     return fused
 
 
-def _apply_rerank_model(query_text: str, texts: List[str], model: str, api_key_env_var: str) -> List[float]:
+def _apply_rerank_model(query_text: str, texts: List[str], model: str, api_key_env_var: str,
+                        login: Optional[Dict[str, Any]] = None) -> List[float]:
     """litellm.rerank() -- verified against the installed version's real response shape
     (RerankResponse.results: list of {index, relevance_score, document}), same
     litellm-as-universal-gateway convention used throughout this repo. A candidate with no text
@@ -461,7 +464,7 @@ def _apply_rerank_model(query_text: str, texts: List[str], model: str, api_key_e
         raise ImportError("rerank_model requires litellm: pip install litellm")
     resp = litellm.rerank(
         model=model, query=query_text, documents=[t or "" for t in texts],
-        api_key=os.environ.get(api_key_env_var),
+        **(login or {"api_key": os.environ.get(api_key_env_var)}),
     )
     scores = [0.0] * len(texts)
     for r in resp.results or []:
@@ -518,6 +521,7 @@ def _rerank_and_filter_results(
     score_threshold: Optional[float], exclude_disabled: bool = False,
     review_margin: Optional[float] = None, review_output_path: Optional[str] = None,
     run_id: Optional[str] = None,
+    rerank_login: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Applies exclude_disabled, then search_mode's own re-ranking, then rerank_model, then
     score_threshold, to one query's already-fetched (possibly oversampled) candidate pool --
@@ -550,7 +554,7 @@ def _rerank_and_filter_results(
 
     if rerank_model:
         texts = [_extract_result_text(r, provider, text_metadata_key) for r in results]
-        scores = _apply_rerank_model(query_text, texts, rerank_model, rerank_api_key_env_var)
+        scores = _apply_rerank_model(query_text, texts, rerank_model, rerank_api_key_env_var, rerank_login)
         order = sorted(range(len(results)), key=lambda i: scores[i], reverse=True)
         results = [{**results[i], "relevance_score": scores[i]} for i in order][:top_k]
 
@@ -693,6 +697,28 @@ def _increment_retrieval_counts(
         context.log.warning(f"track_retrieval_count: failed to write back retrieval_count for provider={provider}: {e}")
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class VectorStoreQueryComponent(Component, Model, Resolvable):
     """Component for querying vector stores.
 
@@ -774,6 +800,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
             "(higher is better, unlike distance) and truncating to top_k. Requires query_text."
         ),
     )
+    rerank_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of rerank_api_key_env_var, when rerank_model is set.")
     rerank_api_key_env_var: str = Field(
         default="COHERE_API_KEY",
         description="Only used when rerank_model is set: env var holding the rerank provider's API key.",
@@ -1017,6 +1044,7 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         default=None,
         description="Model name for embed_provider (e.g. 'all-MiniLM-L6-v2', 'text-embedding-3-small'). Each provider has its own sane default if unset.",
     )
+    embedding_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of embed_api_key_env_var, when embed_provider is openai or litellm.")
     embed_api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding embed_provider's API key (openai/cohere/litellm only; sentence_transformers needs none).",
@@ -1273,7 +1301,8 @@ class VectorStoreQueryComponent(Component, Model, Resolvable):
         if upstream_asset_key:
             _ins_kwargs["ins"] = {"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}
 
-        _required_resource_keys = set()
+        embedding_connection, rerank_connection = self.embedding_resource_key, self.rerank_resource_key
+        _required_resource_keys = {k for k in (embedding_connection, rerank_connection) if k}
         if chroma_resource_key:
             _required_resource_keys.add(chroma_resource_key)
         if pinecone_resource_key:
@@ -1372,7 +1401,8 @@ group_name=group_name,
                 # chromadb defaults to, not necessarily the model the index was actually built
                 # with, so the query vector may not even be comparable to what's indexed).
                 if query_embedding is None and _row_query_text and embed_provider:
-                    query_embedding = _embed_query_text(_row_query_text, embed_provider, _embed_model, embed_api_key_env_var)
+                    query_embedding = _embed_query_text(_row_query_text, embed_provider, _embed_model, embed_api_key_env_var,
+                                                        _model_login(context, embedding_connection) if embedding_connection else None)
 
                 if query_embedding is None and provider != "chromadb":
                     raise ValueError(
@@ -1554,7 +1584,8 @@ group_name=group_name,
                 results = _rerank_and_filter_results(
                     results, provider=provider, query_text=_row_query_text, search_mode=_search_mode,
                     text_metadata_key=text_metadata_key, top_k=_top_k, rerank_model=rerank_model,
-                    rerank_api_key_env_var=rerank_api_key_env_var, score_threshold=_score_threshold,
+                    rerank_api_key_env_var=rerank_api_key_env_var,
+                    rerank_login=_model_login(context, rerank_connection) if rerank_connection else None, score_threshold=_score_threshold,
                     exclude_disabled=exclude_disabled,
                     review_margin=review_margin, review_output_path=review_output_path,
                     run_id=context.run.run_id,

@@ -136,7 +136,7 @@ def _extract_text_value(value: Any, text_field: Optional[str]) -> str:
     return str(value)
 
 
-def _score_llm_judge(text: str, scorer_cfg: Dict[str, Any]) -> Dict[str, Any]:
+def _score_llm_judge(text: str, scorer_cfg: Dict[str, Any], login: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Thin, single-item reimplementation of assets/ai/llm_judge's own prompt/response shape
     (that component scores a whole DataFrame batch into new columns; there is no standalone
     function to import, so its exact invocation pattern is replicated here, per this repo's
@@ -174,7 +174,9 @@ def _score_llm_judge(text: str, scorer_cfg: Dict[str, Any]) -> Dict[str, Any]:
         {"role": "user", "content": "\n".join(prompt_parts)},
     ]
     kwargs: Dict[str, Any] = {"model": model, "response_format": {"type": "json_object"}}
-    if api_key_env_var:
+    if login:  # from a model connection
+        kwargs.update(login)
+    elif api_key_env_var:
         kwargs["api_key"] = _require_env(api_key_env_var)
 
     response = litellm.completion(messages=messages, **kwargs)
@@ -236,6 +238,28 @@ def _score_python_callable(value: Any, scorer_cfg: Dict[str, Any], text_field: O
     return {"score": max(0.0, min(1.0, score)), "reason": f"python_callable: {dotted_path}"}
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class LlmConfidenceGateComponent(dg.Component, dg.Model, dg.Resolvable):
     """Attach a confidence/quality threshold to any existing asset and gate it when the
     asset's score falls below the threshold -- see module docstring for the full design
@@ -250,6 +274,7 @@ class LlmConfidenceGateComponent(dg.Component, dg.Model, dg.Resolvable):
         description="AssetCheckSeverity shown in the UI for a below-threshold result -- independent of `blocking` (a 'warn' severity can still block if `blocking=True`, and vice versa).",
     )
 
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Only for scorer.kind llm_judge. Its key and address are used instead of its api_key_env_var.")
     scorer: Dict[str, Any] = Field(
         description=(
             "kind: 'metadata_field' | 'python_callable' | 'llm_judge' | 'moderation_scorer'.\n"
@@ -314,6 +339,9 @@ class LlmConfidenceGateComponent(dg.Component, dg.Model, dg.Resolvable):
             blocking=self.blocking,
             op_tags=op_tags,
         )
+        model_connection = self.llm_resource_key
+        if model_connection and kind == "llm_judge":
+            check_kwargs["required_resource_keys"] = {model_connection}
 
         if kind == "metadata_field":
             @dg.asset_check(**check_kwargs)
@@ -355,7 +383,7 @@ class LlmConfidenceGateComponent(dg.Component, dg.Model, dg.Resolvable):
             def _confidence_gate(context: dg.AssetCheckExecutionContext, upstream: Any) -> dg.AssetCheckResult:
                 if kind == "llm_judge":
                     text = _extract_text_value(upstream, text_field)
-                    result = _score_llm_judge(text, scorer)
+                    result = _score_llm_judge(text, scorer, _model_login(context, model_connection) if model_connection else None)
                 elif kind == "moderation_scorer":
                     text = _extract_text_value(upstream, text_field)
                     result = _score_moderation(text)

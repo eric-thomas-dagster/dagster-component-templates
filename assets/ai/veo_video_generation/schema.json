@@ -76,6 +76,17 @@
       "required": false,
       "default": "gemini_api"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the Gemini connection to use, set up once in this project. Its key is used instead of api_key_env_var, when backend is gemini_api.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "GeminiResource"
+      ]
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

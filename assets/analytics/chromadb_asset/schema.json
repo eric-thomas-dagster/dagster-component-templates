@@ -37,7 +37,9 @@
       "default": 8000
     },
     "resource_key": {
-      "x-dagster-resource-type": ["ChromaResource"],
+      "x-dagster-resource-type": [
+        "ChromaResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Chroma connection in this project (a chroma_resource component). It fills in whichever of these are left empty: chroma_api_key_env_var.",
@@ -104,6 +106,18 @@
       "description": "OpenAI embedding model name.",
       "required": false,
       "default": "text-embedding-3-small"
+    },
+    "embedding_resource_key": {
+      "type": "string",
+      "label": "Embedding Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of openai_api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
     },
     "openai_api_key_env_var": {
       "type": "string",
@@ -347,7 +361,9 @@
       "default": null
     },
     "chroma_resource_key": {
-      "x-dagster-resource-type": ["ChromaResource"],
+      "x-dagster-resource-type": [
+        "ChromaResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Chroma Resource Key",

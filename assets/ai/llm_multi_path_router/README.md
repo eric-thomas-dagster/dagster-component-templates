@@ -75,6 +75,7 @@
 | `fanout_batch_filter_column` | `str` | — | Only used when fanout_mode=True AND the upstream is unpartitioned but the batch asset IS partitioned (e.g. daily-partitioned batch reading from an unpartitioned CSV with a date column). Column to filter upstream to `part… _(full docs in schema.json + component README)_ |
 | `router_asset_name` | `str` | — | Only used when use_dynamic_partitions=True. Name for the intermediate 'agent' asset that runs the ReAct loop + registers case keys on branch dynamic partition sets. Defaults to `<asset_name>` (i.e., the base name). If as… _(full docs in schema.json + component README)_ |
 | `max_iterations` | `int` | `5` | Max ReAct steps (= number of plan_step ops in the graph). |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var and api_base_env_var. |
 | `api_base_env_var` | `str` | — | — |
 | `temperature` | `float` | `0.0` | — |
 | `planner_max_tokens` | `int` | `400` | — |

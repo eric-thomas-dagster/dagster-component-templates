@@ -23,6 +23,12 @@ In a RAG or semantic-search pipeline:
 | `id_column` | `Union[str, int]` | Primary key column. Values are cast to strings and used as ChromaDB document IDs. |
 | `text_column` | `Union[str, int]` | Column containing the document text to embed. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Chroma connection in this project (a chroma_resource component). It fills in whichever of these are left empty: chroma_api_key_env_var. |
+
 ### Execution
 
 | Field | Type | Default | Description |
@@ -71,7 +77,7 @@ In a RAG or semantic-search pipeline:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -79,13 +85,13 @@ In a RAG or semantic-search pipeline:
 |---|---|---|---|
 | `chroma_host` | `str` | `"localhost"` | Hostname of the ChromaDB server. Set to the Chroma Cloud endpoint when using Chroma Cloud. |
 | `chroma_port` | `int` | `8000` | Port of the ChromaDB HTTP server. |
-| `resource_key` | `str` | — | Name (resource_key) of a Chroma connection in this project (a chroma_resource component). It fills in whichever of these are left empty: chroma_api_key_env_var. |
 | `chroma_api_key_env_var` | `str` | — | Env var containing the Chroma Cloud API key. When set, an authenticated ``chromadb.HttpClient`` is used; otherwise the client connects unauthenticated. |
 | `chroma_resource_key` | `str` | — | Optional key of a registered ChromaResourceComponent (resources/chroma_resource). When set, the client comes from that resource's get_client() instead of building a fresh chromadb.HttpClient from chroma_host/chroma_port/… _(full docs in schema.json + component README)_ |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Asset key of the upstream asset providing a pandas DataFrame with document text and optional metadata columns. |
 | `metadata_columns` | `list[str]` | — | Additional columns to store as ChromaDB document metadata. Useful for metadata-filtered similarity searches. |
 | `embedding_model` | `str` | `"text-embedding-3-small"` | OpenAI embedding model name. |
+| `embedding_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of openai_api_key_env_var. |
 | `openai_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Env var containing the OpenAI API key. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. |

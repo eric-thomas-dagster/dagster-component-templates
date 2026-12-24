@@ -372,6 +372,17 @@
       "description": "Any litellm-supported rerank model (e.g. Cohere's 'rerank-english-v3.0'). When set, re-ranks the final candidate set (after search_mode's own ranking) by relevance to query_text via litellm.rerank(), replacing 'distance' with a 'relevance_score' column (higher is better, unlike distance) and truncating to top_k. Requires query_text.",
       "required": false
     },
+    "rerank_resource_key": {
+      "type": "string",
+      "label": "Rerank Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of rerank_api_key_env_var, when rerank_model is set.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource"
+      ]
+    },
     "rerank_api_key_env_var": {
       "type": "string",
       "label": "Rerank Api Key Env Var",
@@ -414,6 +425,18 @@
       "label": "Embed Model",
       "description": "Model name for embed_provider (e.g. 'all-MiniLM-L6-v2', 'text-embedding-3-small'). Each provider has its own sane default if unset.",
       "required": false
+    },
+    "embedding_resource_key": {
+      "type": "string",
+      "label": "Embedding Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of embed_api_key_env_var, when embed_provider is openai or litellm.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
     },
     "embed_api_key_env_var": {
       "type": "string",

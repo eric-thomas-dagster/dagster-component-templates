@@ -62,6 +62,18 @@
       "description": "Provider-specific model name. Defaults: chromadb_default=all-MiniLM-L6-v2, openai=text-embedding-3-small",
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of api_key_env_var, when embedder_provider is openai.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ]
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "Api Key Env Var",

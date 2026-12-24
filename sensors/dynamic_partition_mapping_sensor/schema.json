@@ -102,6 +102,13 @@
       "description": "With `job_name` (required then): slash-delimited key of the upstream asset whose partition materializations trigger runs. Its partition keys go through the same mapping_mode as the dynamic partition keys.",
       "required": false
     },
+    "process_existing": {
+      "type": "boolean",
+      "label": "Process Existing",
+      "description": "With `job_name`: True (default): the first evaluation (empty cursor) treats every upstream materialization that already exists as new and requests runs for it. False: the first evaluation only records the newest existing materialization in the cursor and requests no runs, so runs start only for materializations after the sensor first runs. Dynamic partition keys are added (and pruned) as usual either way.",
+      "default": true,
+      "required": false
+    },
     "minimum_interval_seconds": {
       "type": "integer",
       "label": "Minimum Interval Seconds",

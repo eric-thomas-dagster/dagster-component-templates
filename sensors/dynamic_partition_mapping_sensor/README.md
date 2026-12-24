@@ -67,6 +67,13 @@ event schedules one downstream run for the mapped key, so a later hour of the sa
 launches that region-day's run again. Run triggering works with the per-key modes (`identity`,
 `allowed_keys`, `fan_out`, `rollup`, `segments`).
 
+By default the first evaluation (empty cursor) treats every materialization of
+`upstream_asset_key` that already exists as new and launches runs for it. Set
+`process_existing: false` to start from now instead: the first evaluation only records the newest
+existing materialization in the cursor and launches nothing, so runs start only for
+materializations that arrive after the sensor first runs (dynamic partition keys are still added
+and pruned as usual).
+
 ```yaml
 # Airflow: aggregate_regional_sales, scheduled on regional_sales with
 # ProductMapper(IdentityMapper(), StartOfDayMapper())
@@ -138,6 +145,7 @@ attributes:
 | `segment_separator` | `str` | `"|"` | mapping_mode='segments' only: the character that separates a composite key's segments (Airflow ProductMapper's delimiter, default '\|'). |
 | `segment_mappers` | `List[Union[str, Dict[str, Any]]]` | — | mapping_mode='segments' (required): one mapper per key segment, in order (Airflow ProductMapper's child mappers). Each is 'identity'; a time truncation 'start_of_hour' \| 'start_of_day' \| 'start_of_week' (Monday) \| 'st… _(full docs in schema.json + component README)_ |
 | `upstream_asset_key` | `str` | — | With `job_name` (required then): slash-delimited key of the upstream asset whose partition materializations trigger runs. Its partition keys go through the same mapping_mode as the dynamic partition keys. |
+| `process_existing` | `bool` | `true` | With `job_name`: True (default): the first evaluation (empty cursor) treats every upstream materialization that already exists as new and requests runs for it. False: the first evaluation only records the newest existing materialization in the cursor and requests no runs, so runs start only for materializations after the sensor first runs. Dynamic partition keys are added (and pruned) as usual either way. |
 | `prune_stale_after_days` | `int` | — | When set, downstream keys this sensor has not seen among the derived set for this many days are removed via DeleteDynamicPartitionsRequest. Unset (default): no pruning, downstream keys only ever accumulate. |
 | `prune_state_path` | `str` | — | Where prune_stale_after_days persists {partition_key: last_seen} state. Defaults to './{sensor_name}_prune_state.json'. |
 

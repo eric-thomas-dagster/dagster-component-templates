@@ -157,7 +157,7 @@ def test_condition_and_require_all_are_exclusive():
 
 
 def test_run_request_tags_the_materializations_it_consumes():
-    """The `airflow/triggering_asset_events` tag lets the run read the events that triggered it (task_graph_job's
+    """The `trigger/asset_events` tag (also written as `airflow/triggering_asset_events`) lets the run read the events that triggered it (task_graph_job's
     triggering_asset_events)."""
     import json
 
@@ -166,6 +166,8 @@ def test_run_request_tags_the_materializations_it_consumes():
     _mat(assets, instance, "up/a", "up/b")
     (rr,) = _tick(defs, instance).run_requests
     tagged = json.loads(rr.tags[mod.TRIGGERING_EVENTS_TAG])
+    assert mod.TRIGGERING_EVENTS_TAG == "trigger/asset_events"
+    assert rr.tags["airflow/triggering_asset_events"] == rr.tags["trigger/asset_events"]
     assert sorted(tagged) == ["up/a", "up/b"]
     latest = {k: instance.get_latest_materialization_event(dg.AssetKey(k.split("/"))) for k in tagged}
     for k, ids in tagged.items():

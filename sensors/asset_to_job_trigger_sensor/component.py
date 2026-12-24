@@ -30,8 +30,10 @@ import dagster as dg
 from pydantic import Field
 
 # Run tag naming the materializations a run consumes: {asset key: [storage ids]} (read by task_graph_job's
-# triggering_asset_events / triggering_dataset_events).
-TRIGGERING_EVENTS_TAG = "airflow/triggering_asset_events"
+# triggering_asset_events / triggering_dataset_events). The run gets both names: the neutral one and the
+# older `airflow/...` name, which is still written so existing readers keep working.
+TRIGGERING_EVENTS_TAG = "trigger/asset_events"
+LEGACY_TRIGGERING_EVENTS_TAG = "airflow/triggering_asset_events"
 
 
 # BEGIN sibling defs (skip self)
@@ -358,6 +360,11 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             triggering = {
                 key.to_user_string(): [record.storage_id] for key, record in sorted(new_records.items(), key=lambda kv: kv[1].storage_id)
             }
-            yield dg.RunRequest(run_key=run_key, job_name=job_name, tags={TRIGGERING_EVENTS_TAG: json.dumps(triggering)})
+            events = json.dumps(triggering)
+            yield dg.RunRequest(
+                run_key=run_key,
+                job_name=job_name,
+                tags={TRIGGERING_EVENTS_TAG: events, LEGACY_TRIGGERING_EVENTS_TAG: events},
+            )
 
         return dg.Definitions(sensors=[_sensor])

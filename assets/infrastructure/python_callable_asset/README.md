@@ -174,21 +174,23 @@ def report(**context):
 - With any of them, a `task_ids` declared in `inputs` still returns this run's value (for `key="return_value"`
   and no other `dag_id`); otherwise the value comes from an earlier run, looked up in this order:
   1. the newest of the last 50 runs of job `dag_id` (default: this run's job) -- or exactly run `run_id` --
-     with a step that recorded `airflow/task_id == task_ids` and `key` in its `airflow/xcom` metadata (what a
+     with a step that recorded `task/id == task_ids` and `key` in its `task/outputs` metadata (what a
      `task_graph_job` step, and this component, record);
   2. the latest materialization of asset `<dag_id>/<task_ids>`, then of asset `<task_ids>` (the usual shape
-     of a converted Airflow 3 `@asset` DAG, whose asset key is its dag_id and task id): its `airflow/xcom`
+     of a converted Airflow 3 `@asset` DAG, whose asset key is its dag_id and task id): its `task/outputs`
      record, else its `xcom/<key>` metadata, else -- for `return_value` only -- the asset's value loaded
      through its IO manager. Dagster only loads that value for an asset the consumer lists in `deps` (or
-     `inputs`), so add the producer to `deps` when it is a plain asset that records no `airflow/xcom`.
+     `inputs`), so add the producer to `deps` when it is a plain asset that records no `task/outputs`.
 - `include_prior_dates` does not filter by logical date: the newest recorded value wins.
 - Nothing found -> `None` (or `default=`). A list `task_ids` returns a list, `None` for each one not found
   (Airflow's semantics).
 
 Every materialization records the same XCom metadata `task_graph_job` writes per step, so a later
-`python_callable_asset` or a `task_graph_job` step can pull it: `airflow/task_id` (the asset key's last
-segment) and `airflow/xcom` -- `{key: value}` for every `ti.xcom_push`ed key plus `return_value`
-(JSON-serialisable values only; the whole record is left out past 64 KiB).
+`python_callable_asset` or a `task_graph_job` step can pull it: `task/id` (the asset key's last
+segment) and `task/outputs` -- `{key: value}` for every `ti.xcom_push`ed key plus `return_value`
+(JSON-serialisable values only; the whole record is left out past 64 KiB). Both are also written under
+their older names `airflow/task_id` and `airflow/xcom` for compatibility, and the lookups above accept
+either name.
 
 ## Asset events and state: `outlet_events`, `previous_metadata`, `asset_state_store`
 

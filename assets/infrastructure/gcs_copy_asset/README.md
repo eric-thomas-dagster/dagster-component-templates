@@ -1,6 +1,40 @@
 # GCS Copy Asset
 
-Copy GCS object(s) as a Dagster asset -- mirrors Airflow's `GCSToGCSOperator` (single object, `mode: object`) and `GCSSynchronizeBucketsOperator` (prefix/bucket sync, `mode: prefix`). `allow_overwrite`/`delete_extra_files` use the same field names as `GCSSynchronizeBucketsOperator` for 1:1 converter mapping.
+## Deprecated
+
+Use `object_store_copy_asset`, whose `mode: sync` does the same prefix sync for any pair of stores (GCS, S3, Azure,
+SFTP, local). Existing `gcs_copy_asset` definitions keep working and log a `DeprecationWarning`. The equivalents:
+
+```yaml
+# mode: object
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: copy_report
+  source_url: "gs://source-bucket/reports/report.csv"
+  dest_url: "gs://dest-bucket/archive/report.csv"
+```
+
+```yaml
+# mode: prefix
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: sync_exports
+  source_url: "gs://source-bucket/exports/"   # source_bucket + source_prefix
+  dest_url: "gs://dest-bucket/exports/"       # dest_bucket + dest_prefix
+  wildcard: "*"
+  recursive: true
+  mode: sync                # skip_if_identical: true (same size and MD5 are skipped)
+  overwrite: false          # allow_overwrite
+  delete_extra: false       # delete_extra_files
+```
+
+Differences: the prefix is a folder in `object_store_copy_asset` (a partial name such as `exports/2024` is written
+as `source_url: gs://bucket/exports/` with `wildcard: "2024*"`); bytes are streamed through the step instead of a
+server-side copy; `skip_if_identical: false` is `mode: copy`. `resource_key` (a `gcs_object_resource`) has no
+equivalent; use `credentials_env_var`'s key file via `source_storage_options` / `dest_storage_options`
+(`token: /path/to/key.json`) or application-default credentials.
+
+Copy GCS object(s) as a Dagster asset: one object (`mode: object`) or every object under a prefix (`mode: prefix`, a sync).
 
 ## Installation
 
@@ -17,7 +51,7 @@ attributes:
   dest_gs_url: "gs://my-bucket/archive/report.csv"
 ```
 
-A prefix/bucket sync (mirrors `GCSSynchronizeBucketsOperator`):
+A prefix/bucket sync:
 
 ```yaml
 type: dagster_community_components.GcsCopyAssetComponent
@@ -34,7 +68,7 @@ attributes:
 
 ## Modes
 
-- `mode: object` (default) -- copy exactly one object. Always overwrites the destination, matching `GCSToGCSOperator`'s own unconditional-copy behavior.
+- `mode: object` (default) -- copy exactly one object. Always overwrites the destination.
 - `mode: prefix` -- sync every object under `source_prefix` to the equivalent path under `dest_prefix`.
   - `allow_overwrite: false` (default) -- an object that already exists at the destination (by key) is left untouched, even if its content differs from the source.
   - `allow_overwrite: true` + `skip_if_identical: true` (default) -- an existing destination object is compared by `md5_hash`+`size` (read from a plain object listing -- never downloads content) and only overwritten if it actually differs.
@@ -83,7 +117,7 @@ attributes:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient GCS/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -103,11 +137,11 @@ attributes:
 | `dest_bucket` | `str` | — | Destination bucket name. In mode=object, set with dest_key (or use dest_gs_url instead). In mode=prefix, required. |
 | `dest_key` | `str` | — | Destination object key. Set with dest_bucket, or use dest_gs_url instead. Only used in mode=object. |
 | `dest_prefix` | `str` | — | Destination prefix ('' for the whole bucket). Required in mode=prefix; must not be set in mode=object. |
-| `allow_overwrite` | `bool` | `false` | mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. Tru… _(full docs in schema.json + component README)_ |
+| `allow_overwrite` | `bool` | `false` | mode=prefix only. False (default): an object that already exists at the destination (by key) is left untouched, even if its content differs from the source. True: overwrite it. mode=object always overwrites the destination. |
 | `delete_extra_files` | `bool` | `false` | mode=prefix only. Delete destination objects (under dest_prefix) that have no corresponding object under source_prefix -- a full mirror rather than an additive sync. |
 | `skip_if_identical` | `bool` | `true` | mode=prefix only. Before copying, compare an existing destination object's md5_hash+size against the source object (read from a plain list_blobs() listing -- never downloads object content) and skip the copy if they matc… _(full docs in schema.json + component README)_ |
 | `credentials_env_var` | `str` | — | Env var holding a path to a GCP service account JSON key file. Unset uses application-default credentials (same convention as gcs_bucket_resource/gcs_object_resource). |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

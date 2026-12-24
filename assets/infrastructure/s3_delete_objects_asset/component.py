@@ -80,8 +80,7 @@ def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
 
 
 class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Delete a list of S3 objects as a Dagster asset -- mirrors Airflow's
-    `S3DeleteObjectsOperator`."""
+    """Deprecated: use fsspec_delete_asset. Delete a list of S3 objects as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
     bucket: str = Field(description="S3 bucket name.")
@@ -158,6 +157,13 @@ class S3DeleteObjectsAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="S3 Delete Objects Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            's3_delete_objects_asset is deprecated: use fsspec_delete_asset (path: s3://<bucket>, and paths for keys, paths_asset_key for keys_asset_key, or wildcard / recursive for prefix; modified_after / modified_before for from_datetime / to_datetime).',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         component = self
         deps_keys = [dg.AssetKey(d.split("/")) for d in (component.deps or [])]
         required_resource_keys = {component.resource_key} if component.resource_key else set()

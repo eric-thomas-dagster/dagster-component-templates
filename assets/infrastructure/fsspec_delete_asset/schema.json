@@ -26,14 +26,36 @@
     "wildcard": {
       "type": "string",
       "label": "Wildcard",
-      "description": "Glob pattern for file names under path, e.g. '*.tmp' or 'part-*.csv'. Unset: every file in the folder.",
+      "description": "Glob pattern for file names under path, e.g. '*.tmp' or 'part-*.csv'. Unset: every file in the folder. Not with paths / paths_asset_key.",
       "required": false
     },
     "recursive": {
       "type": "boolean",
       "label": "Recursive",
-      "description": "Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed.",
+      "description": "Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed. Not with paths / paths_asset_key.",
       "required": false
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Paths",
+      "description": "Explicit files to delete instead of a wildcard match: each entry is relative to path (e.g. path 's3://bucket' and 'logs/a.json') or a full URL / absolute path on the same filesystem. Entries that don't exist are skipped and listed in metadata as `missing`. Set at most one of paths / paths_asset_key.",
+      "required": false
+    },
+    "paths_asset_key": {
+      "type": "string",
+      "label": "Paths Asset Key",
+      "description": "Upstream asset whose value is the list of files to delete, read through its IO manager: a list of strings, or a DataFrame such as file_lister's output (column paths_column). Same entry rules as paths; the asset is added as a dependency automatically. An empty list deletes nothing.",
+      "required": false
+    },
+    "paths_column": {
+      "type": "string",
+      "label": "Paths Column",
+      "description": "paths_asset_key only. Column holding the paths when the upstream value is a DataFrame (falls back to 'path', then 'FullPath').",
+      "required": false,
+      "default": "path"
     },
     "modified_after": {
       "type": "string",
@@ -50,7 +72,7 @@
     "fail_if_missing": {
       "type": "boolean",
       "label": "Fail If Missing",
-      "description": "Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0).",
+      "description": "Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0). With paths / paths_asset_key: also fail when any listed file does not exist.",
       "required": false
     },
     "dry_run": {

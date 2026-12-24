@@ -49,8 +49,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class S3ListKeysAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """List S3 object keys under a bucket/prefix as a Dagster asset -- mirrors Airflow's
-    `S3ListOperator`."""
+    """Deprecated: use file_lister. List S3 object keys under a bucket/prefix as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
     bucket: str = Field(description="S3 bucket name.")
@@ -84,6 +83,13 @@ class S3ListKeysAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="S3 List Keys Asset", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        import warnings
+
+        warnings.warn(
+            "s3_list_keys_asset is deprecated: use file_lister (path: s3://<bucket>, prefix, include_folders: true for delimiter '/', recursive: true when there is no delimiter, download: false); it returns a DataFrame with a path column.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         component = self
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
         required_resource_keys = {component.resource_key} if component.resource_key else set()

@@ -44,9 +44,44 @@
     "overwrite": {
       "type": "boolean",
       "label": "Overwrite",
-      "description": "If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source).",
+      "description": "mode='copy': if false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). mode='sync': if false, an existing destination file whose content differs from the source is left as it is (skipped, not a failure); if true (default) it is replaced.",
       "required": false,
       "default": true
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "copy",
+        "sync"
+      ],
+      "label": "Mode",
+      "description": "'copy' (default): copy every matched file, as before. 'sync': make the destination match the source -- a destination file that already has the same size and MD5 checksum is skipped (the checksum comes from the store's listing where it has one, e.g. the GCS md5Hash or a single-part S3 ETag, otherwise from reading the file), and with wildcard, destination files matching the same pattern under dest_url that have no source file are deleted (see delete_extra). Works for any pair of filesystems. Not with text_mode or compression (the written bytes differ from the source, so nothing would ever match).",
+      "required": false,
+      "default": "copy"
+    },
+    "delete_extra": {
+      "type": "boolean",
+      "label": "Delete Extra",
+      "description": "mode='sync' with wildcard only. True (default): delete destination files that match wildcard (and recursive) under dest_url but have no source file -- a full mirror. False: keep them -- an additive sync that only adds and updates files.",
+      "required": false,
+      "default": true
+    },
+    "compression": {
+      "type": "string",
+      "enum": [
+        "gzip",
+        "bz2",
+        "xz"
+      ],
+      "label": "Compression",
+      "description": "Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination name is used as written (in wildcard mode each file keeps its relative name), so put the extension in dest_url yourself. On S3, add {ContentEncoding: gzip} to dest_write_options if readers should decompress transparently. Unset (default): bytes are written uncompressed.",
+      "required": false
+    },
+    "dest_write_options": {
+      "type": "object",
+      "label": "Dest Write Options",
+      "description": "Extra keyword arguments for opening each destination file for writing (the destination filesystem's open(path, 'wb', **options)). Per-object settings go here: on S3 (s3fs) a canned ACL ({acl: bucket-owner-full-control}) or any PutObject parameter such as {ServerSideEncryption: aws:kms, SSEKMSKeyId: <key id>, ContentType: text/csv, ContentEncoding: gzip}; on GCS (gcsfs) {content_type: text/csv, metadata: {...}}. To apply S3 settings to every request instead, put them in dest_storage_options as s3_additional_kwargs. Default: none.",
+      "required": false
     },
     "chunk_size_bytes": {
       "type": "integer",
@@ -186,7 +221,7 @@
     "dry_run": {
       "type": "boolean",
       "label": "Dry Run",
-      "description": "List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything.",
+      "description": "List what would be copied (and the after_transfer action) without writing, deleting or renaming anything. With mode='sync' it still compares source and destination files, to report what it would copy, skip and delete.",
       "required": false
     },
     "source_storage_options_env_vars": {

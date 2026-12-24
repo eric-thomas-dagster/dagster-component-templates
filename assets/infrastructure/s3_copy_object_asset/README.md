@@ -1,6 +1,27 @@
 # S3CopyObjectAsset
 
-Copy an S3 object to another location as a Dagster asset — mirrors Airflow's `S3CopyObjectOperator`.
+## Deprecated
+
+Use `object_store_copy_asset`, which copies between any two storage URLs (S3, GCS, Azure, SFTP, local). Existing
+`s3_copy_object_asset` definitions keep working and log a `DeprecationWarning`. The equivalent:
+
+```yaml
+type: dagster_community_components.ObjectStoreCopyAssetComponent
+attributes:
+  asset_name: copy_report
+  source_url: "s3://source-bucket/reports/report.csv"
+  dest_url: "s3://dest-bucket/archive/report.csv"
+  dest_write_options:
+    acl: bucket-owner-full-control   # acl
+  # credentials: dest_storage_options / source_storage_options (key, secret, client_kwargs.region_name),
+  # or their *_env_vars variants
+```
+
+Differences: `object_store_copy_asset` streams the bytes through the step instead of a server-side CopyObject, and
+does not carry the source object's own S3 metadata over (`metadata_directive: COPY`); set `ContentType` or `Metadata`
+in `dest_write_options` if you need them. `resource_key` (an `aws_s3_resource`) has no equivalent; use storage options.
+
+Copy an S3 object to another location as a Dagster asset (server-side S3 CopyObject).
 
 ```yaml
 type: dagster_community_components.S3CopyObjectAssetComponent
@@ -16,7 +37,7 @@ Both source and destination accept either a single `s3://bucket/key` URL, or `so
 
 ## Concurrency, retries, and timeouts
 
-- `pool: <name>` — Dagster's native named concurrency pool (Airflow's `pool`), sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
+- `pool: <name>` — Dagster's native named concurrency pool, sharing a fixed number of slots across every asset/op using the same pool name. The slot count is configured at the deployment level (`dagster.yaml`'s `concurrency: pools:`, or the Dagster+ UI).
 - `retry_policy_max_retries`/`retry_policy_delay_seconds`/`retry_policy_backoff` — a `RetryPolicy` for transient S3/network errors.
 - `timeout_seconds` — bounds how long this step waits, via a background-thread wrapper. The underlying boto3 call may continue running past the deadline (Python threads can't be forcibly killed); this bounds the step's wait, not the call itself.
 
@@ -59,7 +80,7 @@ Both source and destination accept either a single `s3://bucket/key` URL, or `so
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient S3/network errors. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -79,7 +100,7 @@ Both source and destination accept either a single `s3://bucket/key` URL, or `so
 | `acl` | `str` | `"private"` | Canned ACL for the destination object (e.g. 'private', 'public-read', 'bucket-owner-full-control'). |
 | `metadata_directive` | `str` | — | 'COPY' (default, keeps the source object's metadata) or 'REPLACE' (use this component's own metadata -- not yet exposed as a separate field; set via the python escape hatch if needed). |
 | `region_name` | `str` | — | AWS region. |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.y… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name). The pool's own slot count is configured at the deployment level (dagster.yaml's concurrency: pools… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

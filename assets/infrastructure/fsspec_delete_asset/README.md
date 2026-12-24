@@ -1,6 +1,6 @@
 # Delete Files (fsspec)
 
-Delete files from any [fsspec](https://filesystem-spec.readthedocs.io/) filesystem as a Dagster asset: Azure Data Factory's Delete activity, or the "remove the processed files" step of a file-transfer job. Works the same for ADLS Gen2 / Blob (`abfss://`, `az://`), `s3://`, `gs://`, `sftp://`, `ftp://`, `memory://` and local paths. (`s3_delete_objects_asset` is the boto3-native, S3-only option, with key lists from an upstream asset.)
+Delete files from any [fsspec](https://filesystem-spec.readthedocs.io/) filesystem as a Dagster asset: Azure Data Factory's Delete activity, or the "remove the processed files" step of a file-transfer job. Works the same for ADLS Gen2 / Blob (`abfss://`, `az://`), `s3://`, `gs://`, `sftp://`, `ftp://`, `memory://` and local paths. Delete files matched by `wildcard`, or an explicit list: `paths`, or `paths_asset_key` for a list an upstream asset produced.
 
 ```yaml
 type: dagster_community_components.FsspecDeleteAssetComponent
@@ -30,6 +30,18 @@ Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plu
 - **Azure** (`abfs://`, `abfss://`, `az://`): `azure_account_name_env_var` plus one of `azure_account_key_env_var`, `azure_connection_string_env_var`, `azure_sas_token_env_var`, or a service principal (`azure_tenant_id_env_var` + `azure_client_id_env_var` + `azure_client_secret_env_var`). With none of these set, adlfs uses its usual ambient credentials (for example `DefaultAzureCredential`).
 - **S3** (`s3://`): `s3_access_key_id_env_var` + `s3_secret_access_key_env_var`, plus `s3_session_token_env_var` for temporary credentials. With none set, s3fs uses its usual ambient credentials (env, profile, instance role). Endpoint and region still go in `storage_options` (`endpoint_url`, `region_name`).
 - **Everything else**: `storage_options` is passed to fsspec, for example `{key: ..., secret: ...}` for s3fs, `{username: ..., password: ..., port: 22}` for SFTP, or `{tls: true}` for FTPS. A bare `region_name` is moved into `client_kwargs.region_name`. Use Dagster env-var templating for secrets in YAML.
+
+## Deleting a list of files
+
+`paths` (in YAML) or `paths_asset_key` (an upstream asset's value: a list of strings, or a DataFrame such as `file_lister`'s, read from `paths_column`, default `path`) deletes exactly those files. Each entry is relative to `path` or a full URL on the same filesystem; entries that don't exist are skipped and reported as `missing` (or fail the run with `fail_if_missing: true`). `modified_after` / `modified_before`, `dry_run` and `remove_empty_folders` still apply; `wildcard` / `recursive` don't.
+
+```yaml
+type: dagster_community_components.FsspecDeleteAssetComponent
+attributes:
+  asset_name: delete_listed_logs
+  path: "s3://my-bucket"
+  paths_asset_key: old_log_files     # e.g. a file_lister asset
+```
 
 ## Which fsspec driver do you need?
 
@@ -81,13 +93,16 @@ Metadata: `path`, `deleted_count`, `files` (the first 500 paths), `dry_run`, plu
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `wildcard` | `str` | — | Glob pattern for file names under path, e.g. '*.tmp' or 'part-*.csv'. Unset: every file in the folder. |
-| `recursive` | `bool` | `false` | Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed. |
+| `wildcard` | `str` | — | Glob pattern for file names under path, e.g. '*.tmp' or 'part-*.csv'. Unset: every file in the folder. Not with paths / paths_asset_key. |
+| `recursive` | `bool` | `false` | Also match files in subfolders of path (a '**/' prefix on wildcard). Folders themselves are never removed. Not with paths / paths_asset_key. |
+| `paths` | `List[str]` | — | Explicit files to delete instead of a wildcard match: each entry is relative to path (e.g. path 's3://bucket' and 'logs/a.json') or a full URL / absolute path on the same filesystem. Entries that don't exist are skipped… _(full docs in schema.json + component README)_ |
+| `paths_asset_key` | `str` | — | Upstream asset whose value is the list of files to delete, read through its IO manager: a list of strings, or a DataFrame such as file_lister's output (column paths_column). Same entry rules as paths; the asset is added… _(full docs in schema.json + component README)_ |
+| `paths_column` | `str` | `"path"` | paths_asset_key only. Column holding the paths when the upstream value is a DataFrame (falls back to 'path', then 'FullPath'). |
 | `modified_after` | `str` | — | Delete only files last modified at or after this ISO-8601 date/datetime (naive = UTC). |
 | `modified_before` | `str` | — | Delete only files last modified before this ISO-8601 date/datetime (naive = UTC, exclusive) -- e.g. files older than a retention cutoff. |
 | `remove_empty_folders` | `bool` | `false` | After deleting, also remove the subfolders of path that the delete left empty (deepest first) -- ADF's Delete activity removing folders on a recursive delete. Only folders that held a deleted file (and their parents) are… _(full docs in schema.json + component README)_ |
 | `remove_root_folder_if_empty` | `bool` | `false` | remove_empty_folders only. Also remove path itself when the delete left it empty. |
-| `fail_if_missing` | `bool` | `false` | Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0). |
+| `fail_if_missing` | `bool` | `false` | Fail the asset when path does not exist or nothing matched (default: succeed with deleted_count 0). With paths / paths_asset_key: also fail when any listed file does not exist. |
 | `dry_run` | `bool` | `false` | List the files that would be deleted (as metadata and in the log) and delete nothing. |
 | `storage_options` | `Dict[str, Any]` | — | Extra fsspec storage_options (credentials, endpoint_url, client_kwargs, an SFTP password/key_filename/port, ftp tls: true for FTPS). A bare region_name is mapped into client_kwargs.region_name. |
 | `azure_account_name_env_var` | `str` | — | Env var holding the Azure storage account name. Only used for abfs://, abfss:// and az:// paths. |

@@ -34,6 +34,10 @@ attributes:
 | `size` | File size in bytes, when the backend reports it |
 | `modified_at` | Last-modified timestamp, when the backend reports it (format varies by backend) |
 
+## Key prefixes and folders
+
+`prefix` lists an object-store key prefix under a folder `path`: `path: s3://my-bucket` with `prefix: logs/2024-` lists the files directly in `logs/` whose names start with `2024-`. `include_folders: true` adds the next level of folders as rows (with an `is_folder` column), the same split as an S3 listing with `Delimiter='/'`; `recursive: true` lists every file below the prefix instead. `include_folders` also works on a plain folder `path`.
+
 ## Auth
 
 Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 that's the standard boto3 credential chain (env vars, `~/.aws/credentials`, instance role); for GCS, application default credentials; for ADLS, `DefaultAzureCredential`'s chain. No separate resource/connection config on this component.
@@ -75,6 +79,8 @@ Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'dynamic', 'multi', or None for unpartitioned. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec. Overrides flat fields when set. |
@@ -86,7 +92,13 @@ Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `prefix` | `str` | — | Object-store key prefix: path is then a folder (no glob characters) and only entries whose path relative to it starts with this text are listed, e.g. path 's3://bucket' with prefix 'logs/2024-'. Not recursive (default)… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -94,12 +106,13 @@ Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 
 |---|---|---|---|
 | `download` | `bool` | `true` | Download each matched file to a local cache directory and populate `local_path` with the cached copy. Set false to list metadata only (path/size/modified_at, no bytes moved). |
 | `download_dir` | `str` | — | Local directory to cache downloaded files in. Auto-generated under the system temp dir (per asset_name) if unset. Ignored when download is false. |
+| `recursive` | `bool` | `false` | List subdirectories too (Alteryx Directory 'Include Subdirectories'): a directory path lists every file below it; a glob like /data/*.csv matches *.csv in /data and all its subdirectories. Default false: one level. |
+| `column_set` | `Literal['default', 'extended']` | `"default"` | default: path, local_path, filename, size, modified_at. extended: the columns of a full directory listing (as Alteryx Directory gives them) FullPath, Directory, FileName, ShortFileName (8.3 name on Windows, else the name… _(full docs in schema.json + component README)_ |
+| `include_folders` | `bool` | `false` | Also list the immediate subfolders (one level; for a prefix, the next level under it) as rows after the files, and add an is_folder column (true for those rows). Folders are never downloaded. Not with recursive. Default… _(full docs in schema.json + component README)_ |
 | `max_files` | `int` | — | Safety cap on how many matched files to list/download in one materialize. Unset means no cap — be deliberate with broad globs against a large bucket. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first rows as markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when include_preview_metadata is True. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
-| `recursive` | `boolean` | `false` | List subdirectories too (Alteryx Directory 'Include Subdirectories'): a directory path lists every file below it; a glob like /data/*.csv matches *.csv in /data and all its subdirectories. Default false: one level. |
-| `column_set` | `default \| extended` | `"default"` | default: path, local_path, filename, size, modified_at. extended: the columns of a full directory listing (as Alteryx Directory gives them) FullPath, Directory, FileName, ShortFileName (8.3 name on Windows, else the name), CreationTime, LastAccessTime, LastWriteTime, Size and the ReadOnly, Hidden, System, Archive flags (from os.stat; Windows file attributes when available, elsewhere ReadOnly = not owner-writable, Hidden = dot file). Remote files get path, name, size and LastWriteTime only. local_path is added when download is true. |
 
 [//]: # (FIELDS:END)
 

@@ -26,6 +26,12 @@ load time). `template_vars` puts run-time dates in the URLs (`file_{ds_nodash}.c
 `pre_command` / `post_command` run local shell commands around the transfer, `text_mode` converts
 line endings (an ASCII transfer), and the run-window fields skip the copy outside a window.
 
+`mode: sync` skips destination files that already match (size + MD5) and, with wildcard, deletes
+destination files that have no source (`delete_extra`). `compression` gzips/bz2s/xzs on write, and
+`dest_write_options` reaches the destination filesystem's open() (S3 ACL / server-side encryption /
+ContentType, GCS content_type / metadata). A single object (no wildcard) and a local file as
+source_url (an upload) are both plain source_url / dest_url pairs.
+
 `source_storage_options`/`dest_storage_options` each go through the same bare-`region_name` ->
 `client_kwargs.region_name` normalization `checkpoint`'s `_fsspec_storage_options` already fixed (s3fs
 has no top-level `region_name` constructor kwarg; it silently discards one passed directly) -- inlined
@@ -806,8 +812,48 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'.",
     )
-    dry_run: bool = Field(default=False, description="List what would be copied (and the after_transfer action) without reading, writing, deleting or renaming anything.")
-    overwrite: bool = Field(default=True, description="If false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source).")
+    dry_run: bool = Field(default=False, description="List what would be copied (and the after_transfer action) without writing, deleting or renaming anything. With mode='sync' it still compares source and destination files, to report what it would copy, skip and delete.")
+    overwrite: bool = Field(default=True, description="mode='copy': if false, the asset fails rather than overwriting an existing object already at dest_url (checked via the destination filesystem's own .exists(), before any bytes are read from the source). mode='sync': if false, an existing destination file whose content differs from the source is left as it is (skipped, not a failure); if true (default) it is replaced.")
+    mode: Literal["copy", "sync"] = Field(
+        default="copy",
+        description=(
+            "'copy' (default): copy every matched file, as before. 'sync': make the destination match the "
+            "source -- a destination file that already has the same size and MD5 checksum is skipped (the "
+            "checksum comes from the store's listing where it has one, e.g. the GCS md5Hash or a single-part "
+            "S3 ETag, otherwise from reading the file), and with wildcard, destination files matching the "
+            "same pattern under dest_url that have no source file are deleted (see delete_extra). Works for "
+            "any pair of filesystems. Not with text_mode or compression (the written bytes differ from the "
+            "source, so nothing would ever match)."
+        ),
+    )
+    delete_extra: bool = Field(
+        default=True,
+        description=(
+            "mode='sync' with wildcard only. True (default): delete destination files that match wildcard "
+            "(and recursive) under dest_url but have no source file -- a full mirror. False: keep them -- an "
+            "additive sync that only adds and updates files."
+        ),
+    )
+    compression: Optional[Literal["gzip", "bz2", "xz"]] = Field(
+        default=None,
+        description=(
+            "Compress each file while writing it to the destination: 'gzip', 'bz2' or 'xz'. The destination "
+            "name is used as written (in wildcard mode each file keeps its relative name), so put the "
+            "extension in dest_url yourself. On S3, add {ContentEncoding: gzip} to dest_write_options if "
+            "readers should decompress transparently. Unset (default): bytes are written uncompressed."
+        ),
+    )
+    dest_write_options: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Extra keyword arguments for opening each destination file for writing (the destination "
+            "filesystem's open(path, 'wb', **options)). Per-object settings go here: on S3 (s3fs) a canned "
+            "ACL ({acl: bucket-owner-full-control}) or any PutObject parameter such as {ServerSideEncryption: "
+            "aws:kms, SSEKMSKeyId: <key id>, ContentType: text/csv, ContentEncoding: gzip}; on GCS (gcsfs) "
+            "{content_type: text/csv, metadata: {...}}. To apply S3 settings to every request instead, put "
+            "them in dest_storage_options as s3_additional_kwargs. Default: none."
+        ),
+    )
     chunk_size_bytes: int = Field(default=8 * 1024 * 1024, description="Streaming copy chunk size (default 8 MiB). The whole object is never buffered in memory regardless of its size.")
 
     group_name: str = Field(default="infrastructure", description="Dagster asset group name.")
@@ -935,6 +981,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='archive' requires archive_url.")
         if self.after_transfer == "rename" and not self.after_transfer_suffix:
             raise ValueError("ObjectStoreCopyAssetComponent: after_transfer='rename' requires a non-empty after_transfer_suffix.")
+        if self.mode == "sync" and (self.text_mode or self.compression):
+            raise ValueError("ObjectStoreCopyAssetComponent: mode='sync' compares source and destination bytes, so it can't be combined with text_mode or compression.")
         _assert_valid_run_window_calendar(
             self.run_window_exclude_dates, self.run_window_only_on,
             self.run_window_holidays, self.run_window_holiday_calendar,
@@ -1029,12 +1077,22 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
         return result
 
     if component.dry_run:
-        context.log.info(f"[dry_run] would copy {component.source_url} -> {component.dest_url}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
-        return dg.MaterializeResult(metadata={
+        metadata = {
             "source": dg.MetadataValue.text(component.source_url),
             "destination": dg.MetadataValue.text(component.dest_url),
             "dry_run": dg.MetadataValue.bool(True),
-        })
+        }
+        action = "copy"
+        if component.mode == "sync":
+            import fsspec
+
+            src_fs, src_path = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
+            dst_fs, dst_path = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
+            action = _sync_action(component, src_fs, src_path, dst_fs, dst_path)
+            metadata["mode"] = dg.MetadataValue.text("sync")
+            metadata["sync_action"] = dg.MetadataValue.text(action)
+        context.log.info(f"[dry_run] would {action} {component.source_url} -> {component.dest_url}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+        return dg.MaterializeResult(metadata=metadata)
 
     def _do_copy():
         import fsspec
@@ -1042,31 +1100,45 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
         src_fs, src_path = fsspec.core.url_to_fs(component.source_url, **_storage_options(component, "source"))
         dst_fs, dst_path = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
 
-        if not component.overwrite and dst_fs.exists(dst_path):
+        action = "copy"
+        if component.mode == "sync":
+            action = _sync_action(component, src_fs, src_path, dst_fs, dst_path)
+        elif not component.overwrite and dst_fs.exists(dst_path):
             raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and an object already exists at {component.dest_url!r}.")
 
-        # A real, flat object store (S3/GCS/Azure) has no actual directories -- makedirs()
-        # on one is a safe no-op. A local filesystem destination DOES need its parent
-        # directory to exist before open(..., "wb") will succeed (unlike a cloud PUT,
-        # which has no such precondition) -- without this, writing to a path whose parent
-        # doesn't exist yet raises FileNotFoundError.
-        _ensure_parent(dst_fs, dst_path)
+        bytes_copied = 0
+        if action == "copy":
+            # A real, flat object store (S3/GCS/Azure) has no actual directories -- makedirs()
+            # on one is a safe no-op. A local filesystem destination DOES need its parent
+            # directory to exist before open(..., "wb") will succeed (unlike a cloud PUT,
+            # which has no such precondition) -- without this, writing to a path whose parent
+            # doesn't exist yet raises FileNotFoundError.
+            _ensure_parent(dst_fs, dst_path)
 
-        with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
-            bytes_copied = _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
-        context.log.info(f"Copied {component.source_url} -> {component.dest_url} ({bytes_copied} bytes)")
-        if component.after_transfer != "none":
+            with src_fs.open(src_path, "rb") as sf, _open_dest(component, dst_fs, dst_path) as df:
+                bytes_copied = _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
+            context.log.info(f"Copied {component.source_url} -> {component.dest_url} ({bytes_copied} bytes)")
+        else:
+            context.log.info(f"mode='sync': {component.dest_url} {'is already identical' if action == 'unchanged' else 'exists and overwrite=false'} -- not copied.")
+        # A destination kept with different content (overwrite=false) doesn't hold the source's bytes,
+        # so its source file is left in place.
+        if component.after_transfer != "none" and action != "kept_existing":
             import posixpath
             _after_transfer(component, src_fs, src_path, posixpath.basename(src_path))
-        return bytes_copied
+        return bytes_copied, action
 
-    bytes_copied = _run_with_timeout(_do_copy, component.timeout_seconds)
+    bytes_copied, action = _run_with_timeout(_do_copy, component.timeout_seconds)
     _run_local_command(component, "post_command", component.post_command, context)
     metadata = {
         "source": dg.MetadataValue.text(component.source_url),
         "destination": dg.MetadataValue.text(component.dest_url),
         "bytes_copied": dg.MetadataValue.int(bytes_copied),
     }
+    if component.mode == "sync":
+        metadata["mode"] = dg.MetadataValue.text("sync")
+        metadata["sync_action"] = dg.MetadataValue.text(action)
+    if component.compression:
+        metadata["compression"] = dg.MetadataValue.text(component.compression)
     if component.after_transfer != "none":
         metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
     if component.text_mode:
@@ -1125,6 +1197,90 @@ def _newline_bytes(component) -> Optional[bytes]:
     return b"\r\n" if component.newline == "crlf" else b"\n"
 
 
+import contextlib  # noqa: E402
+
+
+@contextlib.contextmanager
+def _open_dest(component, dst_fs, dst_path: str):
+    """The destination file opened for writing with dest_write_options, wrapped in a compressor when
+    `compression` is set (fsspec's own registered gzip / bz2 / xz writers)."""
+    with dst_fs.open(dst_path, "wb", **(component.dest_write_options or {})) as raw:
+        if not component.compression:
+            yield raw
+            return
+        from fsspec.compression import compr
+
+        with compr[component.compression](raw, mode="wb") as packed:
+            yield packed
+
+
+def _md5_from_info(info: Dict[str, Any]) -> Optional[str]:
+    """A hex MD5 the store already reports in its listing, if any: GCS md5Hash (base64), a single-part S3
+    ETag (a multipart ETag has a '-' and is not an MD5), Azure content_settings.content_md5 (bytes)."""
+    import base64
+    import re
+
+    for key in ("md5Hash", "md5_hash"):
+        value = info.get(key)
+        if value:
+            text = str(value).strip('"')
+            if re.fullmatch(r"[0-9a-fA-F]{32}", text):
+                return text.lower()
+            try:
+                raw = base64.b64decode(text, validate=True)
+            except Exception:
+                raw = b""
+            if len(raw) == 16:
+                return raw.hex()
+    etag = info.get("ETag") or info.get("etag")
+    if etag:
+        text = str(etag).strip('"')
+        if re.fullmatch(r"[0-9a-fA-F]{32}", text):
+            return text.lower()
+    settings = info.get("content_settings")
+    md5 = settings.get("content_md5") if isinstance(settings, dict) else getattr(settings, "content_md5", None)
+    if isinstance(md5, (bytes, bytearray)) and len(md5) == 16:
+        return bytes(md5).hex()
+    return None
+
+
+def _content_md5(fs, path: str, info: Dict[str, Any], chunk_size_bytes: int) -> str:
+    """The file's MD5: from the listing when the store reports one, else by streaming the file."""
+    known = _md5_from_info(info)
+    if known:
+        return known
+    import hashlib
+
+    digest = hashlib.md5()
+    with fs.open(path, "rb") as f:
+        while True:
+            chunk = f.read(chunk_size_bytes)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sync_action(component, src_fs, src_path: str, dst_fs, dst_path: str) -> str:
+    """mode='sync' decision for one file: 'copy' (missing or different and overwrite), 'unchanged' (same size
+    and MD5) or 'kept_existing' (different, overwrite=false)."""
+    try:
+        dst_info = dst_fs.info(dst_path)
+    except FileNotFoundError:
+        return "copy"
+    if dst_info.get("type") == "directory":
+        return "copy"
+    src_info = src_fs.info(src_path)
+    same = (
+        src_info.get("size") is None or dst_info.get("size") is None or src_info.get("size") == dst_info.get("size")
+    ) and _content_md5(src_fs, src_path, src_info, component.chunk_size_bytes) == _content_md5(
+        dst_fs, dst_path, dst_info, component.chunk_size_bytes
+    )
+    if same:
+        return "unchanged"
+    return "copy" if component.overwrite else "kept_existing"
+
+
 def _ensure_parent(fs, path: str) -> None:
     import posixpath
     parent = posixpath.dirname(path)
@@ -1159,47 +1315,89 @@ def _transfer_matching(component, context) -> "dg.MaterializeResult":
     dst_fs, dst_root = fsspec.core.url_to_fs(component.dest_url, **_storage_options(component, "dest"))
     src_root = src_root.rstrip("/")
     dst_root = dst_root.rstrip("/")
-    pattern = f"{src_root}/" + ("**/" if component.recursive else "") + component.wildcard
-    matches = [m for m in sorted(src_fs.glob(pattern)) if not src_fs.isdir(m)]
+    suffix = ("**/" if component.recursive else "") + component.wildcard
+    matches = [m for m in sorted(src_fs.glob(f"{src_root}/{suffix}")) if not src_fs.isdir(m)]
     plan = [(m, m[len(src_root):].lstrip("/")) for m in matches]
+
+    sync = component.mode == "sync"
+    actions: Dict[str, str] = {}
+    extra: List[str] = []
+    if sync:
+        actions = {rel: _sync_action(component, src_fs, m, dst_fs, f"{dst_root}/{rel}") for m, rel in plan}
+        if component.delete_extra:
+            source_rels = {rel for _m, rel in plan}
+            try:
+                dest_matches = [d for d in sorted(dst_fs.glob(f"{dst_root}/{suffix}")) if not dst_fs.isdir(d)]
+            except FileNotFoundError:
+                dest_matches = []
+            extra = [d for d in dest_matches if d[len(dst_root):].lstrip("/") not in source_rels]
+    to_copy = [(m, rel) for m, rel in plan if not sync or actions[rel] == "copy"]
+    skipped = [rel for _m, rel in plan if sync and actions[rel] != "copy"]
+    extra_rels = [d[len(dst_root):].lstrip("/") for d in extra]
 
     if component.dry_run:
         for _m, rel in plan:
-            context.log.info(f"[dry_run] would copy {rel} -> {component.dest_url.rstrip('/')}/{rel}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
-        return dg.MaterializeResult(metadata={
+            verb = actions.get(rel, "copy")
+            verb = "copy" if verb == "copy" else f"skip ({verb})"
+            context.log.info(f"[dry_run] would {verb} {rel} -> {component.dest_url.rstrip('/')}/{rel}" + (f", then {component.after_transfer} the source" if component.after_transfer != "none" else ""))
+        for rel in extra_rels:
+            context.log.info(f"[dry_run] would delete {component.dest_url.rstrip('/')}/{rel} (no source file)")
+        metadata = {
             "source": dg.MetadataValue.text(component.source_url),
             "destination": dg.MetadataValue.text(component.dest_url),
             "wildcard": dg.MetadataValue.text(component.wildcard),
             "files_matched": dg.MetadataValue.int(len(plan)),
             "files": dg.MetadataValue.json([rel for _m, rel in plan]),
             "dry_run": dg.MetadataValue.bool(True),
-        })
+        }
+        if sync:
+            metadata.update({
+                "mode": dg.MetadataValue.text("sync"),
+                "files_to_copy": dg.MetadataValue.int(len(to_copy)),
+                "files_to_skip": dg.MetadataValue.int(len(skipped)),
+                "files_to_delete": dg.MetadataValue.json(extra_rels),
+            })
+        return dg.MaterializeResult(metadata=metadata)
 
-    if not component.overwrite:
+    if not sync and not component.overwrite:
         existing = [rel for _m, rel in plan if dst_fs.exists(f"{dst_root}/{rel}")]
         if existing:
             raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: overwrite=false and these already exist under {component.dest_url!r}: {existing}")
 
     total = 0
-    for src_path, rel in plan:
+    for src_path, rel in to_copy:
         dst_path = f"{dst_root}/{rel}"
         _ensure_parent(dst_fs, dst_path)
-        with src_fs.open(src_path, "rb") as sf, dst_fs.open(dst_path, "wb") as df:
+        with src_fs.open(src_path, "rb") as sf, _open_dest(component, dst_fs, dst_path) as df:
             total += _copy_stream(sf, df, component.chunk_size_bytes, _newline_bytes(component))
-    context.log.info(f"Copied {len(plan)} file(s) matching {component.wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
+    context.log.info(f"Copied {len(to_copy)} file(s) matching {component.wildcard!r} under {component.source_url} -> {component.dest_url} ({total} bytes)")
+
+    for dst_path in extra:
+        dst_fs.rm(dst_path)
+    if extra:
+        context.log.info(f"mode='sync': deleted {len(extra)} destination file(s) with no source file: {extra_rels}")
 
     if component.after_transfer != "none":
         for src_path, rel in plan:
-            _after_transfer(component, src_fs, src_path, rel)
+            if actions.get(rel) != "kept_existing":
+                _after_transfer(component, src_fs, src_path, rel)
 
     metadata = {
         "source": dg.MetadataValue.text(component.source_url),
         "destination": dg.MetadataValue.text(component.dest_url),
         "wildcard": dg.MetadataValue.text(component.wildcard),
-        "files_copied": dg.MetadataValue.int(len(plan)),
-        "files": dg.MetadataValue.json([rel for _m, rel in plan]),
+        "files_copied": dg.MetadataValue.int(len(to_copy)),
+        "files": dg.MetadataValue.json([rel for _m, rel in to_copy]),
         "bytes_copied": dg.MetadataValue.int(total),
     }
+    if sync:
+        metadata.update({
+            "mode": dg.MetadataValue.text("sync"),
+            "files_skipped": dg.MetadataValue.json(skipped),
+            "files_deleted": dg.MetadataValue.json(extra_rels),
+        })
+    if component.compression:
+        metadata["compression"] = dg.MetadataValue.text(component.compression)
     if component.after_transfer != "none":
         metadata["after_transfer"] = dg.MetadataValue.text(component.after_transfer)
     if component.text_mode:

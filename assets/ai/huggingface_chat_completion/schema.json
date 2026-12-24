@@ -32,6 +32,17 @@
       "description": "OpenAI chat messages [{role, content}, ...]. Mutually exclusive with prompt.",
       "required": false
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "LiteLLMResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. Use a LiteLLM connection that holds your Hugging Face token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "hf_token_env_var": {
       "type": "string",
       "label": "HF Token Env Var",

@@ -73,6 +73,7 @@ class PreciselyDISDQCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Precisely APIs connection in this project. Its login is used instead of the connection settings here.")
     client_id_env_var: str = Field(
         default="PRECISELY_DIS_CLIENT_ID",
         description="Env var with DIS OAuth2 client_id",
@@ -127,7 +128,10 @@ class PreciselyDISDQCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             safe_rule_id = re.sub(r"[^A-Za-z0-9_]+", "_", rule_id)
             check_name = f"dis_dq__{safe_rule_id}"
 
-            @asset_check(name=check_name, asset=asset_key)
+            @asset_check(
+                name=check_name, asset=asset_key,
+                required_resource_keys={_self.resource_key} if _self.resource_key else None,
+            )
             def _check(context: AssetCheckExecutionContext) -> AssetCheckResult:
                 import os, time
                 try:
@@ -139,29 +143,32 @@ class PreciselyDISDQCheckComponent(dg.Component, dg.Model, dg.Resolvable):
                         metadata={"error": "requests not installed"},
                     )
 
-                client_id = os.environ.get(_self.client_id_env_var, "")
-                client_secret = os.environ.get(_self.client_secret_env_var, "")
-                if not client_id or not client_secret:
-                    return AssetCheckResult(
-                        passed=False,
-                        severity=severity,
-                        metadata={
-                            "error": (
-                                f"DIS creds missing: set {_self.client_id_env_var} "
-                                f"and {_self.client_secret_env_var}"
-                            ),
-                        },
-                    )
+                if _self.resource_key:
+                    token = getattr(context.resources, _self.resource_key).get_token(_self.token_url, timeout=30)
+                else:
+                    client_id = os.environ.get(_self.client_id_env_var, "")
+                    client_secret = os.environ.get(_self.client_secret_env_var, "")
+                    if not client_id or not client_secret:
+                        return AssetCheckResult(
+                            passed=False,
+                            severity=severity,
+                            metadata={
+                                "error": (
+                                    f"DIS creds missing: set {_self.client_id_env_var} "
+                                    f"and {_self.client_secret_env_var}"
+                                ),
+                            },
+                        )
 
-                # OAuth2 client-credentials.
-                token_resp = requests.post(
-                    _self.token_url,
-                    data={"grant_type": "client_credentials"},
-                    auth=(client_id, client_secret),
-                    timeout=30,
-                )
-                token_resp.raise_for_status()
-                token = token_resp.json()["access_token"]
+                    # OAuth2 client-credentials.
+                    token_resp = requests.post(
+                        _self.token_url,
+                        data={"grant_type": "client_credentials"},
+                        auth=(client_id, client_secret),
+                        timeout=30,
+                    )
+                    token_resp.raise_for_status()
+                    token = token_resp.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
                 # Execute the rule.

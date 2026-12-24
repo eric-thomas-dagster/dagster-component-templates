@@ -78,6 +78,7 @@ The `PgvectorReaderComponent` connects to a PostgreSQL database and performs app
 | `n_results` | `int` | `10` | Number of similar results to return |
 | `distance_metric` | `str` | `"cosine"` | Distance metric: 'cosine' (<=>), 'l2' (<->), 'inner_product' (<#>) |
 | `embedding_model` | `str` | — | OpenAI embedding model for embedding query_text (default: text-embedding-3-small) |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

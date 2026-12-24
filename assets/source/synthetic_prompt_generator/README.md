@@ -187,6 +187,7 @@ Now iterating on prompts is a one-file YAML edit (add/rename keys under `prompts
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `api_key_env_var` | `str` | — | Mode E: env var holding the LLM provider's API key. |
 
 ### Catalog metadata

@@ -57,6 +57,8 @@ In a typical RAG or semantic-search pipeline:
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -70,7 +72,7 @@ In a typical RAG or semantic-search pipeline:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -86,6 +88,7 @@ In a typical RAG or semantic-search pipeline:
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Asset key of the upstream asset providing a pandas DataFrame with at least the columns referenced by ``id_column`` and ``text_column``. |
 | `precomputed_embedding_column` | `Union[str, int]` | — | Column in the upstream DataFrame that already contains embedding vectors (list[float] per row). When set, the component skips the embedder entirely and just upserts the pre-computed vectors — compose with any upstream em… _(full docs in schema.json + component README)_ |
 | `embedding_model` | `str` | `"text-embedding-3-small"` | LiteLLM model string for the inline-embedding path (only used when `precomputed_embedding_column` is unset). Any LiteLLM-supported model works: `text-embedding-3-small` (OpenAI, default), `voyage/voyage-3`, `cohere/embed… _(full docs in schema.json + component README)_ |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `openai_api_key_env_var` | `str` | — | Env var containing the API key for the chosen embedding provider (OpenAI: OPENAI_API_KEY, Voyage: VOYAGE_API_KEY, Cohere: COHERE_API_KEY, etc.). Not required for local Ollama or when using `precomputed_embedding_column`… _(full docs in schema.json + component README)_ |
 | `api_base_env_var` | `str` | — | Optional env var containing the API base URL — required for self-hosted providers like Ollama (e.g. `http://localhost:11434`) or Azure OpenAI. Forwarded to LiteLLM as `api_base`. |
 | `dimensions` | `int` | `1536` | Vector dimensionality. Must match the chosen model's output size (1 536 for text-embedding-3-small, 3 072 for text-embedding-3-large, 1 024 for voyage-3, 768 for nomic-embed-text, etc.). Also becomes the pgvector column… _(full docs in schema.json + component README)_ |

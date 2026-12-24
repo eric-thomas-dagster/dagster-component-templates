@@ -27,6 +27,7 @@ tenants).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Precisely APIs connection in this project. Its login is used instead of the connection settings here. |
 | `client_id_env_var` | `str` | `"PRECISELY_DIS_CLIENT_ID"` | Env var with DIS OAuth2 client_id |
 | `client_secret_env_var` | `str` | `"PRECISELY_DIS_CLIENT_SECRET"` | Env var with DIS OAuth2 client_secret |
 

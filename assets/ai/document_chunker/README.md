@@ -346,7 +346,7 @@ Process chunks with:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -366,6 +366,7 @@ Process chunks with:
 | `qa_answer_column` | `str` | — | Required when strategy='qa' and qa_source='column': column already holding each row's answer text. |
 | `qa_model` | `str` | — | Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-4o-mini'. |
 | `qa_num_pairs` | `int` | `5` | Only used when strategy='qa' and qa_source='llm': how many question/answer pairs to generate per document. |
+| `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `qa_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Only used when strategy='qa' and qa_source='llm': env var holding the LLM API key. |
 | `qa_prompt_prefix` | `str` | — | Only used when strategy='qa' and qa_source='llm': extra instructions prepended to the generation prompt (e.g. domain context). |
 | `chunk_overlap` | `int` | `200` | Number of characters (or tokens) to overlap between chunks |

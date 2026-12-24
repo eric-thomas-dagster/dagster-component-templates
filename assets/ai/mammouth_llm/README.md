@@ -55,6 +55,7 @@ Because the wire format is fully OpenAI-compatible, this component uses the stoc
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. Use a LiteLLM connection that holds your Mammouth key. |
 | `api_key_env_var` | `str` | `"MAMMOUTH_API_KEY"` | Env var holding the Mammouth API key. |
 | `base_url` | `str` | `"https://api.mammouth.ai/v1"` | Mammouth OpenAI-compatible base URL. Override only for proxies. |
 
@@ -88,6 +89,8 @@ Because the wire format is fully OpenAI-compatible, this component uses the stoc
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream rows to the current date partition (time partitions). |
@@ -101,7 +104,7 @@ Because the wire format is fully OpenAI-compatible, this component uses the stoc
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 

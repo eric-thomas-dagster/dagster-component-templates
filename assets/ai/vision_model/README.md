@@ -20,8 +20,14 @@ The Vision Model Component enables image understanding and analysis using state-
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with image references |
 | `provider` | `str` | Vision model provider: openai, anthropic |
 | `model` | `str` | Model name (e.g., 'gpt-4o', 'gpt-4-vision-preview', 'claude-3-opus-20240229') |
-| `api_key` | `str` | API key for provider. Use ${API_KEY_NAME} for env vars. |
 | `prompt` | `str` | Analysis prompt/instructions for the vision model |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
+| `api_key` | `str` | — | API key for provider. Use ${API_KEY_NAME} for env vars. |
 
 ### Execution
 
@@ -57,6 +63,8 @@ The Vision Model Component enables image understanding and analysis using state-
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -70,7 +78,7 @@ The Vision Model Component enables image understanding and analysis using state-
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -86,7 +94,7 @@ The Vision Model Component enables image understanding and analysis using state-
 | `image_type` | `str` | `"url"` | Image input type: url, path, base64 |
 | `detail_level` | `str` | `"auto"` | Detail level for GPT-4 Vision: low, high, auto |
 | `max_images_per_request` | `int` | `1` | Maximum images per API request (1-10 for multi-image analysis) |
-| `temperature` | `float` | `0.3` | Temperature for response randomness (0.0-1.0) |
+| `temperature` | `float` | `0.3` | Temperature for response randomness (0.0-1.0). With Anthropic, ignored on current Claude models (Fable, Opus 5.x / 4.7 / 4.8, Sonnet 5.x, Haiku 5.x) and by Anthropic SDK 2.x, which reject sampling parameters. |
 | `max_tokens` | `int` | `500` | Maximum tokens in response |
 | `rate_limit_delay` | `float` | `0.5` | Delay between API calls in seconds |
 | `track_costs` | `bool` | `true` | Track token usage and estimated costs |

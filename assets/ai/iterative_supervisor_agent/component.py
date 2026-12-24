@@ -104,6 +104,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
     """Iterative / chained supervisor — planner loops, seeing prior tool outputs.
 
@@ -150,6 +172,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Max steps before forced termination. Also the number of step assets declared.",
     )
     model: str = Field(default="gpt-4o-mini")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.1, description="Lower is better for tool-picking discipline.")
@@ -193,6 +216,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Iterative Supervisor Agent', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        model_connection = self.resource_key
         _self = self
         _kinds = set(self.kinds or [])
         _kinds.update({"ai", "agent", "iterative"})
@@ -259,20 +283,14 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         if self.owners: std_kwargs["owners"] = list(self.owners)
         if self.tags: std_kwargs["tags"] = dict(self.tags)
 
-        def _client():
+        def _client(context):
             import os
             try:
                 from openai import OpenAI
             except ImportError as e:
                 raise ImportError("iterative_supervisor_agent requires openai>=1.0.0") from e
-            api_key = os.environ.get(_self.api_key_env_var)
-            if not api_key:
-                raise RuntimeError(f"{_self.api_key_env_var!r} env var not set.")
-            kwargs: Dict[str, Any] = {"api_key": api_key}
-            if _self.api_base_env_var:
-                base_url = os.environ.get(_self.api_base_env_var)
-                if base_url:
-                    kwargs["base_url"] = base_url
+            kwargs: Dict[str, Any] = _model_login(
+                context, model_connection, _self.api_key_env_var, _self.api_base_env_var, sdk=True, required=True)
             return OpenAI(**kwargs)
 
         def _plan_and_execute_step(context, iteration: int, prior_step_dfs: List[Any]):
@@ -321,7 +339,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                         "tool_output": None,
                     }])
 
-            client = _client()
+            client = _client(context)
 
             tool_list_str = "\n".join(
                 f"  - {t.name}: {t.description}" for t in _self.tools
@@ -438,14 +456,9 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             if tool_spec.model or tool_spec.api_key_env_var or tool_spec.api_base_env_var:
                 import os as _os
                 from openai import OpenAI as _OpenAI
-                _tool_api_key = _os.environ.get(_tool_api_key_env)
-                if not _tool_api_key:
-                    raise RuntimeError(f"{_tool_api_key_env!r} env var not set (for tool {tool_name!r}).")
-                _tool_client_kwargs = {"api_key": _tool_api_key}
-                if _tool_api_base_env:
-                    _base = _os.environ.get(_tool_api_base_env)
-                    if _base:
-                        _tool_client_kwargs["base_url"] = _base
+                _tool_client_kwargs = _model_login(
+                    context, None if tool_spec.api_key_env_var or tool_spec.api_base_env_var else model_connection,
+                    _tool_api_key_env, _tool_api_base_env, sdk=True, required=True)
                 tool_client = _OpenAI(**_tool_client_kwargs)
             else:
                 tool_client = client
@@ -495,6 +508,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             }
 
             @dg.asset(
+                required_resource_keys={model_connection} if model_connection else None,
                 key=dg.AssetKey.from_user_string(step_name),
                 group_name=_self.group_name,
                 kinds=_kinds | {"step"},
@@ -525,6 +539,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         }
 
         @dg.asset(
+            required_resource_keys={model_connection} if model_connection else None,
             key=dg.AssetKey.from_user_string(_self.synthesis_asset_name),
             group_name=_self.group_name,
             kinds=_kinds | {"synthesizer"},
@@ -575,7 +590,7 @@ class IterativeSupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                 answer = "(no tools were invoked — the agent decided the task was already complete)"
                 n = 0
             else:
-                client = _client()
+                client = _client(context)
                 user_msg = (
                     f"Task:\n{_task}\n\n"
                     f"Iterative agent trajectory ({len(steps)} tool call(s)):\n\n"

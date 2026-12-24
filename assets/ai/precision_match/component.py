@@ -234,6 +234,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class PrecisionMatchComponent(Component, Model, Resolvable):
     """LLM-assisted fuzzy matching to standardize varied string representations to canonical forms."""
 
@@ -244,6 +266,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
     reference_column: Optional[Union[str, int]] = Field(default=None, description="Column in the reference DataFrame containing canonical values")
     reference_values: Optional[List[str]] = Field(default=None, description="Explicit list of canonical values (alternative to reference_asset_key)")
     model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     output_column: Union[str, int] = Field(default="matched_value", description="Column name for the matched canonical value")
     confidence_column: Optional[Union[str, int]] = Field(default="match_confidence", description="Column name for match confidence score (None to skip)")
@@ -391,6 +414,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Precision Match', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         upstream_asset_key = self.upstream_asset_key
@@ -478,7 +502,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
             )
 
         if reference_asset_key:
-            @asset(description=self.description, freshness_policy=_freshness_policy, retry_policy=_retry_policy, partitions_def=partitions_def, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])])
+            @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, freshness_policy=_freshness_policy, retry_policy=_retry_policy, partitions_def=partitions_def, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])])
             def _asset(
                 context: AssetExecutionContext,
                 upstream: Any,
@@ -525,7 +549,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
                     column=column,
                     canonical=reference[reference_column].dropna().unique().tolist(),
                     llm_model=llm_model,
-                    api_key_env_var=api_key_env_var,
+                    login=_model_login(context, model_connection, api_key_env_var),
                     output_column=output_column,
                     confidence_column=confidence_column,
                     batch_size=batch_size,
@@ -534,7 +558,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
         else:
             ins = {"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))}
 
-            @asset(description=self.description, partitions_def=partitions_def, retry_policy=_retry_policy, freshness_policy=_freshness_policy, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name)
+            @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, partitions_def=partitions_def, retry_policy=_retry_policy, freshness_policy=_freshness_policy, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name)
             def _asset(  # type: ignore[no-redef]
                 context: AssetExecutionContext,
                 upstream: pd.DataFrame,
@@ -574,7 +598,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
                     column=column,
                     canonical=canonical,
                     llm_model=llm_model,
-                    api_key_env_var=api_key_env_var,
+                    login=_model_login(context, model_connection, api_key_env_var),
                     output_column=output_column,
                     confidence_column=confidence_column,
                     batch_size=batch_size,
@@ -595,7 +619,7 @@ def _run_matching(
     column: str,
     canonical: list,
     llm_model: str,
-    api_key_env_var: str,
+    login: dict,
     output_column: str,
     confidence_column: Optional[str],
     batch_size: int,
@@ -610,7 +634,6 @@ def _run_matching(
 
     df = df.copy()
     unique_vals = df[column].dropna().unique().tolist()
-    api_key = os.environ.get(api_key_env_var)
 
     mapping: dict = {}
     confidence_map: dict = {}
@@ -628,7 +651,7 @@ def _run_matching(
         resp = completion(
             model=llm_model,
             messages=[{"role": "user", "content": prompt}],
-            api_key=api_key,
+            **login,
         )
         raw = resp.choices[0].message.content
         # Strip markdown code fences if present

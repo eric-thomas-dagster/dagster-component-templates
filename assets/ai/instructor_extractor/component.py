@@ -250,6 +250,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class InstructorExtractorComponent(Component, Model, Resolvable):
     """Extract structured Pydantic models from text using the Instructor library.
 
@@ -281,6 +303,7 @@ class InstructorExtractorComponent(Component, Model, Resolvable):
     extraction_schema: Dict[str, Any] = Field(description='Dict describing fields to extract: {"field_name": {"type": "str|int|float|bool|list", "description": "..."}}')
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     max_retries: int = Field(default=3, description="Max retries for structured extraction")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -452,6 +475,7 @@ class InstructorExtractorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Instructor Extractor', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
@@ -557,7 +581,7 @@ class InstructorExtractorComponent(Component, Model, Resolvable):
 
 
 
-        @asset(description=self.description, retry_policy=_retry_policy, 
+        @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, retry_policy=_retry_policy, 
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             partitions_def=partitions_def,
@@ -644,10 +668,9 @@ group_name=group_name,
             DynamicModel = create_model("ExtractionModel", **model_fields)
 
             openai_kwargs: dict = {}
-            if api_key_env_var:
-                openai_kwargs["api_key"] = _require_env(api_key_env_var)
+            openai_kwargs.update(_model_login(context, model_connection, api_key_env_var, sdk=True, required=bool(api_key_env_var)))
 
-            client = instructor.from_openai(_make_openai_client(openai_kwargs.get('api_key')))
+            client = instructor.from_openai(_make_openai_client(openai_kwargs.get('api_key'), openai_kwargs.get('base_url')))
 
             field_names = list(extraction_schema.keys())
             column_names = [f"{output_prefix}{f}" for f in field_names]
@@ -724,7 +747,7 @@ group_name=group_name,
 
 
 
-def _make_openai_client(api_key):
+def _make_openai_client(api_key, base_url=None):
     """Build an OpenAI or AzureOpenAI client based on env vars.
 
     Set OPENAI_AZURE_ENDPOINT to route through Azure OpenAI Service. Optional:
@@ -734,8 +757,8 @@ def _make_openai_client(api_key):
     """
     import openai as _openai
     azure_endpoint = os.environ.get("OPENAI_AZURE_ENDPOINT")
-    if not azure_endpoint:
-        return _openai.OpenAI(api_key=api_key)
+    if base_url or not azure_endpoint:
+        return _openai.OpenAI(api_key=api_key, base_url=base_url)
     api_version = os.environ.get("OPENAI_AZURE_API_VERSION", "2024-10-21")
     if os.environ.get("OPENAI_AZURE_USE_ENTRA") == "1":
         from azure.identity import DefaultAzureCredential, get_bearer_token_provider

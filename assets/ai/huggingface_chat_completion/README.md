@@ -72,6 +72,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. Use a LiteLLM connection that holds your Hugging Face token. |
 | `base_url` | `str` | `HF_ROUTER_BASE_URL` | OpenAI-compatible base URL. Default is the HF router. |
 
 ### Catalog metadata

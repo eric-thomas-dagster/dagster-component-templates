@@ -355,7 +355,7 @@ def classify_document_pages(
     *,
     section_types: List[str],
     model: str,
-    api_key: Optional[str] = None,
+    login: Optional[Dict[str, Any]] = None,
     llm_max_retries: int = 2,
     max_content_chars: Optional[int] = 20000,
 ) -> "tuple[List[Dict[str, Any]], str]":
@@ -369,7 +369,7 @@ def classify_document_pages(
     messages = build_section_classification_messages(
         page_texts, section_types=section_types, max_content_chars=max_content_chars,
     )
-    resp = completion(model=model, messages=messages, api_key=api_key, num_retries=llm_max_retries)
+    resp = completion(model=model, messages=messages, **(login or {}), num_retries=llm_max_retries)
     raw = resp.choices[0].message.content
     return parse_section_classification_response(raw, len(page_texts), section_types), raw
 
@@ -425,7 +425,7 @@ def suggest_schema_for_section(
     sample_text: str,
     *,
     model: str,
-    api_key: Optional[str] = None,
+    login: Optional[Dict[str, Any]] = None,
     llm_max_retries: int = 2,
     max_content_chars: Optional[int] = 20000,
     max_fields: int = 12,
@@ -440,9 +440,31 @@ def suggest_schema_for_section(
     messages = build_section_schema_suggestion_messages(
         section_type, sample_text, max_fields=max_fields, max_content_chars=max_content_chars,
     )
-    resp = completion(model=model, messages=messages, api_key=api_key, num_retries=llm_max_retries)
+    resp = completion(model=model, messages=messages, **(login or {}), num_retries=llm_max_retries)
     raw = resp.choices[0].message.content
     return parse_section_schema_suggestion_response(raw, max_fields), raw
+
+
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
 
 
 class DocumentSectionSplitterComponent(Component, Model, Resolvable):
@@ -627,6 +649,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
             "to be any specific model, and classification quality is not guaranteed regardless of model choice."
         ),
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable holding the LLM provider API key.",
@@ -695,6 +718,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Document Section Splitter', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         _retry_policy = None
         if self.retry_policy_max_retries is not None:
             from dagster import Backoff, RetryPolicy
@@ -784,6 +808,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
             )
 
         @asset(
+            required_resource_keys={model_connection} if model_connection else None,
             description=self.description,
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
@@ -849,7 +874,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
             if _missing_passthrough:
                 raise ValueError(f"passthrough_columns not found in DataFrame: {_missing_passthrough}")
 
-            api_key = os.environ.get(api_key_env_var)
+            login = _model_login(context, model_connection, api_key_env_var)
             _output_cols = _passthrough_cols + ["section_type", "page_start", "page_end", "section_text"]
 
             records: List[Dict[str, Any]] = []
@@ -877,7 +902,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
                 try:
                     classifications, _raw = classify_document_pages(
                         page_texts, section_types=section_types, model=classification_model,
-                        api_key=api_key, llm_max_retries=llm_max_retries, max_content_chars=max_content_chars,
+                        login=login, llm_max_retries=llm_max_retries, max_content_chars=max_content_chars,
                     )
                 except Exception as e:
                     context.log.warning(f"Section classification failed at index {idx}: {e}")
@@ -910,7 +935,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
                     _schema_calls += 1
                     try:
                         fields, _raw = suggest_schema_for_section(
-                            section_type, sample_text, model=_schema_model, api_key=api_key,
+                            section_type, sample_text, model=_schema_model, login=login,
                             llm_max_retries=llm_max_retries, max_content_chars=max_content_chars,
                             max_fields=max_schema_fields,
                         )

@@ -91,6 +91,19 @@
       "default": false,
       "ui:widget": "checkbox"
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key": {
       "type": "string",
       "label": "Api Key",

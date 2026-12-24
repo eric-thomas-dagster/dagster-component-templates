@@ -47,6 +47,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Env var containing the API key. |
 
 ### Catalog metadata

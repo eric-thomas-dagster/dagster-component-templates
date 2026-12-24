@@ -398,7 +398,7 @@ def _do_overlap_grounding(df: pd.DataFrame, answer_column: str, sources_column: 
     return out
 
 
-def _do_llm_judge_grounding(df: pd.DataFrame, answer_column: str, sources_column: str, llm_model: str, llm_api_key_env_var: str, llm_max_retries: int, llm_prompt_prefix: Optional[str], context) -> pd.DataFrame:
+def _do_llm_judge_grounding(df: pd.DataFrame, answer_column: str, sources_column: str, llm_model: str, login: dict, llm_max_retries: int, llm_prompt_prefix: Optional[str], context) -> pd.DataFrame:
     import json
     import os
     try:
@@ -434,7 +434,7 @@ def _do_llm_judge_grounding(df: pd.DataFrame, answer_column: str, sources_column
             resp = completion(
                 model=llm_model,
                 messages=[{"role": "user", "content": "\n\n".join(prompt_parts)}],
-                api_key=os.environ.get(llm_api_key_env_var),
+                **login,
                 num_retries=llm_max_retries,
             )
             raw = resp.choices[0].message.content.strip()
@@ -550,6 +550,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class RagGroundingCheckComponent(Component, Model, Resolvable):
     """Verify RAG-generated answers are grounded in their retrieved source
     chunks -- `rag_eval`'s sibling for generation faithfulness rather than
@@ -616,6 +638,7 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
     )
 
     llm_model: str = Field(default="gpt-4o-mini", description="litellm model name for mode='llm_judge'.")
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     llm_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key for mode='llm_judge'.", json_schema_extra={"ui:widget": "env_var"})
     llm_max_retries: int = Field(default=2, description="Retries on transient LLM failures for mode='llm_judge'.")
     llm_prompt_prefix: Optional[str] = Field(default=None, description="Optional text prepended to every mode='llm_judge' prompt (e.g. domain context).")
@@ -717,6 +740,7 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Rag Grounding Check', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.llm_resource_key
         if self.mode not in ("overlap", "llm_judge"):
             raise ValueError(f"RagGroundingCheckComponent: mode must be 'overlap' or 'llm_judge', got {self.mode!r}.")
         if bool(self.upstream_asset_key) == bool(self.source):
@@ -797,6 +821,8 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         if source_cfg and source_cfg.get("resource_key"):
             asset_kwargs["required_resource_keys"] = {source_cfg["resource_key"]}
 
+        if model_connection:
+            asset_kwargs["required_resource_keys"] = {*asset_kwargs.get("required_resource_keys", ()), model_connection}
         @asset(**asset_kwargs)
         def _grounding_asset(context: AssetExecutionContext, **kwargs) -> Output:
             upstream = kwargs.get("upstream")
@@ -846,7 +872,7 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
             if mode == "overlap":
                 df = _do_overlap_grounding(upstream, answer_column, sources_column, ngram_size, context)
             else:
-                df = _do_llm_judge_grounding(upstream, answer_column, sources_column, llm_model, llm_api_key_env_var, llm_max_retries, llm_prompt_prefix, context)
+                df = _do_llm_judge_grounding(upstream, answer_column, sources_column, llm_model, _model_login(context, model_connection, llm_api_key_env_var), llm_max_retries, llm_prompt_prefix, context)
 
             df["grounded"] = df["grounding_score"].apply(lambda s: bool(s is not None and s >= per_row_grounded_threshold))
             review_records: List[Dict[str, Any]] = []

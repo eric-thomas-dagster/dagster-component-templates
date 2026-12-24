@@ -182,6 +182,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class SyntheticDataComponent(Component, Model, Resolvable):
     """Generate synthetic data rows using an LLM based on a schema definition."""
 
@@ -189,6 +211,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
     schema: Dict[str, Any] = Field(description="Column definitions e.g. {name: 'full name', age: 'integer 18-80'}")
     n_rows: int = Field(default=100, description="Total number of synthetic rows to generate")
     model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     context: Optional[str] = Field(default=None, description="Business context to guide generation e.g. 'e-commerce customers'")
     batch_size: int = Field(default=25, description="Number of rows per LLM call")
@@ -331,6 +354,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Synthetic Data', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         _column_lineage_md = _column_lineage_metadata(self)
         asset_name = self.asset_name
         schema = self.schema
@@ -412,7 +436,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
 
 
         if seed_data_asset_key:
-            @asset(description=self.description, freshness_policy=_freshness_policy, retry_policy=_retry_policy, partitions_def=partitions_def, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])])
+            @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, freshness_policy=_freshness_policy, retry_policy=_retry_policy, partitions_def=partitions_def, key=AssetKey.from_user_string(asset_name), ins=ins, group_name=group_name, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])])
             def _asset(
                 context: AssetExecutionContext,
                 seed_data: Any,
@@ -457,7 +481,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
                     schema=schema,
                     n_rows=n_rows,
                     llm_model=llm_model,
-                    api_key_env_var=api_key_env_var,
+                    login=_model_login(context, model_connection, api_key_env_var),
                     context_str=(_partition_note(context, partition_static_dim) + (context_str or "")) or context_str,
                     batch_size=batch_size,
                     seed_df=seed_data,
@@ -468,7 +492,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
 
         else:
 
-            @asset(description=self.description, partitions_def=partitions_def, retry_policy=_retry_policy, freshness_policy=_freshness_policy, key=AssetKey.from_user_string(asset_name), deps=[], group_name=group_name)
+            @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, partitions_def=partitions_def, retry_policy=_retry_policy, freshness_policy=_freshness_policy, key=AssetKey.from_user_string(asset_name), deps=[], group_name=group_name)
             def _asset(context: AssetExecutionContext) -> pd.DataFrame:  # type: ignore[no-redef]
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
@@ -477,7 +501,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
                     schema=schema,
                     n_rows=n_rows,
                     llm_model=llm_model,
-                    api_key_env_var=api_key_env_var,
+                    login=_model_login(context, model_connection, api_key_env_var),
                     context_str=(_partition_note(context, partition_static_dim) + (context_str or "")) or context_str,
                     batch_size=batch_size,
                     seed_df=None,
@@ -554,7 +578,7 @@ def _generate_data(
     schema: dict,
     n_rows: int,
     llm_model: str,
-    api_key_env_var: str,
+    login: dict,
     context_str: Optional[str],
     batch_size: int,
     seed_df: Optional[pd.DataFrame],
@@ -567,7 +591,6 @@ def _generate_data(
     except ImportError as e:
         raise ImportError("litellm is required: pip install litellm") from e
 
-    api_key = os.environ.get(api_key_env_var)
     all_rows = []
 
     seed_example = ""
@@ -587,7 +610,7 @@ def _generate_data(
         resp = completion(
             model=llm_model,
             messages=[{"role": "user", "content": prompt}],
-            api_key=api_key,
+            **login,
         )
         raw = resp.choices[0].message.content.strip()
         if raw.startswith("```"):

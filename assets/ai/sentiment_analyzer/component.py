@@ -318,6 +318,28 @@ def _drop_unsupported_sampling(create_fn, kwargs: dict) -> dict:
     return kwargs
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class SentimentAnalyzerComponent(Component, Model, Resolvable):
     """Component for analyzing sentiment in text.
 
@@ -370,6 +392,7 @@ class SentimentAnalyzerComponent(Component, Model, Resolvable):
         description="Model name. LLM: gpt-4, claude-3-5-sonnet. Transformer: distilbert-base-uncased-finetuned-sst-2-english, cardiffnlp/twitter-roberta-base-sentiment"
     )
 
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key: Optional[str] = Field(
         default=None,
         description="API key for LLM method. Use ${OPENAI_API_KEY} or ${ANTHROPIC_API_KEY}"
@@ -629,6 +652,7 @@ class SentimentAnalyzerComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Sentiment Analyzer', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         asset_name = self.asset_name
         method = self.method
         model = self.model_id
@@ -746,7 +770,7 @@ class SentimentAnalyzerComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        _asset_deco = asset(retry_policy=_retry_policy, 
+        _asset_deco = asset(required_resource_keys={model_connection} if model_connection else None, retry_policy=_retry_policy, 
             key=AssetKey.from_user_string(asset_name),
             description=description,
             partitions_def=partitions_def, backfill_policy=_backfill_policy_obj,
@@ -859,8 +883,9 @@ group_name=group_name,
                     raise ValueError("provider and model required for method=llm")
 
                 # Expand API key
-                expanded_api_key = None
-                if api_key:
+                login = _model_login(context, model_connection, sdk=True)
+                expanded_api_key = login.get("api_key")
+                if api_key and not model_connection:
                     expanded_api_key = os.path.expandvars(api_key)
                     if expanded_api_key == api_key and api_key.startswith('${'):
                         var_name = api_key.strip('${}')
@@ -904,14 +929,14 @@ Return your analysis as JSON:
                 if provider == "openai":
                     try:
                         import openai
-                        client = _make_openai_client(expanded_api_key)
+                        client = _make_openai_client(expanded_api_key, login.get("base_url"))
                     except ImportError:
                         raise ImportError("openai not installed. Install with: pip install openai")
 
                 elif provider == "anthropic":
                     try:
                         import anthropic
-                        client = anthropic.Anthropic(api_key=expanded_api_key)
+                        client = anthropic.Anthropic(api_key=expanded_api_key, base_url=login.get("base_url"))
                     except ImportError:
                         raise ImportError("anthropic not installed. Install with: pip install anthropic")
                 else:
@@ -1082,7 +1107,7 @@ Return your analysis as JSON:
 
 
 
-def _make_openai_client(api_key):
+def _make_openai_client(api_key, base_url=None):
     """Build an OpenAI or AzureOpenAI client based on env vars.
 
     Set OPENAI_AZURE_ENDPOINT to route through Azure OpenAI Service. Optional:
@@ -1092,8 +1117,8 @@ def _make_openai_client(api_key):
     """
     import openai as _openai
     azure_endpoint = os.environ.get("OPENAI_AZURE_ENDPOINT")
-    if not azure_endpoint:
-        return _openai.OpenAI(api_key=api_key)
+    if base_url or not azure_endpoint:
+        return _openai.OpenAI(api_key=api_key, base_url=base_url)
     api_version = os.environ.get("OPENAI_AZURE_API_VERSION", "2024-10-21")
     if os.environ.get("OPENAI_AZURE_USE_ENTRA") == "1":
         from azure.identity import DefaultAzureCredential, get_bearer_token_provider

@@ -51,6 +51,20 @@
         ]
       }
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource",
+        "AnthropicResource",
+        "GeminiResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "description": "Env var with the judge LLM's API key.",
       "type": "string",

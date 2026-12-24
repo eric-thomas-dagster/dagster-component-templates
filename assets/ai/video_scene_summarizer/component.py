@@ -134,7 +134,7 @@ def _extract_first_frame(ffmpeg_binary: str, video_path: str, output_path: str, 
     subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120, encoding="utf-8")
 
 
-def _summarize_frame(frame_path: str, model: str, api_key_env_var: str, prompt: str, max_retries: int) -> str:
+def _summarize_frame(frame_path: str, model: str, login: dict, prompt: str, max_retries: int) -> str:
     """One vision-LLM call per scene frame -- same base64 content-block
     pattern as image_llm_extractor/structured_document_extractor."""
     try:
@@ -153,7 +153,7 @@ def _summarize_frame(frame_path: str, model: str, api_key_env_var: str, prompt: 
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_data}"}},
             ],
         }],
-        api_key=os.environ.get(api_key_env_var),
+        **login,
         num_retries=max_retries,
     )
     return (resp.choices[0].message.content or "").strip()
@@ -251,6 +251,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class VideoSceneSummarizerComponent(Component, Model, Resolvable):
     """Detect scene changes in a video and summarize each one with a
     vision-LLM call -- a "table of contents" for video, one row per scene
@@ -277,6 +299,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
     image_quality: int = Field(default=85, ge=1, le=100, description="JPEG quality 1-100 for extracted frames.")
 
     model_id: str = Field(alias="model", default="gpt-4o", description="Vision-capable LLM model name (litellm format).")
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key.", json_schema_extra={"ui:widget": "env_var"})
     summary_prompt: str = Field(
         default="Describe what's happening in this video frame in one or two sentences. Be specific about action, setting, and any visible text.",
@@ -367,6 +390,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Video Scene Summarizer', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name,
         
@@ -414,6 +438,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
         preview_rows = self.preview_rows
 
         @asset(
+            required_resource_keys={model_connection} if model_connection else None,
             key=AssetKey.from_user_string(asset_name),
             description=self.description or "Per-scene video summary: timestamp, frame, and a vision-LLM description of each detected scene.",
             group_name=self.group_name,
@@ -525,7 +550,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
 
                 for scene_index, (fpath, ts) in enumerate(zip(frame_paths, timestamps)):
                     try:
-                        summary = _summarize_frame(fpath, model, api_key_env_var, summary_prompt, llm_max_retries)
+                        summary = _summarize_frame(fpath, model, _model_login(context, model_connection, api_key_env_var), summary_prompt, llm_max_retries)
                     except Exception as e:
                         context.log.warning(f"Summarization failed for {fpath!r}: {e}")
                         summary = None

@@ -77,6 +77,18 @@
       "required": false,
       "default": "gpt-4o-mini"
     },
+    "resource_key": {
+      "x-dagster-resource-type": [
+        "LiteLLMResource",
+        "OpenAIResource"
+      ],
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "label": "API Key Env Var",
       "type": "string",

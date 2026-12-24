@@ -236,6 +236,28 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class ImageLlmExtractorComponent(Component, Model, Resolvable):
     """Component for extracting structured fields from images using vision LLMs.
 
@@ -283,6 +305,7 @@ class ImageLlmExtractorComponent(Component, Model, Resolvable):
         default=2,
         description="Retry an image's LLM call up to this many times on transient errors (rate limits, timeouts) before giving up on that row -- forwarded to litellm's own num_retries.",
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable holding the API key",
@@ -462,6 +485,7 @@ class ImageLlmExtractorComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Image Llm Extractor', editable=True)
 
     def build_defs(self, load_context: ComponentLoadContext) -> Definitions:
+        model_connection = self.resource_key
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
@@ -568,7 +592,7 @@ class ImageLlmExtractorComponent(Component, Model, Resolvable):
 
 
 
-        @asset(description=self.description, retry_policy=_retry_policy, 
+        @asset(required_resource_keys={model_connection} if model_connection else None, description=self.description, retry_policy=_retry_policy, 
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             partitions_def=partitions_def,
@@ -676,7 +700,7 @@ group_name=self.group_name,
                             }
                         ],
                         max_tokens=max_tokens,
-                        api_key=os.environ.get(api_key_env_var),
+                        **_model_login(context, model_connection, api_key_env_var),
                         num_retries=llm_max_retries,
                     )
                     raw = resp.choices[0].message.content.strip()

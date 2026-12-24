@@ -252,6 +252,28 @@ def _substitute_partition(value, tokens):
 # END partition-vars helper
 
 
+# BEGIN model login (inlined per component; keep copies identical, see tests/test_model_connections.py)
+def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=None, sdk=False, required=False) -> dict:
+    """How to sign in to the model: its api_key and api_base, as far as they are known.
+
+    They come from the connection chosen in resource_key, or else from the environment variables. sdk=True names them the
+    way the clients of OpenAI and Anthropic do (base_url); without it they are what LiteLLM takes."""
+    import os
+
+    if resource_key:
+        connection = getattr(context.resources, resource_key)
+        login = connection.login() if hasattr(connection, "login") else {
+            "api_key": connection.api_key, "api_base": getattr(connection, "base_url", None)}
+    else:
+        login = {"api_key": os.environ.get(api_key_env_var or ""), "api_base": os.environ.get(api_base_env_var or "")}
+        if required and not login["api_key"]:
+            raise ValueError(f"Environment variable {api_key_env_var!r} is not set. Set it, or choose a connection.")
+    if sdk:
+        login = {"api_key": login.get("api_key"), "base_url": login.get("api_base")}
+    return {name: value for name, value in login.items() if value}
+# END model login
+
+
 class PineconeReaderComponent(Component, Model, Resolvable):
     """Component for querying a Pinecone vector index.
 
@@ -302,6 +324,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
         description="OpenAI embedding model (default: text-embedding-3-small)"
     )
 
+    llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     openai_api_key_env_var: str = Field(
         default="OPENAI_API_KEY",
         description="Environment variable containing OpenAI API key",
@@ -509,6 +532,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Pinecone Reader', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        model_connection = self.llm_resource_key
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
@@ -618,7 +642,7 @@ class PineconeReaderComponent(Component, Model, Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @asset(retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
+        @asset(required_resource_keys={model_connection} if model_connection else None, retry_policy=_retry_policy, backfill_policy=_backfill_policy_obj, 
             key=AssetKey.from_user_string(asset_name),
             description=self.description or (f"Pinecone similarity search on index {index_name}"),
             partitions_def=partitions_def,
@@ -649,7 +673,7 @@ group_name=group_name,
                     from openai import OpenAI
                 except ImportError:
                     raise ImportError("openai is required for text embedding: pip install openai")
-                client = OpenAI(api_key=os.environ.get(openai_api_key_env_var))
+                client = OpenAI(**_model_login(context, model_connection, openai_api_key_env_var, sdk=True))
                 resp = client.embeddings.create(
                     input=query_text,
                     model=embedding_model or "text-embedding-3-small"

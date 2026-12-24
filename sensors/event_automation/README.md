@@ -891,7 +891,9 @@ sensor with no target at tick time, even though the definitions load): `material
 it target their assets, and a single `launch_job` makes it target that job by name -- so the job
 must exist in the same code location, and a misspelled `job_name` now fails at load instead of on
 every tick. This includes `run_status` / `run_duration` triggers, so "run job B after job A" works
-with a job defined by another component (see the recipe under Common recipes). A Dagster sensor
+with a job defined by another component (see the recipe under Common recipes): with a `launch_job`
+action those triggers build a plain sensor that targets the job by name and checks the run history
+every 30 seconds (the sensor's interval), instead of a Dagster run-status sensor. A Dagster sensor
 can't target two different jobs by name, or a job next to assets; those combinations log a warning
 at load -- split the actions across separate event_automation components.
 
@@ -1077,6 +1079,11 @@ run_queue:
 Launch `job_b` each time `job_a` succeeds. Both jobs can come from other components in the same code
 location (here two `asset_job` components); the sensor targets `job_b` by name, and `dg check defs`
 fails with `targets job "..." which was not found` if the name is wrong.
+
+The trigger is checked on the sensor's interval (every 30 seconds), so `job_b` starts within about
+30 seconds of `job_a` finishing. Runs that finished before the sensor was first turned on are
+ignored, each `job_a` run launches `job_b` at most once (run key `<job_a run id>-job_b`), and runs
+the sensor launched itself never re-trigger it.
 
 ```yaml
 # defs/job_a/defs.yaml

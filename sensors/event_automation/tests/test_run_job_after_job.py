@@ -1,7 +1,8 @@
-"""Run job B after job A: a run_status trigger with a launch_job action whose job is defined
-elsewhere in the code location (here define_asset_job, the way an asset_job component defines it).
-Dagster's run_status_sensor only takes job definitions, so the sensor targets the job by name; before
-this, every RunRequest was refused ("RunRequest for a sensor lacking a specified target")."""
+"""Run job B after job A: a run_status / run_duration trigger with a launch_job action whose job is
+defined elsewhere in the code location (here define_asset_job, the way an asset_job component
+defines it). Dagster's run_status_sensor only takes job definitions, so these triggers build a plain
+sensor that targets the job by name and polls run records; before, every RunRequest was refused
+("RunRequest for a sensor lacking a specified target")."""
 import dagster as dg
 import pytest
 
@@ -24,11 +25,11 @@ job_a = dg.define_asset_job("job_a", selection=["a"])
 job_b = dg.define_asset_job("job_b", selection=["b"])
 
 
-def _component(job_name="job_b", when=None):
+def _component(job_name="job_b", when=None, then=None):
     return mod.EventAutomationComponent(
         name="b_after_a",
         when=when or [{"type": "run_status", "status": "SUCCESS", "job_name": "job_a"}],
-        then=[{"type": "launch_job", "job_name": job_name}],
+        then=then or [{"type": "launch_job", "job_name": job_name}],
     )
 
 
@@ -39,42 +40,63 @@ def _defs(component):
     return dg.Definitions(assets=[a, b], jobs=[job_a, job_b], sensors=list(sensor_defs.sensors))
 
 
+def _tick_after(defs, sensor_name, job_to_run):
+    """Start the sensor's cursor, run `job_to_run`, tick again; return the second tick."""
+    repo = defs.get_repository_def()
+    sensor = repo.get_sensor_def(sensor_name)
+    with dg.instance_for_test() as instance:
+        first = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo))
+        assert list(first.run_requests or []) == []  # first tick only starts the cursor
+        assert repo.get_job(job_to_run).execute_in_process(instance=instance).success
+        second = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=first.cursor))
+        third = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=second.cursor))
+    return second, third
+
+
 def test_run_status_launch_job_targets_job_by_name():
     defs = _defs(_component())
     sensor = defs.get_repository_def().get_sensor_def("b_after_a__run_status_0")
     assert [t.job_name for t in sensor.targets] == ["job_b"]
-    assert isinstance(sensor, dg.RunStatusSensorDefinition)
+    assert sensor.minimum_interval_seconds == mod.RUN_POLL_INTERVAL_SECONDS
     assert sensor.metadata["origin"].value == "test"
 
 
 def test_job_a_success_yields_run_request_for_job_b():
-    defs = _defs(_component())
-    repo = defs.get_repository_def()
-    sensor = repo.get_sensor_def("b_after_a__run_status_0")
-    with dg.instance_for_test() as instance:
-        # first tick only records the cursor; a run status sensor ignores runs before it started
-        cursor = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo)).cursor
-        assert repo.get_job("job_a").execute_in_process(instance=instance).success
-        data = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=cursor))
-    assert [rr.job_name for rr in data.run_requests] == ["job_b"]
+    second, third = _tick_after(_defs(_component()), "b_after_a__run_status_0", "job_a")
+    [rr] = second.run_requests
+    assert rr.job_name == "job_b"
+    assert rr.run_key.endswith("-job_b")
+    assert list(third.run_requests or []) == []  # the cursor moved on: no second launch
 
 
 def test_other_job_success_launches_nothing():
-    defs = _defs(_component())
-    repo = defs.get_repository_def()
-    sensor = repo.get_sensor_def("b_after_a__run_status_0")
-    with dg.instance_for_test() as instance:
-        cursor = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo)).cursor
-        assert repo.get_job("job_b").execute_in_process(instance=instance).success
-        data = sensor.evaluate_tick(dg.build_sensor_context(instance=instance, repository_def=repo, cursor=cursor))
-    assert list(data.run_requests or []) == []
+    second, _ = _tick_after(_defs(_component()), "b_after_a__run_status_0", "job_b")
+    assert list(second.run_requests or []) == []
 
 
-def test_run_duration_launch_job_targets_job_by_name():
-    comp = _component(when=[{"type": "run_duration", "max_duration_seconds": 60, "job_name": "job_a"}])
-    defs = _defs(comp)
+def test_failure_status_does_not_fire_on_success():
+    comp = _component(when=[{"type": "run_status", "status": "FAILURE", "job_name": "job_a"}])
+    second, _ = _tick_after(_defs(comp), "b_after_a__run_status_0", "job_a")
+    assert list(second.run_requests or []) == []
+
+
+def test_run_duration_launch_job():
+    fires = _component(when=[{"type": "run_duration", "max_duration_seconds": 0, "job_name": "job_a"}])
+    defs = _defs(fires)
     (sensor,) = defs.get_repository_def().sensor_defs
     assert [t.job_name for t in sensor.targets] == ["job_b"]
+    second, _ = _tick_after(defs, sensor.name, "job_a")
+    assert [rr.job_name for rr in second.run_requests] == ["job_b"]
+
+    quiet = _component(when=[{"type": "run_duration", "max_duration_seconds": 3600, "job_name": "job_a"}])
+    second, _ = _tick_after(_defs(quiet), sensor.name, "job_a")
+    assert list(second.run_requests or []) == []
+
+
+def test_non_launch_actions_keep_run_status_sensor():
+    comp = _component(then=[{"type": "log", "message": "hi"}])
+    (sensor,) = comp.build_defs(None).sensors
+    assert isinstance(sensor, dg.RunStatusSensorDefinition)
 
 
 def test_unknown_job_name_fails_when_definitions_load():

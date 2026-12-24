@@ -127,6 +127,7 @@ upstream asset).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `process_existing` | `bool` | `true` | `false`: the first evaluation only records the upstream partitions (and complete windows) that already exist, so runs start only for partitions materialized afterwards. Use it for an Airflow asset-scheduled DAG, which reacts only to asset events after it exists. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"stopped"` | 'running' or 'stopped'. |
 

@@ -96,6 +96,13 @@
       "description": "mode='fan_out', window_type in ('day','week','month') only: 'forward' (Airflow Window.Direction.FORWARD, the default) fans out to keys AT AND AFTER the upstream key's anchor; 'backward' fans out to keys ENDING AT it.",
       "required": false
     },
+    "process_existing": {
+      "type": "boolean",
+      "label": "Process Existing",
+      "description": "True (default): the first evaluation requests runs for every upstream partition that already exists. False: it only records them, so runs start only for partitions materialized afterwards (an Airflow asset-scheduled DAG only reacts to events after it exists).",
+      "default": true,
+      "required": false
+    },
     "minimum_interval_seconds": {
       "type": "integer",
       "label": "Minimum Interval Seconds",

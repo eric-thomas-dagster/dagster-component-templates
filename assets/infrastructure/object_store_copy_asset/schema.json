@@ -593,6 +593,8 @@
       "required": false
     },
     "table_resource_key": {
+      "x-dagster-resource-type": ["ClickHouseResource", "Db2Resource", "DorisResource", "DuckDBResource", "MssqlResource", "OracleResource", "PostgresResource", "SQLUrlResource", "SapHanaResource", "StarRocksResource", "TeradataResource", "TimescaleDBResource"],
+      "ui:widget": "resource-picker",
       "type": "string",
       "label": "Table Resource Key",
       "description": "dest_table only. Key of a registered database resource to load into, e.g. a postgres_resource, duckdb_resource or sql_url_resource: its get_engine(), else an engine on its connection_string, else its get_connection() is used. Set this OR table_url_env_var.",

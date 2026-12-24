@@ -394,7 +394,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             "get_client() method instead of a plain boto3.client('s3', region_name=...) -- "
             "used by BOTH the sensor half and the asset half of this component."
         ),
-        json_schema_extra={"x-dagster-resource-type": ["S3BucketResource"]},
+        json_schema_extra={"x-dagster-resource-type": ["S3BucketResource", "S3Resource"]},
     )
 
     # --- Watch settings -----------------------------------------------------

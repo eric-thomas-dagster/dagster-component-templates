@@ -2454,6 +2454,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "directory_path": {
           "default": "",
           "title": "Directory Path",
@@ -3006,6 +3023,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "persist_only",
         "write_disposition",
@@ -8183,6 +8201,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -8677,6 +8712,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -8951,6 +8987,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -9451,6 +9504,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -11488,6 +11542,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -11980,6 +12051,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -12254,6 +12326,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -12789,6 +12878,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -22824,6 +22914,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -23337,6 +23444,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -25192,6 +25300,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -25689,6 +25814,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -25948,6 +26074,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -26555,6 +26698,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -26869,6 +27013,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -27372,6 +27533,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -28246,6 +28408,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -28794,6 +28973,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -32718,6 +32898,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -33322,6 +33519,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -33594,6 +33792,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -34104,6 +34319,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -34370,6 +34586,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -34884,6 +35117,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -39492,6 +39726,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -39983,6 +40234,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -42903,6 +43155,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -43395,6 +43664,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -48408,6 +48678,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -48909,6 +49196,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -58755,6 +59043,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -59249,6 +59554,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -60436,6 +60742,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -60929,6 +61252,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -62606,6 +62930,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -63105,6 +63446,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -68484,6 +68826,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dev_key": {
           "description": "Bill.com developer key issued to your integration.",
           "title": "Dev Key",
@@ -69022,6 +69381,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -69296,6 +69656,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -69816,6 +70193,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -71423,6 +71801,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -71934,6 +72329,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -72208,6 +72604,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -72727,6 +73140,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -73647,6 +74061,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -74139,6 +74570,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -75175,6 +75607,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -75680,6 +76129,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -76927,6 +77377,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -77432,6 +77899,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -80296,6 +80764,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -80788,6 +81273,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -81421,6 +81907,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -81920,6 +82423,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -82239,6 +82743,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -82739,6 +83260,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -82994,6 +83516,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -83507,6 +84046,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -84298,6 +84838,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -84790,6 +85347,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -87575,6 +88133,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -88080,6 +88655,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -88329,6 +88905,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -88847,6 +89440,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -89427,6 +90021,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -89925,6 +90536,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -91333,6 +91945,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -91824,6 +92453,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -93157,6 +93787,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "drive_id": {
           "anyOf": [
             {
@@ -93834,6 +94481,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -101428,6 +102076,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -101920,6 +102585,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -102531,6 +103197,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -103035,6 +103718,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -103307,6 +103991,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -103826,6 +104527,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -104563,6 +105265,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -105083,6 +105802,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -110310,6 +111030,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -110801,6 +111538,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -111634,6 +112372,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -112132,6 +112887,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -116140,6 +116896,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -116640,6 +117413,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -118040,6 +118814,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -118540,6 +119331,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -121240,6 +122032,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -121739,6 +122548,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -123496,6 +124306,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -123987,6 +124814,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -173757,6 +174585,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -174249,6 +175094,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -179327,6 +180173,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -179718,6 +180581,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -180023,6 +180887,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -180671,6 +181552,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -180950,6 +181832,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -181451,6 +182350,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -182642,6 +183542,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -183153,6 +184070,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -189522,6 +190440,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -190015,6 +190950,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -193215,6 +194151,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -193715,6 +194668,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -193987,6 +194941,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -194479,6 +195450,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -197855,6 +198827,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -198369,6 +199358,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -200092,6 +201082,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -200599,6 +201606,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -203156,6 +204164,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -203719,6 +204744,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -203978,6 +205004,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -204477,6 +205520,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -205969,6 +207013,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "domain": {
           "description": "Egnyte domain (for mycompany.egnyte.com).",
           "title": "Domain",
@@ -206480,6 +207541,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -217120,6 +218182,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -217661,6 +218740,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -225340,6 +226420,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -225863,6 +226960,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -238712,6 +239810,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -239268,6 +240383,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -249933,6 +251049,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -250456,6 +251589,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -253985,6 +255119,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -254490,6 +255641,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -255844,6 +256996,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -256435,6 +257604,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -257618,6 +258788,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "domain": {
           "anyOf": [
             {
@@ -258121,6 +259308,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -258713,6 +259901,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "domain": {
           "description": "Freshworks subdomain (for <domain>.myfreshworks.com).",
           "title": "Domain",
@@ -259210,6 +260415,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -259486,6 +260692,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "domain": {
           "description": "Freshservice domain.",
@@ -259984,6 +261207,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -260665,6 +261889,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -261155,6 +262396,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -261436,6 +262678,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -261942,6 +263201,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -263029,6 +264289,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -263519,6 +264796,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -268013,6 +269291,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dtype_mapping": {
           "anyOf": [
             {
@@ -268528,6 +269823,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "table_name",
         "dedup_mode",
@@ -274297,6 +275593,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -274829,6 +276142,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -275881,6 +277195,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -276543,6 +277874,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -277556,6 +278888,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -278135,6 +279484,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -278503,6 +279853,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -279160,6 +280527,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "deps",
         "group_name",
@@ -279690,6 +281058,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -280193,6 +281578,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -282677,6 +284063,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "developer_token": {
           "anyOf": [
             {
@@ -283322,6 +284725,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -283702,6 +285106,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dimensions": {
           "default": "date,sessionSource,sessionMedium,deviceCategory",
@@ -284313,6 +285734,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -286701,6 +288123,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -287201,6 +288640,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -289032,6 +290472,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -289554,6 +291011,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -289811,6 +291269,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -290316,6 +291791,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -291829,6 +293305,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -292319,6 +293812,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -293379,6 +294873,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -293870,6 +295381,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -294151,6 +295663,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -294644,6 +296173,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -298716,6 +300246,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -299206,6 +300753,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -301777,6 +303325,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -302282,6 +303847,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -302979,6 +304545,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -303479,6 +305062,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -307615,6 +309199,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -308149,6 +309750,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -322471,6 +324073,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -322968,6 +324587,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -325409,6 +327029,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -325912,6 +327549,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -330521,6 +332159,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -331041,6 +332696,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -331313,6 +332969,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "domain": {
           "anyOf": [
@@ -331848,6 +333521,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -332899,6 +334573,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -333403,6 +335094,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -341755,6 +343447,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -342258,6 +343967,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -352603,6 +354313,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -353093,6 +354820,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -353369,6 +355097,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -353886,6 +355631,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -356577,6 +358323,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -357067,6 +358830,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -360755,6 +362519,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -361207,6 +362988,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -362878,6 +364660,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -363405,6 +365204,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -372002,6 +373802,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -372515,6 +374332,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -378300,6 +380118,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -378808,6 +380643,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -380452,6 +382288,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -380950,6 +382803,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -381662,6 +383516,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -382166,6 +384037,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -386871,6 +388743,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -387434,6 +389323,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "on_schema_change",
         "hash_columns",
@@ -389421,6 +391311,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -389907,6 +391814,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -391699,6 +393607,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -392197,6 +394122,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -394079,6 +396005,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "developer_token_env_var": {
           "description": "Env var holding your Microsoft Advertising developer token (one universal token per application, issued instantly via the Microsoft Advertising Developer Portal).",
           "title": "Developer Token Env Var",
@@ -394569,6 +396512,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -400675,6 +402619,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -401130,6 +403091,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -401529,6 +403491,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -402026,6 +404005,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -409442,6 +411422,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -409933,6 +411930,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -412632,6 +414630,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -413180,6 +415195,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -413883,6 +415899,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -414387,6 +416420,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -416511,6 +418545,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -417038,6 +419089,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -417325,6 +419377,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -417802,6 +419871,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -423365,6 +425435,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -423863,6 +425950,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -425507,6 +427595,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -426005,6 +428110,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -426269,6 +428375,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "drive_id": {
           "description": "Target drive ID (a user's OneDrive or a SharePoint document library's drive ID).",
@@ -426776,6 +428899,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -433374,6 +435498,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -433925,6 +436066,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -434419,6 +436561,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -434910,6 +437069,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -435882,6 +438042,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -436386,6 +438563,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -437007,6 +439185,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -437498,6 +439693,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -439287,6 +441483,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -439794,6 +442007,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -440609,6 +442823,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -441064,6 +443295,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -441982,6 +444214,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -442473,6 +444722,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -444056,6 +446306,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -444591,6 +446858,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -445519,6 +447787,18 @@
           "description": "'rollup' (Airflow RollupMapper, N upstream partitions -> 1 downstream run). 'fan_out' (Airflow FanOutMapper, 1 upstream partition -> N downstream runs).",
           "title": "Mode"
         },
+        "process_existing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Process Existing"
+        },
         "segment_keys": {
           "anyOf": [
             {
@@ -445619,6 +447899,7 @@
         "minimum_count",
         "max_downstream_keys",
         "direction",
+        "process_existing",
         "minimum_interval_seconds",
         "default_status"
       ],
@@ -445972,6 +448253,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -446430,6 +448728,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -446708,6 +449007,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -447202,6 +449518,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -451115,6 +453432,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -451627,6 +453961,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -453793,6 +456128,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -454284,6 +456636,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -454571,6 +456924,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -455063,6 +457433,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -460144,6 +462515,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -460691,6 +463079,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -461412,6 +463801,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -461902,6 +464308,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -469324,6 +471731,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -469815,6 +472239,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -476877,6 +479302,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -477368,6 +479810,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -488192,6 +490635,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "directory_id": {
           "anyOf": [
             {
@@ -488698,6 +491158,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -489937,6 +492398,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -490483,6 +492961,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -494675,6 +497154,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -495166,6 +497662,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -498278,6 +500775,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -498795,6 +501309,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -500064,6 +502579,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -500555,6 +503087,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -500866,6 +503399,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -501419,6 +503969,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -508610,6 +511161,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -509130,6 +511698,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -509405,6 +511974,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -509897,6 +512483,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -511013,6 +513600,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -511556,6 +514160,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -515726,6 +518331,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dtype_mapping": {
           "anyOf": [
             {
@@ -516239,6 +518861,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "table_name",
         "dedup_mode",
@@ -523954,6 +526577,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -524594,6 +527234,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -530144,6 +532785,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -530635,6 +533293,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -535703,6 +538362,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -536207,6 +538883,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -542100,6 +544777,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -542751,6 +545445,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "deps",
         "group_name",
@@ -543673,6 +546368,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dtype_mapping": {
           "anyOf": [
             {
@@ -544254,6 +546966,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "table_name",
         "dedup_mode",
@@ -545314,6 +548027,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -545829,6 +548559,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -547693,6 +550424,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -548266,6 +551014,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -550956,6 +553705,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -551555,6 +554321,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -554279,6 +557046,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -554788,6 +557572,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -557276,6 +560061,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -557780,6 +560582,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -560125,6 +562928,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -560672,6 +563492,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -578428,6 +581249,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -578932,6 +581770,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -584161,6 +587000,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -584652,6 +587508,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -592781,6 +595638,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -593285,6 +596159,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -593560,6 +596435,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -594059,6 +596951,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -597312,6 +600205,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -597850,6 +600760,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -600583,6 +603494,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -601078,6 +604006,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -602555,6 +605484,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -603020,6 +605966,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -604265,6 +607212,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -604769,6 +607733,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -611590,6 +614555,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -612085,6 +615067,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -613298,6 +616281,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -613891,6 +616891,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -614379,6 +617380,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -614908,6 +617926,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -626559,6 +629578,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -627102,6 +630138,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -629393,6 +632430,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -629897,6 +632951,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -632417,6 +635472,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -632921,6 +635993,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -635238,6 +638311,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -635731,6 +638821,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -640399,6 +643490,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -640931,6 +644039,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -642185,6 +645294,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -642689,6 +645815,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -644249,6 +647376,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -644754,6 +647898,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -645402,6 +648547,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -645910,6 +649072,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -651126,6 +654289,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -651630,6 +654810,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -666127,6 +669308,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -666618,6 +669816,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -666905,6 +670104,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -667411,6 +670627,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -669298,6 +672515,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -669798,6 +673032,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -671073,6 +674308,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -671564,6 +674816,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -672244,6 +675497,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -672728,6 +675998,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -673055,6 +676326,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -673601,6 +676889,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -673963,6 +677252,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -674455,6 +677761,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -676127,6 +679434,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -676647,6 +679971,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -677670,6 +680995,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -678205,6 +681547,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -680960,6 +684303,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -681451,6 +684811,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -682220,6 +685581,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -682748,6 +686126,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -683028,6 +686407,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -683539,6 +686935,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -683814,6 +687211,23 @@
           ],
           "default": null,
           "title": "Destination Credentials Url"
+        },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -684319,6 +687733,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",
@@ -684963,6 +688378,23 @@
           "default": null,
           "title": "Destination Credentials Url"
         },
+        "destination_file_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "enum": [
+            "csv",
+            "jsonl",
+            "parquet"
+          ],
+          "title": "Destination File Format"
+        },
         "dynamic_partition_name": {
           "anyOf": [
             {
@@ -685458,6 +688890,7 @@
         "destination_credentials_url",
         "destination_credentials_env_var",
         "bucket_url",
+        "destination_file_format",
         "athena_query_result_bucket",
         "description",
         "group_name",

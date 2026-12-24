@@ -41584,15 +41584,20 @@
           "additionalProperties": false,
           "properties": {
             "webhook_url_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
               "description": "Env var with a Teams Workflows / incoming-webhook URL.",
               "title": "Webhook Url Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "TeamsTarget",
           "type": "object"
         },
@@ -41755,6 +41760,32 @@
           "title": "Sensor Name",
           "type": "string"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "ui_url": {
           "anyOf": [
             {
@@ -41777,6 +41808,8 @@
       "ui:order": [
         "sensor_name",
         "rules",
+        "slack_resource_key",
+        "teams_resource_key",
         "ui_url",
         "metadata_max_entries",
         "metadata_max_chars",
@@ -244040,6 +244073,19 @@
           "default": null,
           "title": "Slack Channel"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_channel_id": {
           "anyOf": [
             {
@@ -244069,6 +244115,19 @@
           "title": "Teams Refresh Token Env Var",
           "type": "string",
           "ui:widget": "env_var"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
         },
         "teams_team_id": {
           "anyOf": [
@@ -244115,9 +244174,11 @@
         "required_tags",
         "platform",
         "slack_channel",
+        "slack_resource_key",
         "slack_bot_token_env_var",
         "teams_team_id",
         "teams_channel_id",
+        "teams_resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
@@ -244317,14 +244378,19 @@
           "additionalProperties": false,
           "properties": {
             "webhook_url_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
               "description": "Env var with a Teams Workflows / incoming-webhook URL.",
-              "title": "Webhook Url Env Var",
-              "type": "string"
+              "title": "Webhook Url Env Var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "TeamsTarget",
           "type": "object"
         }
@@ -244548,6 +244614,19 @@
           "default": null,
           "title": "Slack"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams": {
           "anyOf": [
             {
@@ -244562,6 +244641,19 @@
           ],
           "default": null,
           "title": "Teams"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
         },
         "ui_url": {
           "anyOf": [
@@ -244594,7 +244686,9 @@
         "requested_by",
         "email",
         "slack",
+        "slack_resource_key",
         "teams",
+        "teams_resource_key",
         "dry_run",
         "output_dir",
         "runs_per_tick",
@@ -282285,6 +282379,19 @@
           "default": null,
           "title": "Slack Channel"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_approve_reaction": {
           "default": "like",
           "title": "Teams Approve Reaction",
@@ -282343,6 +282450,19 @@
           "title": "Teams Reject Reaction",
           "type": "string"
         },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -282386,12 +282506,14 @@
         "skip_in_branch_deployments",
         "platform",
         "slack_channel",
+        "slack_resource_key",
         "slack_bot_token_env_var",
         "approve_emoji",
         "reject_emoji",
         "approver_allowlist",
         "teams_team_id",
         "teams_channel_id",
+        "teams_resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
@@ -387361,11 +387483,37 @@
   },
   "MSTeamsResourceComponent": {
     "deps_missing": false,
-    "doc": "Microsoft Teams notification resource (dagster-msteams, or a plain webhook client).",
+    "doc": "A Microsoft Teams connection: a webhook that posts to one channel, or an app login that works with any channel.",
     "module": "dagster_community_components.resources.msteams_resource.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "client_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "refresh_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refresh Token Env Var",
+          "ui:widget": "env_var"
+        },
         "resource_key": {
           "default": "msteams",
           "title": "Resource Key",
@@ -387386,6 +387534,32 @@
           ],
           "default": "dagster_msteams",
           "title": "Resource Type"
+        },
+        "secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret Env Var",
+          "ui:widget": "env_var"
+        },
+        "tenant_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tenant Id Env Var",
+          "ui:widget": "env_var"
         },
         "timeout_seconds": {
           "anyOf": [
@@ -387412,7 +387586,11 @@
         "webhook_url_env_var",
         "timeout_seconds",
         "resource_key",
-        "resource_type"
+        "resource_type",
+        "tenant_id_env_var",
+        "client_id_env_var",
+        "secret_env_var",
+        "refresh_token_env_var"
       ],
       "x-app-managed": true
     },
@@ -399861,14 +400039,19 @@
           "additionalProperties": false,
           "properties": {
             "webhook_url_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
               "description": "Env var with a Teams Workflows / incoming-webhook URL.",
-              "title": "Webhook Url Env Var",
-              "type": "string"
+              "title": "Webhook Url Env Var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "TeamsTarget",
           "type": "object"
         }
@@ -400229,6 +400412,19 @@
           "default": null,
           "title": "Slack"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "sql": {
           "anyOf": [
             {
@@ -400255,6 +400451,19 @@
           ],
           "default": null,
           "title": "Teams"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
         },
         "threshold": {
           "anyOf": [
@@ -400349,7 +400558,9 @@
         "dashboard_url",
         "link_label",
         "slack",
+        "slack_resource_key",
         "teams",
+        "teams_resource_key",
         "email",
         "dry_run",
         "output_dir",
@@ -495250,6 +495461,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "job_name": {
           "description": "Dagster job name",
           "title": "Job Name",
@@ -495298,6 +495521,115 @@
           ],
           "default": null,
           "title": "Params"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "retry_policy_backoff": {
           "default": "fixed",
@@ -495391,6 +495723,15 @@
         "job_name",
         "schedule",
         "default_status",
+        "partition_type",
+        "partition_start",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
         "tags",
         "callable_path",
         "kwargs",
@@ -543748,14 +544089,19 @@
           "additionalProperties": false,
           "properties": {
             "webhook_url_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
               "description": "Env var with a Teams Workflows ('Post to a channel when a webhook request is received') or incoming-webhook URL. The image shows only when snapshot_base_url makes it public.",
-              "title": "Webhook Url Env Var",
-              "type": "string"
+              "title": "Webhook Url Env Var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "TeamsTarget",
           "type": "object"
         }
@@ -544248,6 +544594,19 @@
           "default": null,
           "title": "Slack"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "snapshot_base_url": {
           "anyOf": [
             {
@@ -544298,6 +544657,19 @@
           ],
           "default": null,
           "title": "Teams"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
         },
         "time_column": {
           "anyOf": [
@@ -544433,7 +544805,9 @@
         "snapshot_base_url",
         "email",
         "slack",
+        "slack_resource_key",
         "teams",
+        "teams_resource_key",
         "dry_run",
         "fail_on_send_error",
         "cron_schedule",
@@ -544648,6 +545022,19 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -544679,6 +545066,7 @@
         "slack_channel_id",
         "teams_team_id",
         "teams_channel_id",
+        "teams_resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
@@ -566418,6 +566806,19 @@
           "default": "{tag.slack/channel}",
           "title": "Channel Template"
         },
+        "connection_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "enable_canvas_tool": {
           "anyOf": [
             {
@@ -566530,6 +566931,7 @@
       "type": "object",
       "ui:order": [
         "resource_key",
+        "connection_resource_key",
         "slack_bot_token_env_var",
         "channel_template",
         "thread_ts_template",
@@ -626235,6 +626637,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "execution_timezone": {
           "default": "UTC",
           "title": "Execution Timezone",
@@ -626296,6 +626710,115 @@
           ],
           "default": null,
           "title": "Params"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "show_loggers": {
           "anyOf": [
@@ -626366,6 +626889,15 @@
         "cron_schedule",
         "execution_timezone",
         "default_schedule_status",
+        "partition_type",
+        "partition_start",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
         "params",
         "on_success_callback",
         "on_failure_callback",
@@ -629277,6 +629809,19 @@
           "default": "{tag.teams/channel_id}",
           "title": "Channel Id Template"
         },
+        "connection_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "max_messages": {
           "anyOf": [
             {
@@ -629391,6 +629936,7 @@
       "type": "object",
       "ui:order": [
         "resource_key",
+        "connection_resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
@@ -639036,6 +639582,19 @@
           "default": null,
           "title": "Slack Channel"
         },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_channel_id": {
           "anyOf": [
             {
@@ -639066,6 +639625,19 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -639091,9 +639663,11 @@
         "sensor_name",
         "platform",
         "slack_channel",
+        "slack_resource_key",
         "slack_bot_token_env_var",
         "teams_team_id",
         "teams_channel_id",
+        "teams_resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",
         "teams_client_secret_env_var",

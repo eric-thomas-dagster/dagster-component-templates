@@ -20,12 +20,28 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the SQL Server connection to use, set up once in this project. Its login is used instead of connection_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MssqlResource",
+        "SQLUrlResource"
+      ]
+    },
     "connection_url_env_var": {
       "description": "Env var holding a SQLAlchemy connection URL, e.g. 'mssql+pyodbc://user:pass@dsn'.",
       "type": "string",
       "label": "Connection URL Env Var",
-      "required": true,
-      "ui:widget": "env_var"
+      "required": false,
+      "ui:widget": "env_var",
+      "default": null,
+      "x-dagster-required-unless": [
+        "resource_key"
+      ]
     },
     "schema_name": {
       "description": "SQL Server schema the table lives in, e.g. 'dbo'.",

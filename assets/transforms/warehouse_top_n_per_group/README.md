@@ -35,13 +35,14 @@ attributes:
 | `dialect` | `str` | `f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'` |
 | `upstream_table` | `str` | Source table name |
 | `output_table` | `str` | Destination table name |
-| `group_by` | `List[str]` | Partition columns (e.g. ['category']) |
+| `group_by` | `_StrList` | Partition columns (e.g. ['category']) |
 | `sort_by` | `str` | Column to sort by within each group (the 'top' criterion) |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var. |
 | `database_url_env_var` | `str` | — | Env var with the URL. Set this OR database_url. |
 
 ### Catalog metadata

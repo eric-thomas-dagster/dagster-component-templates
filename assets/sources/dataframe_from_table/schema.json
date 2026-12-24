@@ -23,6 +23,35 @@
       "description": "Database table to read",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "DatabricksSqlResource",
+        "Db2Resource",
+        "DorisResource",
+        "DuckDBResource",
+        "MssqlResource",
+        "MySQLResource",
+        "OracleResource",
+        "PostgresResource",
+        "PrestoResource",
+        "RedshiftResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "SnowflakeResource",
+        "StarRocksResource",
+        "StarburstResource",
+        "TeradataResource",
+        "TimescaleDBResource",
+        "TrinoResource"
+      ]
+    },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",

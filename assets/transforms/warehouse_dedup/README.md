@@ -40,6 +40,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var. |
 | `database_url_env_var` | `str` | — | Env var with the URL. Set this OR database_url. |
 
 ### Catalog metadata
@@ -82,7 +83,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy URL. Set this OR database_url_env_var. |
-| `subset` | `List[str]` | — | Columns to dedup by. If unset, uses SELECT DISTINCT *. |
+| `subset` | `_StrList` | — | Columns to dedup by. If unset, uses SELECT DISTINCT *. |
 | `descending` | `bool` | `false` | If true, ORDER BY DESC (keep latest). Default false (keep first). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |

@@ -16,19 +16,52 @@
     }
   },
   "attributes": {
-    "asset_name": {"label": "Asset Name", 
+    "asset_name": {
+      "label": "Asset Name",
       "description": "Output Dagster asset name",
       "type": "string",
       "required": true
     },
-    "database_url": {"label": "Database URL", 
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "DatabricksSqlResource",
+        "Db2Resource",
+        "DorisResource",
+        "DuckDBResource",
+        "MssqlResource",
+        "MySQLResource",
+        "OracleResource",
+        "PostgresResource",
+        "PrestoResource",
+        "RedshiftResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "SnowflakeResource",
+        "StarRocksResource",
+        "StarburstResource",
+        "TeradataResource",
+        "TimescaleDBResource",
+        "TrinoResource"
+      ]
+    },
+    "database_url": {
+      "label": "Database URL",
       "type": "string"
     },
-    "database_url_env_var": {"label": "Database URL Env Var", 
+    "database_url_env_var": {
+      "label": "Database URL Env Var",
       "type": "string",
       "ui:widget": "env_var"
     },
-    "dialect": {"label": "Dialect", 
+    "dialect": {
+      "label": "Dialect",
       "description": "`f'SQL dialect: one of {sorted(_SUPPORTED_DIALECTS)}.'`",
       "type": "string",
       "required": true,
@@ -44,22 +77,26 @@
         "mysql"
       ]
     },
-    "source": {"label": "Source", 
+    "source": {
+      "label": "Source",
       "type": "object",
       "description": "Flat shape (one source, one ops chain, one sink): {upstream_table: 'schema.table'} or {kind: table|sql, ...}. Use 'steps' for multi-source."
     },
-    "operations": {"label": "Operations", 
+    "operations": {
+      "label": "Operations",
       "type": "array",
       "items": {
         "type": "object"
       },
       "description": "Flat shape: ordered ops applied to 'source'. Supported ops: filter, with_columns, select, drop, group_by, sort, limit, sample, text_case, top_n, top_n_per_group, dedup, distinct, union, join, sql, pivot, lookup, window_calculation."
     },
-    "output_table": {"label": "Output Table", 
+    "output_table": {
+      "label": "Output Table",
       "type": "string",
       "description": "Single-sink table name"
     },
-    "mode": {"label": "Mode",
+    "mode": {
+      "label": "Mode",
       "description": "Sink mode (flat shape): 'replace', 'create_if_not_exists', 'append', 'view', or 'truncate_insert'. 'incremental'/'merge' need per-sink params only available via the multi-sink 'sinks' field.",
       "type": "string",
       "enum": [
@@ -71,63 +108,74 @@
       ],
       "default": null
     },
-    "steps": {"label": "Steps", 
+    "steps": {
+      "label": "Steps",
       "type": "array",
       "items": {
         "type": "object"
       },
       "description": "Multi-step form. Each step: {id, source: {kind: table|ref|sql, ...}, operations: [...]}. Use 'ref' to consume an earlier step. Use 'op: sql' for raw-SQL escape (supports <<self>> and <<step_id>> placeholders). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
     },
-    "sinks": {"label": "Sinks", 
+    "sinks": {
+      "label": "Sinks",
       "type": "array",
       "items": {
         "type": "object"
       },
       "description": "Multi-step form. Each sink: {from: <step_id>, table: 'schema.table', mode: replace|create_if_not_exists|view|incremental|truncate_insert|merge}. 'merge' needs merge_keys: [<column>, ...] for a true UPDATE-by-key upsert."
     },
-    "group_name": {"label": "Group Name", 
+    "group_name": {
+      "label": "Group Name",
       "description": "Dagster asset group name.",
       "type": "string"
     },
-    "deps": {"label": "Deps", 
+    "deps": {
+      "label": "Deps",
       "description": "Lineage-only upstream asset keys (no data passed at runtime).",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "owners": {"label": "Owners", 
+    "owners": {
+      "label": "Owners",
       "description": "Asset owners.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "description": {"label": "Description", 
+    "description": {
+      "label": "Description",
       "description": "Asset description.",
       "type": "string"
     },
-    "asset_tags": {"label": "Asset Tags", 
+    "asset_tags": {
+      "label": "Asset Tags",
       "description": "Additional key-value tags applied to the asset in the Dagster catalog.",
       "type": "object"
     },
-    "kinds": {"label": "Kinds", 
+    "kinds": {
+      "label": "Kinds",
       "description": "Asset kinds for the Dagster catalog.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "automation_condition": {"label": "Automation Condition", 
+    "automation_condition": {
+      "label": "Automation Condition",
       "type": "string",
       "description": "Jinja-templated AutomationCondition factory, e.g. \"{{ dg.AutomationCondition.eager() }}\". Dagster's component YAML loader resolves it to the actual AutomationCondition object at load time."
     },
-    "include_preview_metadata": {"label": "Include Preview Metadata", 
+    "include_preview_metadata": {
+      "label": "Include Preview Metadata",
       "description": "Include a preview of the output data in metadata (sample rows) for builder UIs.",
       "type": "boolean",
       "default": false
     },
-    "preview_rows": {"label": "Preview Rows", 
+    "preview_rows": {
+      "label": "Preview Rows",
       "description": "Rows to include in the preview metadata when `include_preview_metadata` is True.",
       "type": "integer",
       "default": 25,

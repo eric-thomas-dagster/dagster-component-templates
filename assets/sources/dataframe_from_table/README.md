@@ -19,6 +19,7 @@ Reads a database table and outputs a Pandas DataFrame asset. This component acts
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url_env_var. |
 | `database_url_env_var` | `str` | `"DATABASE_URL"` | Environment variable containing the database connection URL |
 | `schema` | `str` | — | Database schema |
 

@@ -34,12 +34,13 @@ attributes:
 | `upstream_table` | `str` | Source table name |
 | `output_table` | `str` | Destination table name |
 | `expression` | `str` | Formula template applied to each column in `columns`. Use {col} as the placeholder for the column reference. Example: 'UPPER(TRIM({col}))' applied to [name, email] yields UPPER(TRIM(name)) and UPPER(TRIM(email)). |
-| `columns` | `List[str]` | Columns to apply the expression to. |
+| `columns` | `_StrList` | Columns to apply the expression to. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of database_url and database_url_env_var. |
 | `database_url_env_var` | `str` | — | — |
 
 ### Catalog metadata

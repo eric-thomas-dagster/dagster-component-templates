@@ -56,6 +56,35 @@
       "default": null,
       "ui:widget": "textarea"
     },
+    "reference_resource_key": {
+      "type": "string",
+      "label": "Reference Connection",
+      "description": "Name (resource_key) of the database connection that reference_query runs on, set up once in this project. Its login is used instead of database_url_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "DatabricksSqlResource",
+        "Db2Resource",
+        "DorisResource",
+        "DuckDBResource",
+        "MssqlResource",
+        "MySQLResource",
+        "OracleResource",
+        "PostgresResource",
+        "PrestoResource",
+        "RedshiftResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "SnowflakeResource",
+        "StarRocksResource",
+        "StarburstResource",
+        "TeradataResource",
+        "TimescaleDBResource",
+        "TrinoResource"
+      ]
+    },
     "database_url_env_var": {
       "type": "string",
       "label": "Database Url Env Var",
@@ -175,7 +204,10 @@
       "label": "Suffixes",
       "description": "output_mode='columns' only: suffixes for primary/lookup column names that collide post-merge (same convention as `dataframe_join`).",
       "required": false,
-      "default": ["_x", "_y"],
+      "default": [
+        "_x",
+        "_y"
+      ],
       "ui:widget": "list"
     },
     "include_preview_metadata": {

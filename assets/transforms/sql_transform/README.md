@@ -120,6 +120,12 @@ When the asset runs, the following are available in the template (no need to dec
 
 ## Fields
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_url_env_var. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

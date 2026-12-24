@@ -16,6 +16,8 @@ SQLAlchemy dialect works:
 For multi-step warehouse transforms, prefer `dagster-dbt`. This component
 is for the simple "one CTAS asset" case.
 """
+import re
+import contextlib
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
@@ -114,6 +116,149 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN sql engine helper (inlined per component; keep copies identical, see tests/test_sql_connections.py)
+_SQL_PARAM = re.compile(r"(?<!:):([A-Za-z_]\w*)")
+
+
+class _PlainRow(tuple):
+    """A row that also knows its column names, like SQLAlchemy's."""
+
+    columns = ()
+
+    @property
+    def _mapping(self):
+        return dict(zip(self.columns, self))
+
+
+class _PlainResult:
+    def __init__(self, cursor):
+        self._columns = [c[0] for c in cursor.description or []]
+        named = type("_Row", (_PlainRow,), {"columns": self._columns})
+        self._rows = [named(row) for row in cursor.fetchall()] if cursor.description else []
+
+    def keys(self):
+        return self._columns
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchmany(self, size):
+        return self._rows[:size]
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _PlainConnection:
+    def __init__(self, connection):
+        self._cursor = connection.cursor()
+
+    def exec_driver_sql(self, statement):
+        self._cursor.execute(statement)
+        return _PlainResult(self._cursor)
+
+    def execute(self, statement, params=None):
+        def literal(match):
+            if match.group(1) not in (params or {}):
+                return match.group(0)
+            value = params[match.group(1)]
+            if value is None:
+                return "NULL"
+            if isinstance(value, (int, float)):
+                return str(value)
+            if "\\" in str(value):  # some databases read a backslash as an escape
+                raise ValueError(f"Can't use {value!r} in a query: it contains a backslash.")
+            return "'" + str(value).replace("'", "''") + "'"
+
+        return self.exec_driver_sql(_SQL_PARAM.sub(literal, getattr(statement, "text", statement)))
+
+
+class _PlainEngine:
+    """The part of a SQLAlchemy engine this component uses, over a connection that only has get_connection(): Snowflake, DuckDB,
+    MySQL, Redshift, Databricks, Trino and so on."""
+
+    def __init__(self, resource, autocommit=False):
+        self._resource, self._autocommit = resource, autocommit
+
+    @contextlib.contextmanager
+    def _open(self):
+        with contextlib.ExitStack() as stack:
+            opened = self._resource.get_connection()
+            if hasattr(opened, "cursor"):
+                stack.callback(opened.close)
+            else:  # get_connection() is a context manager
+                opened = stack.enter_context(opened)
+            yield opened
+
+    @contextlib.contextmanager
+    def connect(self):
+        with self._open() as opened:
+            if self._autocommit and callable(getattr(opened, "autocommit", None)):
+                opened.autocommit(True)
+            elif self._autocommit and hasattr(opened, "autocommit"):
+                opened.autocommit = True
+            yield _PlainConnection(opened)
+
+    @contextlib.contextmanager
+    def begin(self):
+        with self._open() as opened:
+            connection = _PlainConnection(opened)
+            commit, rollback = getattr(opened, "commit", None), getattr(opened, "rollback", None)
+            if "duckdb" in type(opened).__module__:  # its cursors have transactions of their own, and none is open yet
+                connection.exec_driver_sql("BEGIN")
+                commit, rollback = (lambda end=end: connection.exec_driver_sql(end) for end in ("COMMIT", "ROLLBACK"))
+            try:
+                yield connection
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    rollback()
+                raise
+            if commit:
+                commit()
+
+    def dispose(self):
+        pass
+
+
+def _sql_engine(context, resource_key, autocommit=False):
+    """What runs SQL with the database connection chosen in resource_key."""
+    resource = getattr(context.resources, resource_key)
+    if hasattr(resource, "get_engine"):
+        engine = resource.get_engine()
+    elif isinstance(getattr(resource, "connection_string", None), str):
+        from sqlalchemy import create_engine
+
+        engine = create_engine(resource.connection_string)
+    elif hasattr(resource, "get_connection"):
+        return _PlainEngine(resource, autocommit)
+    else:
+        raise TypeError(f"{resource_key!r} ({type(resource).__name__}) isn't a database connection.")
+    return engine.execution_options(isolation_level="AUTOCOMMIT") if autocommit else engine
+
+
+def _read_sql(statement, source, params=None, parse_dates=None):
+    """pandas.read_sql, which also reads from the connections above."""
+    import pandas
+
+    if isinstance(source, _PlainEngine):
+        with source.connect() as connection:
+            return _read_sql(statement, connection, params, parse_dates)
+    if not isinstance(source, _PlainConnection):
+        return pandas.read_sql(statement, source, params=params, parse_dates=parse_dates)
+    result = source.execute(statement, params)
+    frame = pandas.DataFrame([tuple(row) for row in result], columns=result.keys())
+    for column in parse_dates or []:
+        frame[column] = pandas.to_datetime(frame[column])
+    return frame
+# END sql engine helper
+
+
 class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a SQL SELECT on the warehouse and materialize the result as a table.
 
@@ -162,6 +307,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             "too. Mutually exclusive with the top-level `asset_name`/`sql` (single-transform mode)."
         ),
     )
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the database connection to use, set up once in this project. Its login is used instead of connection_url_env_var.")
     connection_url_env_var: str = Field(
         default="DATABASE_URL",
         description=(
@@ -465,6 +611,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
         # Capture for closure
         asset_name = self.asset_name
         url_env_var = self.connection_url_env_var
+        resource_key = self.resource_key
         destination_table = self.destination_table
         sql_template = self.sql
         template_vars = self.template_vars or {}
@@ -478,7 +625,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
         # Infer kinds from the env var name as a hint (best-effort).
         kinds = set(self.kinds or [])
         if not kinds:
-            ev = url_env_var.lower()
+            ev = (resource_key or url_env_var).lower()
             for hint in ("snowflake", "bigquery", "redshift", "postgres", "mysql", "trino", "duckdb"):
                 if hint in ev:
                     kinds.add(hint)
@@ -527,7 +674,8 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                 max_partitions_per_run=self.backfill_policy_max_partitions_per_run or 1
             )
 
-        @dg.asset(freshness_policy=_freshness_policy_obj, 
+        @dg.asset(freshness_policy=_freshness_policy_obj,
+            required_resource_keys={resource_key} if resource_key else None,
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             key=dg.AssetKey.from_user_string(asset_name),
@@ -550,11 +698,11 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                     "sqlalchemy-bigquery, sqlalchemy-redshift, etc.)."
                 ) from e
 
-            url = os.environ.get(url_env_var)
-            if not url:
+            url = None if resource_key else os.environ.get(url_env_var)
+            if not (resource_key or url):
                 raise ValueError(
                     f"Env var {url_env_var} is not set. Expected a SQLAlchemy "
-                    "connection URL."
+                    "connection URL. Or choose a connection in resource_key."
                 )
 
             # Auto-inject Dagster context vars into the template environment.
@@ -563,7 +711,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
             merged_vars = {**_build_auto_vars(context), **template_vars}
             rendered_sql = _render_sql_template(sql_template, merged_vars)
 
-            engine = sqlalchemy.create_engine(url)
+            engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(url)
             try:
                 # Mode 1: return DataFrame (no CTAS / INSERT). Useful for
                 # inline reads downstream of pandas transforms.
@@ -573,7 +721,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                         f"Executing SELECT (return_dataframe=true):\n{rendered_sql}\n"
                     )
                     with engine.begin() as conn:
-                        df = pd.read_sql(sqlalchemy.text(rendered_sql), conn)
+                        df = _read_sql(sqlalchemy.text(rendered_sql), conn)
                     context.log.info(
                         f"SQL transform complete — returned DataFrame with "
                         f"{len(df)} rows × {len(df.columns)} columns"
@@ -600,7 +748,7 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                     if not partition_columns:
                         raise ValueError("if_exists='overwrite_partition' requires partition_columns.")
                     overwrite_params = _build_partition_overwrite_params(context, partition_columns)
-                    table_exists = sqlalchemy.inspect(engine).has_table(destination_table)
+                    table_exists = _has_table(engine, destination_table)
                     if not table_exists:
                         # First run: nothing to delete yet -- an initial CTAS, same as
                         # if_exists='replace' would do on an empty table.
@@ -675,28 +823,44 @@ class SqlTransformComponent(dg.Component, dg.Model, dg.Resolvable):
                 check_sql_template=check_cfg["sql"],
                 blocking=bool(check_cfg.get("blocking", False)),
                 url_env_var=url_env_var,
+                resource_key=self.resource_key,
                 template_vars=self.template_vars or {},
             ))
         return defs
 
 
-def _make_sql_transform_check(asset_key, check_name, check_sql_template, blocking, url_env_var, template_vars):
+def _has_table(engine, table: str) -> bool:
+    if not isinstance(engine, _PlainEngine):
+        import sqlalchemy
+        return sqlalchemy.inspect(engine).has_table(table)
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f"SELECT * FROM {table} WHERE 1 = 0")
+        return True
+    except Exception as exc:  # noqa: BLE001 -- every driver has its own error for this
+        if re.search(r"not exist|not found|doesn't exist|no such table|unknown table|not_found", str(exc), re.I):
+            return False
+        raise
+
+
+def _make_sql_transform_check(asset_key, check_name, check_sql_template, blocking, url_env_var, template_vars, resource_key=None):
     """Factory function, not a default-argument trick inside the `checks:` loop
     -- a plain closure over loop variables would have every check share the
     LAST entry's sql/name (the same late-binding bug this registry's other
     per-item factory functions already guard against)."""
     import os
 
-    @dg.asset_check(asset=asset_key, name=check_name, blocking=blocking)
+    @dg.asset_check(asset=asset_key, name=check_name, blocking=blocking,
+                    required_resource_keys={resource_key} if resource_key else None)
     def _check(context: dg.AssetCheckExecutionContext):
         import sqlalchemy
 
-        url = os.environ.get(url_env_var)
-        if not url:
+        url = None if resource_key else os.environ.get(url_env_var)
+        if not (resource_key or url):
             raise ValueError(f"Env var {url_env_var} is not set. Expected a SQLAlchemy connection URL.")
         merged_vars = {**_build_auto_vars(context), **template_vars}
         rendered = _render_sql_template(check_sql_template, merged_vars)
-        engine = sqlalchemy.create_engine(url)
+        engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(url)
         try:
             with engine.begin() as conn:
                 result = conn.execute(sqlalchemy.text(rendered))

@@ -54,6 +54,7 @@ Bulk-ingest a Pandas DataFrame as VictoriaMetrics time-series via the Prometheus
 | `timestamp_column` | `Union[str, int]` | `"timestamp"` | Column with datetime timestamps. |
 | `value_column` | `Union[str, int]` | `"value"` | Column with numeric metric values. |
 | `label_columns` | `List[str]` | — | Explicit column list to use as labels. If unset, every column other than timestamp_column + value_column becomes a label. |
+| `resource_key` | `str` | — | Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var. |
 | `bearer_token_env_var` | `str` | — | Env var with bearer token. |
 | `request_timeout_seconds` | `int` | `60` | — |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |

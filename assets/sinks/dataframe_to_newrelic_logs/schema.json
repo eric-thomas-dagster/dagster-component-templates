@@ -28,11 +28,19 @@
       "label": "Upstream Asset Key",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Newrelic connection in this project (a newrelic_resource component). It fills in whichever of these are left empty: api_key_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "description": "Env var holding the License Key or User API Key",
       "type": "string",
       "label": "Api Key Env Var",
-      "required": true,
+      "required": false,
       "ui:widget": "env_var"
     },
     "region": {

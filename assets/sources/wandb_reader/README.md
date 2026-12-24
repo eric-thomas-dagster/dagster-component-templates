@@ -21,6 +21,7 @@ The `WandbReaderComponent` connects to the W&B API and retrieves experiment run 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Weights & Biases connection in this project (a wandb_resource component). It fills in whichever of these are left empty: project, entity, api_key_env_var. |
 | `api_key_env_var` | `str` | `"WANDB_API_KEY"` | Environment variable containing W&B API key |
 
 ### Catalog metadata

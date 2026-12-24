@@ -14,7 +14,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `store_hash` | required | BigCommerce store hash (from your store's API path). |
+| `store_hash` | required, or from `resource_key` | BigCommerce store hash (from your store's API path). |
 | `access_token` | required (or `access_token_env_var`) | BigCommerce API access token, sent as the X-Auth-Token header. |
 | `resources` | optional | Comma-separated list of resources to extract: products, customers, categories. Default: `products,customers` |
 
@@ -86,6 +86,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | BigCommerce API access token, sent as the X-Auth-Token header. |
+| `resource_key` | `str` | — | Name (resource_key) of a BigCommerce connection in this project (a bigcommerce_resource component). It fills in whichever of these are left empty: store_hash, access_token_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the BigCommerce API access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `resources` | `str` | `"products,customers"` | Comma-separated list of resources to extract: products, customers, categories |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |

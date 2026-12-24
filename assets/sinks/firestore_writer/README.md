@@ -65,6 +65,7 @@ The `FirestoreWriterComponent` accepts an upstream DataFrame asset and writes ea
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `project_id_env_var` | `str` | — | Environment variable containing the GCP project ID |
+| `resource_key` | `str` | — | Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials_env_var. |
 | `credentials_env_var` | `str` | — | Environment variable containing path to service account JSON file |
 | `id_column` | `Union[str, int]` | — | DataFrame column to use as the Firestore document ID (None = auto-generate) |
 | `merge` | `bool` | `false` | If True, merge fields into existing documents; if False, overwrite |

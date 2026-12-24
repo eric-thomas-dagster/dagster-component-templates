@@ -17,6 +17,14 @@
       "required": false,
       "default": "bigquery_dry_run_cost_check"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "credentials": {
       "type": "object",
       "label": "Credentials",

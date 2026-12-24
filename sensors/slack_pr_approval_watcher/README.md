@@ -75,6 +75,7 @@ Off by default. When on, a merge still requires ALL of: the reviewer identity's 
 | `reviewer_login` | `str` | — | The reviewer (second) identity's GitHub username -- checked before merging, to confirm THAT identity (not just anyone) approved. |
 | `api_base_url` | `str` | `"https://api.github.com"` | API base URL. Change for GitHub Enterprise Server. |
 | `branch_prefix` | `str` | `"agent/"` | Only branches with this prefix are ever merged automatically. |
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's `xoxb-...` token. Needs `reactions:read` + `chat:write` + `channels:history`/`groups:history`. |
 | `history_lookback_hours` | `float` | `168.0` | How far back (hours) to scan the channel for still-open PR-review threads. |
 | `post_branch_deployment_link` | `bool` | `true` | Post ':test_tube: A branch deployment of this change is ready to test: <link>' once in a PR's Slack thread, when the PR has a Dagster+ branch deployment link and is NOT low risk (per protected_paths / low_risk_paths / lo… _(full docs in schema.json + component README)_ |

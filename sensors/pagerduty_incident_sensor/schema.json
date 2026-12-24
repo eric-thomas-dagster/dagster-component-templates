@@ -44,6 +44,14 @@
       ],
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PagerDuty connection in this project (a pagerduty_resource component). It fills in whichever of these are left empty: api_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "api_key_env_var": {
       "description": "Env var with the PagerDuty REST API key.",
       "type": "string",

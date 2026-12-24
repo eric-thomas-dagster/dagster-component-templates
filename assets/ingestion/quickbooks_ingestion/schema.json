@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Client Id",
       "description": "QuickBooks app client ID (used for the OAuth2 refresh-token exchange).",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "ui:widget": "password",
@@ -30,6 +30,14 @@
       "label": "Client Secret",
       "description": "QuickBooks app client secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a QuickBooks connection in this project (a quickbooks_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, realm_id.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_secret_env_var": {
       "type": "string",
@@ -58,7 +66,7 @@
       "type": "string",
       "label": "Realm Id",
       "description": "QuickBooks company (realm) ID.",
-      "required": true
+      "required": false
     },
     "resources": {
       "type": "string",

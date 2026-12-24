@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Tenant Domain",
       "description": "Your Auth0 tenant domain.",
-      "required": true
+      "required": false
     },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Auth0 Machine-to-Machine application client ID (authorized for the Management API).",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Client Secret",
       "description": "Auth0 M2M application client secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Auth0 connection in this project (a auth0_resource component). It fills in whichever of these are left empty: tenant_domain, client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_secret_env_var": {
       "type": "string",

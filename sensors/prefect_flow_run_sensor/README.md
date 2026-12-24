@@ -34,6 +34,7 @@ Same shape as `filesystem_monitor` / `adls_monitor` / `gcs_monitor`:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Prefect connection in this project (a prefect_resource component). It fills in whichever of these are left empty: api_url, api_key_env_var. |
 | `api_key_env_var` | `str` | — | — |
 
 ### Partitions

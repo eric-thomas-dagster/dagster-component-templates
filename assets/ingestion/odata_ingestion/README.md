@@ -93,6 +93,7 @@ It feels old because SharePoint OData specifically is old — SharePoint is a 20
 | `top` | `int` | — | `$top` — page size (server-driven paging usually overrides this; useful for testing). |
 | `extra_query` | `Dict[str, str]` | — | Additional `$<key>` query options, e.g. {`$inlinecount`: `allpages`}. |
 | `auth_type` | `str` | `"basic"` | 'basic' \| 'bearer' \| 'none'. Basic auth is the SAP default; bearer for OAuth-token flows. |
+| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 | `auth_username_env_var` | `str` | — | Env var with username (auth_type=basic). |
 | `auth_password_env_var` | `str` | — | Env var with password (auth_type=basic). |
 | `auth_token_env_var` | `str` | — | Env var with bearer token (auth_type=bearer). |

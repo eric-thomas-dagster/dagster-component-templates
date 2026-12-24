@@ -84,6 +84,7 @@ derived.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Fabric Lakehouse connection in this project (a fabric_lakehouse_resource component). It fills in whichever of these are left empty: workspace_id, tenant_id_env_var, client_id_env_var, client_secret_env_var. |
 | `tenant_id_env_var` | `str` | — | — |
 | `use_azure_cli` | `bool` | `false` | Force Azure CLI auth when no service principal is set (local dev only -- needs an interactive `az login` session). Leave false in production/CI to let delta-rs/object_store's own default credential resolution run instead. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

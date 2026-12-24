@@ -51,6 +51,14 @@
       "default": "VM_BASE_URL",
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "bearer_token_env_var": {
       "type": "string",
       "label": "Bearer Token Env Var",

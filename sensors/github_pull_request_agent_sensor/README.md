@@ -40,6 +40,7 @@ The two sensors need to agree on "which Slack message reviews which PR", but the
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var, api_base_url. |
 | `token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var holding a GitHub token with read access to pull requests. |
 
 ### Sensor configuration

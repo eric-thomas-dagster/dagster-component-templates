@@ -60,6 +60,7 @@ Ship audit-log DataFrame to Datadog Logs via /api/v2/logs.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Datadog connection in this project (a datadog_resource component). It fills in whichever of these are left empty: api_key_env. |
 | `api_key_env` | `str` | `"DD_API_KEY"` | Env var with Datadog API key |
 | `site` | `str` | `"datadoghq.com"` | datadoghq.com \| datadoghq.eu \| us3.datadoghq.com \| ... |
 | `service` | `str` | `"dagster-audit"` | Datadog service tag |

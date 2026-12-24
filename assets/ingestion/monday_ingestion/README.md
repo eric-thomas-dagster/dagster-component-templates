@@ -44,6 +44,7 @@ As a safety net independent of `write_disposition`, every table's returned rows 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | monday.com personal or API token, sent raw in the Authorization header (no 'Bearer ' prefix). |
+| `resource_key` | `str` | — | Name (resource_key) of a Monday.com connection in this project (a monday_resource component). It fills in whichever of these are left empty: api_token_env_var. |
 | `api_token_env_var` | `str` | — | Env var holding the monday.com API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata

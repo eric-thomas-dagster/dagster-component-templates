@@ -39,6 +39,7 @@ VM snapshots are the canonical way to back up vmsingle / vmstorage before a dest
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `snapshot_auth_key_env_var` | `str` | — | Env var with VM `-snapshotAuthKey` value (sent as ?authKey=…). Required when the VM server is started with -snapshotAuthKey. |
+| `resource_key` | `str` | — | Name (resource_key) of a VictoriaMetrics connection in this project (a victoriametrics_resource component). It fills in whichever of these are left empty: bearer_token_env_var. |
 | `bearer_token_env_var` | `str` | — | Env var with bearer token (for vmauth-fronted clusters). |
 | `retention_hours` | `int` | — | If set, after creating the new snapshot, delete any existing snapshots older than this many hours. Leave None to never auto-delete. |
 | `request_timeout_seconds` | `int` | `60` | — |

@@ -3,7 +3,6 @@
   "description": "Generic OData v2/v4 client. Covers SAP S/4HANA, SuccessFactors, Datasphere, Microsoft Dynamics 365 / Dataverse, MS Graph, SharePoint, Business Central, Oracle Fusion, Epicor, IFS, and any other OData-exposing system. One component instance, N entity-set assets: set extracts: instead of the single-instance asset_name/entity_set fields. io_manager_key routes the DataFrame to a project-registered IO manager (e.g. a warehouse table) instead of the default. $expand-nested list results are JSON-stringified instead of left as raw Python objects.",
   "summary": "Ingest data from any OData-exposing system, such as SAP S/4HANA, Dynamics 365, or SharePoint.",
   "category": "source",
-
   "vertical": "internal",
   "icon": "si:odata",
   "x-dagster-io": {
@@ -99,6 +98,14 @@
         "none"
       ],
       "ui:widget": "select"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "auth_username_env_var": {
       "description": "Env var with username (auth_type=basic).",

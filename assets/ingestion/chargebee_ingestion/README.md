@@ -14,7 +14,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `site` | required | Chargebee site name (for mysite.chargebee.com). |
+| `site` | required, or from `resource_key` | Chargebee site name (for mysite.chargebee.com). |
 | `api_key` | required (or `api_key_env_var`) | Chargebee API key, used as the HTTP Basic auth username (password is blank). |
 | `resources` | optional | Comma-separated list of resources to extract: customers, subscriptions, invoices, transactions, credit_notes. Default: `customers,subscriptions,invoices` |
 
@@ -34,6 +34,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Chargebee API key, used as the HTTP Basic auth username (password is blank). |
+| `resource_key` | `str` | — | Name (resource_key) of a Chargebee connection in this project (a chargebee_resource component). It fills in whichever of these are left empty: site, api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the Chargebee API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata

@@ -23,6 +23,7 @@ The `ElasticsearchReaderComponent` connects to an Elasticsearch cluster and exec
 |---|---|---|---|
 | `host` | `str` | — | Elasticsearch URL (e.g., http://localhost:9200). Set this OR host_env_var. |
 | `host_env_var` | `str` | `"ELASTICSEARCH_URL"` | Env var with Elasticsearch URL. Defaults to ELASTICSEARCH_URL. Set this OR host. |
+| `resource_key` | `str` | — | Name (resource_key) of a Elasticsearch connection in this project (a elasticsearch_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Environment variable containing Elasticsearch API key (optional) |
 | `username_env_var` | `str` | — | Env var holding the username for HTTP basic auth (set with password_env_var). |
 | `password_env_var` | `str` | — | Env var holding the password for HTTP basic auth (set with username_env_var). |

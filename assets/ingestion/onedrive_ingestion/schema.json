@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Tenant Id",
       "description": "Azure AD (Entra ID) tenant ID.",
-      "required": true
+      "required": false
     },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Azure AD app registration client ID (granted Files.Read.All or Sites.Read.All application permission, admin-consented).",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Client Secret",
       "description": "Azure AD app registration client secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a SharePoint connection in this project (a sharepoint_resource component). It fills in whichever of these are left empty: tenant_id, client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_secret_env_var": {
       "type": "string",

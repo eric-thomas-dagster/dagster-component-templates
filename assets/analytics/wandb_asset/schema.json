@@ -34,6 +34,14 @@
       "description": "Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one.",
       "required": false
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Weights & Biases connection in this project (a wandb_resource component). It fills in whichever of these are left empty: wandb_api_key_env_var, project, entity.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "wandb_api_key_env_var": {
       "type": "string",
       "label": "Wandb Api Key Env Var",
@@ -46,7 +54,7 @@
       "type": "string",
       "label": "Project",
       "description": "W&B project name to log runs into.",
-      "required": true
+      "required": false
     },
     "entity": {
       "type": "string",

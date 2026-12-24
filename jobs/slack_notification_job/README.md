@@ -39,6 +39,7 @@ Send a Slack message as a scheduled job — daily summaries, weekly reports, ad-
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env. |
 | `webhook_url_env` | `str` | `"SLACK_WEBHOOK_URL"` | Env var with Slack incoming-webhook URL |
 | `channel` | `str` | — | Override channel (e.g. '#data-platform') |
 | `icon_emoji` | `str` | `":robot_face:"` | — |

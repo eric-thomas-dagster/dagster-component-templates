@@ -30,6 +30,14 @@
       "required": false,
       "default": "SF_USERNAME"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Salesforce connection in this project (a salesforce_resource component). It fills in whichever of these are left empty: password_env, security_token_env.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "password_env": {
       "type": "string",
       "label": "Password Env",

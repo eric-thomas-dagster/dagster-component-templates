@@ -42,6 +42,7 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `port` | `int` | `5432` | PostgreSQL port |
+| `resource_key` | `str` | — | Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var, database. |
 | `password_env_var` | `str` | — | Environment variable holding the PostgreSQL password |
 | `schema` | `str` | `"public"` | Postgres schema to track table_patterns against. Ignored when schema_names (a list) is also set -- that takes precedence. |
 

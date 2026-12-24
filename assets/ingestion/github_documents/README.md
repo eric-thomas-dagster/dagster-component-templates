@@ -118,6 +118,7 @@ As a safety net independent of `write_disposition`, every table's readback is al
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: access_token_env_var, api_base_url. |
 | `access_token_env_var` | `str` | — | Env var with a GitHub personal access token or GitHub App installation token. Sent as 'Authorization: Bearer <token>' (GitHub's current documented scheme) on every request. Optional for a public repo -- GitHub rate-limit… _(full docs in schema.json + component README)_ |
 | `api_base_url` | `str` | `"https://api.github.com"` | GitHub REST API base URL. Defaults to github.com. For GitHub Enterprise Server, set this to 'https://<your-host>/api/v3'. |
 | `ref` | `str` | `"main"` | Branch, tag, or commit SHA the file tree and file contents are read from (GitHub's 'git/trees/{ref}' and 'contents/{path}?ref=...'). Does not affect 'issues'/'prs' -- GitHub's issue tracker isn't branch-scoped. |

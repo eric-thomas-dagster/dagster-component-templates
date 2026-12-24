@@ -35,6 +35,7 @@ Send an SMS via Twilio as a job — useful for on-call paging without a full Pag
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `resource_key` | `str` | — | Name (resource_key) of a Twilio connection in this project (a twilio_resource component). It fills in whichever of these are left empty: account_sid_env, auth_token_env. |
 | `account_sid_env` | `str` | `"TWILIO_ACCOUNT_SID"` | — |
 | `auth_token_env` | `str` | `"TWILIO_AUTH_TOKEN"` | — |
 

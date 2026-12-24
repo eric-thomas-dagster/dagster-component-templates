@@ -16,7 +16,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `instance_url` | required | Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain). |
+| `instance_url` | required, or from `resource_key` | Your Magento/Adobe Commerce instance base URL (self-hosted -- no fixed SaaS domain). |
 | `admin_token` | required | Pre-generated Magento admin/integration access token (Admin > System > Integrations, or POST /V1/integration/admin/token). |
 | `resources` | optional | Comma-separated list of resources to extract: products, orders, customers. Default: `products,orders` |
 
@@ -88,6 +88,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `admin_token` | `str` | — | Required unless admin_token_env_var is set. Pre-generated Magento admin/integration access token (Admin > System > Integrations, or POST /V1/integration/admin/token). |
+| `resource_key` | `str` | — | Name (resource_key) of a Magento connection in this project (a magento_resource component). It fills in whichever of these are left empty: instance_url, admin_token_env_var. |
 | `admin_token_env_var` | `str` | — | Env var holding the Magento admin integration access token; read at run time. Alternative to admin_token, so the secret never appears in YAML. |
 | `resources` | `str` | `"products,orders"` | Comma-separated list of resources to extract: products, orders, customers |
 | `asset_shape` | `Literal['single', 'multi_asset']` | `"single"` | 'single' (default, matches every other multi-resource ingestion component in this repo): one asset, keyed `asset_name`, covering every resource in `resources` as a single unit -- rows from every resource are unioned into… _(full docs in schema.json + component README)_ |

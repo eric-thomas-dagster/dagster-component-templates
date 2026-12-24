@@ -27,6 +27,14 @@
       "description": "GitHub repository to watch, 'owner/repo'.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GitHub connection in this project (a github_resource component). It fills in whichever of these are left empty: token_env_var, api_base_url.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "token_env_var": {
       "type": "string",
       "default": "GITHUB_TOKEN",

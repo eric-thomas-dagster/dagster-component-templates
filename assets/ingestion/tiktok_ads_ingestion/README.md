@@ -121,6 +121,7 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | TikTok Marketing API Access Token. Use ${TIKTOK_ACCESS_TOKEN} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a TikTok Ads connection in this project (a tiktok_ads_resource component). It fills in whichever of these are left empty: access_token_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the TikTok Marketing API access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `app_id` | `str` | — | TikTok App ID. Not used by the extract: Marketing API calls authenticate with access_token alone. Accepted so existing configs keep loading; a run logs a note when it is set. |
 | `resources` | `str` | `"campaigns,reports"` | Comma-separated list of resources to extract: advertisers, campaigns, ad_groups, ads, videos, images, reports |

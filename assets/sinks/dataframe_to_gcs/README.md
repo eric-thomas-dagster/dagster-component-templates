@@ -71,6 +71,7 @@ This component receives a DataFrame from an upstream Dagster asset and writes it
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a GCS connection in this project (a gcs_resource component). It fills in whichever of these are left empty: credentials_env_var. |
 | `credentials_env_var` | `str` | — | Env var with path to service account JSON. None = application default credentials. |
 | `compression` | `str` | — | Compression codec. For parquet: 'snappy', 'gzip'. For csv: 'gzip'. None = default. |
 | `project_env_var` | `str` | — | Env var containing the GCP project ID |

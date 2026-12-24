@@ -253,6 +253,7 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Env var holding the OpenAI API key. |
 | `base_url_env_var` | `str` | — | Optional env var holding a custom base_url (Azure OpenAI / proxies / OpenAI-compatible endpoints). |
 

@@ -36,6 +36,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `check_name` | `str` | `"bigquery_table_freshness_check"` | — |
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials. |
 | `credentials` | `Dict[str, Any]` | — | — |
 | `credentials_path` | `str` | — | — |
 | `use_partition_freshness` | `bool` | `false` | If True and the table is partitioned, check the freshest partition's modification time instead of the table-level last_modified_time. Useful for ingest-time partitioned tables that grow daily. |

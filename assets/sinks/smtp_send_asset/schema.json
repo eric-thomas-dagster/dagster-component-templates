@@ -62,6 +62,14 @@
       "ui:widget": "env_var",
       "default": null
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "password_env_var": {
       "type": "string",
       "label": "Password Env Var",

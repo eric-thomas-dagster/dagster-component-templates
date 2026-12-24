@@ -32,6 +32,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Close API key (used as HTTP Basic username, blank password). Use ${CLOSE_API_KEY} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a Close CRM connection in this project (a close_crm_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata

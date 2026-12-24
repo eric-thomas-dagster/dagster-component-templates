@@ -17,6 +17,14 @@
       "label": "Asset Name",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials, database.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "credentials": {
       "type": "object",
       "label": "Credentials (dict)",

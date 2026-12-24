@@ -46,6 +46,7 @@ This is the ongoing-changes half of a CDC pipeline for Oracle — not a long-run
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `port` | `int` | `1521` | Oracle listener port |
+| `resource_key` | `str` | — | Name (resource_key) of a Oracle connection in this project (a oracle_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
 | `password_env_var` | `str` | — | Environment variable holding the Oracle password |
 
 ### Sensor configuration

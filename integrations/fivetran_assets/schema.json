@@ -15,7 +15,15 @@
       "description": "Fivetran account ID.",
       "type": "string",
       "label": "Account Id",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: account_id, api_key_env_var, api_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_key_env_var": {
       "description": "Env var with the Fivetran API key.",

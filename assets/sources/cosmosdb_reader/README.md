@@ -72,6 +72,7 @@ The `CosmosdbReaderComponent` connects to Azure Cosmos DB and executes SQL-like 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Azure Cosmos DB connection in this project (a cosmosdb_resource component). It fills in whichever of these are left empty: key_env_var. |
 | `key_env_var` | `str` | `"COSMOS_KEY"` | Environment variable containing the Cosmos DB primary key |
 | `query` | `str` | `"SELECT * FROM c"` | SQL-like Cosmos DB query string |
 | `max_items` | `int` | — | Maximum number of items per page (None = use service default) |

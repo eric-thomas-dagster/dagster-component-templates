@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Consumer Key",
       "description": "Twitter API Consumer Key (API Key). Use ${TWITTER_CONSUMER_KEY} for env vars.",
-      "required": true
+      "required": false
     },
     "consumer_secret": {
       "type": "string",
@@ -30,6 +30,14 @@
       "description": "Twitter API Consumer Secret (API Secret). Use ${TWITTER_CONSUMER_SECRET} for env vars.",
       "required": false,
       "ui:widget": "password"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Twitter/X Ads connection in this project (a twitter_ads_resource component). It fills in whichever of these are left empty: consumer_key, consumer_secret_env_var, access_token_env_var, access_token_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "consumer_secret_env_var": {
       "type": "string",

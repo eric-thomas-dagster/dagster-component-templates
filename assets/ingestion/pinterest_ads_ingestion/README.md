@@ -114,6 +114,7 @@ Credentials come from env vars (`DESTINATION__BIGQUERY__CREDENTIALS__*`) or, for
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `access_token` | `str` | — | Pinterest OAuth 2.0 Access Token with ads:read scope. Use ${PINTEREST_ACCESS_TOKEN} for env vars. |
+| `resource_key` | `str` | — | Name (resource_key) of a Pinterest Ads connection in this project (a pinterest_ads_resource component). It fills in whichever of these are left empty: access_token_env_var, app_secret_env_var. |
 | `access_token_env_var` | `str` | — | Env var holding the Pinterest API access token; read at run time. Alternative to access_token, so the secret never appears in YAML. |
 | `app_id` | `str` | — | Pinterest App ID. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take), so refresh the token outside this component. When… _(full docs in schema.json + component README)_ |
 | `app_secret` | `str` | — | Pinterest App Secret. Not used to authenticate: this component sends access_token as-is and never refreshes it (that would also need a refresh token, which it does not take). When set, the run logs a warning that it is ignored. |

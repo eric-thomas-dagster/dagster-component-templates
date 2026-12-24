@@ -98,6 +98,7 @@ Non-SAP OData servers (Dynamics, MS Graph) usually don't need CSRF — leave it 
 | `odata_version` | `str` | `"v2"` | 'v2' (default) or 'v4'. |
 | `key_column` | `Union[str, int]` | — | DataFrame column holding the entity key. Required for `upsert` and `delete`. |
 | `auth_type` | `str` | `"basic"` | 'basic' \| 'bearer' \| 'none' |
+| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 | `auth_username_env_var` | `str` | — | — |
 | `auth_password_env_var` | `str` | — | — |
 | `auth_token_env_var` | `str` | — | — |

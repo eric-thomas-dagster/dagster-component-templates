@@ -70,6 +70,7 @@ This component receives a DataFrame from an upstream Dagster asset and loads it 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials_env_var, location. |
 | `credentials_env_var` | `str` | — | Env var with path to service account JSON. None = use application default credentials. |
 | `location` | `str` | — | BigQuery location e.g. 'US', 'EU' |
 | `chunksize` | `int` | — | Number of rows per API call |

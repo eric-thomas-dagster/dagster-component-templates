@@ -59,6 +59,14 @@
       "description": "The SAME channel sensors/github_pull_request_agent_sensor posts to.",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "slack_bot_token_env_var": {
       "type": "string",
       "default": "SLACK_BOT_TOKEN",

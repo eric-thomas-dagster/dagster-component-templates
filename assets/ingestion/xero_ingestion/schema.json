@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Client Id",
       "description": "Xero app client ID (used for the OAuth2 refresh-token exchange).",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "ui:widget": "password",
@@ -30,6 +30,14 @@
       "label": "Client Secret",
       "description": "Xero app client secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Xero connection in this project (a xero_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_secret_env_var": {
       "type": "string",

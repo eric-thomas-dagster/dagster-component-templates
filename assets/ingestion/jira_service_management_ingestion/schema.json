@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Site Domain",
       "description": "Your Atlassian site subdomain (for mysite.atlassian.net).",
-      "required": true
+      "required": false
     },
     "email": {
       "type": "string",
       "label": "Email",
       "description": "Atlassian account email for HTTP Basic auth.",
-      "required": true
+      "required": false
     },
     "api_token": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Api Token",
       "description": "Atlassian API token, used as the Basic auth password.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Jira Service Management connection in this project (a jira_service_management_resource component). It fills in whichever of these are left empty: site_domain, email, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_token_env_var": {
       "type": "string",

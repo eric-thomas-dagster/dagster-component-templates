@@ -37,6 +37,7 @@ Get a key at <https://aistudio.google.com/app/apikey>.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Google Gemini connection in this project (a gemini_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"GEMINI_API_KEY"` | Env var holding the Google AI Studio API key. Falls back to GOOGLE_API_KEY. |
 
 ### Execution

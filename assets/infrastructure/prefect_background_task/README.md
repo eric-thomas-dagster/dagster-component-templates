@@ -61,6 +61,7 @@ Identical to `prefect_flow_run.check_names`, including the required translation:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Prefect connection in this project (a prefect_resource component). It fills in whichever of these are left empty: api_url, api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding a Prefect Cloud API key. Leave unset for local server. |
 
 ### Execution

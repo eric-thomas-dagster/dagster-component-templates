@@ -14,6 +14,7 @@ Operates as two `@run_status_sensor` instances (SUCCESS + FAILURE). On each even
 |---|---|---|
 | `sensor_name` | `str` | Dagster sensor name. |
 | `base_url_env_var` | `str` | Env var with InfluxDB base URL (e.g. http://localhost:8086). |
+| `resource_key` | — | Name (resource_key) of a InfluxDB connection in this project (a influxdb_resource component). It fills in whichever of these are left empty: token_env_var, org. |
 | `token_env_var` | `str` | Env var with the InfluxDB write token. |
 | `org` | `str` | InfluxDB org name (URL query param). |
 | `bucket` | `str` | Destination bucket for the metrics. |

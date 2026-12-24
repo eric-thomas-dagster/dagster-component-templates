@@ -67,6 +67,7 @@ The `DynamodbWriterComponent` accepts an upstream DataFrame asset and writes its
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `aws_region` | `str` | `"us-east-1"` | AWS region where the DynamoDB table is located |
+| `resource_key` | `str` | — | Name (resource_key) of a Amazon DynamoDB connection in this project (a dynamodb_resource component). It fills in whichever of these are left empty: aws_access_key_env_var, aws_secret_key_env_var. |
 | `aws_access_key_env_var` | `str` | — | Environment variable containing AWS access key ID (uses instance role if None) |
 | `aws_secret_key_env_var` | `str` | — | Environment variable containing AWS secret access key |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |

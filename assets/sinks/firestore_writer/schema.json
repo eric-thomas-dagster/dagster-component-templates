@@ -42,6 +42,14 @@
       "description": "Environment variable containing the GCP project ID",
       "ui:widget": "env_var"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Google Firestore connection in this project (a firestore_resource component). It fills in whichever of these are left empty: credentials_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "credentials_env_var": {
       "type": "string",
       "required": false,

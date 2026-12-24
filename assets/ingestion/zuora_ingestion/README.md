@@ -16,8 +16,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `base_url` | required | Your Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host). |
-| `client_id` | required | Zuora OAuth client ID. |
+| `base_url` | required, or from `resource_key` | Your Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host). |
+| `client_id` | required, or from `resource_key` | Zuora OAuth client ID. |
 | `client_secret` | required | Zuora OAuth client secret. |
 | `client_secret_env_var` | `str` | — | Env var holding the Zuora OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 | `resources` | optional | Comma-separated list of resources to extract: accounts, subscriptions, invoices. Default: `accounts,subscriptions` |
@@ -39,6 +39,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `client_secret` | `str` | — | Zuora OAuth client secret. |
+| `resource_key` | `str` | — | Name (resource_key) of a Zuora connection in this project (a zuora_resource component). It fills in whichever of these are left empty: base_url, client_id, client_secret_env_var. |
 | `client_secret_env_var` | `str` | — | Env var holding the Zuora OAuth client secret; read at run time. Alternative to client_secret, so the secret never appears in YAML. |
 
 ### Catalog metadata

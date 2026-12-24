@@ -117,6 +117,7 @@ the response can't be attributed more granularly than its batch.
 | `method` | `Literal['POST', 'PUT']` | `"POST"` | HTTP method. |
 | `batch_mode` | `Literal['per_record', 'batch_array', 'ndjson']` | `"per_record"` | 'per_record' — one request per row, body = that row as a JSON object. 'batch_array' — chunks of `batch_size` rows, body = a JSON array of row objects. 'ndjson' — chunks of `batch_size` rows, body = newline-delimited JSON… _(full docs in schema.json + component README)_ |
 | `auth_type` | `Literal['none', 'basic', 'bearer', 'oauth2_client_credentia…` | `"none"` | 'none' \| 'basic' \| 'bearer' \| 'oauth2_client_credentials'. |
+| `resource_key` | `str` | — | Name (resource_key) of a HTTP connection in this project (a http_resource component). It fills in whichever of these are left empty: auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var, oauth2_client_id_env_var, oauth2_client_secret_env_var. |
 | `auth_username_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_password_env_var` | `str` | — | Required for auth_type='basic'. |
 | `auth_token_env_var` | `str` | — | Required for auth_type='bearer'. |

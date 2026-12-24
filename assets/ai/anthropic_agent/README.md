@@ -272,6 +272,7 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"ANTHROPIC_API_KEY"` | Env var with the Anthropic API key. |
 | `base_url_env_var` | `str` | — | Optional env var with a custom base_url. |
 

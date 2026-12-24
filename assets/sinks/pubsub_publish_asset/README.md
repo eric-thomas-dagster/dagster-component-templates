@@ -71,6 +71,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Pub/Sub connection in this project (a pubsub_resource component). It fills in whichever of these are left empty: credentials. |
 | `credentials` | `Dict[str, Any]` | — | — |
 | `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
 | `project_id` | `str` | — | GCP project. Defaults to the SA's project. |

@@ -37,6 +37,7 @@ Run pg_dump → upload to S3/GCS/local — backup as a job, no asset materialize
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `pg_port` | `int` | `5432` | — |
 | `pg_user_env` | `str` | `"PG_USER"` | — |
+| `resource_key` | `str` | — | Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: pg_password_env. |
 | `pg_password_env` | `str` | `"PG_PASSWORD"` | — |
 | `pg_dump_bin` | `str` | `"pg_dump"` | — |
 | `aws_profile` | `str` | — | — |

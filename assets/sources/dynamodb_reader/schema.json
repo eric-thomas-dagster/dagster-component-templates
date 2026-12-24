@@ -30,6 +30,14 @@
       "required": false,
       "default": "us-east-1"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Amazon DynamoDB connection in this project (a dynamodb_resource component). It fills in whichever of these are left empty: aws_access_key_env_var, aws_secret_key_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "aws_access_key_env_var": {
       "type": "string",
       "label": "Aws Access Key Env Var",

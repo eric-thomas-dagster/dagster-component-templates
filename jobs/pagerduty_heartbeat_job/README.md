@@ -32,6 +32,7 @@ Send a PagerDuty heartbeat (resolve event) — confirms a job is alive on a cade
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `resource_key` | `str` | — | Name (resource_key) of a PagerDuty connection in this project (a pagerduty_resource component). It fills in whichever of these are left empty: routing_key_env. |
 | `routing_key_env` | `str` | `"PAGERDUTY_ROUTING_KEY"` | Env var with PD Events API integration key |
 | `summary` | `str` | `"Dagster job heartbeat"` | — |
 | `source` | `str` | `"dagster"` | `source` field for the event |

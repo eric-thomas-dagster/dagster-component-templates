@@ -21,7 +21,7 @@
       "description": "Base OData service URL",
       "type": "string",
       "label": "Service URL",
-      "required": true
+      "required": false
     },
     "entity_set": {
       "description": "Entity collection to probe",
@@ -83,6 +83,14 @@
         "none"
       ],
       "ui:widget": "select"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "auth_username_env_var": {
       "type": "string",

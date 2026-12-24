@@ -14,8 +14,8 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Required | Description |
 |---|---|---|
 | `asset_name` | required | Name of the asset that will hold the data |
-| `site_domain` | required | Your Atlassian site subdomain (for mysite.atlassian.net). |
-| `email` | required | Atlassian account email for HTTP Basic auth. |
+| `site_domain` | required, or from `resource_key` | Your Atlassian site subdomain (for mysite.atlassian.net). |
+| `email` | required, or from `resource_key` | Atlassian account email for HTTP Basic auth. |
 | `api_token` | required | Atlassian API token, used as the Basic auth password. |
 | `resources` | optional | Comma-separated list of resources to extract: servicedesks, requests, organizations. Default: `servicedesks,requests` |
 
@@ -36,6 +36,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_token` | `str` | — | Atlassian API token, used as the Basic auth password. |
+| `resource_key` | `str` | — | Name (resource_key) of a Jira Service Management connection in this project (a jira_service_management_resource component). It fills in whichever of these are left empty: site_domain, email, api_token_env_var. |
 | `api_token_env_var` | `str` | — | Env var holding the Jira Service Management API token; read at run time. Alternative to api_token, so the secret never appears in YAML. |
 
 ### Catalog metadata

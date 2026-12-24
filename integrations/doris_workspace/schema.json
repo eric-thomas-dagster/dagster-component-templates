@@ -15,7 +15,7 @@
       "type": "string",
       "label": "Host",
       "description": "Doris FE host.",
-      "required": true
+      "required": false
     },
     "query_port": {
       "type": "integer",
@@ -28,19 +28,27 @@
       "type": "string",
       "label": "Database",
       "description": "Database to discover (single DB per workspace).",
-      "required": true
+      "required": false
     },
     "username": {
       "type": "string",
       "label": "Username",
       "description": "Doris user with read access to information_schema + target tables.",
-      "required": true
+      "required": false
     },
     "password": {
       "type": "string",
       "label": "Password",
       "description": "Password (literal). Set this OR password_env_var.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Doris connection in this project (a doris_resource component). It fills in whichever of these are left empty: host, database, username, password_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "password_env_var": {
       "type": "string",

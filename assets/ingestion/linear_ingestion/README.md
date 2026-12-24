@@ -39,6 +39,7 @@ As a safety net independent of `write_disposition`, every table's returned rows 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_key` | `str` | — | Linear personal API key or OAuth2 access token. Sent raw in the Authorization header (no 'Bearer ' prefix for a personal API key). |
+| `resource_key` | `str` | — | Name (resource_key) of a Linear connection in this project (a linear_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | — | Env var holding the Linear API key; read at run time. Alternative to api_key, so the secret never appears in YAML. |
 
 ### Catalog metadata

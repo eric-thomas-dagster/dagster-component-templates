@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Store Url",
       "description": "Base URL of your WooCommerce store (the /wp-json/wc/v3 path is appended automatically).",
-      "required": true
+      "required": false
     },
     "consumer_key": {
       "type": "string",
       "label": "Consumer Key",
       "description": "WooCommerce REST API consumer key, used as the HTTP Basic auth username.",
-      "required": true
+      "required": false
     },
     "consumer_secret": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Consumer Secret",
       "description": "WooCommerce REST API consumer secret, used as the HTTP Basic auth password.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a WooCommerce connection in this project (a woocommerce_resource component). It fills in whichever of these are left empty: store_url, consumer_key, consumer_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "consumer_secret_env_var": {
       "type": "string",

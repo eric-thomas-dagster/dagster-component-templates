@@ -21,7 +21,7 @@
       "type": "string",
       "label": "Host",
       "description": "PostgreSQL host",
-      "required": true
+      "required": false
     },
     "port": {
       "type": "integer",
@@ -33,7 +33,15 @@
       "type": "string",
       "label": "Username",
       "description": "PostgreSQL username with the REPLICATION attribute and SELECT on tracked tables",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var, database.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "password_env_var": {
       "type": "string",
@@ -46,7 +54,7 @@
       "type": "string",
       "label": "Database",
       "description": "PostgreSQL database to connect to",
-      "required": true
+      "required": false
     },
     "schema": {
       "type": "string",

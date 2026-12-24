@@ -67,6 +67,7 @@ DATADOG_API_KEY=...
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | `"*/5 * * * *"` | Cron schedule; default every 5min. |
+| `resource_key` | `str` | — | Name (resource_key) of a Datadog connection in this project (a datadog_resource component). It fills in whichever of these are left empty: api_key_env. |
 | `api_key_env` | `str` | `"DATADOG_API_KEY"` | Env var with the Datadog API key (sent as DD-API-KEY). |
 | `intake_url` | `str` | `"https://http-intake.logs.datadoghq.com/api/v2/logs"` | Datadog intake URL. EU: https://http-intake.logs.datadoghq.eu/api/v2/logs |
 | `service` | `str` | `"dagster"` | `service` tag on emitted logs. |

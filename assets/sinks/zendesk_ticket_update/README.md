@@ -88,6 +88,7 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Zendesk connection in this project (a zendesk_resource component). It fills in whichever of these are left empty: subdomain, email, api_token_env_var. |
 | `api_token_env_var` | `str` | `"ZENDESK_API_TOKEN"` | Env var holding the Zendesk API token, read at run time. Not needed for dry_run. |
 
 ### Execution

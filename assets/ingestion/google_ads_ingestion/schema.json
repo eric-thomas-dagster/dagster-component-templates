@@ -22,7 +22,7 @@
       "type": "string",
       "label": "Customer Id",
       "description": "Google Ads Customer ID (10-digit number, format: XXX-XXX-XXXX or XXXXXXXXXX)",
-      "required": true
+      "required": false
     },
     "developer_token": {
       "type": "string",
@@ -30,6 +30,14 @@
       "description": "Google Ads API Developer Token. Use ${GOOGLE_ADS_DEV_TOKEN} for env vars.",
       "required": false,
       "ui:widget": "password"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Google Ads connection in this project (a google_ads_resource component). It fills in whichever of these are left empty: customer_id, developer_token_env_var, client_id, client_secret_env_var, refresh_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "developer_token_env_var": {
       "type": "string",
@@ -43,7 +51,7 @@
       "type": "string",
       "label": "Client Id",
       "description": "Google OAuth Client ID. Use ${GOOGLE_ADS_CLIENT_ID} for env vars.",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "type": "string",

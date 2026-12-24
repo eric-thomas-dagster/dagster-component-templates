@@ -22,13 +22,13 @@
       "type": "string",
       "label": "Base Url",
       "description": "Your Zuora REST endpoint (region/environment-specific, e.g. rest.na.zuora.com, rest.eu.zuora.com, or a sandbox host).",
-      "required": true
+      "required": false
     },
     "client_id": {
       "type": "string",
       "label": "Client Id",
       "description": "Zuora OAuth client ID.",
-      "required": true
+      "required": false
     },
     "client_secret": {
       "ui:widget": "password",
@@ -36,6 +36,14 @@
       "label": "Client Secret",
       "description": "Zuora OAuth client secret.",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Zuora connection in this project (a zuora_resource component). It fills in whichever of these are left empty: base_url, client_id, client_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "client_secret_env_var": {
       "type": "string",

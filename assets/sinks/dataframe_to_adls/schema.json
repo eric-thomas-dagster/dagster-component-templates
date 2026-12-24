@@ -61,6 +61,14 @@
       ],
       "ui:widget": "select"
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a ADLS connection in this project (a adls_resource component). It fills in whichever of these are left empty: account_key_env_var, connection_string_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
+    },
     "account_key_env_var": {
       "type": "string",
       "label": "Account Key Env Var",

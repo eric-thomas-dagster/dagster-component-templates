@@ -109,6 +109,7 @@ environment.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"ANTHROPIC_API_KEY"` | Env var holding the Anthropic API key. |
 
 ### Execution

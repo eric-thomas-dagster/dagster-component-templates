@@ -48,13 +48,21 @@
       "description": "Zendesk subdomain (e.g. 'mycompany' for mycompany.zendesk.com).",
       "type": "string",
       "label": "Subdomain",
-      "required": true
+      "required": false
     },
     "email": {
       "description": "Zendesk user email used with the API token.",
       "type": "string",
       "label": "Email",
-      "required": true
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Zendesk connection in this project (a zendesk_resource component). It fills in whichever of these are left empty: subdomain, email, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     },
     "api_token_env_var": {
       "description": "Env var with the Zendesk API token.",

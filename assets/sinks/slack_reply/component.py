@@ -1097,6 +1097,10 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="Env var holding the bot's 'xoxb-...' token. Needs chat:write.", json_schema_extra={"ui:widget": "env_var"})
+    channel: Optional[str] = Field(
+        default=None,
+        description="Channel to post the answer in when the run didn't start from a Slack message, such as a scheduled report or a run started by hand: a channel ID or '#name'. The bot has to be in that channel. A run that did start from a Slack message is always answered in its own thread. Leave unset if every run starts from Slack.",
+    )
     answer_field: Optional[str] = Field(
         default=None,
         description="Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise.",
@@ -1282,6 +1286,7 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         asset_key = dg.AssetKey(self.asset_name.split("/"))
         upstream_key = dg.AssetKey(self.upstream_asset_key.split("/"))
         bot_token_env_var = self.slack_bot_token_env_var
+        home_channel = self.channel
         answer_field = self.answer_field
         convert_markdown = self.convert_markdown
         max_chars = self.max_chars_per_message
@@ -1317,11 +1322,14 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             message_ts = tags.get("slack/message_ts")
             placeholder_ts = tags.get("slack/placeholder_ts")
             if not channel or not thread_ts:
-                raise dg.Failure(
-                    "slack_reply requires 'slack/channel' and 'slack/thread_ts' run tags "
-                    "(normally set by slack_agent_request_sensor) -- this asset should only "
-                    "ever be materialized as part of that chain, not run standalone."
-                )
+                if not home_channel:
+                    raise dg.Failure(
+                        "slack_reply requires 'slack/channel' and 'slack/thread_ts' run tags "
+                        "(normally set by slack_agent_request_sensor), and this run has none. "
+                        "Set `channel` to post the answer there when a run didn't start from Slack."
+                    )
+                # Not an answer to a message: a new one, with anything longer in the thread under it.
+                channel, thread_ts, message_ts, placeholder_ts = home_channel, None, None, None
             text = _redact(_extract_answer(agent_output, answer_field))
             answer_as_generated = text
             if convert_markdown:
@@ -1344,9 +1352,13 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     except SlackError as e:
                         context.log.warning(f"slack_reply: could not update the placeholder, posting a new reply: {e}")
                 try:
-                    posted_ts.append(slack.reply(channel, thread_ts, part).get("ts"))
+                    sent = slack.reply(channel, thread_ts, part) if thread_ts else slack.post_message(channel, part)
                 except SlackError as e:
                     raise dg.Failure(str(e)) from e
+                posted_ts.append(sent.get("ts"))
+                if not thread_ts:
+                    # Files and reactions need the channel's id, which Slack gives back for a "#name".
+                    channel, thread_ts = sent.get("channel") or channel, sent.get("ts")
             if update_reaction_on_completion and message_ts:
                 try:
                     slack.remove_reaction(channel, message_ts, ack_reaction)

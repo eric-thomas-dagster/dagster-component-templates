@@ -19,8 +19,9 @@ dagster_community_components.SlackReplyComponent
    documented shape, by default -- override with `answer_field`), posts it to the thread named
    by the run's own `slack/channel` + `slack/thread_ts` tags (set by
    [`slack_agent_request_sensor`](../../../sensors/slack_agent_request_sensor)), splits or
-   truncates a long answer, and raises `dg.Failure` loudly if those tags are missing -- this
-   asset should only ever run as part of that chain.
+   truncates a long answer, and raises `dg.Failure` loudly if those tags are missing. Set
+   `channel` to post there instead when a run didn't start from a Slack message (a scheduled
+   report, or a run started by hand); one that did is still answered in its own thread.
 2. **`{asset_name}_failure_watcher`** -- a `run_status_sensor` (not gated to this asset
    specifically) that fires for **any** failed run in the deployment, checks whether it carries
    the same `slack/channel`/`slack/thread_ts` tags, and if so posts a short error reply instead.
@@ -153,6 +154,7 @@ attributes:
 |---|---|---|---|
 | `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token. Needs chat:write. |
+| `channel` | `str` | — | Channel to post the answer in when the run didn't start from a Slack message, such as a scheduled report or a run started by hand: a channel ID or '#name'. The bot has to be in that channel. A run that did start from a Slack message is always answered in its own thread. Leave unset if every run starts from Slack. |
 | `answer_field` | `str` | — | Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise. |
 | `convert_markdown` | `bool` | `true` | Convert common markdown a model writes into Slack's mrkdwn dialect before posting: **x**/__x__ -> *x*, [text](url) -> <url\|text>, '# Heading' -> *Heading*, '* item'/'- item' -> bullet list items, and a markdown table ->… _(full docs in schema.json + component README)_ |
 | `max_chars_per_message` | `int` | `3000` | Split or truncate (see on_long_answer) an answer longer than this many characters. |

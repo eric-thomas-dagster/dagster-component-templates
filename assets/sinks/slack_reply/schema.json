@@ -33,6 +33,12 @@
       "required": false,
       "ui:widget": "env_var"
     },
+    "channel": {
+      "type": "string",
+      "label": "Channel",
+      "description": "Channel to post the answer in when the run didn't start from a Slack message, such as a scheduled report or a run started by hand: a channel ID or '#name'. The bot has to be in that channel. A run that did start from a Slack message is always answered in its own thread. Leave unset if every run starts from Slack.",
+      "required": false
+    },
     "answer_field": {
       "type": "string",
       "label": "Answer Field",

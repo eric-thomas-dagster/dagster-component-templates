@@ -1414,6 +1414,26 @@ def _ingest_jsonl_lookup(source_config: dict, context, sub) -> Dict[str, Any]:
 
 # ── LLM helper ───────────────────────────────────────────────────────
 
+# Models that refused a setting, by name: the newest Claude models take no temperature, and litellm's drop_params doesn't
+# know every model yet.
+_REFUSED: Dict[str, set] = {}
+
+
+def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
+    """The model's answer. A sampling setting it says it doesn't take is left out, now and for its next calls."""
+    refused = _REFUSED.setdefault(str(kwargs.get("model")), set())
+    sent = {k: v for k, v in kwargs.items() if k not in refused}
+    try:
+        return litellm.completion(**sent)
+    except Exception as e:  # noqa: BLE001 - which class it is differs per provider
+        kind, said = type(e).__name__.lower(), str(e).lower()
+        about = {k for k in ("temperature", "top_p", "top_k") if k in sent and k in said}
+        if not about or not ("badrequest" in kind or "unsupported" in kind):
+            raise
+        refused |= about
+        return litellm.completion(**{k: v for k, v in sent.items() if k not in about})
+
+
 def _completion(
     *,
     model: str,
@@ -1566,7 +1586,7 @@ def _completion(
     if _p is not None:
         _p.before_llm_call()
     call_started_at = time.time()
-    response = litellm.completion(**kwargs)
+    response = _complete(litellm, kwargs)
     latency_ms = int((time.time() - call_started_at) * 1000)
     msg = response.choices[0].message
     finish_reason = getattr(response.choices[0], "finish_reason", None)
@@ -4351,7 +4371,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         if _p is not None:
             _p.before_llm_call()
         t0 = _time.time()
-        response = litellm.completion(**kwargs)
+        response = _complete(litellm, kwargs)
         llm_ms = int((_time.time() - t0) * 1000)
         n_llm_calls += 1
         total_llm_latency_ms += llm_ms

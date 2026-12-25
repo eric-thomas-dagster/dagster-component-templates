@@ -3,13 +3,10 @@
 sql_asset now runs on snowflake_resource and has everything this component had:
 `num_statements: 0` is the Snowflake connector's multi-statement switch, the session_* fields
 are `pre_sql` USE statements, and `parameters` / retries / pool / timeout_seconds are the same.
-This class keeps its fields so existing YAML loads, and builds its asset by delegating to
-SqlAssetComponent (with an inline-credentials connection resource bound to the asset when the
-*_env_var fields are used instead of resource_key).
+This class keeps working for existing YAML. It runs its SQL itself instead of handing it to
+sql_asset, because a project that copied only this component has no sql_asset to hand it to.
 """
-import importlib.util
 import warnings
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 import dagster as dg
@@ -91,8 +88,8 @@ def _require_env(name: str) -> str:
 
 
 def _connection_kwargs(cfg) -> Dict[str, Any]:
-    """snowflake.connector.connect() kwargs from the *_env_var fields of `cfg` (the component or
-    the inline resource below), read at run time."""
+    """snowflake.connector.connect() kwargs from the *_env_var fields of `cfg` (the component),
+    read at run time."""
     import os
     kwargs: Dict[str, Any] = {
         "account": _require_env(cfg.account_env_var),
@@ -112,45 +109,6 @@ def _connection_kwargs(cfg) -> Dict[str, Any]:
     elif cfg.password_env_var:
         kwargs["password"] = os.environ.get(cfg.password_env_var, "")
     return kwargs
-
-
-class _InlineSnowflakeConnection(dg.ConfigurableResource):
-    """The connection the inline *_env_var fields describe, in the shape sql_asset reads:
-    get_connection() returns a raw snowflake.connector connection (sql_asset closes it)."""
-
-    account_env_var: str
-    user_env_var: str
-    password_env_var: Optional[str] = None
-    pat_env_var: Optional[str] = None
-    private_key_path_env_var: Optional[str] = None
-    private_key_passphrase_env_var: Optional[str] = None
-    warehouse_env_var: Optional[str] = None
-    role_env_var: Optional[str] = None
-
-    def get_connection(self):
-        import snowflake.connector
-        return snowflake.connector.connect(**_connection_kwargs(self))
-
-
-_SQL_ASSET_CACHE: Dict[str, Any] = {}
-
-
-def _sql_asset_component_class():
-    """SqlAssetComponent from the sibling sql_asset/component.py (both ship side by side under
-    assets/data-warehouse/), else from the installed dagster_community_components package."""
-    cls = _SQL_ASSET_CACHE.get("cls")
-    if cls is not None:
-        return cls
-    path = Path(__file__).resolve().parent.parent / "sql_asset" / "component.py"
-    if path.exists():
-        spec = importlib.util.spec_from_file_location("_snowflake_sql_asset_delegate_sql_asset", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        cls = mod.SqlAssetComponent
-    else:
-        from dagster_community_components import SqlAssetComponent as cls
-    _SQL_ASSET_CACHE["cls"] = cls
-    return cls
 
 
 class SnowflakeSqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -236,64 +194,93 @@ class SnowflakeSqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Snowflake SQL Asset", editable=True)
 
-    def sql_asset_attributes(self) -> Dict[str, Any]:
-        """The equivalent SqlAssetComponent attributes (resource_key is None on the inline
-        *_env_var path; build_defs fills in a per-asset key bound to the inline connection)."""
-        pre_sql = [
-            stmt for stmt in (
-                (f"USE WAREHOUSE {self.session_warehouse}" if self.session_warehouse else None),
-                (f"USE DATABASE {self.session_database}" if self.session_database else None),
-                (f"USE SCHEMA {self.session_schema}" if self.session_schema else None),
-                (f"USE ROLE {self.session_role}" if self.session_role else None),
-            ) if stmt
-        ]
-        attrs: Dict[str, Any] = {
-            "asset_key": self.asset_key,
-            "resource_key": self.resource_key,
-            "pre_sql": pre_sql or None,
-            "parameters": self.parameters,
-            "group_name": self.group_name,
-            "description": self.description or "Snowflake SQL statement(s)",
-            "deps": self.deps,
-            "owners": self.owners,
-            "asset_tags": self.asset_tags,
-            "kinds": sorted(set(self.kinds or []) | {"snowflake"}),
-            "retry_policy_max_retries": self.retry_policy_max_retries,
-            "retry_policy_delay_seconds": self.retry_policy_delay_seconds,
-            "retry_policy_backoff": self.retry_policy_backoff,
-            "pool": self.pool,
-            "timeout_seconds": self.timeout_seconds,
-        }
-        if self.sql_statements:
-            attrs["sql_statements"] = list(self.sql_statements)
-        else:
-            # num_statements=0: the Snowflake connector itself splits and runs every statement of the text
-            attrs["sql" if self.sql else "sql_file"] = self.sql or self.sql_file
-            attrs["num_statements"] = 0
-        return attrs
-
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         warnings.warn(
             "snowflake_sql_asset is deprecated: use sql_asset (resource_key: a snowflake_resource; "
             "session_* fields become pre_sql 'USE ...' statements; num_statements: 0 for multi-statement sql).",
             DeprecationWarning, stacklevel=2,
         )
-        attrs = self.sql_asset_attributes()
-        inline = None
-        if not self.resource_key:
-            attrs["resource_key"] = "snowflake_sql_asset__" + dg.AssetKey(self.asset_key.split("/")).to_python_identifier()
-            inline = _InlineSnowflakeConnection(
-                account_env_var=self.account_env_var,
-                user_env_var=self.user_env_var,
-                password_env_var=self.password_env_var,
-                pat_env_var=self.pat_env_var,
-                private_key_path_env_var=self.private_key_path_env_var,
-                private_key_passphrase_env_var=self.private_key_passphrase_env_var,
-                warehouse_env_var=self.warehouse_env_var,
-                role_env_var=self.role_env_var,
+        component = self
+        kinds = set(component.kinds) if component.kinds else set()
+        kinds.add("snowflake")
+        resource_key = component.resource_key
+        deps_keys = [dg.AssetKey.from_user_string(k) for k in (component.deps or [])]
+
+        _retry_policy = None
+        if component.retry_policy_max_retries is not None:
+            from dagster import Backoff, RetryPolicy
+            _backoff_name = (component.retry_policy_backoff or "fixed").lower()
+            # 'fixed' -> no backoff= kwarg at all. backoff=None
+            # returns the constant delay on every attempt.
+            _backoff = None if _backoff_name == "fixed" else Backoff[_backoff_name.upper()]
+            _retry_policy = RetryPolicy(
+                max_retries=component.retry_policy_max_retries,
+                delay=component.retry_policy_delay_seconds or 1,
+                backoff=_backoff,
             )
-        defs = _sql_asset_component_class()(**attrs).build_defs(context)
-        if inline is None:
-            return defs
-        # bound to this asset only, under a key derived from its asset key: nothing to register project-wide
-        return dg.Definitions(assets=dg.with_resources(list(defs.assets), {attrs["resource_key"]: inline}))
+
+        @dg.asset(
+            key=dg.AssetKey(component.asset_key.split("/")),
+            description=component.description or "Snowflake SQL statement(s)",
+            group_name=component.group_name,
+            kinds=kinds,
+            owners=component.owners,
+            tags=component.asset_tags,
+            deps=deps_keys,
+            required_resource_keys=({resource_key} if resource_key else None),
+            retry_policy=_retry_policy,
+            pool=component.pool,
+        )
+        def _snowflake_sql(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+            def _do_execute():
+                import contextlib
+                import snowflake.connector
+
+                stack = contextlib.ExitStack()
+                if resource_key:
+                    conn = stack.enter_context(getattr(context.resources, resource_key).get_connection())
+                else:
+                    conn = snowflake.connector.connect(**_connection_kwargs(component))
+                cursor = conn.cursor()
+                try:
+                    for override_sql in (
+                        (f"USE WAREHOUSE {component.session_warehouse}" if component.session_warehouse else None),
+                        (f"USE DATABASE {component.session_database}" if component.session_database else None),
+                        (f"USE SCHEMA {component.session_schema}" if component.session_schema else None),
+                        (f"USE ROLE {component.session_role}" if component.session_role else None),
+                    ):
+                        if override_sql:
+                            context.log.info(override_sql)
+                            cursor.execute(override_sql)
+
+                    results: List[Dict[str, Any]] = []
+                    if component.sql_statements:
+                        for stmt in component.sql_statements:
+                            context.log.info(stmt)
+                            cursor.execute(stmt, component.parameters) if component.parameters else cursor.execute(stmt)
+                            results.append({"statement": stmt, "rowcount": cursor.rowcount})
+                    else:
+                        sql_text = component.sql if component.sql else open(component.sql_file, encoding="utf-8").read()
+                        context.log.info(sql_text)
+                        # num_statements=0: let the Snowflake connector itself detect and run every
+                        # ;-separated statement in sql_text -- the real, documented Snowflake
+                        # mechanism for multi-statement text, not naive string splitting (which
+                        # breaks on semicolons inside quoted literals or comments).
+                        cursor.execute(sql_text, component.parameters, num_statements=0) if component.parameters else cursor.execute(sql_text, num_statements=0)
+                        results.append({"statement": sql_text, "rowcount": cursor.rowcount})
+
+                    conn.commit()
+                finally:
+                    cursor.close()
+                    if not resource_key:
+                        conn.close()
+                    stack.close()
+                return results
+
+            results = _run_with_timeout(_do_execute, component.timeout_seconds)
+            return dg.MaterializeResult(metadata={
+                "statement_count": dg.MetadataValue.int(len(results)),
+                "results": dg.MetadataValue.json(results),
+            })
+
+        return dg.Definitions(assets=[_snowflake_sql])

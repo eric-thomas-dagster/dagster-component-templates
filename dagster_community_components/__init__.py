@@ -62,7 +62,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.291"
+    __version__ = "0.10.292"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 
@@ -1000,6 +1000,7 @@ _CLASS_PATHS: dict[str, str] = {
     "LinkedInMatchedAudienceUpsertComponent": "assets/reverse_etl/linkedin_matched_audience_upsert/component.py",
     "LinkedInPostPublishComponent": "assets/sinks/linkedin_post_publish/component.py",
     "LiteLLMAgentComponent": "assets/ai/litellm_agent/component.py",
+    "LiteLLMDecisionsComponent": "assets/ai/litellm_decisions/component.py",
     "LiteLLMInferenceAssetComponent": "assets/ai/litellm_inference_asset/component.py",
     "LiteLLMResource": "assets/ai/litellm_inference_asset/component.py",
     "LiteLLMResourceComponent": "resources/litellm_resource/component.py",

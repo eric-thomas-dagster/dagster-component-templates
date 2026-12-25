@@ -4,3 +4,4 @@ attributes:
   client_id_env_var: OUTREACH_CLIENT_ID
   client_secret_env_var: OUTREACH_CLIENT_SECRET
   refresh_token_env_var: OUTREACH_REFRESH_TOKEN
+  state_key: outreach

@@ -20,7 +20,7 @@
     "state_key": {
       "type": "string",
       "label": "State Key",
-      "description": "The defs_state_storage key to refresh -- must match the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).",
+      "description": "The defs_state_storage key to refresh: the state_key of a connection or ingestion that keeps its sign-in, or for a hosted MCP server the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).",
       "required": true
     },
     "cron_schedule": {
@@ -53,6 +53,13 @@
       "description": "Start the schedule only in a full Dagster+ deployment. Locally and in branch deployments it stays off: two copies renewing the same sign-in would end each other's.",
       "required": false,
       "default": false
+    },
+    "client_secret_env_var": {
+      "type": "string",
+      "label": "Client Secret Env Var",
+      "description": "Environment variable with the client secret. Only for a connection's kept sign-in whose step has the secret itself instead of a variable's name.",
+      "required": false,
+      "ui:widget": "env_var"
     }
   }
 }

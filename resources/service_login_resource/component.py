@@ -33,6 +33,7 @@ class ServiceLoginResource(dg.ConfigurableResource):
     base_url: Optional[str] = None
     account: Optional[str] = None
     region: Optional[str] = None
+    state_key: Optional[str] = None
 
     def _read(self, setting: str) -> str:
         name = getattr(self, setting)
@@ -96,6 +97,7 @@ class ServiceLoginResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     client_id_env_var: Optional[str] = _env_field("Environment variable that holds the client ID, or the ID that goes with the key.")
     secret_env_var: Optional[str] = _env_field("Environment variable that holds the API key, access token or client secret.")
     refresh_token_env_var: Optional[str] = _env_field("Environment variable that holds the refresh token.")
+    state_key: Optional[str] = Field(default=None, description="Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Needed when the service replaces the refresh token at each renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.")
     username_env_var: Optional[str] = _env_field("Environment variable that holds the user name.")
     password_env_var: Optional[str] = _env_field("Environment variable that holds the password.")
 

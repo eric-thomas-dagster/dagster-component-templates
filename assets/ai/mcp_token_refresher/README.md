@@ -6,6 +6,24 @@ folder). Refreshes via the stored refresh token and uploads a new version to Dag
 `defs_state_storage` — everything else (the stdio proxy subprocess, any asset reading the
 state-backed token) only ever reads the latest version and never refreshes.
 
+## Connections and ingestions with a `state_key`
+
+Xero, QuickBooks, Outreach, Etsy, Constant Contact, Microsoft Advertising, Pardot, Teams, and the general OAuth and HTTP
+connections keep their own sign-in when they have a `state_key`. They renew it whenever they run, and take turns with this job, so
+the "one writer" rule below is only for hosted MCP servers. You need this job for them only when the pipeline can sit idle for longer than the
+service keeps an unused refresh token: 14 days at Outreach, 60 at Xero, 90 at Etsy and Microsoft, 100 at QuickBooks.
+
+```yaml
+type: dagster_community_components.McpTokenRefresherComponent
+attributes:
+  job_name: renew_outreach
+  state_key: outreach
+  cron_schedule: "0 6 * * 1"   # Mondays
+```
+
+Run a step that uses the connection once first: that is when the sign-in is kept. The client secret isn't kept with it, but read
+from the same environment variable the connection uses. Set `client_secret_env_var` only if the step has the secret itself.
+
 ## Why a job, not an asset
 
 A token refresh has no durable data product or catalog lineage worth tracking — it's a plain
@@ -83,7 +101,13 @@ This component never does the initial OAuth sign-in — that's
 | Field | Type | Description |
 |---|---|---|
 | `job_name` | `str` | Dagster job name for the refresher. |
-| `state_key` | `str` | The defs_state_storage key to refresh -- must match the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent). |
+| `state_key` | `str` | The defs_state_storage key to refresh: the state_key of a connection or ingestion that keeps its sign-in, or for a hosted MCP server the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own sta… _(full docs in schema.json + component README)_ |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `client_secret_env_var` | `str` | — | Environment variable with the client secret. Only for a connection's kept sign-in whose step has the secret itself instead of a variable's name. |
 
 ### Catalog metadata
 

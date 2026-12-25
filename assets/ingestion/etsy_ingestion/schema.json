@@ -21,7 +21,7 @@
     "resource_key": {
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of an Etsy login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, client_id_env_var, refresh_token_env_var.",
+      "description": "Name (resource_key) of an Etsy login in this project (a service_login_resource component). It fills in whichever of these are left empty: api_key_env_var, client_id_env_var, refresh_token_env_var, state_key.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker",
@@ -711,6 +711,12 @@
       ],
       "label": "Write Disposition",
       "description": "Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource.",
+      "required": false
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. An Etsy refresh token lasts 90 days, so the newest one has to be kept. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
       "required": false
     }
   }

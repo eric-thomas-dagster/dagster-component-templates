@@ -120,6 +120,12 @@
       "description": "Refresh this many seconds before token expiry.",
       "required": false,
       "default": 60
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Needed when the service replaces the refresh token at each renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
+      "required": false
     }
   },
   "tags": [

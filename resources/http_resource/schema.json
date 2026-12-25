@@ -243,6 +243,12 @@
       "label": "Oauth2 Client Id",
       "description": "The OAuth2 client ID itself (a client ID is not a secret), as an alternative to oauth2_client_id_env_var; wins when both are set. One of the two is required for auth_type='oauth2_client_credentials'/'oauth2_refresh_token'.",
       "required": false
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "auth_type='oauth2_refresh_token' only. Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Needed when the service replaces the refresh token at each renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
+      "required": false
     }
   },
   "tags": [

@@ -70,6 +70,7 @@ def test_comma_separated_resources_string_coerces_to_list():
 
 
 def test_token_refresh_posts_refresh_token_grant_no_client_secret(monkeypatch):
+    mod._SIGN_INS.clear()  # an earlier test in this process has renewed the same sign-in
     _, captured_post = _materialize(monkeypatch, resources=["shop"])
     assert captured_post["url"] == "https://api.etsy.com/v3/public/oauth/token"
     data = captured_post["kwargs"]["data"]

@@ -5,4 +5,5 @@ attributes:
   client_id_env_var: QBO_CLIENT_ID
   client_secret_env_var: QBO_CLIENT_SECRET
   refresh_token_env_var: QBO_REFRESH_TOKEN
+  state_key: quickbooks
   minor_version: 75

@@ -352109,6 +352109,24 @@
           "default": "kubernetes_mcp",
           "title": "Resource Key",
           "type": "string"
+        },
+        "toolsets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Toolsets"
         }
       },
       "title": "Kubernetes MCP Server",
@@ -352118,6 +352136,7 @@
         "read_only",
         "disable_destructive",
         "kubeconfig",
+        "toolsets",
         "package_version",
         "npx_command",
         "extra_args",
@@ -371860,6 +371879,635 @@
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "LiteLLMDecisionsComponent": {
+    "deps_missing": false,
+    "doc": "Ask questions about each row and get a yes/no, a choice or a score back, with how sure the model is.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LiteLLMDecisionsComponent\n        attributes:\n          asset_name: triaged_tickets\n          upstream_asset_key: support_tickets\n          model: typesafe/jev-latest\n          api_key_env_var: TYPESAFE_API_KEY\n          input_columns: [subject, body]\n          questions:\n            - {name: wants_refund, question: Is the customer asking for a refund?}\n            - {name: team, question: Which team should answer?, type: choice, options: [billing, technical, sales]}\n            - {name: urgency, question: How urgent is it?, type: score, options: [can wait, this week, today, right now]}\n        ```\n    ",
+    "module": "dagster_community_components.assets.ai.litellm_decisions.component",
+    "schema": {
+      "$defs": {
+        "DecisionQuestionModel": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "Column the answer goes in. How sure the model is goes in `<name>_confidence`.",
+              "title": "Name",
+              "type": "string"
+            },
+            "options": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Options"
+            },
+            "question": {
+              "description": "What to ask about the row, e.g. 'Is the customer asking for a refund?'",
+              "title": "Question",
+              "type": "string"
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes_no",
+                    "choice",
+                    "score"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": "yes_no",
+              "title": "Type"
+            }
+          },
+          "required": [
+            "name",
+            "question"
+          ],
+          "title": "Decision Question",
+          "type": "object",
+          "ui:order": [
+            "name",
+            "question",
+            "type",
+            "options"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "api_base_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Base Env Var",
+          "ui:widget": "env_var"
+        },
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Dagster asset name",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "column_lineage": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column Lineage"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "freshness_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Cron"
+        },
+        "freshness_max_lag_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Max Lag Minutes"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "ai",
+          "title": "Group Name"
+        },
+        "input_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Columns"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "max_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Rows"
+        },
+        "model": {
+          "default": "typesafe/jev-latest",
+          "title": "Model",
+          "type": "string"
+        },
+        "on_error": {
+          "anyOf": [
+            {
+              "enum": [
+                "leave_empty",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "leave_empty",
+          "title": "On Error"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "parallel_calls": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 8,
+          "ge": 1,
+          "le": 64,
+          "title": "Parallel Calls"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_static_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Column"
+        },
+        "partition_static_dim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Dim"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "questions": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/DecisionQuestionModel"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "What to ask about each row. Each is {name, question, type: yes_no | choice | score, options}, and its answer goes in a column called name.",
+          "minLength": 1,
+          "title": "Questions"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Upstream asset key providing a DataFrame (e.g. 'raw_orders' or 'schema/table')",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "questions"
+      ],
+      "title": "Ask Questions About Each Row",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "questions",
+        "input_columns",
+        "model_id",
+        "resource_key",
+        "api_key_env_var",
+        "api_base_env_var",
+        "on_error",
+        "parallel_calls",
+        "max_rows",
+        "group_name",
+        "partition_type",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "partition_start",
+        "partition_date_column",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_values",
+        "partition_static_dim",
+        "partition_static_column",
+        "description",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "freshness_max_lag_minutes",
+        "freshness_cron",
+        "column_lineage",
+        "deps"
       ],
       "x-app-managed": true
     },
@@ -397654,6 +398302,18 @@
           "title": "Job Name",
           "type": "string"
         },
+        "only_in_dagster_plus": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Only In Dagster Plus"
+        },
         "state_key": {
           "description": "The defs_state_storage key to refresh -- must match the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).",
           "title": "State Key",
@@ -397671,6 +398331,7 @@
         "state_key",
         "cron_schedule",
         "default_status",
+        "only_in_dagster_plus",
         "description"
       ],
       "x-app-managed": true
@@ -427077,24 +427738,41 @@
           "title": "Max Retries"
         },
         "oauth_dir": {
-          "description": "Directory holding tokens.json + client_info.json from the sign-in CLI. Treat as a secret.",
-          "title": "Oauth Dir",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth Dir"
         },
         "resource_key": {
           "default": "notion_mcp",
           "title": "Resource Key",
           "type": "string"
+        },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
         }
       },
-      "required": [
-        "oauth_dir"
-      ],
       "title": "Notion MCP Server",
       "type": "object",
       "ui:order": [
         "resource_key",
         "oauth_dir",
+        "state_key",
         "allow",
         "max_requests_per_second",
         "max_retries",

@@ -335,14 +335,175 @@ class TeamsFunctions:
 # END teams functions
 
 
+# BEGIN kept sign-in (inlined per component; keep copies identical, see tests/test_kept_sign_in.py)
+import threading as _threading
+
+_SIGN_INS: dict = {}  # what was renewed in this process, for when there is nowhere else to keep it
+_SIGN_IN_LOCK = _threading.RLock()
+_SIGN_IN_PAUSE = 2.0  # seconds between looks at the storage; has to be longer than a write to it takes
+
+
+def _stay_signed_in(ask, first_token, state_key=None, how=None, log=None, force=False):
+    """Get an access token with the newest refresh token there is, for services that replace it at each renewal.
+
+    `ask(refresh_token)` calls the service and returns its answer. `first_token`, from the environment variable, is the
+    starting point. With a `state_key` the newest one is kept in Dagster's defs state storage, and
+    an access token with more than half its life left is shared instead of renewed. `how` says how to renew without a
+    secret in it, for mcp_token_refresher. `force` renews even when the access token is still good.
+
+    One run at a time renews: it leaves a note in the storage first, and the others wait for its result. The storage has no
+    real lock, so a run that is refused looks once more for a newer token before it gives up."""
+    import hashlib
+    import json
+    import tempfile
+    import time
+    import uuid
+    from pathlib import Path
+
+    from dagster import DagsterInstance, get_dagster_logger
+
+    log = log or get_dagster_logger()
+    given = hashlib.sha256(first_token.encode("utf-8")).hexdigest()[:16] if first_token else None
+    key, claim_key, me, began = state_key or given, f"{state_key}--renewing", uuid.uuid4().hex, time.time()
+    storage = instance = None  # the storage needs its instance to stay alive
+    if state_key:
+        try:
+            from dagster._core.storage.defs_state.base import DefsStateStorage
+            storage = DefsStateStorage.get()
+            if storage is None:  # another thread than the run's own
+                instance = DagsterInstance.get()
+                storage = instance.defs_state_storage
+        except Exception:  # noqa: BLE001 -- an older Dagster, or no instance here
+            storage = None
+        if storage is None:
+            log.warning(
+                f"state_key={state_key!r}: this Dagster instance has no defs_state_storage, so a replaced refresh token is kept only "
+                "until this process ends and the next run may have to sign in again. Dagster+ has one, and so does a local "
+                "instance with DAGSTER_HOME set; runs on several machines need defs_state_storage in dagster.yaml."
+            )
+
+    def load(name):
+        if storage is None:
+            return _SIGN_INS.get(name) or {}
+        version = storage.get_latest_version(name)
+        if version is None:
+            return {}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            storage.download_state_to_path(name, version, path)
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    def save(name, value):
+        if storage is None:
+            _SIGN_INS[name] = value
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            path.write_text(json.dumps(value), encoding="utf-8")
+            storage.upload_state_from_path(name, uuid.uuid4().hex, path)
+
+    def shared(kept):
+        """The kept access token, when it is good for a while yet and comes from this sign-in."""
+        left = kept.get("expires_at", 0) - time.time()
+        if not state_key or (given and kept.get("started_from") != given) or not kept.get("access_token"):
+            return None
+        if force and kept.get("renewed_at", 0) < began:
+            return None
+        if left <= max(300, kept.get("lifetime", 0) / 2):
+            return None
+        return {"access_token": kept["access_token"], "refresh_token": kept["refresh_token"], "expires_in": int(left)}
+
+    with _SIGN_IN_LOCK:
+        kept = load(key)
+        if shared(kept):
+            return shared(kept)
+        claimed = False
+        try:
+            # Also proves that the storage can be written to, before a token that works only once is used up.
+            while storage is not None and time.time() < began + 60:
+                claim = load(claim_key)
+                if claim.get("by") == me:
+                    claimed = True
+                    break
+                if claim.get("until", 0) <= time.time():
+                    save(claim_key, {"by": me, "until": time.time() + 60})
+                time.sleep(_SIGN_IN_PAUSE)
+            kept = load(key)
+            if shared(kept):
+                return shared(kept)
+
+            tokens = [kept.get("refresh_token"), first_token]
+            if given and kept.get("started_from") not in (None, given):
+                tokens.reverse()  # somebody signed in again and changed the variable
+            tokens = [t for t in dict.fromkeys(tokens) if t]
+            answer = refused = None
+            while tokens and answer is None:
+                token = tokens.pop(0)
+                try:
+                    answer = ask(token)
+                    break
+                except Exception as e:  # noqa: BLE001 -- sorted out below
+                    status = getattr(e, "status", None) or getattr(getattr(e, "response", None), "status_code", None)
+                    if not state_key or status not in (400, 401):
+                        raise
+                    refused = e
+                for _ in range(5 if storage is not None else 0):  # did another run get there first?
+                    newer = load(key)
+                    if newer.get("refresh_token") != kept.get("refresh_token"):
+                        if shared(newer):
+                            return shared(newer)
+                        kept = newer
+                        tokens.insert(0, newer["refresh_token"])
+                        break
+                    time.sleep(_SIGN_IN_PAUSE)
+            if answer is None:
+                detail = getattr(getattr(refused, "response", None), "text", "") or str(refused or "there is no refresh token")
+                raise RuntimeError(
+                    f"The sign-in kept under state_key={state_key!r} no longer works ({detail[:200]}). Sign in to the service "
+                    "again and put the new refresh token in this connection's environment variable: it is then used by itself."
+                ) from refused
+
+            lifetime = float(answer.get("expires_in") or 0)
+            new = {
+                "refresh_token": answer.get("refresh_token") or token,
+                "access_token": answer.get("access_token"),
+                "expires_at": time.time() + lifetime,
+                "lifetime": lifetime,
+                "renewed_at": time.time(),
+                "started_from": given or kept.get("started_from"),
+                "how": how or kept.get("how"),
+            }
+            for attempt in range(4):  # writers of other keys can undo this one, so look whether it is there
+                try:
+                    save(key, new)
+                    if storage is not None:
+                        time.sleep(_SIGN_IN_PAUSE / 4)
+                    if load(key).get("renewed_at", 0) >= new["renewed_at"]:
+                        break
+                except Exception as e:  # noqa: BLE001 -- the access token still works, so this run can go on
+                    log.warning(f"Keeping the new refresh token under state_key={state_key!r} failed, attempt {attempt + 1}: {e}")
+                    time.sleep(_SIGN_IN_PAUSE)
+            else:
+                log.error(f"The new refresh token for state_key={state_key!r} could not be kept. The next run may need a new sign-in.")
+            return answer
+        finally:
+            if claimed:
+                try:
+                    save(claim_key, {"by": None, "until": 0})
+                except Exception:  # noqa: BLE001 -- it runs out by itself
+                    pass
+# END kept sign-in
+
+
 # BEGIN teams login (inlined per component; keep copies identical, see tests/test_teams_functions.py)
 def _oauth_state_path(state) -> str:
     return state.path(".teams_oauth_state.json")
 
 
-def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str) -> str:
-    """Sign in with what these variables hold. Microsoft can hand out a new refresh token on any sign-in: `state`, the step's
-    own folder when it has one, keeps it for the next. If the kept one stops working, the variable's is tried."""
+def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str,
+                      state_key=None) -> str:
+    """Sign in with what these variables hold. Microsoft can hand out a new refresh token on any sign-in: Dagster's storage keeps it
+    under `state_key`, or else `state`, the step's own folder when it has one. If the kept one stops working, the variable's is tried."""
     import os
     from datetime import datetime, timezone
 
@@ -362,6 +523,20 @@ def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secr
             kept = None
         if kept and kept != given:
             tokens.insert(0, kept)
+    if state_key:
+        def ask(newest):
+            try:
+                return _teams_sign_in(tenant_id, client_id, client_secret, newest)
+            except TeamsError:
+                if newest != given or len(tokens) == 1:
+                    raise
+                return _teams_sign_in(tenant_id, client_id, client_secret, tokens[0])  # the folder's, from before there was a state_key
+
+        return _stay_signed_in(ask, given, state_key, how={
+            "token_endpoint": f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token", "auth": "form",
+            "client_id": client_id, "client_secret_env_var": client_secret_env, "needs_secret": True,
+            "extra": {"scope": "https://graph.microsoft.com/.default offline_access"},
+        })["access_token"]
     for token in tokens:
         try:
             answer = _teams_sign_in(tenant_id, client_id, client_secret, token)
@@ -376,9 +551,9 @@ def _get_teams_bearer(state, tenant_id_env: str, client_id_env: str, client_secr
 
 
 def _teams(tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str, state=None,
-           longest_wait: float = 30) -> TeamsFunctions:
+           longest_wait: float = 30, state_key=None) -> TeamsFunctions:
     """The connection's functions, signed in with what these variables hold. A sensor has a minute per tick, so it waits less."""
-    bearer = _get_teams_bearer(state, tenant_id_env, client_id_env, client_secret_env, refresh_token_env)
+    bearer = _get_teams_bearer(state, tenant_id_env, client_id_env, client_secret_env, refresh_token_env, state_key)
     teams = TeamsFunctions()
     teams.longest_wait, teams.get_token = longest_wait, lambda: bearer
     return teams
@@ -634,18 +809,18 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     teams_team_id: str = Field(description="Teams team id (Teams client -> team -> ... -> Get link).")
     teams_channel_id: str = Field(description="Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
     triggers: List[TriggerSpec] = Field(description="Phrase-to-target mappings this sensor recognizes. At least one required.")
-    oauth_state_dir: str = Field(
+    oauth_state_dir: Optional[str] = Field(
+        default=None,
         description=(
             "Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's "
             "'.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft "
-            "ever issues one. Without a durable place to persist it, the next rotation breaks "
-            "this sensor's auth entirely."
+            "ever issues one. Not needed with teams_state_key. With neither, the variable's token runs out after 90 days."
         ),
     )
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+        description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     teams_tenant_id_env_var: str = Field(default="TEAMS_TENANT_ID", description="Env var holding the Azure AD tenant id.", json_schema_extra={"ui:widget": "env_var"})
@@ -656,6 +831,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Env var holding the INITIAL OAuth refresh token (one-time interactive consent for the dedicated bot account -- see this file's module docstring, 'Auth'). Only the seed; a later rotation is persisted to oauth_state_dir instead.",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    teams_state_key: Optional[str] = Field(default=None, description="Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it; oauth_state_dir is then not needed.")
 
     require_owner_authorization: bool = Field(
         default=True,
@@ -736,7 +912,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label="Teams Run Request Sensor", editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var"})
+        self = _use_connection(self, context, {"teams_tenant_id_env_var": "tenant_id_env_var", "teams_client_id_env_var": "client_id_env_var", "teams_client_secret_env_var": "secret_env_var", "teams_refresh_token_env_var": "refresh_token_env_var", "teams_state_key": "state_key"})
         if not self.triggers:
             raise ValueError(f"TeamsRunRequestSensorComponent {self.sensor_name!r}: triggers must be non-empty.")
         if self.default_status.upper() not in ("RUNNING", "STOPPED"):
@@ -781,7 +957,7 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             self.teams_tenant_id_env_var, self.teams_client_id_env_var,
             self.teams_client_secret_env_var, self.teams_refresh_token_env_var,
         )
-        oauth_state_dir = self.oauth_state_dir
+        oauth_state_dir, teams_state_key = self.oauth_state_dir, self.teams_state_key
         require_owner_authorization = self.require_owner_authorization
         resolve_requester_email = self.resolve_requester_email
         require_all_owners = self.require_all_owners
@@ -826,11 +1002,13 @@ class TeamsRunRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             return all(checks) if require_all_owners else any(checks)
 
         def sensor_fn(context: dg.SensorEvaluationContext):
+            if teams_state_key:
+                context.instance  # opens Dagster's storage in this thread: the sign-in is kept there
             if skip_in_branch_deployments and os.environ.get("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT") == "1":
                 return dg.SkipReason("branch deployment -- skipping (skip_in_branch_deployments=True)")
-            fs = _StateFS(oauth_state_dir)
+            fs = _StateFS(oauth_state_dir) if oauth_state_dir else None
             try:
-                teams = _teams(tenant_env, client_env, secret_env, refresh_env, fs, longest_wait=2)
+                teams = _teams(tenant_env, client_env, secret_env, refresh_env, fs, longest_wait=2, state_key=teams_state_key)
             except Exception as e:  # noqa: BLE001 -- surfaced as a skip, not a sensor crash
                 return dg.SkipReason(f"Teams auth failed: {e}")
 

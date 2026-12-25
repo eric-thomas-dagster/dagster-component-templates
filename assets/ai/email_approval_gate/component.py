@@ -242,8 +242,169 @@ def _xoauth2_string(username: str, access_token: str) -> bytes:
     return f"user={username}\x01auth=Bearer {access_token}\x01\x01".encode("ascii")
 
 
+# BEGIN kept sign-in (inlined per component; keep copies identical, see tests/test_kept_sign_in.py)
+import threading as _threading
+
+_SIGN_INS: dict = {}  # what was renewed in this process, for when there is nowhere else to keep it
+_SIGN_IN_LOCK = _threading.RLock()
+_SIGN_IN_PAUSE = 2.0  # seconds between looks at the storage; has to be longer than a write to it takes
+
+
+def _stay_signed_in(ask, first_token, state_key=None, how=None, log=None, force=False):
+    """Get an access token with the newest refresh token there is, for services that replace it at each renewal.
+
+    `ask(refresh_token)` calls the service and returns its answer. `first_token`, from the environment variable, is the
+    starting point. With a `state_key` the newest one is kept in Dagster's defs state storage, and
+    an access token with more than half its life left is shared instead of renewed. `how` says how to renew without a
+    secret in it, for mcp_token_refresher. `force` renews even when the access token is still good.
+
+    One run at a time renews: it leaves a note in the storage first, and the others wait for its result. The storage has no
+    real lock, so a run that is refused looks once more for a newer token before it gives up."""
+    import hashlib
+    import json
+    import tempfile
+    import time
+    import uuid
+    from pathlib import Path
+
+    from dagster import DagsterInstance, get_dagster_logger
+
+    log = log or get_dagster_logger()
+    given = hashlib.sha256(first_token.encode("utf-8")).hexdigest()[:16] if first_token else None
+    key, claim_key, me, began = state_key or given, f"{state_key}--renewing", uuid.uuid4().hex, time.time()
+    storage = instance = None  # the storage needs its instance to stay alive
+    if state_key:
+        try:
+            from dagster._core.storage.defs_state.base import DefsStateStorage
+            storage = DefsStateStorage.get()
+            if storage is None:  # another thread than the run's own
+                instance = DagsterInstance.get()
+                storage = instance.defs_state_storage
+        except Exception:  # noqa: BLE001 -- an older Dagster, or no instance here
+            storage = None
+        if storage is None:
+            log.warning(
+                f"state_key={state_key!r}: this Dagster instance has no defs_state_storage, so a replaced refresh token is kept only "
+                "until this process ends and the next run may have to sign in again. Dagster+ has one, and so does a local "
+                "instance with DAGSTER_HOME set; runs on several machines need defs_state_storage in dagster.yaml."
+            )
+
+    def load(name):
+        if storage is None:
+            return _SIGN_INS.get(name) or {}
+        version = storage.get_latest_version(name)
+        if version is None:
+            return {}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            storage.download_state_to_path(name, version, path)
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    def save(name, value):
+        if storage is None:
+            _SIGN_INS[name] = value
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            path.write_text(json.dumps(value), encoding="utf-8")
+            storage.upload_state_from_path(name, uuid.uuid4().hex, path)
+
+    def shared(kept):
+        """The kept access token, when it is good for a while yet and comes from this sign-in."""
+        left = kept.get("expires_at", 0) - time.time()
+        if not state_key or (given and kept.get("started_from") != given) or not kept.get("access_token"):
+            return None
+        if force and kept.get("renewed_at", 0) < began:
+            return None
+        if left <= max(300, kept.get("lifetime", 0) / 2):
+            return None
+        return {"access_token": kept["access_token"], "refresh_token": kept["refresh_token"], "expires_in": int(left)}
+
+    with _SIGN_IN_LOCK:
+        kept = load(key)
+        if shared(kept):
+            return shared(kept)
+        claimed = False
+        try:
+            # Also proves that the storage can be written to, before a token that works only once is used up.
+            while storage is not None and time.time() < began + 60:
+                claim = load(claim_key)
+                if claim.get("by") == me:
+                    claimed = True
+                    break
+                if claim.get("until", 0) <= time.time():
+                    save(claim_key, {"by": me, "until": time.time() + 60})
+                time.sleep(_SIGN_IN_PAUSE)
+            kept = load(key)
+            if shared(kept):
+                return shared(kept)
+
+            tokens = [kept.get("refresh_token"), first_token]
+            if given and kept.get("started_from") not in (None, given):
+                tokens.reverse()  # somebody signed in again and changed the variable
+            tokens = [t for t in dict.fromkeys(tokens) if t]
+            answer = refused = None
+            while tokens and answer is None:
+                token = tokens.pop(0)
+                try:
+                    answer = ask(token)
+                    break
+                except Exception as e:  # noqa: BLE001 -- sorted out below
+                    status = getattr(e, "status", None) or getattr(getattr(e, "response", None), "status_code", None)
+                    if not state_key or status not in (400, 401):
+                        raise
+                    refused = e
+                for _ in range(5 if storage is not None else 0):  # did another run get there first?
+                    newer = load(key)
+                    if newer.get("refresh_token") != kept.get("refresh_token"):
+                        if shared(newer):
+                            return shared(newer)
+                        kept = newer
+                        tokens.insert(0, newer["refresh_token"])
+                        break
+                    time.sleep(_SIGN_IN_PAUSE)
+            if answer is None:
+                detail = getattr(getattr(refused, "response", None), "text", "") or str(refused or "there is no refresh token")
+                raise RuntimeError(
+                    f"The sign-in kept under state_key={state_key!r} no longer works ({detail[:200]}). Sign in to the service "
+                    "again and put the new refresh token in this connection's environment variable: it is then used by itself."
+                ) from refused
+
+            lifetime = float(answer.get("expires_in") or 0)
+            new = {
+                "refresh_token": answer.get("refresh_token") or token,
+                "access_token": answer.get("access_token"),
+                "expires_at": time.time() + lifetime,
+                "lifetime": lifetime,
+                "renewed_at": time.time(),
+                "started_from": given or kept.get("started_from"),
+                "how": how or kept.get("how"),
+            }
+            for attempt in range(4):  # writers of other keys can undo this one, so look whether it is there
+                try:
+                    save(key, new)
+                    if storage is not None:
+                        time.sleep(_SIGN_IN_PAUSE / 4)
+                    if load(key).get("renewed_at", 0) >= new["renewed_at"]:
+                        break
+                except Exception as e:  # noqa: BLE001 -- the access token still works, so this run can go on
+                    log.warning(f"Keeping the new refresh token under state_key={state_key!r} failed, attempt {attempt + 1}: {e}")
+                    time.sleep(_SIGN_IN_PAUSE)
+            else:
+                log.error(f"The new refresh token for state_key={state_key!r} could not be kept. The next run may need a new sign-in.")
+            return answer
+        finally:
+            if claimed:
+                try:
+                    save(claim_key, {"by": None, "until": 0})
+                except Exception:  # noqa: BLE001 -- it runs out by itself
+                    pass
+# END kept sign-in
+
+
 def _get_email_oauth2_bearer(
     fs: "_ApprovalFS", tenant_id_env: str, client_id_env: str, client_secret_env: str, refresh_token_env: str,
+    state_key: Optional[str] = None,
 ) -> str:
     """OAuth2 refresh-token grant against Azure AD for Exchange Online PROTOCOL access
     (IMAP4/SMTP AUTH via XOAUTH2) -- NOT Microsoft Graph. Confirmed against Microsoft's own
@@ -261,7 +422,8 @@ def _get_email_oauth2_bearer(
     Mirrors `teams_run_request_sensor`'s own `_get_teams_bearer`: a delegated token, re-fetched
     fresh on every use (no access-token caching); Azure AD can rotate the refresh token on any
     call, so the rotated value is persisted to `<approval_dir>/.email_oauth_state.json` and
-    preferred over the env var's seed value on every later call."""
+    preferred over the env var's seed value on every later call. With a `state_key` the newest
+    one is kept in Dagster's defs state storage instead, and a good access token is shared."""
     import requests
     tenant_id = os.environ.get(tenant_id_env)
     client_id = os.environ.get(client_id_env)
@@ -290,22 +452,39 @@ def _get_email_oauth2_bearer(
         except Exception:  # noqa: BLE001 -- a corrupt state file falls back to the seed token, not a crash
             pass
 
-    r = requests.post(
-        f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token",
-        data={
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "scope": (
-                "https://outlook.office.com/IMAP.AccessAsUser.All "
-                "https://outlook.office.com/SMTP.Send offline_access"
-            ),
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-        },
-        timeout=30,
-    )
-    r.raise_for_status()
-    body = r.json()
+    endpoint = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
+    scope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access"
+
+    def ask(token: str) -> Dict[str, Any]:
+        r = requests.post(
+            endpoint,
+            data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "scope": scope,
+                "grant_type": "refresh_token",
+                "refresh_token": token,
+            },
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    if state_key:
+        def ask_or_folder(newest: str) -> Dict[str, Any]:
+            try:
+                return ask(newest)
+            except requests.HTTPError:
+                if newest != seed_refresh_token or refresh_token == seed_refresh_token:
+                    raise
+                return ask(refresh_token)  # the approval_dir's, from before there was a state_key
+
+        return _stay_signed_in(ask_or_folder, seed_refresh_token, state_key, how={
+            "token_endpoint": endpoint, "auth": "form", "client_id": client_id,
+            "client_secret_env_var": client_secret_env, "needs_secret": True, "extra": {"scope": scope},
+        })["access_token"]
+
+    body = ask(refresh_token)
     new_refresh_token = body.get("refresh_token")
     if new_refresh_token and new_refresh_token != refresh_token:
         fs.write_json(state_path, {"refresh_token": new_refresh_token, "rotated_at": _now_iso()})
@@ -733,6 +912,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
         json_schema_extra={"ui:widget": "env_var"},
     )
+    oauth_state_key: Optional[str] = Field(default=None, description="auth_mode='oauth2' only -- optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it. Mail needs a name of its own, not the one of a Teams connection.")
 
     approve_keyword: str = Field(
         default="APPROVE",
@@ -926,6 +1106,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         oauth_client_env = self.oauth_client_id_env_var
         oauth_secret_env = self.oauth_client_secret_env_var
         oauth_refresh_env = self.oauth_refresh_token_env_var
+        oauth_state_key = self.oauth_state_key
 
         approve_keyword = self.approve_keyword
         reject_keyword = self.reject_keyword
@@ -1026,7 +1207,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             password: Optional[str] = None
             access_token: Optional[str] = None
             if auth_mode == "oauth2":
-                access_token = _get_email_oauth2_bearer(fs, oauth_tenant_env, oauth_client_env, oauth_secret_env, oauth_refresh_env)
+                access_token = _get_email_oauth2_bearer(fs, oauth_tenant_env, oauth_client_env, oauth_secret_env, oauth_refresh_env, oauth_state_key)
             else:
                 password = os.environ.get(smtp_pass_env, "")
                 if not password:
@@ -1113,6 +1294,8 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             default_status=dg.DefaultSensorStatus.RUNNING,
         )
         def _watcher(context: dg.SensorEvaluationContext):
+            if oauth_state_key:
+                context.instance  # opens Dagster's storage in this thread: the sign-in is kept there
             fs = _ApprovalFS(approval_dir)
             if not fs.is_uri and not Path(fs.root).exists():
                 return dg.SensorResult(skip_reason=f"approval_dir does not exist yet: {fs.root}")
@@ -1142,7 +1325,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     try:
                         imap_access_token = _get_email_oauth2_bearer(
                             fs, state["oauth_tenant_env"], state["oauth_client_env"],
-                            state["oauth_secret_env"], state["oauth_refresh_env"],
+                            state["oauth_secret_env"], state["oauth_refresh_env"], oauth_state_key,
                         )
                     except Exception as e:  # noqa: BLE001
                         context.log.error(f"OAuth2 token fetch failed for {safe_key}: {e}. Skipping this tick.")
@@ -1315,7 +1498,7 @@ class EmailApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                     if state_auth_mode == "oauth2":
                                         smtp_access_token = imap_access_token or _get_email_oauth2_bearer(
                                             fs, state["oauth_tenant_env"], state["oauth_client_env"],
-                                            state["oauth_secret_env"], state["oauth_refresh_env"],
+                                            state["oauth_secret_env"], state["oauth_refresh_env"], oauth_state_key,
                                         )
                                     else:
                                         smtp_p = os.environ.get(state["smtp_pass_env"], "")

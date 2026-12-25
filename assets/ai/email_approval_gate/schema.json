@@ -388,6 +388,12 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "oauth_state_key": {
+      "type": "string",
+      "label": "Oauth State Key",
+      "description": "auth_mode='oauth2' only -- optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it. Mail needs a name of its own, not the one of a Teams connection.",
+      "required": false
     }
   },
   "tags": [

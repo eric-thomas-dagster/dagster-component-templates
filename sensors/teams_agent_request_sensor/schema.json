@@ -32,13 +32,13 @@
     "oauth_state_dir": {
       "type": "string",
       "label": "Oauth State Dir",
-      "description": "Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's '.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft ever issues one. Without a durable place to persist it, the next rotation breaks this sensor's auth entirely.",
-      "required": true
+      "description": "Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's '.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft ever issues one. Not needed with teams_state_key. With neither, the variable's token runs out after 90 days.",
+      "required": false
     },
     "resource_key": {
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker",
@@ -172,6 +172,12 @@
       "type": "boolean",
       "label": "Skip In Branch Deployments",
       "description": "Skip every tick while running inside a Dagster+ branch deployment (DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT=1). A branch deployment runs its own copy of every sensor alongside the full deployment's -- without this, a branch deployment double-acknowledges the same message and double-launches a run for it.",
+      "required": false
+    },
+    "teams_state_key": {
+      "type": "string",
+      "label": "Teams State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it; oauth_state_dir is then not needed.",
       "required": false
     }
   },

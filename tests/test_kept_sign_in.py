@@ -4,6 +4,7 @@ A small token endpoint runs on this computer and behaves like the strictest of t
 an old one is refused. The storage is the one a local Dagster has."""
 import importlib.util
 import json
+import re
 import shutil
 import sys
 import threading
@@ -19,7 +20,11 @@ ROOT = Path(__file__).resolve().parent.parent
 BEGIN, END = "# BEGIN kept sign-in", "# END kept sign-in"
 RESOURCES = ["quickbooks", "xero", "outreach", "oauth_token", "http", "msteams"]
 INGESTIONS = ["quickbooks", "xero", "constant_contact", "etsy", "microsoft_advertising", "pardot"]
-FOLDERS = [f"resources/{r}_resource" for r in RESOURCES] + [f"assets/ingestion/{i}_ingestion" for i in INGESTIONS]
+TEAMS_STEPS = ["assets/ai/teams_approval_gate", "assets/ai/teams_chat_tools", "assets/sinks/teams_reply"] + [f"sensors/{s}" for s in (
+    "failed_run_agent_sensor", "github_pull_request_agent_sensor", "scheduled_slack_agent_sensor", "teams_agent_request_sensor",
+    "teams_pr_approval_watcher", "teams_run_request_sensor", "ticket_announcer")]
+FOLDERS = [f"resources/{r}_resource" for r in RESOURCES] + [f"assets/ingestion/{i}_ingestion" for i in INGESTIONS] + [
+    *TEAMS_STEPS, "assets/ai/email_approval_gate"]
 
 
 def _block(path):
@@ -343,3 +348,126 @@ def test_a_shared_login_passes_its_state_key_on(tmp_path):
         path = step
     made = module._use_connection(module.EtsyIngestionComponent(asset_name="a", shop_id="1", resource_key="etsy"), Context, {"state_key": "state_key"}, service="Etsy")
     assert made.state_key == "etsy_login"
+
+
+# ------------------------------------------------------------------ the Teams steps and email approval
+
+VARIABLES = ("TENANT", "ID", "SECRET", "TOKEN")
+
+
+class Folder:
+    """A step's own folder, with the token it kept there before there was a state_key."""
+
+    def __init__(self, token=None):
+        self.files = {name: {"refresh_token": token} for name in (".teams_oauth_state.json", ".email_oauth_state.json") if token}
+
+    path = staticmethod(lambda name: name)
+
+    def exists(self, name):
+        return name in self.files
+
+    def read_json(self, name):
+        return self.files[name]
+
+    def write_json(self, name, value):
+        self.files[name] = value
+
+
+def _step_token(kind, folder, state_key="login"):
+    if kind == "teams":
+        return _load("sensors/ticket_announcer")._teams(*VARIABLES, folder, state_key=state_key).get_token()
+    return _load("assets/ai/email_approval_gate")._get_email_oauth2_bearer(folder, *VARIABLES, state_key)
+
+
+@pytest.mark.parametrize("kind, scope", [("teams", "https://graph.microsoft.com/.default offline_access"), ("email", "SMTP.Send offline_access")])
+def test_a_step_survives_renewals_and_the_scheduled_job_can_renew_it(kind, scope, service, home):
+    folder = Folder()
+    assert [_step_token(kind, folder) for _ in range(2)] == ["access-1", "access-2"]
+    assert _refresh_job().success
+    service.lifetime = 3600
+    assert [_step_token(kind, folder) for _ in range(3)] == ["access-4"] * 3  # shared while it is good
+    assert (service.count, service.refused, folder.files) == (4, 0, {})
+    assert all(a["scope"].endswith(scope) and a["client_secret"] == "sec" for a in service.asked)
+
+
+@pytest.mark.parametrize("kind", ["teams", "email"])
+def test_the_token_a_step_kept_in_its_folder_is_taken_over(kind, service, home):
+    service.valid = "from-the-folder"  # the variable's has long run out
+    assert _step_token(kind, Folder("from-the-folder")) == "access-1"
+    assert _step_token(kind, Folder()) == "access-2"
+
+
+@pytest.mark.parametrize("kind", ["teams", "email"])
+def test_without_a_state_key_a_step_uses_its_folder_as_before(kind, service, home):
+    folder = Folder()
+    assert [_step_token(kind, folder, None) for _ in range(2)] == ["access-1", "access-2"]
+    assert [f["refresh_token"] for f in folder.files.values()] == ["refresh-2"]
+
+
+@pytest.mark.parametrize("path", TEAMS_STEPS)
+def test_every_sign_in_of_a_step_passes_its_state_key(path):
+    text = (ROOT / path / "component.py").read_text(encoding="utf-8")
+    text = text[:text.index("# BEGIN teams login")] + text[text.index("# END teams login"):]
+    calls = re.findall(r"(?<![\w.])_teams\(((?:[^()]|\([^()]*\))*)\)", text)
+    assert calls and all("state_key=" in c for c in calls)
+
+
+def test_a_sensor_keeps_the_sign_in_in_the_storage_of_its_own_dagster(service, home, monkeypatch):
+    """A code server answers ticks in other threads, and on Dagster+ DAGSTER_HOME says nothing about where the storage is."""
+    from dagster._core.definitions.sensor_definition import SensorEvaluationContext
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    module = _load("sensors/teams_pr_approval_watcher")
+    monkeypatch.setattr(module, "TeamsFunctions", lambda: (_ for _ in ()).throw(RuntimeError("signed in")))
+    step = module.TeamsPrApprovalWatcherComponent(
+        sensor_name="s", repo="o/r", teams_team_id="T", teams_channel_id="C", teams_tenant_id_env_var="TENANT", teams_client_id_env_var="ID",
+        teams_client_secret_env_var="SECRET", teams_refresh_token_env_var="TOKEN", teams_state_key="login")
+    sensor = next(iter(step.build_defs(None).sensors))
+    with dg.DagsterInstance.get() as instance:
+        ref = instance.get_ref()
+    monkeypatch.delenv("DAGSTER_HOME")
+    said = []
+
+    def tick():
+        with SensorEvaluationContext(
+                instance_ref=ref, last_tick_completion_time=None, last_run_key=None, cursor=None, log_key=None, repository_name=None) as context:
+            said.append(str(sensor(context)))
+
+    thread = threading.Thread(target=tick)
+    thread.start()
+    thread.join()
+    assert "signed in" in said[0]
+    with dg.DagsterInstance.from_ref(ref) as instance:
+        assert instance.defs_state_storage.get_latest_version("login")
+
+
+def test_the_agents_teams_server_gets_an_access_token_from_the_run(service, home, monkeypatch):
+    service.lifetime = 3600
+    module = _load("assets/ai/teams_chat_tools")
+    step = module.TeamsChatToolsComponent(
+        mcp_server_resource_key="mcp", teams_tenant_id_env_var="TENANT", teams_client_id_env_var="ID", teams_client_secret_env_var="SECRET",
+        teams_refresh_token_env_var="TOKEN", teams_state_key="login")
+    resources = step.build_defs(None).resources
+    assert service.count == 0  # loading the project signs nobody in
+    dumped = resources["mcp"].model_dump()
+    assert dumped["env"]["TEAMS_CHAT_TOOLS_ACCESS_TOKEN"] == "access-1"
+    assert "kept_sign_in" not in dumped and resources["teams_chat_tools"].resource_fn(None).state_key == "login"
+
+    used = []
+
+    def read_message(teams, *_):
+        used.append(teams.get_token())
+        if len(used) == 2:
+            raise module.TeamsError("read the message", 401)
+        return {"id": "1", "body": {"content": "hello"}}
+
+    monkeypatch.setattr(module.TeamsFunctions, "read_message", read_message)
+    monkeypatch.setattr(module.TeamsFunctions, "read_replies", lambda *_, **__: [])
+    started = []
+    monkeypatch.setattr(module, "build_mcp_server", lambda tools: started.append(tools) or type("S", (), {"run": lambda *_, **__: None})())
+    for name, value in {**dumped["env"], "TEAMS_CHAT_TOOLS_TEAM_ID": "T", "TEAMS_CHAT_TOOLS_CHANNEL_ID": "C", "TEAMS_CHAT_TOOLS_THREAD_ID": "1"}.items():
+        monkeypatch.setenv(name, value)
+    module.main()
+    service.valid = "seed"  # Microsoft leaves the old refresh token working
+    assert [started[0].call("get_thread")["message_count"] for _ in range(2)] == [1, 1]
+    assert used == ["access-1", "access-1", "access-2"]  # the second time it had run out, so the server signed in itself

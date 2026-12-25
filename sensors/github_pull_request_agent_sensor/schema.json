@@ -173,7 +173,7 @@
     "teams_resource_key": {
       "type": "string",
       "label": "Teams Connection",
-      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker",
@@ -228,6 +228,12 @@
       },
       "label": "Teams Approver Allowlist",
       "description": "platform='teams'. Azure AD object IDs (GUIDs) allowed to vote on the posted card (enforced by sensors/teams_pr_approval_watcher). Leave unset to allow anyone in the channel to vote.",
+      "required": false
+    },
+    "teams_state_key": {
+      "type": "string",
+      "label": "Teams State Key",
+      "description": "platform='teams': optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
       "required": false
     }
   },

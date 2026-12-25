@@ -15,7 +15,7 @@
     "connection_resource_key": {
       "type": "string",
       "label": "Teams Connection",
-      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var.",
+      "description": "Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker",
@@ -54,8 +54,8 @@
     "oauth_state_dir": {
       "type": "string",
       "label": "Oauth State Dir",
-      "description": "Local path or fsspec URI dedicated to this server's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses -- they share nothing in code, but rotation state for the same Entra app/account is safe to share.",
-      "required": true
+      "description": "Local path or fsspec URI dedicated to this server's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses -- they share nothing in code, but rotation state for the same Entra app/account is safe to share. Not needed with teams_state_key. With neither, the variable's token runs out after 90 days.",
+      "required": false
     },
     "team_id_template": {
       "type": "string",
@@ -98,6 +98,12 @@
       "type": "string",
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings. *_template fields are passed through VERBATIM as env values -- resolved by the calling agent's own {tag.*} substitution at run time, not by this component. Leave unset to skip this -- existing resource_key-only behavior is unchanged.",
+      "required": false
+    },
+    "teams_state_key": {
+      "type": "string",
+      "label": "Teams State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it; oauth_state_dir is then not needed.",
       "required": false
     }
   },

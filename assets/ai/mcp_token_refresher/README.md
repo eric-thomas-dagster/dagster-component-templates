@@ -9,7 +9,8 @@ state-backed token) only ever reads the latest version and never refreshes.
 ## Connections and ingestions with a `state_key`
 
 Xero, QuickBooks, Outreach, Etsy, Constant Contact, Microsoft Advertising, Pardot, Teams, and the general OAuth and HTTP
-connections keep their own sign-in when they have a `state_key`. They renew it whenever they run, and take turns with this job, so
+connections keep their own sign-in when they have a `state_key`. So do the Teams steps (`teams_state_key`) and email approval
+(`oauth_state_key`). They renew it whenever they run, and take turns with this job, so
 the "one writer" rule below is only for hosted MCP servers. You need this job for them only when the pipeline can sit idle for longer than the
 service keeps an unused refresh token: 14 days at Outreach, 60 at Xero, 90 at Etsy and Microsoft, 100 at QuickBooks.
 

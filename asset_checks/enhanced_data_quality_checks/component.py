@@ -1002,6 +1002,24 @@ def build_metadata(query, query_result, expected=None, comparison=None, df=None,
 # SHARED CHECK EXECUTOR UTILITY
 # ═══════════════════════════════════════════════════════════════
 
+def _range_says(result: Dict[str, Any]) -> str:
+    """What a range check found, in rows: a person (or an AI) reading only this line shouldn't take a count of columns for one."""
+    def plain(v):
+        return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+    said = []
+    for column, r in result.get("range_validation_results", {}).items():
+        if r["passed"]:
+            continue
+        lo, hi = (None if v is None else plain(v) for v in (r["min_value"], r["max_value"]))
+        limit = f"below {lo}" if hi is None else f"above {hi}" if lo is None else f"outside {lo} to {hi}"
+        n = int(r["outlier_count"])
+        shown = [plain(v) for v in r.get("outliers", [])[:5]]
+        values = f" ({', '.join(shown)}{', ...' if n > len(shown) else ''})" if shown else ""
+        said.append(f"{n} of {int(r['total_values'])} values in {column} {'is' if n == 1 else 'are'} {limit}{values}")
+    return f"Range validation: {'; '.join(said)}" if said else result.get("description", "Range validation")
+
+
 class SharedCheckExecutor:
     """Utility class for executing data quality checks with common patterns.
     
@@ -3868,7 +3886,10 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
         
         return AssetCheckResult(
             passed=overall_passed,
-            description=f"Range validation: {total_columns - len(failed_columns)}/{total_columns} columns passed",
+            description=_range_says({
+                "range_validation_results": range_validation_results,
+                "description": f"Range validation: {total_columns - len(failed_columns)}/{total_columns} columns passed",
+            }),
             metadata=build_metadata(
                 query="range_validation",
                 query_result=len(failed_columns),
@@ -4998,7 +5019,7 @@ len(result['failed_column_names'])
             
             # Use SharedCheckExecutor for unified grouped/non-grouped execution
             executor = SharedCheckExecutor(self)
-            return executor.execute_dataframe_check(
+            result = executor.execute_dataframe_check(
                 context=context,
                 df=filtered_df,
                 query=analysis_query,
@@ -5008,6 +5029,9 @@ len(result['failed_column_names'])
                 allowed_failures=allowed_failures,
                 description="Range validation"
             )
+            if group_by or not range_columns:
+                return result
+            return result._replace(description=_range_says(self._analyze_range_validation(filtered_df, range_columns)))
             
         except Exception as e:
             return AssetCheckResult(

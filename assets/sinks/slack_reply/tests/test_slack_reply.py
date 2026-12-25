@@ -802,3 +802,31 @@ def test_truncate_cuts_at_a_word_boundary():
     (out,) = _split_or_truncate("alpha " * 1000, 100, "truncate")
     assert len(out) <= 100
     assert out.endswith("alpha… (truncated)")
+
+
+# --- posting to a channel when the run didn't start from Slack --------------------------
+
+def test_channel_gets_a_new_message_with_the_rest_in_its_thread(monkeypatch):
+    long = "first part of it.\n\n" + "second part of it."
+    result, client = _materialize(
+        {"text": long}, _component(channel="#reports", max_chars_per_message=20), monkeypatch)
+    assert result.success
+    first, *rest = client.calls
+    assert first["channel"] == "#reports" and not first.get("thread_ts")
+    assert rest and all(c["thread_ts"] == "999.0001" for c in rest)
+    assert not client.reactions_added and not client.updates
+
+
+def test_a_message_is_still_answered_in_its_thread_when_a_channel_is_set(monkeypatch):
+    result, client = _materialize(
+        {"text": "hi"}, _component(channel="#reports"), monkeypatch,
+        tags={"slack/channel": "C1", "slack/thread_ts": "1.0", "slack/message_ts": "1.0"})
+    assert result.success
+    assert [(c["channel"], c["thread_ts"]) for c in client.calls] == [("C1", "1.0")]
+
+
+def test_without_a_channel_or_a_slack_message_it_says_what_to_do(monkeypatch):
+    result, client = _materialize({"text": "hi"}, _component(), monkeypatch)
+    assert not result.success and not client.calls
+    failed = next(e for e in result.all_events if e.event_type_value == "STEP_FAILURE" and "chat_reply" in str(e.step_key))
+    assert "Set `channel`" in str(failed.event_specific_data)

@@ -212324,6 +212324,18 @@
           "title": "Oauth Refresh Token Env Var",
           "ui:widget": "env_var"
         },
+        "oauth_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth State Key"
+        },
         "oauth_tenant_id_env_var": {
           "anyOf": [
             {
@@ -212678,6 +212690,7 @@
         "oauth_client_id_env_var",
         "oauth_client_secret_env_var",
         "oauth_refresh_token_env_var",
+        "oauth_state_key",
         "approve_keyword",
         "reject_keyword",
         "response_options",
@@ -244155,6 +244168,18 @@
           "title": "Teams Resource Key",
           "ui:widget": "resource-picker"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -244209,6 +244234,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "message_template",
         "dagster_url",
         "evidence_dir",
@@ -282489,6 +282515,18 @@
           "title": "Teams Resource Key",
           "ui:widget": "resource-picker"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -282544,6 +282582,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "teams_approve_reaction",
         "teams_reject_reaction",
         "teams_approver_allowlist",
@@ -545949,6 +545988,18 @@
           "title": "Teams Resource Key",
           "ui:widget": "resource-picker"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -545985,6 +546036,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "asset_selection",
         "announce_text",
         "period_hours",
@@ -629918,9 +629970,16 @@
           "title": "Minimum Interval Seconds"
         },
         "oauth_state_dir": {
-          "description": "Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's '.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft ever issues one. Without a durable place to persist it, the next rotation breaks this sensor's auth entirely.",
-          "title": "Oauth State Dir",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth State Dir"
         },
         "placeholder_text": {
           "anyOf": [
@@ -630035,6 +630094,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "description": "Teams team id (Teams client -> team -> ... -> Get link).",
           "title": "Teams Team Id",
@@ -630079,8 +630150,7 @@
         "sensor_name",
         "teams_team_id",
         "teams_channel_id",
-        "asset_selection",
-        "oauth_state_dir"
+        "asset_selection"
       ],
       "title": "Teams Agent Request Sensor",
       "type": "object",
@@ -630095,6 +630165,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "bot_application_id",
         "trigger_mode",
         "follow_up_threads",
@@ -630619,6 +630690,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "description": "Teams team id (from Teams client \u2192 team \u2192 three-dot menu \u2192 Get link).",
           "title": "Teams Team Id",
@@ -630682,6 +630765,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "teams_team_id",
         "teams_channel_id",
         "mode",
@@ -630799,9 +630883,16 @@
           "title": "Mcp Server Resource Key"
         },
         "oauth_state_dir": {
-          "description": "Local path or fsspec URI dedicated to this server's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses -- they share nothing in code, but rotation state for the same Entra app/account is safe to share.",
-          "title": "Oauth State Dir",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth State Dir"
         },
         "receipts_db_path": {
           "anyOf": [
@@ -630850,6 +630941,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_tenant_id_env_var": {
           "default": "TEAMS_TENANT_ID",
           "title": "Teams Tenant Id Env Var",
@@ -630869,9 +630972,6 @@
           "title": "Thread Id Template"
         }
       },
-      "required": [
-        "oauth_state_dir"
-      ],
       "title": "Teams Chat Tools",
       "type": "object",
       "ui:order": [
@@ -630881,6 +630981,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "oauth_state_dir",
         "team_id_template",
         "channel_id_template",
@@ -631248,6 +631349,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "description": "The SAME Teams team id sensors/github_pull_request_agent_sensor (platform='teams') posts to.",
           "title": "Teams Team Id",
@@ -631312,6 +631425,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "history_lookback_hours",
         "post_branch_deployment_link",
         "protected_paths",
@@ -631519,9 +631633,16 @@
           "type": "string"
         },
         "oauth_state_dir": {
-          "description": "Local path or fsspec URI dedicated to this asset's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses.",
-          "title": "Oauth State Dir",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth State Dir"
         },
         "on_long_answer": {
           "anyOf": [
@@ -631697,6 +631818,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_tenant_id_env_var": {
           "default": "TEAMS_TENANT_ID",
           "title": "Teams Tenant Id Env Var",
@@ -631757,8 +631890,7 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
-        "oauth_state_dir"
+        "upstream_asset_key"
       ],
       "title": "Teams Reply",
       "type": "object",
@@ -631770,6 +631902,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "oauth_state_dir",
         "answer_field",
         "convert_markdown",
@@ -631982,9 +632115,16 @@
           "title": "Minimum Interval Seconds"
         },
         "oauth_state_dir": {
-          "description": "Local path or fsspec URI (s3://, gs://, abfs://) dedicated to this sensor's '.teams_oauth_state.json' -- holds a rotated OAuth refresh token, if Microsoft ever issues one. Without a durable place to persist it, the next rotation breaks this sensor's auth entirely.",
-          "title": "Oauth State Dir",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth State Dir"
         },
         "on_unauthorized": {
           "anyOf": [
@@ -632115,6 +632255,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "description": "Teams team id (Teams client -> team -> ... -> Get link).",
           "title": "Teams Team Id",
@@ -632161,8 +632313,7 @@
         "sensor_name",
         "teams_team_id",
         "teams_channel_id",
-        "triggers",
-        "oauth_state_dir"
+        "triggers"
       ],
       "title": "Teams Run Request Sensor",
       "type": "object",
@@ -632177,6 +632328,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "require_owner_authorization",
         "resolve_requester_email",
         "require_all_owners",
@@ -640578,6 +640730,18 @@
           "title": "Teams Resource Key",
           "ui:widget": "resource-picker"
         },
+        "teams_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams State Key"
+        },
         "teams_team_id": {
           "anyOf": [
             {
@@ -640612,6 +640776,7 @@
         "teams_client_id_env_var",
         "teams_client_secret_env_var",
         "teams_refresh_token_env_var",
+        "teams_state_key",
         "excerpt_chars",
         "repo",
         "github_token_env_var",

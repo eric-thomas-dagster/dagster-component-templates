@@ -36,7 +36,7 @@
       "x-dagster-resource-type": ["QuickBooksResource"],
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a QuickBooks connection in this project (a quickbooks_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, realm_id.",
+      "description": "Name (resource_key) of a QuickBooks connection in this project (a quickbooks_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, state_key, realm_id.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"
@@ -762,6 +762,12 @@
       },
       "required": false,
       "default": null
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. QuickBooks replaces the refresh token as it is used, and drops one that goes unused for 100 days. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
+      "required": false
     }
   },
   "tags": [

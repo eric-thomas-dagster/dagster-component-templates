@@ -27,7 +27,7 @@
     "resource_key": {
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a Pardot (Salesforce Account Engagement) login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var.",
+      "description": "Name (resource_key) of a Pardot (Salesforce Account Engagement) login in this project (a service_login_resource component). It fills in whichever of these are left empty: client_id, client_secret_env_var, refresh_token_env_var, state_key.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker",
@@ -764,6 +764,12 @@
         "merge"
       ],
       "ui:widget": "select"
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Salesforce replaces the refresh token at every renewal when the app has refresh token rotation on. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
+      "required": false
     }
   },
   "tags": [

@@ -42,6 +42,12 @@
       "label": "Tenant ID",
       "description": "Xero tenant (org) id. If unset, auto-discovered via GET /connections (first connected tenant).",
       "required": false
+    },
+    "state_key": {
+      "type": "string",
+      "label": "State Key",
+      "description": "Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Xero replaces the refresh token at every renewal, and drops one that goes unused for 60 days. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",
+      "required": false
     }
   },
   "tags": [

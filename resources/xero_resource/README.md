@@ -8,9 +8,32 @@ Xero auth is OAuth2 refresh-token, but the token refresh call — `POST https://
 
 Xero is **multi-tenant per OAuth2 connection**: one access token can be authorized against multiple orgs ("tenants"), and every API call must carry an `Xero-tenant-id` header. The tenant id isn't embedded in the access token — it's discovered via `GET https://api.xero.com/connections`, which lists every tenant the token is authorized for. This resource auto-discovers the first connected tenant (caching it), or you can set `tenant_id` explicitly — recommended if your app is connected to more than one org, since discovery order is otherwise undefined.
 
-### Refresh-token rotation caveat
+## Staying signed in
 
-Like QuickBooks, Xero **rotates the refresh token** on every refresh for public/PKCE OAuth2 apps (~60-day refresh-token lifetime). This resource caches the in-memory **access** token for its ~30min lifetime within a process, but does **not** persist newly-rotated **refresh** tokens anywhere — pair this with an external secret-manager write-back or scheduled re-auth job in production, or access eventually fails with `invalid_grant`.
+Xero replaces the refresh token at every renewal, and drops one that goes unused for 60 days. Set `state_key` and the newest one is kept in Dagster's own storage:
+
+```yaml
+  state_key: xero
+```
+
+- The refresh token you set up is only the starting point. If you ever sign in again, change it there and it is used by itself.
+- Use one name per sign-in, the same in every step that shares it. Runs that need a new token at the same moment take turns.
+- It works on Dagster+ and on a local Dagster with `DAGSTER_HOME` set. Self-hosted runs on several machines need
+  `defs_state_storage` in `dagster.yaml` to point at shared storage. Where there is none, the log says so and the newest token
+  lasts only until the process ends.
+- Each deployment has its own storage, so your computer, a branch deployment and production each need their own sign-in.
+- What is kept opens the account, like the refresh token itself.
+
+If your pipeline can sit idle for longer than the refresh token lasts, renew it on a schedule with
+[`McpTokenRefresherComponent`](../../assets/ai/mcp_token_refresher/README.md), after one run has used the connection:
+
+```yaml
+type: dagster_community_components.McpTokenRefresherComponent
+attributes:
+  job_name: renew_xero
+  state_key: xero
+  cron_schedule: "0 6 1 * *"
+```
 
 ## Installation
 
@@ -40,6 +63,7 @@ pip install requests
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `state_key` | `str` | — | Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Xero replaces the refresh token at every renewal, and drops one that goes unused for 6… _(full docs in schema.json + component README)_ |
 | `tenant_id` | `str` | — | Xero tenant (org) id. If unset, auto-discovered via GET /connections. |
 
 [//]: # (FIELDS:END)
@@ -53,6 +77,7 @@ attributes:
   client_id_env_var: XERO_CLIENT_ID
   client_secret_env_var: XERO_CLIENT_SECRET
   refresh_token_env_var: XERO_REFRESH_TOKEN
+  state_key: xero
   # tenant_id: "a1b2c3d4-..."
 ```
 
@@ -66,7 +91,7 @@ export XERO_REFRESH_TOKEN="..."
 
 1. Create an app at [developer.xero.com](https://developer.xero.com/app/manage) and complete the OAuth2 authorization-code flow once (interactively, with the `accounting.contacts` scope) to obtain an initial refresh token.
 2. Store the Client ID/Secret and that initial refresh token as env vars / secrets.
-3. See the rotation caveat above.
+3. Set `state_key`, so the refresh token that replaces it is kept (see above).
 
 ## Usage in other components
 

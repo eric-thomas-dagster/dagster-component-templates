@@ -8,9 +8,32 @@ QuickBooks Online auth is standard OAuth2 (unlike NetSuite's OAuth 1.0a) — but
 
 Token refresh: `POST https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer` with `grant_type=refresh_token`, Basic-Auth'd with `client_id:client_secret`.
 
-### Refresh-token rotation caveat
+## Staying signed in
 
-Intuit **rotates the refresh token itself** on every refresh call — each refresh returns a *new* refresh token, and the old one is invalidated after a grace window. This resource caches the in-memory **access** token for its ~1hr lifetime within a process, but it does **not** persist newly-rotated **refresh** tokens anywhere. In production, pair this with an external mechanism (secret-manager write-back, a scheduled re-auth job) to keep the stored refresh token current — otherwise access eventually fails with `invalid_grant` once the original refresh token ages out.
+QuickBooks replaces the refresh token as it is used, and drops one that goes unused for 100 days. Set `state_key` and the newest one is kept in Dagster's own storage:
+
+```yaml
+  state_key: quickbooks
+```
+
+- The refresh token you set up is only the starting point. If you ever sign in again, change it there and it is used by itself.
+- Use one name per sign-in, the same in every step that shares it. Runs that need a new token at the same moment take turns.
+- It works on Dagster+ and on a local Dagster with `DAGSTER_HOME` set. Self-hosted runs on several machines need
+  `defs_state_storage` in `dagster.yaml` to point at shared storage. Where there is none, the log says so and the newest token
+  lasts only until the process ends.
+- Each deployment has its own storage, so your computer, a branch deployment and production each need their own sign-in.
+- What is kept opens the account, like the refresh token itself.
+
+If your pipeline can sit idle for longer than the refresh token lasts, renew it on a schedule with
+[`McpTokenRefresherComponent`](../../assets/ai/mcp_token_refresher/README.md), after one run has used the connection:
+
+```yaml
+type: dagster_community_components.McpTokenRefresherComponent
+attributes:
+  job_name: renew_quickbooks
+  state_key: quickbooks
+  cron_schedule: "0 6 1 * *"
+```
 
 ## Installation
 
@@ -41,6 +64,7 @@ pip install requests
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `state_key` | `str` | — | Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. QuickBooks replaces the refresh token as it is used, and drops one that goes unused fo… _(full docs in schema.json + component README)_ |
 | `minor_version` | `int` | `75` | QuickBooks API minor version. |
 
 [//]: # (FIELDS:END)
@@ -55,6 +79,7 @@ attributes:
   client_id_env_var: QBO_CLIENT_ID
   client_secret_env_var: QBO_CLIENT_SECRET
   refresh_token_env_var: QBO_REFRESH_TOKEN
+  state_key: quickbooks
   minor_version: 75
 ```
 
@@ -68,7 +93,7 @@ export QBO_REFRESH_TOKEN="..."
 
 1. Create an app at [developer.intuit.com](https://developer.intuit.com) and complete the OAuth2 authorization-code flow once (interactively) to obtain an initial `realm_id` + refresh token.
 2. Store the Client ID/Secret and that initial refresh token as env vars / secrets.
-3. See the rotation caveat above — this is the main operational gotcha with QBO's OAuth2 compared to a typical static-secret API.
+3. Set `state_key`, so the refresh token that replaces it is kept (see above).
 
 ## Usage in other components
 

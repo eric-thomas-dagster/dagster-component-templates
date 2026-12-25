@@ -17,6 +17,12 @@ jobs) to a cadence comfortably inside the access token's own lifetime (commonly 
 emitted schedule defaults to RUNNING (unlike most schedules in this repo), since an un-started
 refresher silently defeats this component's entire purpose.
 
+**It also keeps an idle connection signed in.** Connections and ingestions with a `state_key` (Xero,
+QuickBooks, Outreach, Etsy, ...) renew by themselves whenever they run, but a service drops a refresh
+token that goes unused for long enough (14 days at Outreach, 60 at Xero). Point this at the same
+`state_key` on a weekly schedule when the pipeline runs less often than that. Those may renew at the
+same time as this job: they take turns.
+
 **No portable way to prune old versions** -- checked, not assumed: Dagster's `DefsStateStorage`
 interface has no generic list-versions/delete-version method for a key (confirmed from the
 abstract base class's own docstring on `set_latest_version`: "Stored bytes for prior versions
@@ -149,6 +155,204 @@ def _refresh_token_blob(blob: Dict[str, Any], state_key: str) -> Dict[str, Any]:
     }
 
 
+# BEGIN kept sign-in (inlined per component; keep copies identical, see tests/test_kept_sign_in.py)
+import threading as _threading
+
+_SIGN_INS: dict = {}  # what was renewed in this process, for when there is nowhere else to keep it
+_SIGN_IN_LOCK = _threading.RLock()
+_SIGN_IN_PAUSE = 2.0  # seconds between looks at the storage; has to be longer than a write to it takes
+
+
+def _stay_signed_in(ask, first_token, state_key=None, how=None, log=None, force=False):
+    """Get an access token with the newest refresh token there is, for services that replace it at each renewal.
+
+    `ask(refresh_token)` calls the service and returns its answer. `first_token`, from the environment variable, is the
+    starting point. With a `state_key` the newest one is kept in Dagster's defs state storage, and
+    an access token with more than half its life left is shared instead of renewed. `how` says how to renew without a
+    secret in it, for mcp_token_refresher. `force` renews even when the access token is still good.
+
+    One run at a time renews: it leaves a note in the storage first, and the others wait for its result. The storage has no
+    real lock, so a run that is refused looks once more for a newer token before it gives up."""
+    import hashlib
+    import json
+    import tempfile
+    import time
+    import uuid
+    from pathlib import Path
+
+    from dagster import DagsterInstance, get_dagster_logger
+
+    log = log or get_dagster_logger()
+    given = hashlib.sha256(first_token.encode("utf-8")).hexdigest()[:16] if first_token else None
+    key, claim_key, me, began = state_key or given, f"{state_key}--renewing", uuid.uuid4().hex, time.time()
+    storage = instance = None  # the storage needs its instance to stay alive
+    if state_key:
+        try:
+            from dagster._core.storage.defs_state.base import DefsStateStorage
+            storage = DefsStateStorage.get()
+            if storage is None:  # another thread than the run's own
+                instance = DagsterInstance.get()
+                storage = instance.defs_state_storage
+        except Exception:  # noqa: BLE001 -- an older Dagster, or no instance here
+            storage = None
+        if storage is None:
+            log.warning(
+                f"state_key={state_key!r}: this Dagster instance has no defs_state_storage, so a replaced refresh token is kept only "
+                "until this process ends and the next run may have to sign in again. Dagster+ has one, and so does a local "
+                "instance with DAGSTER_HOME set; runs on several machines need defs_state_storage in dagster.yaml."
+            )
+
+    def load(name):
+        if storage is None:
+            return _SIGN_INS.get(name) or {}
+        version = storage.get_latest_version(name)
+        if version is None:
+            return {}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            storage.download_state_to_path(name, version, path)
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    def save(name, value):
+        if storage is None:
+            _SIGN_INS[name] = value
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            path.write_text(json.dumps(value), encoding="utf-8")
+            storage.upload_state_from_path(name, uuid.uuid4().hex, path)
+
+    def shared(kept):
+        """The kept access token, when it is good for a while yet and comes from this sign-in."""
+        left = kept.get("expires_at", 0) - time.time()
+        if not state_key or (given and kept.get("started_from") != given) or not kept.get("access_token"):
+            return None
+        if force and kept.get("renewed_at", 0) < began:
+            return None
+        if left <= max(300, kept.get("lifetime", 0) / 2):
+            return None
+        return {"access_token": kept["access_token"], "refresh_token": kept["refresh_token"], "expires_in": int(left)}
+
+    with _SIGN_IN_LOCK:
+        kept = load(key)
+        if shared(kept):
+            return shared(kept)
+        claimed = False
+        try:
+            # Also proves that the storage can be written to, before a token that works only once is used up.
+            while storage is not None and time.time() < began + 60:
+                claim = load(claim_key)
+                if claim.get("by") == me:
+                    claimed = True
+                    break
+                if claim.get("until", 0) <= time.time():
+                    save(claim_key, {"by": me, "until": time.time() + 60})
+                time.sleep(_SIGN_IN_PAUSE)
+            kept = load(key)
+            if shared(kept):
+                return shared(kept)
+
+            tokens = [kept.get("refresh_token"), first_token]
+            if given and kept.get("started_from") not in (None, given):
+                tokens.reverse()  # somebody signed in again and changed the variable
+            tokens = [t for t in dict.fromkeys(tokens) if t]
+            answer = refused = None
+            while tokens and answer is None:
+                token = tokens.pop(0)
+                try:
+                    answer = ask(token)
+                    break
+                except Exception as e:  # noqa: BLE001 -- sorted out below
+                    status = getattr(e, "status", None) or getattr(getattr(e, "response", None), "status_code", None)
+                    if not state_key or status not in (400, 401):
+                        raise
+                    refused = e
+                for _ in range(5 if storage is not None else 0):  # did another run get there first?
+                    newer = load(key)
+                    if newer.get("refresh_token") != kept.get("refresh_token"):
+                        if shared(newer):
+                            return shared(newer)
+                        kept = newer
+                        tokens.insert(0, newer["refresh_token"])
+                        break
+                    time.sleep(_SIGN_IN_PAUSE)
+            if answer is None:
+                detail = getattr(getattr(refused, "response", None), "text", "") or str(refused or "there is no refresh token")
+                raise RuntimeError(
+                    f"The sign-in kept under state_key={state_key!r} no longer works ({detail[:200]}). Sign in to the service "
+                    "again and put the new refresh token in this connection's environment variable: it is then used by itself."
+                ) from refused
+
+            lifetime = float(answer.get("expires_in") or 0)
+            new = {
+                "refresh_token": answer.get("refresh_token") or token,
+                "access_token": answer.get("access_token"),
+                "expires_at": time.time() + lifetime,
+                "lifetime": lifetime,
+                "renewed_at": time.time(),
+                "started_from": given or kept.get("started_from"),
+                "how": how or kept.get("how"),
+            }
+            for attempt in range(4):  # writers of other keys can undo this one, so look whether it is there
+                try:
+                    save(key, new)
+                    if storage is not None:
+                        time.sleep(_SIGN_IN_PAUSE / 4)
+                    if load(key).get("renewed_at", 0) >= new["renewed_at"]:
+                        break
+                except Exception as e:  # noqa: BLE001 -- the access token still works, so this run can go on
+                    log.warning(f"Keeping the new refresh token under state_key={state_key!r} failed, attempt {attempt + 1}: {e}")
+                    time.sleep(_SIGN_IN_PAUSE)
+            else:
+                log.error(f"The new refresh token for state_key={state_key!r} could not be kept. The next run may need a new sign-in.")
+            return answer
+        finally:
+            if claimed:
+                try:
+                    save(claim_key, {"by": None, "until": 0})
+                except Exception:  # noqa: BLE001 -- it runs out by itself
+                    pass
+# END kept sign-in
+
+
+def _renew_kept_sign_in(blob: Dict[str, Any], state_key: str, secret_env_var: Optional[str], log) -> Dict[str, Any]:
+    """Renews a sign-in that a connection or ingestion keeps under its own `state_key`. What it takes was kept with it,
+    except the client secret, which is read from the environment variable named there or in this component."""
+    import requests
+
+    how = blob["how"]
+    secret_env_var = secret_env_var or how.get("client_secret_env_var")
+    secret = os.environ.get(secret_env_var) if secret_env_var else None
+    if (secret_env_var or how.get("needs_secret")) and not secret:
+        raise dg.Failure(description=(
+            f"Renewing state_key={state_key!r} needs the client secret: "
+            + (f"{secret_env_var} isn't set here." if secret_env_var else "set client_secret_env_var on this component.")
+        ))
+    if how.get("more_settings"):
+        raise dg.Failure(description=(
+            f"The sign-in under state_key={state_key!r} is renewed with extra_form_params ({', '.join(how['more_settings'])}), "
+            "which are not kept. Schedule a step that uses the connection instead of this job."
+        ))
+
+    def _ask(newest):
+        basic = how.get("auth") == "basic"
+        resp = requests.post(
+            how["token_endpoint"],
+            data={"grant_type": "refresh_token", "refresh_token": newest, **(how.get("extra") or {}),
+                  **({} if basic else {"client_id": how.get("client_id"), **({"client_secret": secret} if secret else {})})},
+            auth=(how.get("client_id") or "", secret or "") if basic else None,
+            headers={"Accept": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    try:
+        return _stay_signed_in(_ask, None, state_key, log=log, force=True)
+    except RuntimeError as e:
+        raise dg.Failure(description=str(e)) from e
+
+
 class McpTokenRefresherComponent(dg.Component, dg.Model, dg.Resolvable):
     """The one writer for a `token_store='state'` hosted-MCP OAuth token: refreshes via the
     stored refresh_token and uploads a new version to `defs_state_storage`. Emits a plain job
@@ -157,7 +361,12 @@ class McpTokenRefresherComponent(dg.Component, dg.Model, dg.Resolvable):
     refreshing this `state_key`."""
 
     job_name: str = Field(description="Dagster job name for the refresher.")
-    state_key: str = Field(description="The defs_state_storage key to refresh -- must match the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).")
+    state_key: str = Field(description="The defs_state_storage key to refresh: the state_key of a connection or ingestion that keeps its sign-in, or for a hosted MCP server the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).")
+    client_secret_env_var: Optional[str] = Field(
+        default=None,
+        description="Environment variable with the client secret. Only for a connection's kept sign-in whose step has the secret itself instead of a variable's name.",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
     cron_schedule: Optional[str] = Field(
         default=None,
         description=(
@@ -192,13 +401,21 @@ class McpTokenRefresherComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         state_key = self.state_key
+        secret_env_var = self.client_secret_env_var
 
         @dg.op(
             name=f"{self.job_name}_op",
             description=self.description or f"Refreshes the hosted-MCP OAuth token stored under state_key={state_key!r} -- the ONE writer for this key.",
         )
         def _refresh_op(context: dg.OpExecutionContext) -> None:
-            blob = _read_mcp_state_token_blob(state_key)
+            try:
+                blob = _read_mcp_state_token_blob(state_key)
+            except RuntimeError as e:
+                raise dg.Failure(description=f"{e} If a connection or ingestion keeps its sign-in here, run a step that uses it once first.") from e
+            if blob.get("how"):
+                _renew_kept_sign_in(blob, state_key, secret_env_var, context.log)
+                context.log.info(f"Renewed the sign-in kept under state_key={state_key!r}.")
+                return
             old_expires_at = blob.get("expires_at")
             new_blob = _refresh_token_blob(blob, state_key)
             _write_mcp_state_token_blob(state_key, new_blob)

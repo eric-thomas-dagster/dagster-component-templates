@@ -1812,8 +1812,7 @@
               "required": [
                 "id",
                 "op",
-                "model",
-                "api_key_env_var"
+                "model"
               ],
               "properties": {
                 "version": {
@@ -1854,6 +1853,63 @@
                 },
                 "max_tokens": {
                   "type": "integer"
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -1864,8 +1920,7 @@
               "required": [
                 "id",
                 "op",
-                "model",
-                "api_key_env_var"
+                "model"
               ],
               "properties": {
                 "version": {
@@ -1906,6 +1961,63 @@
                 },
                 "max_tokens": {
                   "type": "integer"
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2007,6 +2119,63 @@
                 },
                 "inputs": {
                   "type": "object"
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2083,6 +2252,63 @@
                 },
                 "fallback": {
                   "type": "string"
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2151,6 +2377,63 @@
                       "type": "string"
                     }
                   }
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2218,6 +2501,63 @@
                 "iterations": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2229,7 +2569,6 @@
                 "id",
                 "op",
                 "model",
-                "api_key_env_var",
                 "mcp_servers"
               ],
               "properties": {
@@ -2302,6 +2641,63 @@
                 "tool_result_max_chars": {
                   "type": "integer",
                   "description": "Characters of one tool result shown to the model (default 20000); longer results are cut with a visible '...[truncated: N more chars not shown]' marker. 0 = no cap."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2352,6 +2748,63 @@
                 "framework": {
                   "type": "string",
                   "description": "Metadata-only label (langgraph|autogen|crewai|dspy|...); surfaces in asset metadata."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2454,6 +2907,63 @@
                 "fallback": {
                   "type": "string",
                   "description": "agent_id to use if the picker fails to pick validly."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2508,6 +3018,63 @@
                 "partition_key": {
                   "type": "string",
                   "description": "Forwarded to build_asset_context(partition_key=...)."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2545,6 +3112,63 @@
                 "negate": {
                   "type": "boolean",
                   "description": "Invert the match: keep rows that do NOT satisfy condition. Default false."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2586,6 +3210,63 @@
                     "key"
                   ],
                   "description": "'none' (default): groups appear in first-seen order. 'key': sorted ascending by key value."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
                 }
               },
               "additionalProperties": false
@@ -2626,7 +3307,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -2662,6 +3343,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -2806,7 +3496,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -2842,6 +3532,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3101,7 +3800,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -3137,6 +3836,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3335,7 +4043,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -3371,6 +4079,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3548,7 +4265,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -3584,6 +4301,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3698,7 +4424,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -3734,6 +4460,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3852,7 +4587,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -3888,6 +4623,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -3991,7 +4735,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4027,6 +4771,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4158,7 +4911,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4194,6 +4947,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4298,7 +5060,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4334,6 +5096,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4423,7 +5194,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4459,6 +5230,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4550,7 +5330,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4586,6 +5366,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4675,7 +5464,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4711,6 +5500,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4791,7 +5589,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4827,6 +5625,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },
@@ -4905,7 +5712,7 @@
                   "required": [
                     "source"
                   ],
-                  "description": "Guard: skip this step (passing its source text through) unless the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>}.",
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
                   "properties": {
                     "source": {
                       "type": "string"
@@ -4941,6 +5748,15 @@
                     },
                     "not": {
                       "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
                     }
                   }
                 },

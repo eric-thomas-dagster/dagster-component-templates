@@ -119,3 +119,13 @@ def test_required_fields_enforced():
             jsonschema.validate({"id": "x", "op": op, **bad}, s[op])
     with pytest.raises(jsonschema.ValidationError):  # verify needs evidence
         jsonschema.validate({"id": "x", "op": "verify", "model": "m"}, s["verify"])
+
+
+def test_every_step_can_be_skipped():
+    """An AI that builds from the manifest believes it: a step without `when` there gets a clumsy workaround."""
+    guard = re.search(r"^class _WhenGuard.*?(?=^class )", (HERE / "component.py").read_text(encoding="utf-8"), re.S | re.M).group(0)
+    fields = {f.rstrip("_") for f in re.findall(r"^    (\w+): ", guard, re.M)}
+    assert {"equals", "in", "on_skip"} <= fields
+    for op, schema in _schemas().items():
+        assert "policy" in schema["properties"], op
+        assert fields <= set(schema["properties"].get("when", {}).get("properties", {})), op

@@ -107351,6 +107351,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "write_disposition": {
           "anyOf": [
             {
@@ -107385,6 +107397,7 @@
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
+        "state_key",
         "resources",
         "asset_shape",
         "hash_columns",
@@ -221806,6 +221819,18 @@
           "title": "Shop Id",
           "type": "string"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "write_disposition": {
           "anyOf": [
             {
@@ -221839,6 +221864,7 @@
         "api_key_env_var",
         "client_id_env_var",
         "refresh_token_env_var",
+        "state_key",
         "shop_id",
         "resources",
         "listings_state",
@@ -300845,6 +300871,18 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Retry On Status Codes"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -300887,6 +300925,7 @@
         "oauth2_client_id_env_var",
         "oauth2_client_secret_env_var",
         "oauth2_refresh_token_env_var",
+        "state_key",
         "oauth2_scope",
         "oauth2_audience",
         "timeout_seconds",
@@ -388288,6 +388327,18 @@
           "title": "Secret Env Var",
           "ui:widget": "env_var"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "tenant_id_env_var": {
           "anyOf": [
             {
@@ -388330,7 +388381,8 @@
         "tenant_id_env_var",
         "client_id_env_var",
         "secret_env_var",
-        "refresh_token_env_var"
+        "refresh_token_env_var",
+        "state_key"
       ],
       "x-app-managed": true
     },
@@ -398257,6 +398309,19 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "client_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Secret Env Var",
+          "ui:widget": "env_var"
+        },
         "cron_schedule": {
           "anyOf": [
             {
@@ -398315,7 +398380,7 @@
           "title": "Only In Dagster Plus"
         },
         "state_key": {
-          "description": "The defs_state_storage key to refresh -- must match the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).",
+          "description": "The defs_state_storage key to refresh: the state_key of a connection or ingestion that keeps its sign-in, or for a hosted MCP server the --state-key used at sign-in (mcp_oauth_login) and the consuming component's own state_key (e.g. HostedMcpServerComponent).",
           "title": "State Key",
           "type": "string"
         }
@@ -398329,6 +398394,7 @@
       "ui:order": [
         "job_name",
         "state_key",
+        "client_secret_env_var",
         "cron_schedule",
         "default_status",
         "only_in_dagster_plus",
@@ -402977,6 +403043,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "tenant_id": {
           "default": "common",
           "title": "Tenant Id",
@@ -403017,6 +403095,7 @@
         "client_id",
         "client_secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "oauth_scope",
         "developer_token_env_var",
         "customer_id",
@@ -429272,6 +429351,18 @@
           "default": null,
           "title": "Scope"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -429315,6 +429406,7 @@
         "client_id_env_var",
         "client_secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "username_env_var",
         "password_env_var",
         "refresh_writeback_command_env_var",
@@ -449102,6 +449194,18 @@
           "title": "Resource Key",
           "type": "string"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "token_url": {
           "default": "https://api.outreach.io/oauth/token",
           "title": "Token Url",
@@ -449115,6 +449219,7 @@
         "client_id_env_var",
         "client_secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "base_url",
         "token_url"
       ],
@@ -455319,6 +455424,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "use_sandbox": {
           "anyOf": [
             {
@@ -455367,6 +455484,7 @@
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
+        "state_key",
         "use_sandbox",
         "resources",
         "asset_shape",
@@ -502646,6 +502764,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "table_name_map": {
           "anyOf": [
             {
@@ -502698,6 +502828,7 @@
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
+        "state_key",
         "realm_id",
         "resources",
         "asset_shape",
@@ -502804,6 +502935,18 @@
           "default": "quickbooks",
           "title": "Resource Key",
           "type": "string"
+        },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
         }
       },
       "required": [
@@ -502820,6 +502963,7 @@
         "client_id_env_var",
         "client_secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "minor_version"
       ],
       "x-app-managed": true
@@ -555284,6 +555428,18 @@
           "title": "Service",
           "type": "string"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "tenant_id_env_var": {
           "anyOf": [
             {
@@ -555327,6 +555483,7 @@
         "client_id_env_var",
         "secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "username_env_var",
         "password_env_var"
       ],
@@ -569470,6 +569627,18 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        },
         "convert_markdown": {
           "anyOf": [
             {
@@ -569835,6 +570004,7 @@
         "upstream_asset_key",
         "resource_key",
         "slack_bot_token_env_var",
+        "channel",
         "answer_field",
         "convert_markdown",
         "max_chars_per_message",
@@ -692554,6 +692724,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "write_disposition": {
           "anyOf": [
             {
@@ -692588,6 +692770,7 @@
         "client_secret_env_var",
         "refresh_token",
         "refresh_token_env_var",
+        "state_key",
         "resources",
         "asset_shape",
         "hash_columns",
@@ -692676,6 +692859,18 @@
           "title": "Resource Key",
           "type": "string"
         },
+        "state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Key"
+        },
         "tenant_id": {
           "anyOf": [
             {
@@ -692701,6 +692896,7 @@
         "client_id_env_var",
         "client_secret_env_var",
         "refresh_token_env_var",
+        "state_key",
         "tenant_id"
       ],
       "x-app-managed": true

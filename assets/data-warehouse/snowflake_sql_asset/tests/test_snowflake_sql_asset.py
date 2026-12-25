@@ -190,42 +190,37 @@ def test_resource_path_uses_real_snowflake_resource(mod, sf, monkeypatch):
     assert conn.kwargs["account"] == "res_acct"
 
 
-# --- deprecated: delegates to sql_asset -------------------------------------------------------
+# --- deprecated, but works on its own -------------------------------------------------------
 
 def test_build_defs_warns_deprecated_pointing_at_sql_asset(mod, sf):
     with pytest.warns(DeprecationWarning, match="use sql_asset"):
         _comp(mod, sql="SELECT 1").build_defs(None)
 
 
-def test_sql_asset_attributes_are_the_equivalent_sql_asset_config(mod):
-    comp = mod.SnowflakeSqlAssetComponent(
-        asset_key="a/b", sql="A; B", resource_key="snow", session_warehouse="WH", session_role="R",
-        parameters={"p": 1}, kinds=["dbt"], pool="slots",
-    )
-    attrs = comp.sql_asset_attributes()
-    assert attrs["resource_key"] == "snow"
-    assert attrs["pre_sql"] == ["USE WAREHOUSE WH", "USE ROLE R"]
-    assert attrs["sql"] == "A; B" and attrs["num_statements"] == 0
-    assert attrs["kinds"] == ["dbt", "snowflake"]
-    assert attrs["parameters"] == {"p": 1} and attrs["pool"] == "slots"
-    list_attrs = mod.SnowflakeSqlAssetComponent(asset_key="a/b", sql_statements=["A"], resource_key="snow").sql_asset_attributes()
-    assert list_attrs["sql_statements"] == ["A"] and "num_statements" not in list_attrs
+def test_works_when_only_this_component_was_copied(sf, tmp_path, monkeypatch):
+    """No sql_asset next to it, and no dagster_community_components installed."""
+    import importlib.util
+    import pathlib
+    import shutil
+    import sys
+
+    monkeypatch.setitem(sys.modules, "dagster_community_components", None)  # importing it fails
+    copy = tmp_path / "components" / "snowflake_sql_asset" / "component.py"
+    copy.parent.mkdir(parents=True)
+    shutil.copy(pathlib.Path(__file__).resolve().parent.parent / "component.py", copy)
+    spec = importlib.util.spec_from_file_location("copied_snowflake_sql_asset", copy)
+    alone = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(alone)
+    asset_def = _comp(alone, sql="SELECT 1", kinds=["dbt"]).build_defs(None).assets[0]
+    assert dg.materialize([asset_def]).success
+    assert set(asset_def.specs_by_key[dg.AssetKey(["snowflake", "transforms", "rollup"])].kinds) == {"dbt", "snowflake"}
 
 
-def test_delegated_asset_is_built_by_sql_asset(mod, sf):
-    asset_def = _comp(mod, sql="SELECT 1").build_defs(None).assets[0]
-    result = dg.materialize([asset_def])
-    assert result.success
-    md = result.asset_materializations_for_node("snowflake__transforms__rollup")[0].metadata
-    assert md["dry_run"].value is False  # sql_asset's metadata
-    assert "snowflake" in asset_def.specs_by_key[dg.AssetKey(["snowflake", "transforms", "rollup"])].kinds
-
-
-def test_inline_credentials_bind_their_own_resource_and_load_without_project_resources(mod, sf):
+def test_inline_credentials_need_no_project_resources(mod, sf):
     defs = _comp(mod, sql="SELECT 1").build_defs(None)
     asset_def = defs.assets[0]
-    assert asset_def.required_resource_keys - {"io_manager"} == {"snowflake_sql_asset__snowflake__transforms__rollup"}
-    defs.get_repository_def()  # loads: the inline connection resource is bound to the asset itself
+    assert asset_def.required_resource_keys - {"io_manager"} == set()
+    defs.get_repository_def()
     assert dg.materialize([asset_def]).success
     (conn,) = sf.conns
     assert conn.kwargs == {"account": "env_acct", "user": "env_user", "password": "env_pw"}

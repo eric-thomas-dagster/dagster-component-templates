@@ -6,7 +6,7 @@ Use [`sql_asset`](../sql_asset/README.md) with a [`snowflake_resource`](../../..
 It runs the same SQL the same way: `num_statements: 0` is the Snowflake connector's multi-statement
 switch, the `session_*` fields become `pre_sql` `USE` statements, and `parameters`, retries, `pool` and
 `timeout_seconds` carry over unchanged. Existing `snowflake_sql_asset` YAML still loads (with a
-deprecation warning) and now builds its asset through `sql_asset`.
+deprecation warning) and still runs its SQL, also in a project that has only this component.
 
 The example below, written for `sql_asset`:
 

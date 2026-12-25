@@ -482,7 +482,7 @@ def _check_previous_partition(context, asset_key, partitions_def):
 
 
 # BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
-def _run_template_vars(context):
+def _run_template_vars(context, partition_key=None):
     """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
 
     Written as single-brace `{name}` because Dagster renders every component string through Jinja
@@ -510,7 +510,9 @@ def _run_template_vars(context):
     partition_* names. With the run tag `template_vars/interval_cron` (and optionally
     `template_vars/interval_timezone`, default UTC) an unpartitioned run reproduces Airflow 2's data
     interval: data_interval_end = that time, data_interval_start = the cron's previous tick, and
-    ds / ts / logical_date = data_interval_start. Set it with cron_schedule's `tags`."""
+    ds / ts / logical_date = data_interval_start. Set it with cron_schedule's `tags`.
+
+    `partition_key` renders the values of ONE key of a backfill range (backfill_policy single_run)."""
     import re as _re
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 
@@ -530,7 +532,9 @@ def _run_template_vars(context):
         partitioned = bool(context.has_partition_key or context.has_partition_key_range)
     except Exception:
         partitioned = False
-    if partitioned:  # also true for an unpartitioned asset inside a partitioned run
+    if partition_key is not None:
+        keys = [partition_key]
+    elif partitioned:  # also true for an unpartitioned asset inside a partitioned run
         for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
                      lambda: [context.run.tags["dagster/partition"]]):
             try:
@@ -543,7 +547,10 @@ def _run_template_vars(context):
     if keys:
         tokens["partition_key"] = ",".join(str(k) for k in keys)
         try:
-            window = context.partition_time_window
+            if partition_key is not None:
+                window = context.assets_def.partitions_def.time_window_for_partition_key(partition_key)
+            else:
+                window = context.partition_time_window
             start, end = window.start, window.end
         except Exception:
             first = str(keys[0])

@@ -212734,10 +212734,40 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "default_status": {
           "default": "stopped",
           "title": "Default Status",
           "type": "string"
+        },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
         },
         "from_pattern": {
           "anyOf": [
@@ -212764,9 +212794,16 @@
           "title": "Host"
         },
         "job_name": {
-          "description": "Name of the job to trigger when a matching message is detected.",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "mailbox": {
           "default": "INBOX",
@@ -212796,6 +212833,20 @@
           ],
           "default": 20,
           "title": "Max Messages Per Tick"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -212901,8 +212952,7 @@
         }
       },
       "required": [
-        "sensor_name",
-        "job_name"
+        "sensor_name"
       ],
       "title": "Email Inbox Sensor",
       "type": "object",
@@ -212923,6 +212973,9 @@
         "minimum_interval_seconds",
         "default_status",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "op_name"
       ],
       "x-app-managed": true
@@ -243946,6 +243999,11 @@
           "title": "Default Status",
           "type": "string"
         },
+        "event_payload_tag": {
+          "default": "agentic/input",
+          "title": "Event Payload Tag",
+          "type": "string"
+        },
         "evidence_dir": {
           "anyOf": [
             {
@@ -243993,6 +244051,20 @@
           ],
           "default": null,
           "title": "Job Names"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "max_runs_per_day": {
           "anyOf": [
@@ -244223,6 +244295,8 @@
         "exclude_code_location_names",
         "job_names",
         "required_tags",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "platform",
         "slack_channel",
         "slack_resource_key",
@@ -282315,6 +282389,25 @@
           "title": "Default Status",
           "type": "string"
         },
+        "event_payload_tag": {
+          "default": "agentic/input",
+          "title": "Event Payload Tag",
+          "type": "string"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
+        },
         "message_template": {
           "anyOf": [
             {
@@ -282568,6 +282661,8 @@
         "branch_prefix",
         "announcements_per_tick",
         "skip_in_branch_deployments",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "platform",
         "slack_channel",
         "slack_resource_key",
@@ -345424,6 +345519,24 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "bootstrap_servers": {
           "default": "",
           "title": "Bootstrap Servers",
@@ -345446,15 +345559,34 @@
           "default": true,
           "title": "Emit Materialization"
         },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
+        },
         "group_id": {
           "description": "Kafka consumer group ID for this sensor",
           "title": "Group Id",
           "type": "string"
         },
         "job_name": {
-          "description": "Name of the job to trigger when messages are detected",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_messages_per_poll": {
           "anyOf": [
@@ -345467,6 +345599,20 @@
           ],
           "default": 100,
           "title": "Max Messages Per Poll"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -345585,8 +345731,7 @@
       "required": [
         "sensor_name",
         "topic",
-        "group_id",
-        "job_name"
+        "group_id"
       ],
       "title": "Kafka Monitor Sensor",
       "type": "object",
@@ -345596,6 +345741,9 @@
         "topic",
         "group_id",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "minimum_interval_seconds",
         "max_messages_per_poll",
         "poll_timeout_seconds",
@@ -490630,15 +490778,52 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "default_status": {
           "default": "running",
           "title": "Default Status",
           "type": "string"
         },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
+        },
         "job_name": {
-          "description": "Name of the job to trigger when messages are received",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_messages_per_pull": {
           "anyOf": [
@@ -490651,6 +490836,20 @@
           ],
           "default": 100,
           "title": "Max Messages Per Pull"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -490695,8 +490894,7 @@
       "required": [
         "sensor_name",
         "project",
-        "subscription",
-        "job_name"
+        "subscription"
       ],
       "title": "Pub Sub Monitor Sensor",
       "type": "object",
@@ -490705,6 +490903,9 @@
         "project",
         "subscription",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "minimum_interval_seconds",
         "max_messages_per_pull",
         "resource_key",
@@ -505098,10 +505299,40 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "default_status": {
           "default": "running",
           "title": "Default Status",
           "type": "string"
+        },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
         },
         "host": {
           "default": "",
@@ -505109,9 +505340,16 @@
           "type": "string"
         },
         "job_name": {
-          "description": "Name of the job to trigger when messages are received",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_messages_per_poll": {
           "anyOf": [
@@ -505124,6 +505362,20 @@
           ],
           "default": 100,
           "title": "Max Messages Per Poll"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -505217,8 +505469,7 @@
       },
       "required": [
         "sensor_name",
-        "queue_name",
-        "job_name"
+        "queue_name"
       ],
       "title": "Rabbit MQ Monitor Sensor",
       "type": "object",
@@ -505227,6 +505478,9 @@
         "host",
         "queue_name",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "port",
         "virtual_host",
         "username_env_var",
@@ -533555,15 +533809,52 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "default_status": {
           "default": "running",
           "title": "Default Status",
           "type": "string"
         },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
+        },
         "job_name": {
-          "description": "Name of the job to trigger when messages are received",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_messages_per_poll": {
           "anyOf": [
@@ -533576,6 +533867,20 @@
           ],
           "default": 10,
           "title": "Max Messages Per Poll"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -533638,8 +533943,7 @@
       },
       "required": [
         "sensor_name",
-        "queue_url",
-        "job_name"
+        "queue_url"
       ],
       "title": "SQS Monitor Sensor",
       "type": "object",
@@ -533647,6 +533951,9 @@
         "sensor_name",
         "queue_url",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "minimum_interval_seconds",
         "max_messages_per_poll",
         "visibility_timeout_seconds",
@@ -554366,6 +554673,24 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "connection_string_env_var": {
           "anyOf": [
             {
@@ -554384,6 +554709,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
+        },
         "fully_qualified_namespace": {
           "anyOf": [
             {
@@ -554397,9 +554734,16 @@
           "title": "Fully Qualified Namespace"
         },
         "job_name": {
-          "description": "Name of the job to trigger when messages are received",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_messages_per_poll": {
           "anyOf": [
@@ -554412,6 +554756,20 @@
           ],
           "default": 100,
           "title": "Max Messages Per Poll"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -554480,14 +554838,16 @@
         }
       },
       "required": [
-        "sensor_name",
-        "job_name"
+        "sensor_name"
       ],
       "title": "Service Bus Monitor Sensor",
       "type": "object",
       "ui:order": [
         "sensor_name",
         "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
         "fully_qualified_namespace",
         "connection_string_env_var",
         "queue_name",
@@ -683896,6 +684256,24 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
         "default_status": {
           "default": "running",
           "title": "Default Status",
@@ -683973,9 +684351,16 @@
           "type": "string"
         },
         "job_name": {
-          "description": "Name of the job to trigger when a webhook callback arrives",
-          "title": "Job Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_events_per_tick": {
           "anyOf": [
@@ -684068,8 +684453,7 @@
       },
       "required": [
         "sensor_name",
-        "inbox_path",
-        "job_name"
+        "inbox_path"
       ],
       "title": "Webhook Inbox Sensor",
       "type": "object",
@@ -684077,6 +684461,7 @@
         "sensor_name",
         "inbox_path",
         "job_name",
+        "asset_keys",
         "op_name",
         "minimum_interval_seconds",
         "max_events_per_tick",

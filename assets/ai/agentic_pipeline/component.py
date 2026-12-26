@@ -6949,6 +6949,40 @@ def prompt_versions(component_attrs: Dict[str, Any]) -> Dict[str, Dict[str, str]
     return out
 
 
+_OUTLINE_KEYS = (
+    "id", "op", "source", "sources", "evidence_source", "reference_source", "labels", "per_item", "iterations", "max_iterations",
+    "max_steps", "n", "until_score_gte",
+)
+
+
+def _outline_tools(owner: Any) -> List[Dict[str, str]]:
+    """What a step may call, by name only: a server's address, command and headers can hold secrets."""
+    servers = [s for s in (owner.get("mcp_servers") or []) if isinstance(s, dict)] if isinstance(owner, dict) else []
+    names = [s.get("server_resource_key") or s.get("name") for s in servers]
+    return [{"name": str(n)} for n in names if n]
+
+
+def _agent_outline(steps: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, Any]:
+    """How the steps fit together, for tools that draw the agent from Dagster's API. Only names, order and choices:
+    instructions, models, tool arguments and addresses stay out, because everybody who can see the asset can read this."""
+    out = []
+    for st in steps:
+        line: Dict[str, Any] = {k: st[k] for k in _OUTLINE_KEYS if isinstance(st.get(k), (str, int, float, bool, list))}
+        if isinstance(st.get("inputs"), dict):
+            line["inputs"] = {k: {"from": v["from"]} for k, v in st["inputs"].items() if isinstance(v, dict) and isinstance(v.get("from"), str)}
+        if isinstance(st.get("when"), dict):
+            line["when"] = {k: v for k, v in st["when"].items() if isinstance(v, (str, int, float, bool))}
+        if isinstance(st.get("outcomes"), dict):
+            line["outcomes"] = {str(k): "" for k in st["outcomes"]}
+        if isinstance(st.get("specialists"), list):
+            line["specialists"] = [{"name": str(x.get("name") or ""), "mcp_servers": _outline_tools(x)} for x in st["specialists"] if isinstance(x, dict)]
+        tools = _outline_tools(st) + _outline_tools(st.get("executor")) + _outline_tools({"mcp_servers": [st.get("server")]})
+        if tools:
+            line["mcp_servers"] = tools
+        out.append(line)
+    return {"version": 1, "source": {k: source[k] for k in ("kind", "upstream_asset_key") if isinstance(source.get(k), str)}, "steps": out}
+
+
 def _step_code_version(step: Optional[dict], personas: Any, policy: Any) -> str:
     """Dagster `code_version` of one step: the step as written with ITS persona resolved (not every persona) plus the
     non-budget policy. Editing one step's prompt changes only that step's version."""
@@ -11064,6 +11098,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     "op": dg.MetadataValue.text(op or ""),
                     "reads": dg.MetadataValue.text(_reads),
                     "partition_type": dg.MetadataValue.text(_resolved_partition_type),
+                    # Once per agent, on the first asset it saves.
+                    **({"agent_outline": dg.MetadataValue.json(_agent_outline(steps, source_config))} if aid == asset_ids[0] else {}),
                 },
                 # is_required=False lets can_subset=True omit outputs when
                 # the caller materializes a strict subset. When ALL outputs

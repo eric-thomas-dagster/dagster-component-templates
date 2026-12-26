@@ -269,6 +269,22 @@ def test_own_system_prompt_keeps_the_answer_format(mod, fake_litellm, ctx, step,
 
 # ── when: guard ───────────────────────────────────────────────────────────────
 
+def test_the_steps_a_rule_or_check_reads_are_parents_and_run_with_a_single_step(mod, fake_litellm):
+    c = mod.AgenticPipelineComponent(
+        asset_name_prefix="p", source={"kind": "literal", "text": "it broke"},
+        steps=[{"id": "sort", "op": "decide", "model": "m", "outcomes": OUTCOMES},
+               {"id": "fix", "op": "llm_call", "model": "m", "when": {"source": "sort", "field": "outcome", "equals": "needs_review"}},
+               {"id": "check", "op": "verify", "model": "m", "source": "fix", "evidence_source": ["source", "sort"]}],
+        outputs={"assets": ["sort", "fix", "check"]})
+    pipeline = c.build_defs(None).assets[0]
+    parents = lambda n: {k.to_user_string() for k in pipeline.asset_deps[dg.AssetKey([n])]}
+    assert parents("p_fix") == {"p_sort"} and parents("p_check") == {"p_fix", "p_sort"} and parents("p_sort") == set()
+    fake_litellm.reply(json.dumps({"outcome": "needs_review", "reason": "r"}))
+    fake_litellm.reply("fixed")
+    result = dg.materialize([pipeline], selection=["p_fix"])       # only this one: the rule's step still has to run first
+    assert result.success and len(fake_litellm.calls) == 2
+
+
 def test_when_guard_skip_emits_a_structured_marker_by_default(mod, fake_litellm, ctx):
     # A skip must never look like a real answer: default on_skip no longer forwards the upstream
     # source's text unchanged -- it's a detectable {_skipped: true, ...} marker instead.

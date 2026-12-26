@@ -45,8 +45,10 @@ jobs:
       # dagster_community_components/__init__.py is the source of truth for
       # publishing — regenerate locally before bumping the version + tagging.
 
-      - name: Build sdist + wheel
-        run: python -m build
+      # Only the wheel: PyPI keeps at most 10 GB of a project, all releases together, and a source copy nobody installs
+      # was half of each one. The source is on GitHub, under the release's tag.
+      - name: Build the wheel
+        run: python -m build --wheel
 
       - name: Verify metadata
         run: twine check dist/*

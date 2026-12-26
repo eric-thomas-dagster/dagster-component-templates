@@ -50,8 +50,8 @@ python3 tools/check_component_registry.py --fix
 #      dagster_community_components/__init__.py → __version__ = "0.2.0"
 #    (or run the bump script if/when one exists)
 
-# 3. Build wheel + sdist
-uv build
+# 3. Build the wheel (no source copy: PyPI keeps at most 10 GB of a project)
+uv build --wheel
 
 # 4. Upload to PyPI (one-time: configure ~/.pypirc with an API token)
 uv publish
@@ -60,7 +60,7 @@ uv publish
 ## Verifying a built wheel locally
 
 ```bash
-uv build
+uv build --wheel
 uv venv /tmp/dcc-test
 uv pip install --python /tmp/dcc-test/bin/python dist/dagster_community_components-*.whl
 /tmp/dcc-test/bin/python -c "

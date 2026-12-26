@@ -1621,6 +1621,8 @@ class KnowledgeGraphCaptureServerComponent(dg.Component, dg.Model, dg.Resolvable
             description=self.description or "Reports the knowledge-graph-capture server's configured provider/graph settings.",
             owners=self.owners or [],
             tags=tags,
+            # This asset is a page about the server, so Dagster shows the server as what it uses.
+            required_resource_keys={self.mcp_server_resource_key or self.resource_key},
         )
         def _inspection_asset(context: AssetExecutionContext):
             md = {

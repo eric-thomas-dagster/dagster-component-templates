@@ -7116,6 +7116,13 @@ def _run_verifier(vcfg: Dict[str, Any], candidate: str, task: str, step: Dict[st
 
 # ── verify ───────────────────────────────────────────────────────────────────
 
+def _own_words(step: dict, inputs: Dict[str, str], role: str, answer_format: str) -> str:
+    """The system prompt of a step whose answer is read as JSON. The step's own `system_prompt` replaces only the role: without
+    the answer format the model replies in prose, and the step then quietly uses its default outcome or lowest score."""
+    own = step.get("system_prompt")
+    return f"{_substitute_ports(own, inputs)}\n\n{answer_format}" if own else role + answer_format
+
+
 def _do_verify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """Check an answer against evidence. `source` = the answer; evidence from `evidence_source: <step id | [ids]>` or
     `inputs: {evidence: …}`. Returns text (the answer, passed through) + verdict / score / passed / unsupported_claims.
@@ -7133,9 +7140,10 @@ def _do_verify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     if not evidence_parts:
         raise ValueError("verify needs evidence: set `evidence_source: <step id>` (or a list) or `inputs: {evidence: {from: …}}`")
     cfg = _base_llm_cfg(step)
-    system = step.get("system_prompt") or (
+    system = _own_words(step, inputs,
         "You verify an ANSWER strictly against the EVIDENCE. A claim is supported only if the evidence states or clearly "
-        "implies it; anything else is unsupported. Return ONLY JSON: "
+        "implies it; anything else is unsupported. ",
+        "Return ONLY JSON: "
         '{"verdict": "supported" | "partially_supported" | "unsupported", "score": <0 to 1, share of the answer that is supported>, '
         '"unsupported_claims": ["…"], "issues": ["…"]}'
     )
@@ -7179,8 +7187,8 @@ def _do_eval(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     ref = _get_source_text(state, step["reference_source"]) if step.get("reference_source") else None
     cfg = _base_llm_cfg(step)
     rubric = "\n".join(f"- {c['name']}" + (f": {c['description']}" if c["description"] else "") for c in criteria)
-    system = step.get("system_prompt") or (
-        f"You are an impartial evaluator. Score the OUTPUT on each criterion from 1 (poor) to {scale} (excellent), "
+    system = _own_words(step, _resolve_inputs(step, state),
+        "You are an impartial evaluator. ", f"Score the OUTPUT on each criterion from 1 (poor) to {scale} (excellent), "
         'with a one-sentence rationale. Return ONLY JSON: {"scores": {"<criterion>": {"score": <int>, "rationale": "…"}}}'
         f"\n\nCriteria:\n{rubric}"
     )
@@ -7949,8 +7957,8 @@ def _do_decide(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     evidence_txt = "\n\n".join(f"[{i}]\n{_clip(_get_source_text(state, i), 4000)}" for i in ev_ids)
     cfg = _base_llm_cfg(step)
     menu = "\n".join(f"- {name}: {desc}" for name, desc in outcomes.items())
-    system = step.get("system_prompt") or (
-        "You make a single decision. Choose EXACTLY ONE outcome from the list and justify it from the evidence. Return ONLY JSON: "
+    system = _own_words(step, _resolve_inputs(step, state),
+        "You make a single decision. ", "Choose EXACTLY ONE outcome from the list and justify it from the evidence. Return ONLY JSON: "
         '{"outcome": "<one of the names>", "reason": "<why>", "confidence": <0 to 1>, '
         '"evidence": [{"source": "<evidence id or input>", "quote": "<short exact quote>"}]}\n\nOutcomes:\n' + menu
     )

@@ -53,10 +53,25 @@
       "description": "API base URL. Change for GitHub Enterprise Server.",
       "required": false
     },
+    "event_payload_tag": {
+      "type": "string",
+      "default": "agentic/input",
+      "label": "Event Payload Tag",
+      "description": "Run tag that holds the pull request (repo, number, title, link, author, branch, description) as text. The default is the one agentic_pipeline reads as {input}.",
+      "required": false
+    },
+    "max_payload_tag_chars": {
+      "type": "integer",
+      "default": 4000,
+      "minimum": 256,
+      "label": "Max Payload Tag Chars",
+      "description": "Longest event_payload_tag value. Longer text is cut, with a note saying so. Minimum 256.",
+      "required": false
+    },
     "slack_channel": {
       "type": "string",
       "label": "Slack Channel",
-      "description": "Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`).",
+      "description": "platform='slack'. Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`). Leave unset to start the run without announcing it (no Slack token needed).",
       "required": false
     },
     "slack_resource_key": {
@@ -161,13 +176,13 @@
     "teams_team_id": {
       "type": "string",
       "label": "Teams Team Id",
-      "description": "platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link).",
+      "description": "platform='teams'. Teams team id (Teams client -> team -> ... -> Get link). Leave both Teams ids unset to start the run without announcing it.",
       "required": false
     },
     "teams_channel_id": {
       "type": "string",
       "label": "Teams Channel Id",
-      "description": "platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').",
+      "description": "platform='teams'. Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').",
       "required": false
     },
     "teams_resource_key": {

@@ -131,10 +131,33 @@
       "required": false
     },
     "job_name": {
-      "description": "Name of the job to trigger when a matching message is detected.",
       "type": "string",
       "label": "Job Name",
-      "required": true
+      "description": "Name of the job to run for each message. Set this or asset_keys.",
+      "required": false
+    },
+    "asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Keys",
+      "description": "Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name.",
+      "required": false
+    },
+    "event_payload_tag": {
+      "type": "string",
+      "label": "Event Payload Tag",
+      "description": "Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set.",
+      "required": false
+    },
+    "max_payload_tag_chars": {
+      "type": "integer",
+      "label": "Max Payload Tag Chars",
+      "description": "Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256.",
+      "required": false,
+      "default": 4000,
+      "minimum": 256
     },
     "op_name": {
       "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward-compat parity with S3MonitorSensorComponent -- set this to the target job's actual op name if it isn't 'config'.",

@@ -10497,6 +10497,23 @@ def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=N
 # END model login
 
 
+def _run_input_schema(run_input_tag: Optional[str]):
+    """Run config of the pipeline: an optional `input`."""
+    if not run_input_tag:
+        return None
+    return {"input": dg.Field(
+        str, is_required=False, description=f"This run's input: replaces {{input}} in the prompts. Wins over the {run_input_tag} run tag.")}
+
+
+def _run_input(context, run_input_tag: Optional[str]) -> Optional[str]:
+    """This run's `{input}`: the `input` run config, else the run tag. A blank config value doesn't hide the tag."""
+    if not run_input_tag:
+        return None
+    config = context.op_execution_context.op_config
+    typed = config.get("input") if isinstance(config, dict) else None
+    return typed or (context.run.tags or {}).get(run_input_tag, typed)
+
+
 class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     """Standardized agentic pipeline — one YAML, one asset (with named outputs).
 
@@ -10865,6 +10882,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "workaround (no partition-key sanitization of commas/brackets, no ~200-char cap, no id suffix "
             "to avoid collisions on a repeated question) -- launch the run with this tag set (Launchpad "
             "tags, `dg launch --tags`, or a sensor/job that sets it) instead of creating a partition. "
+            "Or type it as run config when launching: ops.<asset_name_prefix>_pipeline.config.input (wins over the tag). "
             "`{partition_key}` keeps working exactly as it does today; the two are independent and may "
             "both be used in the same pipeline. Set to null to disable (frees `{input}` to mean nothing "
             "special, e.g. for a pipeline that gets real per-run data some other way)."
@@ -11229,9 +11247,9 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             partition_key = context.partition_key if context.has_partition_key else None
             if partition_key:
                 context.log.info(f"partition-aware materialization: partition_key={partition_key!r}")
-            run_input = (context.run.tags or {}).get(run_input_tag) if run_input_tag else None
+            run_input = _run_input(context, run_input_tag)
             if run_input:
-                context.log.info(f"run_input set via tag {run_input_tag!r} ({len(run_input)} chars)")
+                context.log.info(f"run_input set ({len(run_input)} chars)")
 
             # can_subset: figure out which asset outputs were requested. When
             # the caller selects a strict subset, we run only the steps
@@ -11485,6 +11503,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy,
             can_subset=True,
             required_resource_keys=_required_keys or None,
+            config_schema=_run_input_schema(run_input_tag),
         )
         def _pipeline(context: dg.AssetExecutionContext, **kwargs):
             # File/URL/database ingest and the text/json sinks run in here, outside any step, so the policy
@@ -11651,13 +11670,14 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             # Special-case: ingest op has an asset input (the upstream).
             upstream_key = source_config["upstream_asset_key"]
 
-            @dg.op(name=f"{prefix}_ingest", ins={"source": dg.In(dagster_type=Any)}, required_resource_keys=required_keys)
+            @dg.op(name=f"{prefix}_ingest", ins={"source": dg.In(dagster_type=Any)}, required_resource_keys=required_keys,
+                   config_schema=_run_input_schema(self.run_input_tag))
             @_fo_op_guard(f"{prefix}_ingest")
             def _ingest_op(context: dg.OpExecutionContext, source):
                 _require_one_partition(context, partitions_def is not None)
                 partition_key = context.partition_key if context.has_partition_key else None
                 partition_fields = _parse_partition_key(partition_key, partition_key_parser)
-                run_input = (context.run.tags or {}).get(_self.run_input_tag) if _self.run_input_tag else None
+                run_input = _run_input(context, _self.run_input_tag)
                 _resumed = _maybe_resume(context, partition_key)
                 if _resumed is not None:
                     return _resumed
@@ -11682,13 +11702,13 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     asset_key=receipt_asset, partition_key=partition_key)
                 return _st
         else:
-            @dg.op(name=f"{prefix}_ingest", required_resource_keys=required_keys)
+            @dg.op(name=f"{prefix}_ingest", required_resource_keys=required_keys, config_schema=_run_input_schema(self.run_input_tag))
             @_fo_op_guard(f"{prefix}_ingest")
             def _ingest_op(context: dg.OpExecutionContext):
                 _require_one_partition(context, partitions_def is not None)
                 partition_key = context.partition_key if context.has_partition_key else None
                 partition_fields = _parse_partition_key(partition_key, partition_key_parser)
-                run_input = (context.run.tags or {}).get(_self.run_input_tag) if _self.run_input_tag else None
+                run_input = _run_input(context, _self.run_input_tag)
                 _resumed = _maybe_resume(context, partition_key)
                 if _resumed is not None:
                     return _resumed
@@ -11856,6 +11876,11 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
             can_subset=True,
+            # `input` sits at the same place in the run config as without per_step_ops; the ingest op is the one that reads it
+            config=dg.ConfigMapping(
+                config_schema=_run_input_schema(self.run_input_tag),
+                config_fn=lambda cfg: {f"{prefix}_ingest": {"config": {"input": cfg["input"]}}} if "input" in cfg else {},
+            ) if self.run_input_tag else None,
         )
         def _pipeline_graph(**kwargs):
             # Ingest → chain step ops → extract.

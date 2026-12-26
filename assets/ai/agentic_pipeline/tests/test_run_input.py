@@ -111,3 +111,54 @@ def test_input_works_with_per_step_ops_too(mod, fake_litellm):
     result = dg.materialize(comp.build_defs(None).assets, tags={"agentic/input": "per-step-ops question"})
     assert result.success
     assert _user_prompt(fake_litellm.calls[0]) == "per-step-ops question"
+
+
+# --- typed in the Launchpad: run config `input` ---
+
+def _typed(mod, run_config, *, tags=None, source=None, **kw):
+    comp = mod.AgenticPipelineComponent(
+        asset_name_prefix="p", source=source or {"kind": "literal", "text": "{input}"},
+        steps=[_llm_step("ask", "{text}"), _llm_step("again", "{input}", source="ask")],
+        outputs={"assets": ["ask", "again"]}, **kw)
+    return dg.materialize(comp.build_defs(None).assets, tags=tags, run_config=run_config)
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+def test_config_input_wins_over_the_tag(mod, fake_litellm, per_step_ops):
+    config = {"ops": {"p_pipeline": {"config": {"input": "typed"}}}}
+    assert _typed(mod, config, tags={"agentic/input": "tagged"}, per_step_ops=per_step_ops).success
+    assert [_user_prompt(c) for c in fake_litellm.calls] == ["typed", "typed"]
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+@pytest.mark.parametrize("config", [{}, {"input": ""}])
+def test_without_a_config_input_the_tag_is_used(mod, fake_litellm, per_step_ops, config):
+    run_config = {"ops": {"p_pipeline": {"config": config}}} if config else None
+    assert _typed(mod, run_config, tags={"agentic/input": "tagged"}, per_step_ops=per_step_ops).success
+    assert [_user_prompt(c) for c in fake_litellm.calls] == ["tagged", "tagged"]
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+def test_no_config_input_when_run_input_tag_is_null(mod, fake_litellm, per_step_ops):
+    comp = mod.AgenticPipelineComponent(
+        asset_name_prefix="p", source={"kind": "literal", "text": "hi"}, steps=[_llm_step("ask", "{input}")],
+        outputs={"assets": ["ask"]}, run_input_tag=None, per_step_ops=per_step_ops)
+    assets = comp.build_defs(None).assets
+    with pytest.raises(dg.DagsterInvalidConfigError):
+        dg.materialize(assets, run_config={"ops": {"p_pipeline": {"config": {"input": "typed"}}}})
+    assert dg.materialize(assets).success
+    assert _user_prompt(fake_litellm.calls[0]) == "{input}"
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+def test_config_input_with_an_upstream_asset_source(mod, fake_litellm, per_step_ops):
+    @dg.asset
+    def doc():
+        return "the doc"
+
+    comp = mod.AgenticPipelineComponent(
+        asset_name_prefix="p", source={"kind": "upstream_asset", "upstream_asset_key": "doc"},
+        steps=[_llm_step("ask", "{input}: {text}")], outputs={"assets": ["ask"]}, per_step_ops=per_step_ops)
+    assert dg.materialize([doc, *comp.build_defs(None).assets],
+                          run_config={"ops": {"p_pipeline": {"config": {"input": "sum up"}}}}).success
+    assert _user_prompt(fake_litellm.calls[0]) == "sum up: the doc"

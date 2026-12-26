@@ -1655,6 +1655,17 @@ attributes:
 
 Launch with the tag set (Launchpad's tags field, `dg launch --tags 'agentic/input=What shipped this week?'`, or a sensor/job that sets it) and `{input}` substitutes to that value. Unlike the partition-key workaround this replaces, there's no sanitization (commas/brackets), no ~200-char cap (the key names a partition's output file), and no id suffix needed to avoid two runs of the same question colliding — a run tag isn't a filename. `{partition_key}` keeps working unchanged and the two compose freely (a partitioned pipeline can still read `{input}` per run). Set `run_input_tag: null` to free `{input}` from any special meaning.
 
+**Typed in the Launchpad.** The input can also be run config, which wins over the tag. It sits in the same place with and without `per_step_ops`:
+
+```yaml
+ops:
+  ask_pipeline:          # <asset_name_prefix>_pipeline
+    config:
+      input: What shipped this week?
+```
+
+**From a queue or a mailbox.** `kafka_monitor`, `sqs_monitor`, `pubsub_monitor`, `rabbitmq_monitor`, `servicebus_monitor` and `email_inbox_sensor` start one run per message with `asset_keys: [ask_answer]`, and the message becomes `{input}`. `failed_run_agent_sensor` and `github_pull_request_agent_sensor` describe the failed run or the pull request there.
+
 **One run per event.** `webhook_inbox_sensor`, `zendesk_ticket_sensor` and `jira_issue_sensor` set this tag themselves with `per_event_runs: true` + `event_payload_target: [tag]`: each webhook / ticket / issue starts its own run with the event as JSON in `agentic/input`, so `{input}` is the whole event (`prompt_template: "Triage this ticket:\n{input}"`). An event over the sensor's `max_payload_tag_chars` arrives as a JSON envelope (`truncated: true`, `full_event_at`); for webhooks, read the full event with the `jsonl_lookup` source instead.
 
 ## Partitioning

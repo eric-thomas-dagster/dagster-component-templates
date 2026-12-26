@@ -3,6 +3,9 @@ attributes:
   sensor_name: sqs_events_sensor
   queue_url: https://sqs.us-east-1.amazonaws.com/123456789/my-queue
   job_name: process_sqs_messages_job
+  # To start an agent (or any assets) with each message, use this instead of job_name. The message goes in the
+  # agentic/input run tag, which agentic_pipeline reads as {input}.
+  # asset_keys: [triage_answer]
   minimum_interval_seconds: 30
   max_messages_per_poll: 10
   visibility_timeout_seconds: 30

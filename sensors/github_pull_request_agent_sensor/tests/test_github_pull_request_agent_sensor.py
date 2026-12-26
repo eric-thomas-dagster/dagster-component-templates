@@ -270,6 +270,34 @@ def test_platform_teams_posts_an_adaptive_card_and_tags_the_run(mod, monkeypatch
     assert card["_dagster_pr_review"]["approver_allowlist"] == ["aad-1"]
 
 
-def test_platform_teams_requires_team_and_channel_id(mod):
-    with pytest.raises(ValueError, match="teams_team_id"):
-        _component(mod, platform="teams", slack_channel=None)
+def test_platform_teams_needs_both_ids_or_neither(mod):
+    with pytest.raises(ValueError, match="both teams_team_id and teams_channel_id"):
+        _component(mod, platform="teams", slack_channel=None, teams_channel_id="c")
+
+
+@pytest.mark.parametrize("platform", ["slack", "teams"])
+def test_without_a_channel_the_run_starts_and_nothing_is_posted(mod, monkeypatch, platform):
+    def no_chat(*_, **__):
+        raise AssertionError("signed in to chat")
+
+    monkeypatch.setattr(mod, "_slack", no_chat)
+    monkeypatch.setattr(mod, "_teams", no_chat)
+    github = FakeGithubPulls()
+    github.add(42, "abcdef123456")
+    result = _run(mod, monkeypatch, _component(mod, platform=platform, slack_channel=None), github, None)
+    (rr,) = result.run_requests
+    assert set(rr.tags) == {"eng/pr_number", "agentic/input"} and rr.run_key == "pr-42-abcdef1"
+    assert json.loads(result.cursor) == {"42": "abcdef123456"}
+
+
+def test_the_pull_request_is_described_in_the_input_tag(mod, monkeypatch):
+    github = FakeGithubPulls()
+    github.add(42, "abcdef123456", title="Fix the thing", author="ann")
+    github.pulls[0]["body"] = "Why:\nit broke"
+    (rr,) = _run(mod, monkeypatch, _component(mod), github, FakeSlackClient()).run_requests
+    assert rr.tags["agentic/input"] == (
+        "Pull request: acme/widgets#42\nTitle: Fix the thing\nLink: https://github.com/acme/widgets/pull/42\nAuthor: ann\n"
+        "Branch: agent/fix\n\nWhy:\nit broke")
+    github.pulls[0]["body"] = "x" * 9000
+    (rr,) = _run(mod, monkeypatch, _component(mod, event_payload_tag="my/tag", max_payload_tag_chars=500), github, FakeSlackClient()).run_requests
+    assert len(rr.tags["my/tag"]) == 500 and "[cut: " in rr.tags["my/tag"] and "agentic/input" not in rr.tags

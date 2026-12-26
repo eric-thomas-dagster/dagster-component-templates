@@ -16,7 +16,6 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
 | `queue_name` | `str` | Name of the RabbitMQ queue to monitor |
-| `job_name` | `str` | Name of the job to trigger when messages are received |
 
 ### Connection
 
@@ -32,6 +31,7 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each message. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -39,11 +39,33 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
+| `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `virtual_host` | `str` | `"/"` | RabbitMQ virtual host |
 | `use_tls` | `bool` | `false` | Whether to use TLS for the connection |
 | `max_messages_per_poll` | `int` | `100` | Maximum number of messages to consume per evaluation |
 
 [//]: # (FIELDS:END)
+
+## Start an agent with each message
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per message:
+
+```yaml
+type: dagster_community_components.RabbitMQMonitorSensorComponent
+attributes:
+  sensor_name: rabbitmq_events_sensor
+  host: localhost
+  queue_name: data-ingestion-queue
+  username_env_var: RABBITMQ_USERNAME
+  password_env_var: RABBITMQ_PASSWORD
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+The run's `agentic/input` tag holds the message body. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`. A message longer than `max_payload_tag_chars` is cut, with a note at the end saying so. No run config is sent.
+
+With `job_name`, the message goes in the run config as before; set `event_payload_tag` to add the tag too.
 
 ## Configuration
 
@@ -51,7 +73,7 @@ This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without
 - **sensor_name** - Unique sensor name
 - **host** - RabbitMQ broker hostname
 - **queue_name** - Queue to monitor
-- **job_name** - Job to trigger per message
+- **job_name** or **asset_keys** - The job, or the assets, to run for each message
 
 ### Optional
 - **port** (default `5672`, TLS: `5671`)

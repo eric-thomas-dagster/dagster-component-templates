@@ -26,8 +26,17 @@
     "job_name": {
       "type": "string",
       "label": "Job Name",
-      "description": "Name of the job to trigger when a webhook callback arrives",
-      "required": true
+      "description": "Name of the job to run for each webhook. Set this or asset_keys.",
+      "required": false
+    },
+    "asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Keys",
+      "description": "Slash-separated asset keys to run for each webhook, such as an agent's. Set this or job_name. Turns on per_event_runs. Unless per_event_runs or event_payload_target is set, the event goes in the event_payload_tag run tag.",
+      "required": false
     },
     "op_name": {
       "type": "string",

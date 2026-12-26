@@ -19,7 +19,17 @@ A skipped failure always says why in the sensor tick, e.g. `Same failure analyze
 
 **Where the state lives.** Set `evidence_dir` for the same append-only, one-file-per-event rate-limiter [`RunFailureRemediationComponent`](../../assets/ai/run_failure_remediation) uses, under `<evidence_dir>/_state/ratelimit/` -- gives the most precise sliding-window counting, but needs a real filesystem (local or NFS-shared; not a cloud URI). Leave `evidence_dir` unset and there is no state file at all: cooldown, the daily/hourly caps, and the retry rule are all read straight from past run history instead, by querying the tags this sensor puts on every run it launches (`eng/error_signature`, `eng/sensor_name`, `eng/retry_chain_root`) -- nothing to provision, nothing lost on a restart, works the same whether the sensor's pod has local, shared, or ephemeral disk.
 
+## Never on its own failures
+
+A failure of the agent itself never starts it again: a run started for another failed run (it has the `eng/failed_run_id` tag, whichever of these sensors started it, retries included), a run of this sensor's own job, or a run in which one of `asset_keys` failed is skipped, and the tick says why.
+
+## Without a chat channel
+
+Leave `slack_channel` unset (or, with `platform: teams`, both Teams ids) and the run starts without an announcement. No chat token is needed, and the run has no thread tags.
+
 ## Tags on the launched run
+
+`agentic/input` describes the failure in words: the full run id, job, code location, failed steps, a link when `dagster_url` is set, and the root error message. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`; text longer than `max_payload_tag_chars` is cut, with a note saying so.
 
 `eng/failed_run_id`, `eng/error_signature`, `slack/channel`, `slack/thread_ts` -- read these in `asset_keys`' own assets to know which run to look into and which thread to reply in.
 
@@ -72,12 +82,14 @@ If nothing may run for 90 days, renew it on a schedule with [`McpTokenRefresherC
 | `exclude_code_location_names` | `List[str]` | — | Trigger for every code location EXCEPT these -- same naming convention as dagster_discovery_tools' own exclude_locations. The usual case is excluding the agents' own code location, so a fixer run's own failures don't tri… _(full docs in schema.json + component README)_ |
 | `job_names` | `List[str]` | — | Only trigger for these job names. Leave unset to monitor every job. |
 | `required_tags` | `Dict[str, Any]` | — | Only trigger when the failed run carries ALL of these tags (key=value). |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag that holds the failed run (id, job, code location, failed steps, error, link) as text. The default is the one agentic_pipeline reads as {input}. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. Longer text is cut, with a note saying so. Minimum 256. |
 | `platform` | `Literal['slack', 'teams']` | `"slack"` | Chat platform to announce a failed run in. 'teams' posts via Microsoft Graph instead of Slack and sets teams/team_id + teams/channel_id + teams/thread_id run tags instead of slack/channel + slack/thread_ts (so teams_repl… _(full docs in schema.json + component README)_ |
-| `slack_channel` | `str` | — | platform='slack' (required then). Channel to announce a failed run in (either `C123ABC456` id or `#channel-name`). |
+| `slack_channel` | `str` | — | platform='slack'. Channel to announce a failed run in (either `C123ABC456` id or `#channel-name`). Leave unset to start the run without announcing it (no Slack token needed). |
 | `slack_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write`. |
-| `teams_team_id` | `str` | — | platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link). |
-| `teams_channel_id` | `str` | — | platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
+| `teams_team_id` | `str` | — | platform='teams'. Teams team id (Teams client -> team -> ... -> Get link). Leave both Teams ids unset to start the run without announcing it. |
+| `teams_channel_id` | `str` | — | platform='teams'. Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
 | `teams_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams… _(full docs in schema.json + component README)_ |
 | `teams_tenant_id_env_var` | `str` | `"TEAMS_TENANT_ID"` | platform='teams'. Env var holding the Azure AD tenant id. |
 | `teams_client_id_env_var` | `str` | `"TEAMS_CLIENT_ID"` | platform='teams'. Env var holding the Azure AD app registration client id. |

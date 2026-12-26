@@ -238,7 +238,7 @@ def test_inspection_asset_reports_receipt_counts(mod, monkeypatch, tmp_path):
     )
     defs = component.build_defs(context=None)
     asset_def = next(a for a in defs.assets if "knowledge_search_tools_test" in {k.to_user_string() for k in a.keys})
-    materialize_result = dg.materialize([asset_def], resources={"io_manager": dg.InMemoryIOManager()})
+    materialize_result = dg.materialize([asset_def], resources={**defs.resources, "io_manager": dg.InMemoryIOManager()})
     assert materialize_result.success
     md = materialize_result.asset_materializations_for_node("knowledge_search_tools_test")[0].metadata
     assert md["retrievals_recorded"].value == 1

@@ -48,13 +48,22 @@ def _package(folder, name, files):
         path.write_text(text, encoding="utf-8")
 
 
-def test_it_uses_the_projects_own_packages(tmp_path):
+def test_chromadb_loads_beside_dagster_plus_packages(tmp_path):
     old, new = tmp_path / "otel-auto-instrumentation-python", tmp_path / "site"
-    _package(old, "opentelemetry", {"names.py": "OLD = 1\n"})
-    _package(new, "opentelemetry", {"names.py": "OLD = NEW = 1\n", "later.py": "from opentelemetry.names import NEW\n"})
-    _package(new, "chromadb", {"__init__.py": "from opentelemetry.later import NEW\n"})
+    sender = "exporter/otlp/proto/grpc/trace_exporter.py"
+    _package(old, "opentelemetry", {"names.py": "OLD = 1\n", sender: "from opentelemetry.names import NEW\n"})
+    _package(new, "chromadb", {"__init__.py": "from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter\nOK = 1\n"})
     block = _block(next(iter(_sources().values())))
-    code = f"import opentelemetry.names\n{block}\n_ready_chromadb()\nimport chromadb\nprint(chromadb.NEW)\n"
+    code = (f"import sys, opentelemetry.names as before\n{block}\n_ready_chromadb()\nimport chromadb\n"
+            "print(chromadb.OK, sys.modules['opentelemetry.names'] is before, 'opentelemetry.exporter.otlp.proto.grpc.trace_exporter' in sys.modules)\n")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8",
                          env={**os.environ, "PYTHONPATH": os.pathsep.join([str(old), str(new)])})
-    assert run.stdout.strip() == "1", run.stderr
+    assert run.stdout.split() == ["1", "True", "False"], run.stderr
+
+
+def test_another_import_problem_is_still_reported(tmp_path):
+    _package(tmp_path, "chromadb", {"__init__.py": "raise ImportError('no numpy')\n"})
+    block = _block(next(iter(_sources().values())))
+    run = subprocess.run([sys.executable, "-c", f"{block}\n_ready_chromadb()\n"], capture_output=True, text=True, encoding="utf-8",
+                         env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    assert "no numpy" in run.stderr

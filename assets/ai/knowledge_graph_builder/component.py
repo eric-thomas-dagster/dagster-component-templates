@@ -206,19 +206,35 @@ from pydantic import Field
 
 # BEGIN shared chromadb import
 def _ready_chromadb() -> None:
-    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
-    be imported with those: this makes it use the ones installed with the project."""
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and the part of
+    opentelemetry that sends chromadb's own traces can't be imported with those. chromadb only uses that part when it's told
+    where to send traces, so here it gets a stand-in for it, and Dagster+'s packages stay as they are."""
     import sys
+    import types
     try:
         import chromadb  # noqa: F401
         return
-    except ImportError as exc:
+    except (ImportError, TypeError) as exc:  # TypeError: the same message formats, loaded twice
         if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
             raise
-    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
-    for name in list(sys.modules):
-        if name.split(".")[0] in ("chromadb", "opentelemetry"):
-            del sys.modules[name]
+    for name in [n for n in sys.modules if n.split(".")[0] == "chromadb"]:
+        del sys.modules[name]
+    part = "opentelemetry.exporter.otlp.proto.grpc"
+    stand_in = types.ModuleType(part + ".trace_exporter")
+    stand_in.OTLPSpanExporter = type("OTLPSpanExporter", (), {})
+    package = types.ModuleType(part)
+    package.__path__ = []
+    package.trace_exporter = stand_in
+    before = {n: sys.modules.get(n) for n in (part, part + ".trace_exporter")}
+    sys.modules.update({part: package, part + ".trace_exporter": stand_in})
+    try:
+        import chromadb  # noqa: F401
+    finally:
+        for name, module in before.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
 # END shared chromadb import
 
 

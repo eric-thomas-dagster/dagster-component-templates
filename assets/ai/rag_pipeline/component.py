@@ -36,6 +36,24 @@ _THINK_BLOCK_R = _re_r.compile(r"<think>(.*?)</think>", _re_r.S | _re_r.I)
 _TOOL_CALL_BLOCK_R = _re_r.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", _re_r.S)
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def split_reasoning(content: Optional[str]) -> Tuple[str, Optional[str]]:
     """Split `<think>…</think>` reasoning out of model text -> (answer, reasoning).
 
@@ -1046,6 +1064,7 @@ def _vector_search(retriever: dict, embedding: List[float], top_k: int) -> List[
     `{text, metadata, score}` dicts."""
     kind = retriever.get("kind")
     if kind == "chromadb":
+        _ready_chromadb()
         import chromadb
         client = _store_client(retriever["connection"]) if retriever.get("connection") else chromadb.PersistentClient(path=retriever.get("path") or "./chroma_db")
         collection = client.get_collection(name=retriever["collection_name"])

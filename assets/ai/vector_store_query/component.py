@@ -27,6 +27,24 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 class VectorStoreQueryRunConfig(Config):
     """Launchpad/API-settable overrides for a single run -- an ad-hoc retrieval test without
     editing the component's own (YAML/definition-time) config. All fields default to a no-op
@@ -611,6 +629,7 @@ def _increment_retrieval_counts(
         return
     try:
         if provider == "chromadb":
+            _ready_chromadb()
             import chromadb
             if chroma_resource_key:
                 _chroma_cm = getattr(context.resources, chroma_resource_key).get_client()
@@ -1425,6 +1444,7 @@ group_name=group_name,
                 results = []
 
                 if provider == "chromadb":
+                    _ready_chromadb()
                     import chromadb
                     if chroma_resource_key:
                         _chroma_cm = getattr(context.resources, chroma_resource_key).get_client()

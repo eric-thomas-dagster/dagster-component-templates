@@ -19,7 +19,6 @@ Cursor: tracks the mailbox's UID (stable for the life of the mailbox per RFC 350
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor. |
-| `job_name` | `str` | Name of the job to trigger when a matching message is detected. |
 
 ### Connection
 
@@ -37,6 +36,7 @@ Cursor: tracks the mailbox's UID (stable for the life of the mailbox per RFC 350
 |---|---|---|---|
 | `minimum_interval_seconds` | `int` | `60` | Minimum time (in seconds) between sensor evaluations. |
 | `default_status` | `str` | `"stopped"` | Default status of the sensor ('running' or 'stopped'). Defaults to 'stopped' -- unlike a local directory or an S3 bucket this component owns, an IMAP mailbox is a real, possibly shared, credentialed account; start it del… _(full docs in schema.json + component README)_ |
+| `job_name` | `str` | — | Name of the job to run for each message. Set this or asset_keys. |
 
 ### Other
 
@@ -49,9 +49,30 @@ Cursor: tracks the mailbox's UID (stable for the life of the mailbox per RFC 350
 | `from_pattern` | `str` | — | Regex (re.search) against the decoded From header. Unset: no from filter. |
 | `mark_as_read` | `bool` | `false` | After a message fires a RunRequest, set the \Seen flag on it. Only applied to messages that matched subject_pattern/from_pattern (when set) -- a message this sensor filtered out is left untouched. Default False: flipping… _(full docs in schema.json + component README)_ |
 | `max_messages_per_tick` | `int` | `20` | Cap on how many new messages to fetch and evaluate in a single tick. |
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
+| `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward-compat parity with S3MonitorSensorComponent -- set this to the target job's actual op name if it isn't 'config'. |
 
 [//]: # (FIELDS:END)
+
+## Start an agent with each message
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per message:
+
+```yaml
+type: dagster_community_components.EmailInboxSensorComponent
+attributes:
+  sensor_name: support_inbox_sensor
+  host: imap.gmail.com
+  username_env_var: SUPPORT_INBOX_USER
+  password_env_var: SUPPORT_INBOX_APP_PASSWORD
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+The run's `agentic/input` tag holds the mail: `From:`, `Subject:`, a blank line, then its plain text (an HTML-only mail without its tags; attachments are left out). Reading it doesn't mark the mail as read; only `mark_as_read` does that. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`. A message longer than `max_payload_tag_chars` is cut, with a note at the end saying so. No run config is sent.
+
+With `job_name`, the message goes in the run config as before; set `event_payload_tag` to add the tag too.
 
 ## Example YAML
 ```yaml

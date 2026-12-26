@@ -1,8 +1,9 @@
 """FailedRunAgentSensorComponent.
 
 On a failed run (optionally filtered by code location, job name or run tags), launches an agent asset selection
-with the failed run id on the run's tags, posts an announcement to Slack, and puts the run's Slack thread on the
-launched run's tags so `slack_reply` answers in it.
+with the failed run id on the run's tags, posts an announcement to Slack (when a channel is set), and puts the run's Slack thread on the
+launched run's tags so `slack_reply` answers in it. The `agentic/input` tag describes the failure in words, which
+agentic_pipeline reads as `{input}`. Failures of the agent itself never start it again.
 
 Cooldown per (job, error signature), same file-claim rate-limiter design `RunFailureRemediationComponent` already
 uses (append-only, one small file per event, under `<evidence_dir>/_state/ratelimit/`) -- this is the one place in
@@ -1035,6 +1036,58 @@ def post_announcement(
 # END announcement notifier
 
 
+def _failure_text(context, run, location: Optional[str], step_keys: List[str], run_url: Optional[str]) -> str:
+    """The failed run in words, for the agent: what failed, where, and the root error."""
+    events = context.get_step_failure_events()
+    error = getattr(events[0].event_specific_data, "error", None) if events else None
+    while error is not None and getattr(error, "cause", None) is not None:
+        error = error.cause
+    if error is not None:
+        message = (getattr(error, "message", "") or getattr(error, "cls_name", "") or "").strip()
+    else:
+        message = (getattr(getattr(context, "failure_event", None), "message", None) or "").strip()
+    lines = [f"Failed run: {run.run_id}", f"Job: {run.job_name}"]
+    if location:
+        lines.append(f"Code location: {location}")
+    if step_keys:
+        lines.append(f"Failed steps: {', '.join(step_keys)}")
+    if run_url:
+        lines.append(f"Link: {run_url}")
+    return "\n".join(lines) + f"\n\nError:\n{message or 'no error message was recorded'}"
+
+
+def _own_failure(context, run, own_job: str, targets) -> Optional[str]:
+    """Why this failure is the agent's own, or None. Starting the agent on it could go round forever."""
+    if "eng/failed_run_id" in (run.tags or {}):
+        return "it was started for another failed run"
+    if run.job_name == own_job:
+        return "it is this sensor's own job"
+    targets = set(targets)
+    if run.asset_selection and set(run.asset_selection) <= targets:
+        return "it ran only the agent's assets"
+
+    def node(step_key):  # a graph's steps are "graph.op", a mapped step's "op[key]"
+        return (step_key or "").split(".")[0].split("[")[0]
+
+    failed = {node(e.step_key) for e in context.get_step_failure_events()}
+    for entry in context.instance.all_logs(run.run_id, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION_PLANNED):
+        event = entry.dagster_event
+        if event and event.asset_key in targets and node(event.step_key) in failed:
+            return f"the agent's asset {event.asset_key.to_user_string()} failed in it"
+    return None
+
+
+# BEGIN run tag text (inlined per component; keep copies identical, see tests/test_message_triggers.py)
+def _tag_text(text, max_chars):
+    """Text for a run tag: cut to `max_chars`, with a note saying so."""
+    text = text.replace("\x00", "")  # Postgres can't store it
+    if len(text) <= max_chars:
+        return text
+    note = f"\n[cut: {len(text)} characters in all]"
+    return text[: max_chars - len(note)] + note
+# END run tag text
+
+
 class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """On a failed run, launches `asset_keys` with the failed run id on the launched run's tags, and announces it
     in Slack -- the thread stays open for `slack_reply` to answer in. Rate-limited per (job, error signature)."""
@@ -1056,6 +1109,16 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     job_names: Optional[List[str]] = Field(default=None, description="Only trigger for these job names. Leave unset to monitor every job.")
     required_tags: Optional[Dict[str, Any]] = Field(default=None, description="Only trigger when the failed run carries ALL of these tags (key=value).")
 
+    event_payload_tag: str = Field(
+        default="agentic/input",
+        description="Run tag that holds the failed run (id, job, code location, failed steps, error, link) as text. The default is the one agentic_pipeline reads as {input}.",
+    )
+    max_payload_tag_chars: int = Field(
+        default=4000,
+        description="Longest event_payload_tag value. Longer text is cut, with a note saying so. Minimum 256.",
+        ge=256,
+    )
+
     platform: Literal["slack", "teams"] = Field(
         default="slack",
         description=(
@@ -1064,15 +1127,15 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "of slack/channel + slack/thread_ts (so teams_reply answers in it instead of slack_reply)."
         ),
     )
-    slack_channel: Optional[str] = Field(default=None, description="platform='slack' (required then). Channel to announce a failed run in (either `C123ABC456` id or `#channel-name`).")
+    slack_channel: Optional[str] = Field(default=None, description="platform='slack'. Channel to announce a failed run in (either `C123ABC456` id or `#channel-name`). Leave unset to start the run without announcing it (no Slack token needed).")
     slack_resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     slack_bot_token_env_var: str = Field(default="SLACK_BOT_TOKEN", description="platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write`.", json_schema_extra={"ui:widget": "env_var"})
-    teams_team_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link).")
-    teams_channel_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
+    teams_team_id: Optional[str] = Field(default=None, description="platform='teams'. Teams team id (Teams client -> team -> ... -> Get link). Leave both Teams ids unset to start the run without announcing it.")
+    teams_channel_id: Optional[str] = Field(default=None, description="platform='teams'. Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
     teams_resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
@@ -1148,10 +1211,8 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _validate_platform_fields(self):
         if self.platform == "teams":
-            if not (self.teams_team_id and self.teams_channel_id):
-                raise ValueError("FailedRunAgentSensorComponent: platform='teams' requires teams_team_id and teams_channel_id.")
-        elif not self.slack_channel:
-            raise ValueError("FailedRunAgentSensorComponent: platform='slack' requires slack_channel.")
+            if bool(self.teams_team_id) != bool(self.teams_channel_id):
+                raise ValueError("FailedRunAgentSensorComponent: platform='teams' needs both teams_team_id and teams_channel_id, or neither (no announcement).")
         return self
 
     @classmethod
@@ -1179,6 +1240,9 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         teams_client_secret_env_var = self.teams_client_secret_env_var
         teams_refresh_token_env_var = self.teams_refresh_token_env_var
         teams_state_key = self.teams_state_key
+        event_payload_tag = self.event_payload_tag
+        max_payload_tag_chars = self.max_payload_tag_chars
+        announce = bool(teams_channel_id if platform == "teams" else slack_channel)
         message_template = self.message_template or ":beetle: Run <{url}|{run_id}> of `{job_name}` failed. Looking into the cause."
         dagster_url = (self.dagster_url or "").rstrip("/")
         evidence_dir = self.evidence_dir
@@ -1187,6 +1251,7 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         cooldown_minutes = self.cooldown_hours * 60.0 if self.cooldown_hours is not None else self.cooldown_minutes
         use_retry_rule = self.use_retry_rule
         sensor_name = self.sensor_name
+        own_job = f"{sensor_name}_job"
         skip_in_branch_deployments = self.skip_in_branch_deployments
 
         def failure_fn(context: dg.RunFailureSensorContext):
@@ -1205,6 +1270,10 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return dg.SkipReason(f"run {run.run_id[:8]}'s job {run.job_name!r} is not monitored.")
             if required_tags and not all((run.tags or {}).get(k) == v for k, v in required_tags.items()):
                 return dg.SkipReason(f"run {run.run_id[:8]} does not carry all required_tags.")
+
+            own = _own_failure(context, run, own_job, targets)
+            if own:
+                return dg.SkipReason(f"run {run.run_id[:8]} is the agent's own: {own}. The agent doesn't start on its own failures.")
 
             # run.root_run_id is a namedtuple field set only via Dagster's own re-execution
             # creation path (instance.create_reexecuted_run), not derived from tags at access
@@ -1239,22 +1308,27 @@ class FailedRunAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
             run_url = f"{dagster_url}/runs/{run.run_id}" if dagster_url else run.run_id
             text = message_template.format(run_id=run.run_id[:8], job_name=run.job_name, url=run_url)
-            try:
-                thread_tags = post_announcement(
-                    platform, text,
-                    slack_channel=slack_channel, slack_bot_token_env_var=slack_bot_token_env_var,
-                    teams_team_id=teams_team_id, teams_channel_id=teams_channel_id,
-                    teams_tenant_id_env_var=teams_tenant_id_env_var, teams_client_id_env_var=teams_client_id_env_var,
-                    teams_client_secret_env_var=teams_client_secret_env_var, teams_refresh_token_env_var=teams_refresh_token_env_var,
-                    teams_state_key=teams_state_key,
-                )
-            except AnnouncementPostError as e:
-                return dg.SkipReason(str(e))
+            thread_tags: Dict[str, str] = {}
+            if announce:
+                try:
+                    thread_tags = post_announcement(
+                        platform, text,
+                        slack_channel=slack_channel, slack_bot_token_env_var=slack_bot_token_env_var,
+                        teams_team_id=teams_team_id, teams_channel_id=teams_channel_id,
+                        teams_tenant_id_env_var=teams_tenant_id_env_var, teams_client_id_env_var=teams_client_id_env_var,
+                        teams_client_secret_env_var=teams_client_secret_env_var, teams_refresh_token_env_var=teams_refresh_token_env_var,
+                        teams_state_key=teams_state_key,
+                    )
+                except AnnouncementPostError as e:
+                    return dg.SkipReason(str(e))
 
             tags = {
                 "eng/failed_run_id": run.run_id, "eng/error_signature": sig, "eng/sensor_name": sensor_name,
                 **thread_tags,
             }
+            if event_payload_tag:
+                tags[event_payload_tag] = _tag_text(
+                    _failure_text(context, run, location, step_keys, run_url if dagster_url else None), max_payload_tag_chars)
             if use_retry_rule:
                 tags["eng/retry_chain_root"] = chain_root
             return dg.RunRequest(run_key=run.run_id, tags=tags)

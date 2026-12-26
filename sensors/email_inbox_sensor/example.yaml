@@ -10,4 +10,7 @@ attributes:
   from_pattern: "@vendor\\.example\\.com$"
   mark_as_read: true
   job_name: process_inbound_email_job
+  # To start an agent (or any assets) with each message, use this instead of job_name. The message goes in the
+  # agentic/input run tag, which agentic_pipeline reads as {input}.
+  # asset_keys: [triage_answer]
   minimum_interval_seconds: 60

@@ -393,7 +393,7 @@ def _gh_merge_if_ready(repo: str, number: int, *, branch_prefix: str, reviewer_l
 def _gh_open_pull_requests(repo: str, *, token: str, api_base_url: str, branch_prefix: Optional[str] = None) -> List[Dict[str, Any]]:
     prs = _gh_call("GET", repo, "/pulls", token=token, api_base_url=api_base_url, params={"state": "open", "per_page": 50})
     return [
-        {"number": p["number"], "head_sha": p["head"]["sha"], "head_ref": p["head"]["ref"], "title": p["title"], "url": p["html_url"], "author": p["user"]["login"]}
+        {"number": p["number"], "head_sha": p["head"]["sha"], "head_ref": p["head"]["ref"], "title": p["title"], "url": p["html_url"], "author": p["user"]["login"], "body": p.get("body") or ""}
         for p in prs
         if not branch_prefix or p["head"]["ref"].startswith(branch_prefix)
     ]
@@ -1177,6 +1177,25 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+def _pull_request_text(repo: str, pr: Dict[str, Any]) -> str:
+    """The pull request in words, for the agent."""
+    return (
+        f"Pull request: {repo}#{pr['number']}\nTitle: {pr['title']}\nLink: {pr['url']}\nAuthor: {pr['author']}\n"
+        f"Branch: {pr['head_ref']}\n\n{pr['body'].strip() or '(no description)'}"
+    )
+
+
+# BEGIN run tag text (inlined per component; keep copies identical, see tests/test_message_triggers.py)
+def _tag_text(text, max_chars):
+    """Text for a run tag: cut to `max_chars`, with a note saying so."""
+    text = text.replace("\x00", "")  # Postgres can't store it
+    if len(text) <= max_chars:
+        return text
+    note = f"\n[cut: {len(text)} characters in all]"
+    return text[: max_chars - len(note)] + note
+# END run tag text
+
+
 class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """On each new pull request or new head commit, launches `asset_keys` with the PR number on the run's tags,
     and announces it in Slack with approve/reject reactions seeded. Pair with
@@ -1221,6 +1240,16 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         ),
     )
 
+    event_payload_tag: str = Field(
+        default="agentic/input",
+        description="Run tag that holds the pull request (repo, number, title, link, author, branch, description) as text. The default is the one agentic_pipeline reads as {input}.",
+    )
+    max_payload_tag_chars: int = Field(
+        default=4000,
+        description="Longest event_payload_tag value. Longer text is cut, with a note saying so. Minimum 256.",
+        ge=256,
+    )
+
     platform: Literal["slack", "teams"] = Field(
         default="slack",
         description=(
@@ -1230,7 +1259,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
             "instead of sensors/slack_pr_approval_watcher."
         ),
     )
-    slack_channel: Optional[str] = Field(default=None, description="platform='slack' (required then). Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`).")
+    slack_channel: Optional[str] = Field(default=None, description="platform='slack'. Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`). Leave unset to start the run without announcing it (no Slack token needed).")
     slack_resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var.",
@@ -1243,8 +1272,8 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         default=None,
         description="platform='slack'. Slack user IDs (`U123...`) allowed to vote on the posted thread (enforced by sensors/slack_pr_approval_watcher, which reads this from the message's own metadata). Leave unset to allow anyone in the channel to vote.",
     )
-    teams_team_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link).")
-    teams_channel_id: Optional[str] = Field(default=None, description="platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
+    teams_team_id: Optional[str] = Field(default=None, description="platform='teams'. Teams team id (Teams client -> team -> ... -> Get link). Leave both Teams ids unset to start the run without announcing it.")
+    teams_channel_id: Optional[str] = Field(default=None, description="platform='teams'. Teams channel id inside the team (e.g. '19:xxx@thread.tacv2').")
     teams_resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, teams_state_key.",
@@ -1278,10 +1307,8 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
     @model_validator(mode="after")
     def _validate_platform_fields(self):
         if self.platform == "teams":
-            if not (self.teams_team_id and self.teams_channel_id):
-                raise ValueError("GithubPullRequestAgentSensorComponent: platform='teams' requires teams_team_id and teams_channel_id.")
-        elif not self.slack_channel:
-            raise ValueError("GithubPullRequestAgentSensorComponent: platform='slack' requires slack_channel.")
+            if bool(self.teams_team_id) != bool(self.teams_channel_id):
+                raise ValueError("GithubPullRequestAgentSensorComponent: platform='teams' needs both teams_team_id and teams_channel_id, or neither (no announcement).")
         return self
 
     @classmethod
@@ -1317,6 +1344,9 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
         teams_approve_reaction = self.teams_approve_reaction
         teams_reject_reaction = self.teams_reject_reaction
         teams_approver_allowlist = list(self.teams_approver_allowlist) if self.teams_approver_allowlist else None
+        event_payload_tag = self.event_payload_tag
+        max_payload_tag_chars = self.max_payload_tag_chars
+        announce = bool(teams_channel_id if platform == "teams" else slack_channel)
         message_template = self.message_template or (
             ":mag: Pull request <{url}|#{number} {title}> by {author}. Reviewing now. "
             "React :{approve_emoji}: to approve or :{reject_emoji}: to request changes."
@@ -1355,9 +1385,9 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
             if deferred_count:
                 context.log.info(f"{deferred_count} more pull request(s) deferred to a later tick (announcements_per_tick={announcements_per_tick})")
 
-            slack = _slack(slack_bot_token_env_var, longest_wait=2) if platform == "slack" else None
+            slack = _slack(slack_bot_token_env_var, longest_wait=2) if announce and platform == "slack" else None
             teams = None
-            if platform == "teams":
+            if announce and platform == "teams":
                 try:
                     teams = _teams(
                         teams_tenant_id_env_var, teams_client_id_env_var, teams_client_secret_env_var, teams_refresh_token_env_var, longest_wait=2,
@@ -1369,6 +1399,15 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
             run_requests: List[dg.RunRequest] = []
             problems: List[str] = []
             for pr in new_or_updated:
+                input_tags = {event_payload_tag: _tag_text(_pull_request_text(repo, pr), max_payload_tag_chars)} if event_payload_tag else {}
+                if not announce:
+                    seen[str(pr["number"])] = pr["head_sha"]
+                    run_requests.append(dg.RunRequest(
+                        run_key=f"pr-{pr['number']}-{pr['head_sha'][:7]}",
+                        asset_selection=targets,
+                        tags={"eng/pr_number": str(pr["number"]), **input_tags},
+                    ))
+                    continue
                 body = message_template.format(
                     number=pr["number"], title=pr["title"], url=pr["url"], author=pr["author"],
                     approve_emoji=approve_emoji, reject_emoji=reject_emoji,
@@ -1386,7 +1425,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
                     run_requests.append(dg.RunRequest(
                         run_key=f"pr-{pr['number']}-{pr['head_sha'][:7]}",
                         asset_selection=targets,
-                        tags={"eng/pr_number": str(pr["number"]), "teams/team_id": teams_team_id, "teams/channel_id": teams_channel_id, "teams/thread_id": posted["message_id"]},
+                        tags={"eng/pr_number": str(pr["number"]), "teams/team_id": teams_team_id, "teams/channel_id": teams_channel_id, "teams/thread_id": posted["message_id"], **input_tags},
                     ))
                     continue
                 event_payload: Dict[str, Any] = {"pr_number": pr["number"], "head_sha": pr["head_sha"], "approve_emoji": approve_emoji, "reject_emoji": reject_emoji}
@@ -1401,7 +1440,7 @@ class GithubPullRequestAgentSensorComponent(dg.Component, dg.Model, dg.Resolvabl
                 run_requests.append(dg.RunRequest(
                     run_key=f"pr-{pr['number']}-{pr['head_sha'][:7]}",
                     asset_selection=targets,
-                    tags={"eng/pr_number": str(pr["number"]), "slack/channel": posted["channel_id"], "slack/thread_ts": posted["message_ts"]},
+                    tags={"eng/pr_number": str(pr["number"]), "slack/channel": posted["channel_id"], "slack/thread_ts": posted["message_ts"], **input_tags},
                 ))
 
             new_cursor = json.dumps(seen)

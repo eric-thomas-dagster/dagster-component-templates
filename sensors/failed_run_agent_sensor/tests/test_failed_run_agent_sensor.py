@@ -235,11 +235,77 @@ def test_platform_teams_posts_via_graph_and_tags_the_run(mod, tmp_path, monkeypa
     assert any(not url.endswith("/token") for url, _ in posts)  # the actual channel-message post happened
 
 
-def test_platform_teams_requires_team_and_channel_id(mod):
-    with pytest.raises(ValueError, match="teams_team_id"):
-        mod.FailedRunAgentSensorComponent(asset_keys=["bug_fixer"], platform="teams")
+def test_platform_teams_needs_both_ids_or_neither(mod):
+    with pytest.raises(ValueError, match="both teams_team_id and teams_channel_id"):
+        mod.FailedRunAgentSensorComponent(asset_keys=["bug_fixer"], platform="teams", teams_team_id="t")
 
 
-def test_platform_slack_requires_slack_channel(mod):
-    with pytest.raises(ValueError, match="slack_channel"):
-        mod.FailedRunAgentSensorComponent(asset_keys=["bug_fixer"])
+@pytest.mark.parametrize("platform", ["slack", "teams"])
+def test_without_a_channel_the_run_starts_and_nothing_is_posted(mod, tmp_path, monkeypatch, inst, platform):
+    sensor_def, defs, cursor = _primed(mod, tmp_path, monkeypatch, inst, None, slack_channel=None, platform=platform)
+
+    def no_chat(*_, **__):
+        raise AssertionError("signed in to chat")
+
+    monkeypatch.setattr(mod, "_get_slack_client", no_chat)
+    monkeypatch.setattr(mod, "_teams", no_chat)
+    run = _fail(inst, defs)
+    (rr,) = _tick(sensor_def, inst, defs, cursor=cursor).run_requests
+    assert rr.tags["eng/failed_run_id"] == run.run_id
+    assert not [t for t in rr.tags if t.startswith(("slack/", "teams/"))]
+
+
+def test_the_failure_is_described_in_the_input_tag(mod, tmp_path, monkeypatch, inst):
+    sensor_def, defs, cursor = _primed(mod, tmp_path, monkeypatch, inst, FakeSlackClient(), dagster_url="https://d.example/prod/")
+    run = _fail(inst, defs)
+    (rr,) = _tick(sensor_def, inst, defs, cursor=cursor).run_requests
+    text = rr.tags["agentic/input"]
+    assert text.startswith(f"Failed run: {run.run_id}\nJob: nightly\n")
+    assert "Failed steps: flaky\n" in text and f"Link: https://d.example/prod/runs/{run.run_id}\n" in text
+    assert text.endswith("ConnectionError: connection refused to db.internal")
+
+
+def test_the_input_tag_can_be_renamed_and_is_cut(mod, tmp_path, monkeypatch, inst):
+    sensor_def, defs, cursor = _primed(mod, tmp_path, monkeypatch, inst, FakeSlackClient(), event_payload_tag="my/tag", max_payload_tag_chars=256)
+    monkeypatch.setattr(mod, "_failure_text", lambda *_: "x" * 300)
+    _fail(inst, defs)
+    (rr,) = _tick(sensor_def, inst, defs, cursor=cursor).run_requests
+    assert "agentic/input" not in rr.tags
+    assert len(rr.tags["my/tag"]) == 256 and rr.tags["my/tag"].endswith("[cut: 300 characters in all]")
+
+
+@dg.asset(name="bug_fixer")
+def failing_fixer():
+    raise RuntimeError("the agent broke")
+
+
+@pytest.mark.parametrize("how", ["its own run", "retry with the tag", "the agent's asset by hand", "the agent's asset in a bigger job"])
+def test_the_agent_never_starts_on_its_own_failure(mod, tmp_path, monkeypatch, inst, how):
+    slack = FakeSlackClient()
+    comp = mod.FailedRunAgentSensorComponent(asset_keys=["bug_fixer"], slack_channel="C1", evidence_dir=str(tmp_path), cooldown_minutes=0)
+    monkeypatch.setattr(mod, "_get_slack_client", lambda _: slack)
+    everything = dg.define_asset_job("everything", selection=[upstream, failing_fixer])
+    by_hand = dg.define_asset_job("by_hand", selection=[failing_fixer])
+    defs = dg.Definitions.merge(comp.build_defs(None), dg.Definitions(assets=[upstream, flaky, failing_fixer], jobs=[nightly, everything, by_hand]))
+    sensor_def = defs.get_sensor_def("failed_run_agent_sensor")
+    cursor = _tick(sensor_def, inst, defs).cursor
+    if how == "its own run":
+        _fail(inst, defs)  # a real failure starts the agent, whose run then fails
+        started = _tick(sensor_def, inst, defs, cursor=cursor)
+        (rr,) = started.run_requests
+        cursor, job, tags = started.cursor, "failed_run_agent_sensor_job", rr.tags
+    else:
+        job, tags = {"retry with the tag": ("nightly", {"eng/failed_run_id": "x"}), "the agent's asset by hand": ("by_hand", {}),
+                     "the agent's asset in a bigger job": ("everything", {})}[how]
+    assert not defs.get_job_def(job).execute_in_process(instance=inst, raise_on_error=False, tags=tags).success
+    posted = len(slack.posted)
+    result = _tick(sensor_def, inst, defs, cursor=cursor)
+    assert result.run_requests == [] and len(slack.posted) == posted
+
+
+def test_another_asset_failing_next_to_the_agent_still_counts(mod, tmp_path, monkeypatch, inst):
+    sensor_def, defs, cursor = _primed(mod, tmp_path, monkeypatch, inst, FakeSlackClient())
+    both = dg.define_asset_job("both", selection=[upstream, flaky, bug_fixer])
+    defs = dg.Definitions.merge(defs, dg.Definitions(jobs=[both]))
+    assert not defs.get_job_def("both").execute_in_process(instance=inst, raise_on_error=False).success
+    assert len(_tick(sensor_def, inst, defs, cursor=cursor).run_requests) == 1

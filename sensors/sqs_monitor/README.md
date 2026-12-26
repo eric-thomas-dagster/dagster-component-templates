@@ -16,7 +16,6 @@ This sensor polls an SQS queue for messages on each evaluation. When messages ar
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
 | `queue_url` | `str` | Full URL of the SQS queue to poll (e.g., 'https://sqs.us-east-1.amazonaws.com/123456789/my-queue') |
-| `job_name` | `str` | Name of the job to trigger when messages are received |
 
 ### Connection
 
@@ -28,6 +27,7 @@ This sensor polls an SQS queue for messages on each evaluation. When messages ar
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each message. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -35,11 +35,30 @@ This sensor polls an SQS queue for messages on each evaluation. When messages ar
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
+| `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `max_messages_per_poll` | `int` | `10` | Maximum number of messages to receive per evaluation (1–10, SQS limit) |
 | `visibility_timeout_seconds` | `int` | `30` | Seconds a message stays hidden from other consumers while being processed |
 | `region_name` | `str` | — | AWS region name. Uses default boto3 region if not set. |
 
 [//]: # (FIELDS:END)
+
+## Start an agent with each message
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per message:
+
+```yaml
+type: dagster_community_components.SQSMonitorSensorComponent
+attributes:
+  sensor_name: sqs_events_sensor
+  queue_url: https://sqs.us-east-1.amazonaws.com/123456789/my-queue
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+The run's `agentic/input` tag holds the message body. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`. A message longer than `max_payload_tag_chars` is cut, with a note at the end saying so. No run config is sent.
+
+With `job_name`, the message goes in the run config as before; set `event_payload_tag` to add the tag too.
 
 ## Authentication
 
@@ -60,7 +79,7 @@ Uses the standard boto3 credential chain: environment variables (`AWS_ACCESS_KEY
 ### Required
 - **sensor_name** - Unique sensor name
 - **queue_url** - Full SQS queue URL
-- **job_name** - Job to trigger per message
+- **job_name** or **asset_keys** - The job, or the assets, to run for each message
 
 ### Optional
 - **max_messages_per_poll** (1–10, default `10`) — SQS limit per ReceiveMessage call

@@ -5,7 +5,7 @@ attributes:
   # code_location_names: [engineering_demo]   # unset: monitor every code location
   # job_names: [nightly]                       # unset: monitor every job
   # required_tags: {team: "data-eng"}          # unset: no tag filter
-  slack_channel: "#dagster-failures"
+  slack_channel: "#dagster-failures"   # leave out to start the run without announcing it
   slack_bot_token_env_var: SLACK_BOT_TOKEN
   dagster_url: https://your-org.dagster.cloud/prod
   evidence_dir: /var/dagster/failed_run_agent_sensor

@@ -16,8 +16,11 @@ Real `imaplib` UID calls were confirmed live against a throwaway IMAP4
 server before writing this:
 
   conn.uid("search", None, "<criteria>")   -> (typ, [b"101 102 103"])
-  conn.uid("fetch", uid, "(RFC822)")       -> (typ, [(b"1 (UID 101 RFC822 {n}", b"<raw message bytes>"), b")"])
+  conn.uid("fetch", uid, "(BODY.PEEK[HEADER])") -> (typ, [(b"1 (UID 101 BODY[HEADER] {n}", b"<raw header bytes>"), b")"])
   conn.uid("store", uid, "+FLAGS", "\\Seen") -> (typ, [b"1 (UID 101 FLAGS (\\Seen))"])
+
+Only headers are read, unless the message goes on the run (event_payload_tag): then the whole mail is,
+with BODY.PEEK[]. PEEK, because a plain fetch would mark the mail as read.
 
 UIDVALIDITY itself can change (mailbox deleted/recreated with the same
 name) -- when it does, every previously-remembered UID is meaningless, so
@@ -47,6 +50,8 @@ from email.header import decode_header
 from typing import Any, Dict, List, Optional
 
 from dagster import (
+    AssetKey,
+    AssetSelection,
     Component,
     ComponentLoadContext,
     Definitions,
@@ -184,6 +189,95 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+def _html_to_text(html):
+    """The readable text of an HTML mail: no tags, styles or scripts."""
+    from html.parser import HTMLParser
+
+    class _Text(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.out, self.hidden = [], 0
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style", "title"):
+                self.hidden += 1
+            elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table"):
+                self.out.append("\n")
+            elif tag in ("td", "th"):
+                self.out.append(" ")
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style", "title"):
+                self.hidden = max(self.hidden - 1, 0)
+
+        def handle_data(self, data):
+            if not self.hidden:
+                self.out.append(re.sub(r"\s+", " ", data))
+
+    parser = _Text()
+    parser.feed(html)
+    parser.close()
+    lines = [re.sub(r"[ \t\xa0]+", " ", line).strip() for line in "".join(parser.out).split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _email_text(msg, subject, from_addr):
+    """The mail as text: From, Subject, then its plain text part (or its HTML part without the tags). No attachments."""
+    found = {"text/plain": [], "text/html": []}
+    for part in msg.walk():
+        kind = part.get_content_type()
+        if kind not in found or part.is_multipart() or part.get_content_disposition() == "attachment" or part.get_filename():
+            continue
+        raw = part.get_payload(decode=True) or b""
+        try:
+            found[kind].append(raw.decode(part.get_content_charset() or "utf-8", errors="replace"))
+        except LookupError:  # a charset Python doesn't know
+            found[kind].append(raw.decode("utf-8", errors="replace"))
+    body = "\n".join(found["text/plain"]).strip() or _html_to_text("\n".join(found["text/html"]))
+    return f"From: {from_addr}\nSubject: {subject}\n\n{body}".replace("\r\n", "\n")
+
+
+def _fetched_bytes(typ, data):
+    """The message bytes in an IMAP FETCH answer, or None when it has none."""
+    if typ != "OK":
+        return None
+    return next((item[1] for item in data or [] if isinstance(item, tuple)), None)
+
+
+# BEGIN run tag text (inlined per component; keep copies identical, see tests/test_message_triggers.py)
+def _tag_text(text, max_chars):
+    """Text for a run tag: cut to `max_chars`, with a note saying so."""
+    text = text.replace("\x00", "")  # Postgres can't store it
+    if len(text) <= max_chars:
+        return text
+    note = f"\n[cut: {len(text)} characters in all]"
+    return text[: max_chars - len(note)] + note
+# END run tag text
+
+
+# BEGIN message trigger helpers (inlined per component; keep copies identical, see tests/test_message_triggers.py)
+def _message_target(component):
+    """What each message starts: (the sensor's own target, the assets to run or None, the run tag for the message or None)."""
+    name = f"{type(component).__name__} {component.sensor_name!r}"
+    if bool(component.job_name) == bool(component.asset_keys):
+        raise ValueError(f"{name}: set {'only one of' if component.job_name else 'either'} job_name or asset_keys.")
+    if component.job_name:
+        return {"job_name": component.job_name}, None, component.event_payload_tag or None
+    keys = [AssetKey.from_user_string(k) for k in component.asset_keys]
+    return {"asset_selection": AssetSelection.assets(*keys)}, keys, component.event_payload_tag or "agentic/input"
+
+
+def _message_run(run_key, text, run_config, assets, tag, max_chars, tags=None):
+    """The run one message starts. With `assets` there is no job op to configure, so only the tag carries the message."""
+    tags = dict(tags or {})
+    if tag:
+        tags[tag] = _tag_text(text, max_chars)
+    if assets:
+        return RunRequest(run_key=run_key, asset_selection=assets, tags=tags)
+    return RunRequest(run_key=run_key, run_config=run_config, tags=tags)
+# END message trigger helpers
+
+
 class EmailInboxSensorComponent(Component, Model, Resolvable):
     """Poll an IMAP mailbox and trigger a run when a new message matches."""
 
@@ -261,7 +355,28 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
         ),
     )
 
-    job_name: str = Field(description="Name of the job to trigger when a matching message is detected.")
+    job_name: Optional[str] = Field(
+        default=None,
+        description="Name of the job to run for each message. Set this or asset_keys.",
+    )
+
+    asset_keys: Optional[List[str]] = Field(
+        default=None,
+        description="Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name.",
+    )
+
+    event_payload_tag: Optional[str] = Field(
+        default=None,
+        description="Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which "
+                    "agentic_pipeline reads as {input}. With job_name no tag is added unless set.",
+    )
+
+    max_payload_tag_chars: int = Field(
+        default=4000,
+        description="Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256.",
+        ge=256,
+    )
+
     op_name: str = Field(
         default="config",
         description=(
@@ -292,7 +407,8 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
         mark_as_read = self.mark_as_read
         max_messages_per_tick = self.max_messages_per_tick
         minimum_interval_seconds = self.minimum_interval_seconds
-        job_name = self.job_name
+        sensor_target, run_assets, message_tag = _message_target(self)
+        max_payload_tag_chars = self.max_payload_tag_chars
         op_name = self.op_name or "config"
 
         default_status = (
@@ -305,7 +421,7 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
             name=sensor_name,
             minimum_interval_seconds=minimum_interval_seconds,
             default_status=default_status,
-            job_name=job_name,
+            **sensor_target,
         )
         def email_sensor(context: SensorEvaluationContext, **_resources):
             username = EnvVar(user_env).get_value()
@@ -356,18 +472,19 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
                 run_requests: List[RunRequest] = []
                 to_mark_read: List[int] = []
                 max_uid_seen = last_uid
+                unread_reason = None
 
                 for uid in new_uids:
-                    max_uid_seen = max(max_uid_seen, uid)
+                    before, max_uid_seen = max_uid_seen, max(max_uid_seen, uid)
                     try:
-                        typ, fdata = conn.uid("fetch", str(uid), "(RFC822)")
+                        # PEEK: a plain fetch would mark the mail as read
+                        raw_bytes = _fetched_bytes(*conn.uid("fetch", str(uid), "(BODY.PEEK[HEADER])"))
                     except Exception as e:
                         context.log.error(f"IMAP UID FETCH failed for uid={uid}: {e}")
                         continue
-                    if typ != "OK" or not fdata or not fdata[0]:
+                    if raw_bytes is None:
                         continue
 
-                    raw_bytes = fdata[0][1]
                     msg = email.message_from_bytes(raw_bytes)
                     subject = _decode_header_value(msg.get("Subject"))
                     from_addr = _decode_header_value(msg.get("From"))
@@ -376,6 +493,19 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
                         continue
                     if from_re is not None and not from_re.search(from_addr):
                         continue
+
+                    text = ""
+                    if message_tag:
+                        try:
+                            whole = _fetched_bytes(*conn.uid("fetch", str(uid), "(BODY.PEEK[])"))
+                        except Exception as e:
+                            unread_reason = f"Could not read the mail uid={uid}: {e}. It is tried again on the next tick."
+                            context.log.error(unread_reason)
+                            max_uid_seen = before
+                            break
+                        if whole is None:
+                            context.log.warning(f"The server gave no text for the mail uid={uid}: only its headers are passed on.")
+                        text = _email_text(email.message_from_bytes(whole) if whole else msg, subject, from_addr)
 
                     config_block: Dict[str, Any] = {
                         "uid": uid,
@@ -387,10 +517,12 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
                         "message_id": (msg.get("Message-ID") or "").strip("<>"),
                     }
                     run_requests.append(
-                        RunRequest(
+                        _message_run(
                             run_key=f"{mailbox}:{current_uidvalidity}:{uid}",
+                            text=text,
                             run_config={"ops": {op_name: {"config": config_block}}},
                             tags={"email_subject": subject[:80]},
+                            assets=run_assets, tag=message_tag, max_chars=max_payload_tag_chars,
                         )
                     )
                     to_mark_read.append(uid)
@@ -414,7 +546,7 @@ class EmailInboxSensorComponent(Component, Model, Resolvable):
             new_cursor = _serialize_cursor(current_uidvalidity, max_uid_seen)
 
             if not run_requests:
-                return SensorResult(cursor=new_cursor, skip_reason="No messages matched subject_pattern/from_pattern")
+                return SensorResult(cursor=new_cursor, skip_reason=unread_reason or "No messages matched subject_pattern/from_pattern")
 
             context.log.info(f"Found {len(run_requests)} new matching message(s) in {host}/{mailbox}")
             return SensorResult(run_requests=run_requests, cursor=new_cursor)

@@ -4,6 +4,9 @@ attributes:
   host: localhost
   queue_name: data-ingestion-queue
   job_name: process_rabbitmq_messages_job
+  # To start an agent (or any assets) with each message, use this instead of job_name. The message goes in the
+  # agentic/input run tag, which agentic_pipeline reads as {input}.
+  # asset_keys: [triage_answer]
   port: 5672
   virtual_host: /
   username_env_var: RABBITMQ_USERNAME

@@ -21,10 +21,8 @@ Perfect for:
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `bootstrap_servers` | `str` | Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092'). Not needed with a connection in `resource_key`. |
 | `topic` | `str` | Name of the Kafka topic to monitor |
 | `group_id` | `str` | Kafka consumer group ID for this sensor |
-| `job_name` | `str` | Name of the job to trigger when messages are detected |
 
 ### Connection
 
@@ -36,6 +34,7 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each message. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -49,6 +48,10 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bootstrap_servers` | `str` | — | Comma-separated list of Kafka broker addresses (e.g., 'broker1:9092,broker2:9092') |
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
+| `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `max_messages_per_poll` | `int` | `100` | Maximum number of messages to consume per sensor evaluation |
 | `poll_timeout_seconds` | `float` | `5.0` | Seconds to wait for messages during each poll call |
 | `security_protocol` | `str` | `"PLAINTEXT"` | Kafka security protocol (PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL) |
@@ -59,6 +62,24 @@ Perfect for:
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
+
+## Start an agent with each message
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per message:
+
+```yaml
+type: dagster_community_components.KafkaMonitorSensorComponent
+attributes:
+  sensor_name: kafka_events_sensor
+  bootstrap_servers: broker1:9092,broker2:9092
+  topic: user-events
+  group_id: dagster-sensor-group
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+The run's `agentic/input` tag holds the message value. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`. A message longer than `max_payload_tag_chars` is cut, with a note at the end saying so. No run config is sent.
+
+With `job_name`, the message goes in the run config as before; set `event_payload_tag` to add the tag too.
 
 ## Features
 
@@ -77,7 +98,7 @@ Perfect for:
 - **bootstrap_servers** (string) - Comma-separated Kafka broker addresses
 - **topic** (string) - Kafka topic to monitor
 - **group_id** (string) - Consumer group ID
-- **job_name** (string) - Name of the job to trigger
+- **job_name** or **asset_keys** - The job, or the assets, to run for each message
 
 ### Optional Parameters
 

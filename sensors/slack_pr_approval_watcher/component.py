@@ -354,7 +354,7 @@ def _gh_merge_if_ready(repo: str, number: int, *, branch_prefix: str, reviewer_l
 def _gh_open_pull_requests(repo: str, *, token: str, api_base_url: str, branch_prefix: Optional[str] = None) -> List[Dict[str, Any]]:
     prs = _gh_call("GET", repo, "/pulls", token=token, api_base_url=api_base_url, params={"state": "open", "per_page": 50})
     return [
-        {"number": p["number"], "head_sha": p["head"]["sha"], "head_ref": p["head"]["ref"], "title": p["title"], "url": p["html_url"], "author": p["user"]["login"]}
+        {"number": p["number"], "head_sha": p["head"]["sha"], "head_ref": p["head"]["ref"], "title": p["title"], "url": p["html_url"], "author": p["user"]["login"], "body": p.get("body") or ""}
         for p in prs
         if not branch_prefix or p["head"]["ref"].startswith(branch_prefix)
     ]

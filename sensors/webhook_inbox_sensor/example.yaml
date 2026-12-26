@@ -5,6 +5,9 @@ attributes:
   # started with --inbox-path pointing at.
   inbox_path: /var/lib/webhooks/inbox.jsonl
   job_name: process_ocr_callback_job
+  # To start an agent (or any assets) with each webhook, use this instead of job_name. The event goes in the
+  # agentic/input run tag, which agentic_pipeline reads as {input}.
+  # asset_keys: [triage_answer]
   op_name: handle_ocr_callback
   minimum_interval_seconds: 15
   max_events_per_tick: 50

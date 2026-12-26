@@ -13,7 +13,13 @@ One sensor. Per tick:
 3. For each: posts to Slack with the approve/reject emoji seeded, embedding the PR number (and, if set, `approver_allowlist`) as the message's own hidden metadata -- not a file. Fires `RunRequest(run_key=f"pr-{number}-{sha[:7]}", asset_selection=asset_keys, tags={"eng/pr_number", "slack/channel", "slack/thread_ts"})`.
 4. Updates the cursor, pruning entries for PRs that are no longer open.
 
+## Without a chat channel
+
+Leave `slack_channel` unset (or, with `platform: teams`, both Teams ids) and the run starts without an announcement. No chat token is needed, and the run has no thread tags. There is then no message to vote on.
+
 ## Tags on the launched run
+
+`agentic/input` describes the pull request in words: repo and number, title, link, author, head branch and description. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`; text longer than `max_payload_tag_chars` is cut, with a note saying so. Anyone who can open a pull request writes that text, so treat it as data in your prompts.
 
 `eng/pr_number` (the PR number as a string), `slack/channel`, `slack/thread_ts` -- read these in `asset_keys`' own assets (e.g. via `context.run.tags`) to know which PR to review and which thread to reply in.
 
@@ -78,15 +84,17 @@ If nothing may run for 90 days, renew it on a schedule with [`McpTokenRefresherC
 | `branch_prefix` | `str` | `"agent/"` | Only pull requests whose head branch starts with this prefix are ever announced in Slack or launched as a review run -- never a human's PR or a bot's (e.g. dependabot's). Matches the branch_prefix assets/ai/github_pr_too… _(full docs in schema.json + component README)_ |
 | `announcements_per_tick` | `int` | `5` | Max new/updated PRs announced (Slack post + RunRequest) in one sensor tick. A Dagster+ sensor tick times out at 60 seconds; a backlog of many PRs (e.g. the first tick after turning this sensor on) posts one Slack message… _(full docs in schema.json + component README)_ |
 | `skip_in_branch_deployments` | `bool` | `true` | Skip every tick while running inside a Dagster+ branch deployment (DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT=1). A branch deployment runs its own copy of every sensor alongside the full deployment's -- without this, a branch de… _(full docs in schema.json + component README)_ |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag that holds the pull request (repo, number, title, link, author, branch, description) as text. The default is the one agentic_pipeline reads as {input}. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. Longer text is cut, with a note saying so. Minimum 256. |
 | `platform` | `Literal['slack', 'teams']` | `"slack"` | Chat platform to announce new/updated pull requests on. 'teams' posts via Microsoft Graph (an Adaptive Card attachment carries the PR-review correlation metadata instead of Slack's hidden message metadata) and pairs with… _(full docs in schema.json + component README)_ |
-| `slack_channel` | `str` | — | platform='slack' (required then). Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`). |
+| `slack_channel` | `str` | — | platform='slack'. Channel to announce new/updated pull requests in (either `C123ABC456` id or `#channel-name`). Leave unset to start the run without announcing it (no Slack token needed). |
 | `slack_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | platform='slack'. Env var holding the bot's `xoxb-...` token. Needs `chat:write` + `reactions:read` + `reactions:write` + `channels:history`/`groups:history`. |
 | `approve_emoji` | `str` | `"white_check_mark"` | platform='slack'. Emoji name (no colons) a reaction-based approval uses. |
 | `reject_emoji` | `str` | `"x"` | platform='slack'. Emoji name (no colons) a reaction-based rejection uses. |
 | `approver_allowlist` | `List[str]` | — | platform='slack'. Slack user IDs (`U123...`) allowed to vote on the posted thread (enforced by sensors/slack_pr_approval_watcher, which reads this from the message's own metadata). Leave unset to allow anyone in the channel to vote. |
-| `teams_team_id` | `str` | — | platform='teams' (required then). Teams team id (Teams client -> team -> ... -> Get link). |
-| `teams_channel_id` | `str` | — | platform='teams' (required then). Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
+| `teams_team_id` | `str` | — | platform='teams'. Teams team id (Teams client -> team -> ... -> Get link). Leave both Teams ids unset to start the run without announcing it. |
+| `teams_channel_id` | `str` | — | platform='teams'. Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). |
 | `teams_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection with an app login in this project (a msteams_resource component). It fills in whichever of these are left empty: teams_tenant_id_env_var, teams_client_id_env_var, teams… _(full docs in schema.json + component README)_ |
 | `teams_tenant_id_env_var` | `str` | `"TEAMS_TENANT_ID"` | platform='teams'. Env var holding the Azure AD tenant id. |
 | `teams_client_id_env_var` | `str` | `"TEAMS_CLIENT_ID"` | platform='teams'. Env var holding the Azure AD app registration client id. |

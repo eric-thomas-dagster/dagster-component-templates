@@ -72,7 +72,6 @@ you -- see **Alternative: already on AWS** below.
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
 | `inbox_path` | `str` | Path to the JSONL inbox file written by webhook_inbox_receiver. Must be the same path/filesystem the receiver's `--inbox-path` points at. |
-| `job_name` | `str` | Name of the job to trigger when a webhook callback arrives |
 
 ### Sensor configuration
 
@@ -85,6 +84,8 @@ you -- see **Alternative: already on AWS** below.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each webhook. Set this or asset_keys. |
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each webhook, such as an agent's. Set this or job_name. Turns on per_event_runs. Unless per_event_runs or event_payload_target is set, the event goes in the event_payload_tag run tag. |
 | `op_name` | `str` | — | Op name the webhook payload is delivered to via run_config: `{'ops': {op_name: {'config': {...}}}}`. Defaults to `'config'` -- but see the note below, you almost always want to set this explicitly. |
 | `max_events_per_tick` | `int` | `100` | Caps how many new inbox lines become RunRequests in one evaluation; the remainder is picked up next tick. |
 | `partition_mode` | `str` | `"run_config"` | `'run_config'` or `'dynamic_partition'` |
@@ -106,6 +107,20 @@ you -- see **Alternative: already on AWS** below.
 > `op_name` explicitly to match the real op in your `job_name` job that should receive the
 > payload. This mirrors `s3_monitor`'s own `op_name` field/default for consistency across this
 > repo's sensors; it is called out explicitly here rather than silently relied upon.
+
+## Start an agent with each webhook
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per webhook:
+
+```yaml
+type: dagster_community_components.WebhookInboxSensorComponent
+attributes:
+  sensor_name: webhook_agent_sensor
+  inbox_path: /var/lib/webhooks/inbox.jsonl
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+This turns on per-event mode, with the event as JSON in the `agentic/input` tag, which `agentic_pipeline` reads as `{input}`. Set `event_payload_target` to carry it another way, or `per_event_runs: true` alone to send only the identifying tags. `op_name` isn't used; an `event_payload_target` of `run_config` needs `event_payload_op`.
 
 ## Per-event runs (opt-in)
 

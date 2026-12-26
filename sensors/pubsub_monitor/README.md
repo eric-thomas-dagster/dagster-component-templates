@@ -19,7 +19,6 @@ Pairs naturally with the `gcs_monitor` sensor — use Pub/Sub notifications on a
 | `sensor_name` | `str` | Unique name for this sensor |
 | `project` | `str` | GCP project ID |
 | `subscription` | `str` | Pub/Sub subscription name (short name, not full path) |
-| `job_name` | `str` | Name of the job to trigger when messages are received |
 
 ### Connection
 
@@ -31,6 +30,7 @@ Pairs naturally with the `gcs_monitor` sensor — use Pub/Sub notifications on a
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each message. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -38,9 +38,29 @@ Pairs naturally with the `gcs_monitor` sensor — use Pub/Sub notifications on a
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
+| `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `max_messages_per_pull` | `int` | `100` | Maximum number of messages to pull per evaluation |
 
 [//]: # (FIELDS:END)
+
+## Start an agent with each message
+
+Set `asset_keys` instead of `job_name` to run assets, such as an `agentic_pipeline`, once per message:
+
+```yaml
+type: dagster_community_components.PubSubMonitorSensorComponent
+attributes:
+  sensor_name: pubsub_events_sensor
+  project: my-gcp-project
+  subscription: my-subscription
+  asset_keys: [triage_answer]   # agentic_pipeline names its assets <asset_name_prefix>_<step id>
+```
+
+The run's `agentic/input` tag holds the message data. `agentic_pipeline` puts it wherever its prompts or `source.text` say `{input}`. For another tag, set `event_payload_tag`. A message longer than `max_payload_tag_chars` is cut, with a note at the end saying so. No run config is sent.
+
+With `job_name`, the message goes in the run config as before; set `event_payload_tag` to add the tag too.
 
 ## Authentication
 
@@ -56,7 +76,7 @@ Uses Application Default Credentials (ADC): Workload Identity, `GOOGLE_APPLICATI
 - **sensor_name** - Unique sensor name
 - **project** - GCP project ID
 - **subscription** - Subscription short name (not full path)
-- **job_name** - Job to trigger per message
+- **job_name** or **asset_keys** - The job, or the assets, to run for each message
 
 ### Optional
 - **max_messages_per_pull** (default `100`)

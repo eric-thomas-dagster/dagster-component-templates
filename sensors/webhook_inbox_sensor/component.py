@@ -29,6 +29,8 @@ from typing import List, Literal, Optional
 
 from dagster import (
     AddDynamicPartitionsRequest,
+    AssetKey,
+    AssetSelection,
     Component,
     ComponentLoadContext,
     Definitions,
@@ -226,7 +228,16 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
                     "the same path/filesystem the receiver's --inbox-path points at."
     )
 
-    job_name: str = Field(description="Name of the job to trigger when a webhook callback arrives")
+    job_name: Optional[str] = Field(
+        default=None, description="Name of the job to run for each webhook. Set this or asset_keys."
+    )
+
+    asset_keys: Optional[List[str]] = Field(
+        default=None,
+        description="Slash-separated asset keys to run for each webhook, such as an agent's. Set this or job_name. Turns on "
+                    "per_event_runs. Unless per_event_runs or event_payload_target is set, the event goes in the "
+                    "event_payload_tag run tag.",
+    )
 
     op_name: Optional[str] = Field(
         default=None,
@@ -327,7 +338,11 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         sensor_name = self.sensor_name
         inbox_path = self.inbox_path
-        job_name = self.job_name
+        if bool(self.job_name) == bool(self.asset_keys):
+            raise ValueError(f"WebhookInboxSensorComponent {sensor_name!r}: set {'only one of' if self.job_name else 'either'} "
+                             "job_name or asset_keys.")
+        run_assets = [AssetKey.from_user_string(k) for k in self.asset_keys] if self.asset_keys else None
+        sensor_target = {"asset_selection": AssetSelection.assets(*run_assets)} if run_assets else {"job_name": self.job_name}
         op_name = self.op_name or "config"
         minimum_interval_seconds = self.minimum_interval_seconds
         max_events_per_tick = self.max_events_per_tick
@@ -338,14 +353,16 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
 
         if partition_mode not in ("run_config", "dynamic_partition"):
             raise ValueError(f"partition_mode must be 'run_config' | 'dynamic_partition', got {partition_mode!r}")
-        per_event_runs = self.per_event_runs
+        # Assets have no job op to configure, so each event is carried the per-event way.
+        per_event_runs = self.per_event_runs or bool(run_assets)
+        event_targets = self.event_payload_target or (["tag"] if run_assets and not self.per_event_runs else [])
         # per_event_runs' dynamic_partition_name and the older partition_mode's dynamic_partitions_name
         # name the same thing; either satisfies either.
         partition_def_name = dynamic_partitions_name or self.dynamic_partition_name
         if partition_mode == "dynamic_partition" and not partition_def_name:
             raise ValueError("partition_mode='dynamic_partition' requires dynamic_partitions_name.")
         payload_targets = check_event_options(
-            per_event_runs, self.event_payload_target, self.event_payload_op or self.op_name,
+            per_event_runs, event_targets, self.event_payload_op or self.op_name,
             partition_def_name, self.max_payload_tag_chars,
         )
         if per_event_runs and partition_mode == "dynamic_partition" and "dynamic_partition" not in payload_targets:
@@ -365,7 +382,7 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
             name=sensor_name,
             minimum_interval_seconds=minimum_interval_seconds,
             default_status=default_status,
-            job_name=job_name,
+            **sensor_target,
         )
         def webhook_inbox_sensor(context: SensorEvaluationContext):
             """Sensor that polls a local webhook inbox JSONL file for new callbacks."""
@@ -415,6 +432,7 @@ class WebhookInboxSensorComponent(Component, Model, Resolvable):
                         new_partition_keys.append(partition_key)
                     run_requests.append(RunRequest(
                         run_key=event_id, tags=tags, run_config=run_config, partition_key=partition_key,
+                        asset_selection=run_assets,
                     ))
             for record in ([] if per_event_runs else records):  # the pre-per-event path, unchanged
                 body = record.get("body") if isinstance(record, dict) else None

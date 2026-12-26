@@ -70,6 +70,24 @@ RECEIPT_TABLE_NAMES = ("context_receipts", "context_receipt_items", "context_rec
 RECEIPT_DIALECTS = ("bigquery", "snowflake", "databricks", "postgres", "mysql", "duckdb", "sqlite")
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def receipt_table(dataset: str, name: str, prefix: str = "", dialect: str = "bigquery") -> str:
     """Table reference for a receipt table. `dataset` is the namespace: `project.dataset` (bigquery), `database.schema` (snowflake),
     `catalog.schema` (databricks), `schema` (postgres/duckdb), `database` (mysql); "" for sqlite or the connection default."""
@@ -4920,6 +4938,7 @@ def _query_vector_store(
         return []  # nothing this caller may see
 
     if provider == "chromadb":
+        _ready_chromadb()
         import chromadb
         if "://" in (connection_string or ""):  # a server: https://host:port, with ?tenant=...&database=... for Chroma Cloud
             from urllib.parse import parse_qsl, urlsplit

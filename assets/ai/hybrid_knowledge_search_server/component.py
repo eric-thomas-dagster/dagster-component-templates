@@ -63,6 +63,24 @@ from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
     if not isinstance(data, dict):
@@ -265,6 +283,7 @@ def _query_vector_store(embedding, *, provider, connection_string, collection_na
     if scope is not None and not scope.get("values") and not scope.get("include_unscoped"):
         return []
     if provider == "chromadb":
+        _ready_chromadb()
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
         collection = client.get_collection(name=collection_name)
@@ -1790,6 +1809,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                                 [ids]).fetchall():
                             metas[str(cid)] = meta if isinstance(meta, dict) else json.loads(meta or "{}")
             elif vcfg["provider"] == "chromadb":
+                _ready_chromadb()
                 import chromadb
                 client = chromadb.PersistentClient(path=vcfg["connection_string"] or "./chroma_db")
                 res = client.get_collection(name=vcfg["collection_name"]).get(ids=ids, include=["metadatas"])
@@ -1866,6 +1886,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         if vcfg["provider"] != "chromadb" or not vcfg["collection_name"]:
             return out
         try:
+            _ready_chromadb()
             import chromadb
             client = chromadb.PersistentClient(path=vcfg["connection_string"] or "./chroma_db")
             collection = client.get_collection(name=vcfg["collection_name"])
@@ -1908,6 +1929,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
         if vcfg["provider"] != "chromadb":
             return False
         try:
+            _ready_chromadb()
             import chromadb
             client = chromadb.PersistentClient(path=vcfg["connection_string"] or "./chroma_db")
             collection = client.get_collection(name=vcfg["collection_name"])
@@ -2329,6 +2351,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 ),
             }
         try:
+            _ready_chromadb()
             import chromadb
             client = chromadb.PersistentClient(path=vcfg["connection_string"] or "./chroma_db")
             collection = client.get_collection(name=vcfg["collection_name"])

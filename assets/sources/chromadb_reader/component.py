@@ -23,6 +23,24 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -595,6 +613,7 @@ group_name=group_name,
             where = _substitute_partition(_where_template, tokens)  # from the template, every call
             """Query ChromaDB collection for similar documents."""
             try:
+                _ready_chromadb()
                 import chromadb
             except ImportError:
                 raise ImportError("chromadb is required: pip install chromadb")

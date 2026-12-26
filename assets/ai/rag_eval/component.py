@@ -29,6 +29,24 @@ from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
     if not isinstance(data, dict):
@@ -212,6 +230,7 @@ class RagEvalComponent(dg.Component, dg.Model, dg.Resolvable):
             retry_policy=retry_policy,
         )
         def _rag_eval_asset(context: dg.AssetExecutionContext) -> pd.DataFrame:
+            _ready_chromadb()
             import chromadb
 
             snapshot_id = context.partition_key

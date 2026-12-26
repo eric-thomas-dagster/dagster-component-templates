@@ -204,6 +204,24 @@ from pydantic import Field
 
 # ─── small, duplicated-not-imported helpers (this repo's standalone-component convention) ───
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -1295,6 +1313,7 @@ def _quarantined_chunk_ids_from_chromadb(connection_string: Optional[str], colle
     if connection:
         client = _store_client(connection)
     else:
+        _ready_chromadb()
         import chromadb
         client = chromadb.PersistentClient(path=connection_string or "./chroma_db")
     collection = client.get_collection(name=collection_name)

@@ -23,6 +23,24 @@ import pandas as pd
 from pydantic import Field
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 def _chunk_text(text: str, chunk_size: int, chunk_overlap: int) -> List[str]:
     """Simple fixed-size chunker with paragraph-preferred split points.
 
@@ -331,6 +349,7 @@ class VectorIndexSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
             retry_policy=retry_policy,
         )
         def _snapshot_asset(context: dg.AssetExecutionContext) -> dict:
+            _ready_chromadb()
             import chromadb
 
             upstream_key = dg.AssetKey.from_user_string(upstream_asset_key)
@@ -370,12 +389,14 @@ class VectorIndexSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
 
             # Configure embedder
             if embedder_provider == "chromadb_default":
+                _ready_chromadb()
                 from chromadb.utils import embedding_functions
 
                 model_name = embedder_model or "all-MiniLM-L6-v2"
                 embedding_fn = embedding_functions.DefaultEmbeddingFunction()
                 embedder_label = f"chromadb_default:{model_name}"
             elif embedder_provider == "openai":
+                _ready_chromadb()
                 from chromadb.utils import embedding_functions
 
                 if not (api_key_env_var or model_connection):

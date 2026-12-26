@@ -104,6 +104,24 @@ from pydantic import Field
 _GENERATOR_CLIENTS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()   # generator -> the client it yielded
 
 
+# BEGIN shared chromadb import
+def _ready_chromadb() -> None:
+    """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and chromadb can't
+    be imported with those: this makes it use the ones installed with the project."""
+    import sys
+    try:
+        import chromadb  # noqa: F401
+        return
+    except ImportError as exc:
+        if "opentelemetry" not in str(exc) or not any("otel-auto-instrumentation" in p for p in sys.path):
+            raise
+    sys.path[:] = [p for p in sys.path if "otel-auto-instrumentation" not in p]
+    for name in list(sys.modules):
+        if name.split(".")[0] in ("chromadb", "opentelemetry"):
+            del sys.modules[name]
+# END shared chromadb import
+
+
 @contextlib.contextmanager
 def _vendor_client_session(obj):
     """Yield a vendor client (BigQuery-style: .query / .execute_query) from whatever Dagster hands the asset for a resource key. With
@@ -1680,6 +1698,7 @@ def _fetch_existing_embeddings(ids: List[str], cfg: dict) -> Dict[str, Tuple[Opt
     connection_string = cfg.get("connection_string")
 
     if provider == "chromadb":
+        _ready_chromadb()
         import chromadb
         client = _store_client(cfg["connection"]) if cfg.get("connection") else chromadb.PersistentClient(path=connection_string or "./chroma_db")
         try:
@@ -2051,6 +2070,7 @@ def _do_write_vector_store(df: pd.DataFrame, step: dict, id_column: str, context
     stats: Dict[str, Any] = {"upserted": len(df), "orphans_deleted": 0, "store_type": provider}
 
     if provider == "chromadb":
+        _ready_chromadb()
         import chromadb
         connection_string = step.get("connection_string") or "./chroma_db"
         collection_name = step.get("collection_name", "context_engineering_kb")
@@ -2450,6 +2470,7 @@ def _run_retrieval_eval(cfg: Dict[str, Any], steps_cfg: List[dict], asset_name: 
     embedded = _do_embed_raw(
         pd.DataFrame({"chunk_text": [q["query"] for q in queries]}),
         {**embed_step, "text_column": "chunk_text", "output_column": "embedding"}, context)
+    _ready_chromadb()
     import chromadb
     client = _store_client(write_step["connection"]) if write_step.get("connection") else chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db")
     collection = client.get_collection(
@@ -3745,6 +3766,7 @@ def _chroma_first_seen(write_step: dict, ids: List[str], context) -> Dict[str, s
     A chunk missing from the result (new, or its stamp is absent) is treated as first seen NOW, so it is protected from pruning for
     min_age_days. Failing to read the index therefore fails safe (nothing is pruned), never towards deleting."""
     try:
+        _ready_chromadb()
         import chromadb
         client = _store_client(write_step["connection"]) if write_step.get("connection") else chromadb.PersistentClient(path=write_step.get("connection_string") or "./chroma_db")
         collection = client.get_collection(name=write_step.get("collection_name", "context_engineering_kb"))

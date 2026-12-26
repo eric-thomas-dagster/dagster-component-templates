@@ -31,7 +31,7 @@ def test_verify_system_prompt_gets_ports(mod, fake_litellm, ctx):
     mod._run_step({"id": "v", "op": "verify", "model": "gpt-4o-mini",
                    "system_prompt": "Check against the {region} policy.",
                    "inputs": {"evidence": {"literal": "E"}, "region": {"literal": "EU"}}}, state, ctx)
-    assert _system(fake_litellm.calls[0]) == "Check against the EU policy."
+    assert _system(fake_litellm.calls[0]).startswith("Check against the EU policy.\n\nReturn ONLY JSON")
 
 
 def test_substitute_system_prompt_ports_reaches_sub_configs(mod):

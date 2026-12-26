@@ -39,3 +39,23 @@ def test_any_other_refusal_is_reported(monkeypatch):
     with pytest.raises(BadRequestError):
         ap._complete(litellm, {"model": "m", "temperature": 0.0})
     assert len(calls) == 1
+
+
+def test_a_model_that_cant_be_made_to_call_a_tool_is_asked_to(monkeypatch):
+    """Claude 5.6: `tool_choice: type "tool" and "any" are not supported for this model`."""
+    monkeypatch.setattr(ap, "_REFUSED", {})
+    calls = []
+
+    def completion(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("tool_choice") == "required":
+            raise BadRequestError('tool_choice: type "tool" and "any" are not supported for this model.')
+        if "temperature" in kwargs:
+            raise BadRequestError("`temperature` is deprecated for this model.")
+        return "answer"
+    ask = {"model": "anthropic/new", "temperature": 0.0, "tool_choice": "required", "tools": [{"type": "function", "function": {"name": "pick"}}],
+           "messages": [{"role": "user", "content": "Which?"}]}
+    model = types.SimpleNamespace(completion=completion)
+    assert ap._complete(model, ask) == ap._complete(model, ask) == "answer"
+    assert [c["tool_choice"] for c in calls] == ["required", "auto", "auto", "auto"]
+    assert calls[-1]["messages"][0]["content"].startswith("Which?\n\nAnswer only by calling the `pick` tool") and ask["messages"][0]["content"] == "Which?"

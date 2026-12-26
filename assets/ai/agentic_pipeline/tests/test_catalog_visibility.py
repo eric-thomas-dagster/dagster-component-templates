@@ -112,3 +112,26 @@ def test_step_level_description_overrides_pipeline_level(mod):
     specs = _specs(component)
     assert specs[dg.AssetKey.from_user_string("research_bot_first")].description == "fetches the raw lead"
     assert specs[dg.AssetKey.from_user_string("research_bot_second")].description == "pipeline-level description"
+
+
+def test_the_first_asset_outlines_the_whole_agent_without_anything_private(mod):
+    component = mod.AgenticPipelineComponent(
+        asset_name_prefix="triage",
+        source={"kind": "literal", "text": "PRIVATE question"},
+        steps=[
+            {"id": "sorted", "op": "classify", "labels": ["refund", "other"], "model": "gpt-4o-mini", "api_key_env_var": "PRIVATE_KEY",
+             "system_prompt": "PRIVATE instructions"},
+            {"id": "answer", "op": "tool_use_loop", "source": "sorted", "when": {"source": "sorted", "equals": "refund"}, "max_iterations": 4,
+             "model": "gpt-4o-mini", "api_key_env_var": "PRIVATE_KEY", "system_prompt": "PRIVATE",
+             "mcp_servers": [{"name": "crm", "url": "https://PRIVATE.example.com/mcp", "headers": {"Authorization": "PRIVATE"}}]},
+        ],
+        outputs={"assets": ["answer", "sorted"]},
+    )
+    specs = _specs(component)
+    first = specs[dg.AssetKey(["triage_answer"])].metadata["agent_outline"].value
+    assert [s["id"] for s in first["steps"]] == ["sorted", "answer"]
+    assert first["steps"][0]["labels"] == ["refund", "other"]
+    assert first["steps"][1]["when"] == {"source": "sorted", "equals": "refund"}
+    assert first["steps"][1]["mcp_servers"] == [{"name": "crm"}] and first["steps"][1]["max_iterations"] == 4
+    assert "PRIVATE" not in str(first)
+    assert "agent_outline" not in specs[dg.AssetKey(["triage_sorted"])].metadata

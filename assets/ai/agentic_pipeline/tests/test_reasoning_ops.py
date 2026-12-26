@@ -252,6 +252,21 @@ def test_decide_rejects_unknown_outcome_unless_a_default_is_set(mod, fake_litell
         run(mod, ctx, {"id": "d", "op": "decide", "model": "m", "outcomes": {"only": "x"}})
 
 
+@pytest.mark.parametrize("step, answer_format", [
+    ({"op": "decide", "outcomes": OUTCOMES}, '"outcome"'),
+    ({"op": "verify", "evidence_source": "facts"}, '"verdict"'),
+    ({"op": "eval", "criteria": CRITERIA}, '"scores"'),
+])
+def test_own_system_prompt_keeps_the_answer_format(mod, fake_litellm, ctx, step, answer_format):
+    # Without it the model answers in prose, and the step falls back to its default outcome / lowest score.
+    fake_litellm.reply(json.dumps({"outcome": "needs_review", "verdict": "supported", "score": 1, "scores": {}}))
+    state = new_state(text="invoice 17")
+    state["facts"] = {"text": "PO: (blank)"}
+    run(mod, ctx, {"id": "d", "model": "m", "system_prompt": "Be strict about: {who}", "inputs": {"who": {"from": "facts"}}, **step}, state)
+    system = fake_litellm.calls[0]["messages"][0]["content"]
+    assert system.startswith("Be strict about: PO: (blank)") and "Return ONLY JSON" in system and answer_format in system
+
+
 # ── when: guard ───────────────────────────────────────────────────────────────
 
 def test_when_guard_skip_emits_a_structured_marker_by_default(mod, fake_litellm, ctx):

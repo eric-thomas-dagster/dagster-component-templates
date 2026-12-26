@@ -1419,15 +1419,35 @@ def _ingest_jsonl_lookup(source_config: dict, context, sub) -> Dict[str, Any]:
 _REFUSED: Dict[str, set] = {}
 
 
+def _asked_to_call_the_tool(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """The same request with the tool asked for in words. Newest Claude models refuse a forced tool_choice."""
+    names = [t["function"]["name"] for t in kwargs.get("tools") or [] if t.get("function")]
+    which = f"the `{names[0]}` tool" if len(names) == 1 else "exactly one of the tools"
+    messages = [*(kwargs.get("messages") or [])]
+    ask = f"Answer only by calling {which}. Don't write anything else."
+    if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str):
+        messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n" + ask}
+    else:
+        messages.append({"role": "user", "content": ask})
+    return {**kwargs, "tool_choice": "auto", "messages": messages}
+
+
 def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
-    """The model's answer. A sampling setting it says it doesn't take is left out, now and for its next calls."""
+    """The model's answer. A sampling setting it says it doesn't take is left out, now and for its next calls. One that
+    can't be made to call a tool is asked to instead."""
     refused = _REFUSED.setdefault(str(kwargs.get("model")), set())
-    sent = {k: v for k, v in kwargs.items() if k not in refused}
+    forced = kwargs.get("tool_choice") not in (None, "auto", "none")
+    if forced and "tool_choice" in refused:
+        kwargs = _asked_to_call_the_tool(kwargs)
+    sent = {k: v for k, v in kwargs.items() if k == "tool_choice" or k not in refused}
     try:
         return litellm.completion(**sent)
     except Exception as e:  # noqa: BLE001 - which class it is differs per provider
         kind, said = type(e).__name__.lower(), str(e).lower()
         about = {k for k in ("temperature", "top_p", "top_k") if k in sent and k in said}
+        if forced and "tool_choice" not in refused and "tool_choice" in said and ("badrequest" in kind or "unsupported" in kind):
+            refused.add("tool_choice")
+            return _complete(litellm, kwargs)
         if not about or not ("badrequest" in kind or "unsupported" in kind):
             raise
         refused |= about

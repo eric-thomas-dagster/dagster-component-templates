@@ -65,11 +65,6 @@ SPEC_VERSION = "1"  # receipt-spec.v1.json
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-# BEGIN receipt-warehouse-ddl (canonical; inlined verbatim, byte-identical, by every component that creates or reads the receipt tables -- drift-tested)
-RECEIPT_TABLE_NAMES = ("context_receipts", "context_receipt_items", "context_receipt_excluded", "context_receipt_events", "context_item_scores")
-RECEIPT_DIALECTS = ("bigquery", "snowflake", "databricks", "postgres", "mysql", "duckdb", "sqlite")
-
-
 # BEGIN shared chromadb import
 def _ready_chromadb() -> None:
     """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and the part of
@@ -102,6 +97,11 @@ def _ready_chromadb() -> None:
             else:
                 sys.modules[name] = module
 # END shared chromadb import
+
+
+# BEGIN receipt-warehouse-ddl (canonical; inlined verbatim, byte-identical, by every component that creates or reads the receipt tables -- drift-tested)
+RECEIPT_TABLE_NAMES = ("context_receipts", "context_receipt_items", "context_receipt_excluded", "context_receipt_events", "context_item_scores")
+RECEIPT_DIALECTS = ("bigquery", "snowflake", "databricks", "postgres", "mysql", "duckdb", "sqlite")
 
 
 def receipt_table(dataset: str, name: str, prefix: str = "", dialect: str = "bigquery") -> str:

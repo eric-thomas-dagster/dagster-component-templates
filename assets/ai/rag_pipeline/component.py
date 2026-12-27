@@ -27,15 +27,6 @@ from dagster import (
 from pydantic import Field
 
 
-# BEGIN reasoning-output normalization (inlined per component; keep copies identical — see tests/test_reasoning_output.py)
-import json as _json_r  # noqa: E402
-import re as _re_r  # noqa: E402
-from typing import List, Optional, Tuple  # noqa: E402,F401
-
-_THINK_BLOCK_R = _re_r.compile(r"<think>(.*?)</think>", _re_r.S | _re_r.I)
-_TOOL_CALL_BLOCK_R = _re_r.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", _re_r.S)
-
-
 # BEGIN shared chromadb import
 def _ready_chromadb() -> None:
     """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and the part of
@@ -68,6 +59,15 @@ def _ready_chromadb() -> None:
             else:
                 sys.modules[name] = module
 # END shared chromadb import
+
+
+# BEGIN reasoning-output normalization (inlined per component; keep copies identical — see tests/test_reasoning_output.py)
+import json as _json_r  # noqa: E402
+import re as _re_r  # noqa: E402
+from typing import List, Optional, Tuple  # noqa: E402,F401
+
+_THINK_BLOCK_R = _re_r.compile(r"<think>(.*?)</think>", _re_r.S | _re_r.I)
+_TOOL_CALL_BLOCK_R = _re_r.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", _re_r.S)
 
 
 def split_reasoning(content: Optional[str]) -> Tuple[str, Optional[str]]:

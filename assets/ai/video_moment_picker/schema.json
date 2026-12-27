@@ -82,7 +82,12 @@
       "type": "string",
       "label": "Resource Key",
       "description": "Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.",
-      "required": false
+      "required": false,
+      "x-dagster-resource-type": [
+        "LiteLLMResource"
+      ],
+      "ui:widget": "resource-picker",
+      "default": null
     },
     "api_key_env_var": {
       "type": "string",

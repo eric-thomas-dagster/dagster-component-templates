@@ -21341,7 +21341,12 @@
       "tags": [
         "source",
         "database",
-        "query"
+        "query",
+        "postgres",
+        "mysql",
+        "redshift",
+        "sqlite",
+        "sql"
       ],
       "dependencies": {
         "pip": [
@@ -21395,7 +21400,15 @@
         "sling",
         "elt",
         "migration",
-        "warehouse"
+        "warehouse",
+        "postgres",
+        "mysql",
+        "sql-server",
+        "oracle",
+        "redshift",
+        "sqlite",
+        "mariadb",
+        "db2"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/database_replication/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/database_replication/component.py",
@@ -21459,7 +21472,13 @@
         "inventory",
         "migration",
         "warehouse",
-        "schema"
+        "schema",
+        "postgres",
+        "mysql",
+        "sql-server",
+        "oracle",
+        "redshift",
+        "database"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/database_schema_inventory/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/database_schema_inventory/component.py",
@@ -22810,7 +22829,11 @@
         "source",
         "dataframe",
         "from",
-        "sql"
+        "sql",
+        "postgres",
+        "mysql",
+        "redshift",
+        "database"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_sql/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_sql/component.py",
@@ -22864,7 +22887,11 @@
         "source",
         "dataframe",
         "from",
-        "table"
+        "table",
+        "postgres",
+        "mysql",
+        "redshift",
+        "database"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_table/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sources/dataframe_from_table/component.py",
@@ -24998,7 +25025,12 @@
       "tags": [
         "sink",
         "dataframe",
-        "table"
+        "table",
+        "postgres",
+        "mysql",
+        "sql-server",
+        "oracle",
+        "database"
       ],
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_table/README.md",
       "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_table/component.py",
@@ -82428,7 +82460,13 @@
         "ingestion",
         "sql",
         "database",
-        "asset"
+        "asset",
+        "postgres",
+        "mysql",
+        "sql-server",
+        "oracle",
+        "redshift",
+        "sqlite"
       ],
       "icon": "ArrowUpFromLine",
       "type": "dagster_community_components.SQLToDatabaseAssetComponent",

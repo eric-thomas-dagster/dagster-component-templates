@@ -295,7 +295,15 @@
     "sling",
     "elt",
     "migration",
-    "warehouse"
+    "warehouse",
+    "postgres",
+    "mysql",
+    "sql-server",
+    "oracle",
+    "redshift",
+    "sqlite",
+    "mariadb",
+    "db2"
   ],
   "name": "Database Replication"
 }

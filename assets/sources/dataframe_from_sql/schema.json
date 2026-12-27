@@ -309,7 +309,11 @@
     "source",
     "dataframe",
     "from",
-    "sql"
+    "sql",
+    "postgres",
+    "mysql",
+    "redshift",
+    "database"
   ],
   "name": "SQL Query"
 }

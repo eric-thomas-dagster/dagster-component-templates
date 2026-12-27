@@ -337,7 +337,12 @@
   "tags": [
     "source",
     "database",
-    "query"
+    "query",
+    "postgres",
+    "mysql",
+    "redshift",
+    "sqlite",
+    "sql"
   ],
   "name": "Query Database"
 }

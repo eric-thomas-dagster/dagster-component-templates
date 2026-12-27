@@ -309,7 +309,11 @@
     "source",
     "dataframe",
     "from",
-    "table"
+    "table",
+    "postgres",
+    "mysql",
+    "redshift",
+    "database"
   ],
   "name": "Database Table"
 }

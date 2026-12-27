@@ -441,7 +441,13 @@
     "ingestion",
     "sql",
     "database",
-    "asset"
+    "asset",
+    "postgres",
+    "mysql",
+    "sql-server",
+    "oracle",
+    "redshift",
+    "sqlite"
   ],
   "name": "SQL to Database"
 }

@@ -369,7 +369,12 @@
   "tags": [
     "sink",
     "dataframe",
-    "table"
+    "table",
+    "postgres",
+    "mysql",
+    "sql-server",
+    "oracle",
+    "database"
   ],
   "name": "Write to Database Table"
 }

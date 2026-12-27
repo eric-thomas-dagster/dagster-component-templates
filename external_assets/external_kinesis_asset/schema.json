@@ -162,5 +162,5 @@
     "kinesis",
     "asset"
   ],
-  "name": "External Kinesis Asset"
+  "name": "Existing Kinesis Stream"
 }

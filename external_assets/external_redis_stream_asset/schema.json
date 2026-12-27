@@ -185,5 +185,5 @@
     "stream",
     "asset"
   ],
-  "name": "External Redis Stream Asset"
+  "name": "Existing Redis Stream"
 }

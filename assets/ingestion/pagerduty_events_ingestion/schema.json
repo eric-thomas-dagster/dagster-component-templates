@@ -715,5 +715,5 @@
     "dlt",
     "rest_api"
   ],
-  "name": "PagerDuty Ingestion"
+  "name": "PagerDuty Data"
 }

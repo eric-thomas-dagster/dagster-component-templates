@@ -57,6 +57,6 @@
     "erp",
     "oauth2"
   ],
-  "name": "Xero Resource",
+  "name": "Xero Connection",
   "vertical": "erp-finance"
 }

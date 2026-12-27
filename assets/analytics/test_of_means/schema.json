@@ -281,5 +281,5 @@
     "ttest",
     "ab-testing"
   ],
-  "name": "TestOfMeans"
+  "name": "Compare Averages (T-Test)"
 }

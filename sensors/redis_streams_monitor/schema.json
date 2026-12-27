@@ -116,5 +116,5 @@
     "streams",
     "monitor"
   ],
-  "name": "Redis Streams Monitor"
+  "name": "When a Redis Stream Message Arrives"
 }

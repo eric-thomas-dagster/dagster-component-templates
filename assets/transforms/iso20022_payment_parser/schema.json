@@ -194,5 +194,5 @@
     "iso20022-payment-parser",
     "transforms"
   ],
-  "name": "Iso20022 Payment Parser"
+  "name": "ISO 20022 Payment Parser"
 }

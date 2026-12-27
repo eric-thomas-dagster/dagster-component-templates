@@ -370,5 +370,5 @@
     "database",
     "asset"
   ],
-  "name": "Service Bus to Database"
+  "name": "Azure Service Bus to Database"
 }

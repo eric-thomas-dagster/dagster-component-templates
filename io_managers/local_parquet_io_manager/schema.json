@@ -47,5 +47,5 @@
     "dev",
     "polars"
   ],
-  "name": "LocalParquetIOManager"
+  "name": "Save Results on This Computer (Parquet)"
 }

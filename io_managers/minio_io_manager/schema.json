@@ -70,5 +70,5 @@
     "s3",
     "lakehouse"
   ],
-  "name": "MinIO IO Manager"
+  "name": "Save Results in MinIO"
 }

@@ -79,5 +79,5 @@
     "mqtt",
     "sensor"
   ],
-  "name": "MQTT Observation Sensor"
+  "name": "Track MQTT Health"
 }

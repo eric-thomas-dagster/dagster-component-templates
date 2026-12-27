@@ -234,6 +234,6 @@
     "ats",
     "hr"
   ],
-  "name": "Lever Candidate Upsert",
+  "name": "Update Lever Candidates",
   "vertical": "finance-hr"
 }

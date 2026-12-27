@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SQSResourceComponent",
-  "name": "AWS SQS Resource",
+  "name": "Amazon SQS Connection",
   "description": "Set up one AWS SQS login and use it in every component that talks to AWS SQS, through its resource_key.",
   "summary": "Share one AWS SQS login with other components.",
   "category": "resource",

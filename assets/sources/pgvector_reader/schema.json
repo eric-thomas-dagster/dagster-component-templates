@@ -347,5 +347,5 @@
     "pgvector",
     "reader"
   ],
-  "name": "pgvector Reader"
+  "name": "Search pgvector"
 }

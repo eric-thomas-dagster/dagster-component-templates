@@ -201,6 +201,6 @@
     "upsert",
     "import"
   ],
-  "name": "Typesense Index Upsert",
+  "name": "Update Typesense Index",
   "vertical": "search-activation"
 }

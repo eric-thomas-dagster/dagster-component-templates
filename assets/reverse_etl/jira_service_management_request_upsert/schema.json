@@ -224,6 +224,6 @@
     "support",
     "atlassian"
   ],
-  "name": "Jira Service Management Request Upsert",
+  "name": "Update Jira Service Management Requests",
   "vertical": "support"
 }

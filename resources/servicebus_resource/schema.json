@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ServiceBusResourceComponent",
-  "name": "Azure Service Bus Resource",
+  "name": "Azure Service Bus Connection",
   "description": "Set up one Azure Service Bus login and use it in every component that talks to Azure Service Bus, through its resource_key.",
   "summary": "Share one Azure Service Bus login with other components.",
   "category": "resource",

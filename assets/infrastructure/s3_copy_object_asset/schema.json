@@ -173,5 +173,5 @@
     "airflow",
     "official"
   ],
-  "name": "S3CopyObjectAsset"
+  "name": "Copy S3 File (Deprecated)"
 }

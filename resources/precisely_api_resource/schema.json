@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PreciselyApiResourceComponent",
-  "name": "Precisely APIs Resource",
+  "name": "Precisely APIs Connection",
   "description": "Set up one Precisely APIs login and use it in every component that talks to Precisely APIs, through its resource_key.",
   "summary": "Share one Precisely APIs login with other components.",
   "category": "resource",

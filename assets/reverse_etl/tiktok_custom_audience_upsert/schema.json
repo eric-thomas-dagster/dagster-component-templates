@@ -200,5 +200,5 @@
     "custom-audience",
     "audience"
   ],
-  "name": "TikTok Custom Audience Upsert"
+  "name": "Update TikTok Custom Audience"
 }

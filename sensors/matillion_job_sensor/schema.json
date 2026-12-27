@@ -102,5 +102,5 @@
     "matillion",
     "job"
   ],
-  "name": "Matillion Job Sensor"
+  "name": "When a Matillion Job Finishes"
 }

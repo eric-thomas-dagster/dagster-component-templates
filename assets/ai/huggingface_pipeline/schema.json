@@ -135,5 +135,5 @@
     "transformers",
     "inference"
   ],
-  "name": "HuggingFace Pipeline"
+  "name": "Hugging Face Pipeline"
 }

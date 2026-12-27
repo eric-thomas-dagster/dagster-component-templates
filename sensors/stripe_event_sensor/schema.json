@@ -78,5 +78,5 @@
     "stripe",
     "billing"
   ],
-  "name": "StripeEventSensor"
+  "name": "When a Stripe Event Happens"
 }

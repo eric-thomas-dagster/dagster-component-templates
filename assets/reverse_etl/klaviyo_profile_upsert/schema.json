@@ -262,6 +262,6 @@
     "e-commerce",
     "profile-sync"
   ],
-  "name": "Klaviyo Profile Upsert",
+  "name": "Update Klaviyo Profiles",
   "vertical": "marketing"
 }

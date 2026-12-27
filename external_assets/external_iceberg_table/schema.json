@@ -157,5 +157,5 @@
     "lakehouse",
     "observable"
   ],
-  "name": "External Iceberg Table"
+  "name": "Existing Iceberg Table"
 }

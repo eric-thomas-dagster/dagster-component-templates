@@ -291,5 +291,5 @@
     "run",
     "asset"
   ],
-  "name": "Matillion Run Asset"
+  "name": "Run Matillion Job"
 }

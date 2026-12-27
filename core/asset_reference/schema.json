@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AssetReferenceComponent",
-  "name": "Asset Reference",
+  "name": "Reference to a Step",
   "category": "infrastructure",
   "icon": "Link",
   "description": "Reference an existing asset (dbt, Python, etc.) in a pipeline definition",

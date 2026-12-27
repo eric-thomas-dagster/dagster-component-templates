@@ -203,5 +203,5 @@
     "hl7-v2-parser",
     "transforms"
   ],
-  "name": "Hl7 V2 Parser"
+  "name": "HL7 Message Parser"
 }

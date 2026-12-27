@@ -36,5 +36,5 @@
     "gcp",
     "gcs"
   ],
-  "name": "GCS Resource"
+  "name": "Google Cloud Storage Connection"
 }

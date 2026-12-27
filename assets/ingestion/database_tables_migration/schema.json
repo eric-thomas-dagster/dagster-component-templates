@@ -242,5 +242,5 @@
     "foreign-key",
     "warehouse"
   ],
-  "name": "Database Tables Migration"
+  "name": "Copy Database Tables"
 }

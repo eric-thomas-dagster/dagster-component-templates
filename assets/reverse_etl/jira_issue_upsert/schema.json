@@ -273,6 +273,6 @@
     "upsert",
     "devops"
   ],
-  "name": "Jira Issue Upsert",
+  "name": "Update Jira Issues",
   "vertical": "devops-observability"
 }

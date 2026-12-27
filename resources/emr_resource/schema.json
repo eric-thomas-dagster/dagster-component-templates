@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.EmrResourceComponent",
-  "name": "EMR Resource",
+  "name": "EMR Connection",
   "category": "resource",
   "icon": "si:amazonaws",
   "description": "Register an EmrResource (submit-step-and-wait on an AWS EMR cluster) for use by other components, as an injectable resource method.",

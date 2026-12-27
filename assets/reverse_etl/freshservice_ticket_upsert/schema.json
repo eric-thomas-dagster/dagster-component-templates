@@ -199,6 +199,6 @@
     "itsm",
     "support"
   ],
-  "name": "Freshservice Ticket Upsert",
+  "name": "Update Freshservice Tickets",
   "vertical": "support"
 }

@@ -163,5 +163,5 @@
     "short-circuit",
     "official"
   ],
-  "name": "ConditionalAsset"
+  "name": "Run Only If"
 }

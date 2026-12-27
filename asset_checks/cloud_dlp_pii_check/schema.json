@@ -91,5 +91,5 @@
     "cloud-dlp-pii-check",
     "asset_checks"
   ],
-  "name": "Cloud Dlp Pii Check"
+  "name": "Personal Data Check (Google Cloud DLP)"
 }

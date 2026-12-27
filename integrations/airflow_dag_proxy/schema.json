@@ -41,5 +41,5 @@
     "migration",
     "official"
   ],
-  "name": "AirflowDagProxy"
+  "name": "Convert Airflow DAG"
 }

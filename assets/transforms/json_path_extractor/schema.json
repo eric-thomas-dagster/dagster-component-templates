@@ -292,5 +292,5 @@
     "jsonpath",
     "extraction"
   ],
-  "name": "Json Path Extractor"
+  "name": "JSON Path Extractor"
 }

@@ -91,5 +91,5 @@
     "space",
     "status"
   ],
-  "name": "HuggingFace Space Status Sensor"
+  "name": "When a Hugging Face Space Is Ready"
 }

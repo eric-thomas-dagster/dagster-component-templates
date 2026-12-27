@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DatabricksJobsResourceComponent",
-  "name": "Databricks Jobs Resource",
+  "name": "Databricks Jobs Connection",
   "category": "resource",
   "icon": "si:databricks",
   "description": "Deprecated: use `databricks_resource`. Register a DatabricksJobsResource (run_now + wait for an existing job) for use by any op/asset (not itself an asset).",

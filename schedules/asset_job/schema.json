@@ -74,5 +74,5 @@
     "job",
     "orchestration"
   ],
-  "name": "AssetJob"
+  "name": "Job"
 }

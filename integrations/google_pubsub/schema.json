@@ -90,5 +90,5 @@
     "google",
     "pubsub"
   ],
-  "name": "Google Pubsub"
+  "name": "Google Pub/Sub"
 }

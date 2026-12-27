@@ -215,6 +215,6 @@
     "upsert",
     "support"
   ],
-  "name": "Intercom Contact Upsert",
+  "name": "Update Intercom Contacts",
   "vertical": "support"
 }

@@ -222,6 +222,6 @@
     "upsert",
     "safety-critical"
   ],
-  "name": "Okta User Upsert",
+  "name": "Update Okta Users",
   "vertical": "identity-sso"
 }

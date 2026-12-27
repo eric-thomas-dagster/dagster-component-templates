@@ -156,5 +156,5 @@
     "sql",
     "monitor"
   ],
-  "name": "SQL Monitor"
+  "name": "When a Table Has a New Row"
 }

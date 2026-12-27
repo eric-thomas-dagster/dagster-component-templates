@@ -210,5 +210,5 @@
     "clickhouse",
     "table"
   ],
-  "name": "External ClickHouse Table"
+  "name": "Existing ClickHouse Table"
 }

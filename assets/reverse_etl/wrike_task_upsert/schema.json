@@ -230,6 +230,6 @@
     "upsert",
     "project-management"
   ],
-  "name": "Wrike Task Upsert",
+  "name": "Update Wrike Tasks",
   "vertical": "productivity"
 }

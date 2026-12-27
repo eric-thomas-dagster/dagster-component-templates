@@ -74,5 +74,5 @@
     "sql",
     "distributed-sql"
   ],
-  "name": "Presto Resource"
+  "name": "Presto Connection"
 }

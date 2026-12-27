@@ -12,7 +12,7 @@
     "synapse",
     "fabric"
   ],
-  "name": "Webhook With Callback",
+  "name": "Call a Web Address and Wait",
   "attributes": {
     "asset_name": {
       "type": "string",

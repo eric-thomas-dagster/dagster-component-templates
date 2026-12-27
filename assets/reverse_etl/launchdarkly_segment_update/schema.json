@@ -222,6 +222,6 @@
     "segment",
     "devops-observability"
   ],
-  "name": "LaunchDarkly Segment Update",
+  "name": "Update LaunchDarkly Segment",
   "vertical": "devops-observability"
 }

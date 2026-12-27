@@ -289,5 +289,5 @@
     "etl",
     "warehouse"
   ],
-  "name": "BigQuery CTAS"
+  "name": "Create BigQuery Table From Query"
 }

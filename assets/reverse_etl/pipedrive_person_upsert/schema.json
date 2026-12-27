@@ -204,6 +204,6 @@
     "upsert",
     "crm"
   ],
-  "name": "Pipedrive Person Upsert",
+  "name": "Update Pipedrive People",
   "vertical": "crm-sales"
 }

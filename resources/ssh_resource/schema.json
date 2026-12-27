@@ -93,5 +93,5 @@
     "ssh",
     "infrastructure"
   ],
-  "name": "SSH Resource"
+  "name": "SSH Connection"
 }

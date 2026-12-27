@@ -31,5 +31,5 @@
     "notification",
     "webhook"
   ],
-  "name": "Discord Resource"
+  "name": "Discord Connection"
 }

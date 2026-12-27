@@ -265,5 +265,5 @@
     "messaging",
     "streaming"
   ],
-  "name": "Pub/Sub Publish"
+  "name": "Send to Google Pub/Sub"
 }

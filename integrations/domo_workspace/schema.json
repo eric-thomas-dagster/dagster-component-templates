@@ -151,5 +151,5 @@
     }
   },
   "tags": ["domo", "bi", "dashboard", "stream-api", "workspace", "reverse-etl"],
-  "name": "Domo Workspace"
+  "name": "Domo Datasets"
 }

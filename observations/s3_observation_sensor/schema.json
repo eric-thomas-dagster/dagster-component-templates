@@ -83,5 +83,5 @@
     "observation",
     "sensor"
   ],
-  "name": "S3 Observation Sensor"
+  "name": "Track Amazon S3 Health"
 }

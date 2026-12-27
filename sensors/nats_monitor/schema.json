@@ -121,5 +121,5 @@
     "nats",
     "monitor"
   ],
-  "name": "NATS JetStream Monitor"
+  "name": "When a NATS Message Arrives"
 }

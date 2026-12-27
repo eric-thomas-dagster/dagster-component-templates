@@ -302,5 +302,5 @@
     "wandb",
     "reader"
   ],
-  "name": "W&B Reader"
+  "name": "Read from Weights & Biases"
 }

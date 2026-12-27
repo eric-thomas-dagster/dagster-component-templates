@@ -352,5 +352,5 @@
     "helm",
     "deploy"
   ],
-  "name": "Helm Deploy"
+  "name": "Deploy Helm Chart"
 }

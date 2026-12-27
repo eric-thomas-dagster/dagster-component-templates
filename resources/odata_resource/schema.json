@@ -106,5 +106,5 @@
     "dynamics365",
     "msgraph"
   ],
-  "name": "OData Resource"
+  "name": "OData Connection"
 }

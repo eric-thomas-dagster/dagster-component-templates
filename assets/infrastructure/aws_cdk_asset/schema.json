@@ -324,5 +324,5 @@
     "cdk",
     "asset"
   ],
-  "name": "AWS CDK Asset"
+  "name": "Deploy AWS CDK Stacks"
 }

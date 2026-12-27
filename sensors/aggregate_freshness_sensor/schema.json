@@ -107,5 +107,5 @@
     "selection",
     "alerting"
   ],
-  "name": "Aggregate Freshness Sensor"
+  "name": "Alert When a Group Is Out of Date"
 }

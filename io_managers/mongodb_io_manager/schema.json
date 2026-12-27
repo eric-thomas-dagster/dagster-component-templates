@@ -52,5 +52,5 @@
     "nosql",
     "document-store"
   ],
-  "name": "MongoDBIOManager"
+  "name": "Save Results in MongoDB"
 }

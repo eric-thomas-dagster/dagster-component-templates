@@ -1,5 +1,5 @@
 {
-  "name": "Skill Run",
+  "name": "Run Agent Skill",
   "component_type": "dagster_community_components.SkillRunComponent",
   "description": "Run a skill on what a person hands over -- an upload, a URL such as a GitHub repo, form fields and encrypted credentials -- as one Dagster run per request. Three modes: script (the skill's own script or any CLI, no model), agent (Claude follows the skill's SKILL.md itself with a shell and a file editor confined to the run's folder, so any Agent Skill works, scripted or not) and script_then_agent (the script runs first, then Claude finishes what it flagged). A fresh uv virtualenv and a scrubbed environment per run (the Anthropic key stays in the Dagster process), progress relayed to the run log, the report recorded as metadata and the result file put in a private Vercel Blob store. Pairs with static_site's site_type: tool page, which launches the run and hands the result back.",
   "summary": "Run any Agent Skill on a file or web address, and keep the result privately.",

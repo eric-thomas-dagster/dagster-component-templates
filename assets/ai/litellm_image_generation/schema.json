@@ -335,5 +335,5 @@
     "stable-diffusion",
     "multimodal"
   ],
-  "name": "Litellm Image Generation"
+  "name": "LiteLLM Image Generation"
 }

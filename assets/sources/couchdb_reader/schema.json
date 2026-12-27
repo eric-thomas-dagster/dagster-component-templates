@@ -299,5 +299,5 @@
     "couchdb",
     "reader"
   ],
-  "name": "CouchDB Reader"
+  "name": "Read from CouchDB"
 }

@@ -82,5 +82,5 @@
     "mpp",
     "analytics database"
   ],
-  "name": "Vertica Resource"
+  "name": "Vertica Connection"
 }

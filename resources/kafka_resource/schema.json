@@ -72,5 +72,5 @@
     "streaming",
     "messaging"
   ],
-  "name": "Apache Kafka Resource"
+  "name": "Apache Kafka Connection"
 }

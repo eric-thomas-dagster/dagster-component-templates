@@ -79,5 +79,5 @@
     "cloud",
     "job"
   ],
-  "name": "dbt Cloud Job Sensor"
+  "name": "When a dbt Cloud Job Finishes"
 }

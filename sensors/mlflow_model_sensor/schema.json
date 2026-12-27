@@ -64,5 +64,5 @@
     "mlflow",
     "model"
   ],
-  "name": "MLflow Model Sensor"
+  "name": "When an MLflow Model Is Ready"
 }

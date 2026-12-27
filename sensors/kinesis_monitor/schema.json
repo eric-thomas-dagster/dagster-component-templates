@@ -84,5 +84,5 @@
     "kinesis",
     "monitor"
   ],
-  "name": "Kinesis Monitor"
+  "name": "When a Kinesis Record Arrives"
 }

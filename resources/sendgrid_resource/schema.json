@@ -13,5 +13,5 @@
     "request_timeout_seconds": {"label": "Request Timeout Seconds", "type": "integer", "required": false, "default": 60}
   },
   "tags": ["resource", "sendgrid", "email", "marketing", "reverse-etl", "contact-sync"],
-  "name": "SendGrid Resource"
+  "name": "SendGrid Connection"
 }

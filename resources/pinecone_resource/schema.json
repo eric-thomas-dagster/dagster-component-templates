@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PineconeResourceComponent",
-  "name": "Pinecone Resource",
+  "name": "Pinecone Connection",
   "description": "Set up one Pinecone login and use it in every component that talks to Pinecone, through its resource_key.",
   "summary": "Share one Pinecone login with other components.",
   "category": "resource",

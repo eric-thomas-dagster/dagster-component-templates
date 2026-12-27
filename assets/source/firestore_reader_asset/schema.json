@@ -212,5 +212,5 @@
     "nosql",
     "document-db"
   ],
-  "name": "Firestore Reader"
+  "name": "Read from Firestore"
 }

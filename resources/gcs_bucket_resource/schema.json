@@ -31,5 +31,5 @@
     "gcs",
     "storage"
   ],
-  "name": "GCS Bucket Resource"
+  "name": "Google Cloud Storage Bucket Connection (Deprecated)"
 }

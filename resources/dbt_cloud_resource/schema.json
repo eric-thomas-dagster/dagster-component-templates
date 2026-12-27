@@ -49,5 +49,5 @@
     "dbt",
     "analytics"
   ],
-  "name": "dbt Cloud Resource"
+  "name": "dbt Cloud Connection"
 }

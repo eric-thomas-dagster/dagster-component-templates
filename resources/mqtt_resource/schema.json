@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MQTTResourceComponent",
-  "name": "MQTT Resource",
+  "name": "MQTT Connection",
   "description": "Set up one MQTT login and use it in every component that talks to MQTT, through its resource_key.",
   "summary": "Share one MQTT login with other components.",
   "category": "resource",

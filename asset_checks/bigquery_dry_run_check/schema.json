@@ -95,5 +95,5 @@
     "bigquery-dry-run-check",
     "asset_checks"
   ],
-  "name": "Bigquery Dry Run Check"
+  "name": "BigQuery Dry Run Check"
 }

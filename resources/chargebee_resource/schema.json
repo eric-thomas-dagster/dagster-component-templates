@@ -37,6 +37,6 @@
     "subscriptions",
     "erp"
   ],
-  "name": "Chargebee Resource",
+  "name": "Chargebee Connection",
   "vertical": "erp-finance"
 }

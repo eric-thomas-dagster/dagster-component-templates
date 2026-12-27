@@ -242,5 +242,5 @@
     "regression",
     "diagnostics"
   ],
-  "name": "Vif"
+  "name": "Find Overlapping Columns (VIF)"
 }

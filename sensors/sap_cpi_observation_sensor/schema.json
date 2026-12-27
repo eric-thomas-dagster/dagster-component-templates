@@ -101,5 +101,5 @@
     "btp",
     "iflow"
   ],
-  "name": "SAP CPI Observation Sensor"
+  "name": "Track SAP CPI Health"
 }

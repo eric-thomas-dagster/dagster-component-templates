@@ -125,5 +125,5 @@
     "external-id",
     "reverse-etl"
   ],
-  "name": "Salesforce Resource"
+  "name": "Salesforce Connection"
 }

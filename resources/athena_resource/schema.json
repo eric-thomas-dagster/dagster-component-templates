@@ -35,5 +35,5 @@
     "aws",
     "athena"
   ],
-  "name": "Athena Resource"
+  "name": "Athena Connection"
 }

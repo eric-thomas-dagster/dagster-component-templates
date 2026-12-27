@@ -85,5 +85,5 @@
     "storage",
     "monitor"
   ],
-  "name": "Supabase Storage Monitor"
+  "name": "When a Supabase Storage File Arrives"
 }

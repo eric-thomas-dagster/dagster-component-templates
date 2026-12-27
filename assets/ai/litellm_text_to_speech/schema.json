@@ -255,5 +255,5 @@
     "litellm-text-to-speech",
     "ai"
   ],
-  "name": "Litellm Text To Speech"
+  "name": "LiteLLM Text to Speech"
 }

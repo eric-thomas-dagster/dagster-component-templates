@@ -95,5 +95,5 @@
     "cost-audit",
     "infrastructure"
   ],
-  "name": "Dry Run Asset"
+  "name": "Step Without Saving (Dry Run)"
 }

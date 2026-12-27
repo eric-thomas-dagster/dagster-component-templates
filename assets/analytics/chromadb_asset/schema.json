@@ -376,5 +376,5 @@
     "chromadb",
     "asset"
   ],
-  "name": "ChromaDB Asset"
+  "name": "Write to ChromaDB"
 }

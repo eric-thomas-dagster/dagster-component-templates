@@ -36,5 +36,5 @@
     "search",
     "reverse-etl"
   ],
-  "name": "Typesense Resource"
+  "name": "Typesense Connection"
 }

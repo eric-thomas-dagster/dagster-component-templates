@@ -181,5 +181,5 @@
     "sql",
     "asset"
   ],
-  "name": "External SQL Asset"
+  "name": "Existing Database Table"
 }

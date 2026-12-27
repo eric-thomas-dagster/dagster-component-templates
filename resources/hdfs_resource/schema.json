@@ -53,5 +53,5 @@
     "webhdfs",
     "file-transfer"
   ],
-  "name": "HDFS Resource"
+  "name": "HDFS Connection"
 }

@@ -240,6 +240,6 @@
     "activation",
     "fintech"
   ],
-  "name": "Metronome Usage Event Send",
+  "name": "Send Metronome Usage",
   "vertical": "billing-metering"
 }

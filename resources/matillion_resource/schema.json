@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.MatillionResourceComponent",
-  "name": "Matillion Resource",
+  "name": "Matillion Connection",
   "description": "Set up one Matillion login and use it in every component that talks to Matillion, through its resource_key.",
   "summary": "Share one Matillion login with other components.",
   "category": "resource",

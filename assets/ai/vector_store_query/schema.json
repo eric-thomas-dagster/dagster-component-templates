@@ -507,5 +507,5 @@
     "store",
     "query"
   ],
-  "name": "Vector Store Query"
+  "name": "Search Vector Store"
 }

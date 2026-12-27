@@ -170,5 +170,5 @@
     "nats",
     "asset"
   ],
-  "name": "External NATS Asset"
+  "name": "Existing NATS Subject"
 }

@@ -200,5 +200,5 @@
     "customer-match",
     "audience"
   ],
-  "name": "Google Ads Customer Match Upsert"
+  "name": "Update Google Ads Customer Match"
 }

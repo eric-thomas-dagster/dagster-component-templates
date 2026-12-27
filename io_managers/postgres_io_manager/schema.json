@@ -92,5 +92,5 @@
     "sql",
     "database"
   ],
-  "name": "PostgreSQL IO Manager"
+  "name": "Save Results in PostgreSQL"
 }

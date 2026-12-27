@@ -217,6 +217,6 @@
     "upsert",
     "crm"
   ],
-  "name": "Insightly Record Upsert",
+  "name": "Update Insightly Records",
   "vertical": "crm-sales"
 }

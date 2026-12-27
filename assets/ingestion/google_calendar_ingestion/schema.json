@@ -267,5 +267,5 @@
     "events",
     "scheduling"
   ],
-  "name": "Google Calendar Ingestion"
+  "name": "Google Calendar Events"
 }

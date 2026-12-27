@@ -33,5 +33,5 @@
     }
   },
   "tags": ["sensor", "snowflake", "openflow", "telemetry"],
-  "name": "Snowflake OpenFlow Status Sensor"
+  "name": "When a Snowflake Openflow Flow Runs"
 }

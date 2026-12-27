@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LambdaResourceComponent",
-  "name": "Lambda Resource",
+  "name": "AWS Lambda Connection",
   "category": "resource",
   "icon": "si:awslambda",
   "description": "Register a LambdaResource (invoke an AWS Lambda function) for use by other components -- a reusable, injectable invoke() method rather than a single-purpose asset.",

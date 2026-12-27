@@ -113,5 +113,5 @@
     "min-gap",
     "infrastructure"
   ],
-  "name": "Throttle Asset"
+  "name": "Step With a Rate Limit"
 }

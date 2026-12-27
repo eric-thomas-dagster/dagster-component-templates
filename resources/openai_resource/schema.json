@@ -31,5 +31,5 @@
     "llm",
     "ai"
   ],
-  "name": "OpenAI Resource"
+  "name": "OpenAI Connection"
 }

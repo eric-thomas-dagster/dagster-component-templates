@@ -107,5 +107,5 @@
     "pulsar",
     "monitor"
   ],
-  "name": "Apache Pulsar Monitor"
+  "name": "When a Pulsar Message Arrives"
 }

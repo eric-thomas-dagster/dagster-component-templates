@@ -361,5 +361,5 @@
     "database",
     "asset"
   ],
-  "name": "EventHubs to Database"
+  "name": "Azure Event Hubs to Database"
 }

@@ -192,5 +192,5 @@
     "rabbitmq",
     "asset"
   ],
-  "name": "External RabbitMQ Asset"
+  "name": "Existing RabbitMQ Queue"
 }

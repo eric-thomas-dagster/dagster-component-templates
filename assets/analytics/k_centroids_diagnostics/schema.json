@@ -265,5 +265,5 @@
     "clustering",
     "diagnostics"
   ],
-  "name": "KCentroidsDiagnostics"
+  "name": "Pick the Number of Clusters"
 }

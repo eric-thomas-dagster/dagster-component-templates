@@ -80,5 +80,5 @@
     "parquet",
     "object-storage"
   ],
-  "name": "LakeFS IO Manager"
+  "name": "Save Results in lakeFS"
 }

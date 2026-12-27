@@ -74,5 +74,5 @@
     "messaging",
     "enterprise"
   ],
-  "name": "IBM MQ Resource"
+  "name": "IBM MQ Connection"
 }

@@ -78,5 +78,5 @@
     "linear",
     "issue-tracking"
   ],
-  "name": "LinearIssueSensor"
+  "name": "When a Linear Issue Matches"
 }

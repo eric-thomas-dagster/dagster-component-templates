@@ -162,5 +162,5 @@
     "kafka",
     "monitor"
   ],
-  "name": "Kafka Monitor"
+  "name": "When a Kafka Message Arrives"
 }

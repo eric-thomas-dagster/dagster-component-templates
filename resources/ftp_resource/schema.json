@@ -81,5 +81,5 @@
     "file-transfer",
     "legacy"
   ],
-  "name": "FTP Resource"
+  "name": "FTP Connection"
 }

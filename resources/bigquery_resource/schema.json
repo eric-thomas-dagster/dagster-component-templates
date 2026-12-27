@@ -50,5 +50,5 @@
     "gcp",
     "bigquery"
   ],
-  "name": "BigQuery Resource"
+  "name": "BigQuery Connection"
 }

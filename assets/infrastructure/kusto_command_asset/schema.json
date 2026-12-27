@@ -143,5 +143,5 @@
     "kql",
     "control-command"
   ],
-  "name": "Kusto Command"
+  "name": "Run Azure Data Explorer Command (Kusto)"
 }

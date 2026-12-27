@@ -34,5 +34,5 @@
     "composer-airflow-auth-backend",
     "resources"
   ],
-  "name": "Composer Airflow Auth Backend"
+  "name": "Cloud Composer Sign-In"
 }

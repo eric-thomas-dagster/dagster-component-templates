@@ -84,5 +84,5 @@
     "aws",
     "warehouse"
   ],
-  "name": "Redshift IO Manager"
+  "name": "Save Results in Redshift"
 }

@@ -74,5 +74,5 @@
     "lakehouse",
     "official"
   ],
-  "name": "DeltaLakePolarsIOManager"
+  "name": "Save Results in Delta Lake (Polars)"
 }

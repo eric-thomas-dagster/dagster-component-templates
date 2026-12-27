@@ -55,5 +55,5 @@
     "setup-teardown",
     "official"
   ],
-  "name": "ScopedSetupTeardown"
+  "name": "Set Up and Clean Up Around Steps"
 }

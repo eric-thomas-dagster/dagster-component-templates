@@ -126,5 +126,5 @@
     "warehouse",
     "schema"
   ],
-  "name": "Database Schema Inventory"
+  "name": "List Database Tables"
 }

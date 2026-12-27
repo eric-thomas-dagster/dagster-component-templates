@@ -13,7 +13,7 @@
     "s3",
     "adf"
   ],
-  "name": "Salesforce To File",
+  "name": "Salesforce to File",
   "attributes": {
     "asset_key": {
       "type": "string",

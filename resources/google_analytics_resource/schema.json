@@ -36,5 +36,5 @@
     "analytics",
     "ga4"
   ],
-  "name": "Google Analytics Resource"
+  "name": "Google Analytics Connection"
 }

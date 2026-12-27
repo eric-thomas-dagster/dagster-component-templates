@@ -326,5 +326,5 @@
     "semantic-search",
     "nlp"
   ],
-  "name": "Litellm Embedding Batch"
+  "name": "LiteLLM Embedding Batch"
 }

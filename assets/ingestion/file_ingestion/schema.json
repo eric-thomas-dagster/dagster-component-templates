@@ -476,5 +476,5 @@
       "default": null
     }
   },
-  "name": "File Ingestion"
+  "name": "File (CSV, Excel, JSON, Parquet)"
 }

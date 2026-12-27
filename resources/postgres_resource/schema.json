@@ -61,5 +61,5 @@
     "postgres",
     "database"
   ],
-  "name": "PostgreSQL Resource"
+  "name": "PostgreSQL Connection"
 }

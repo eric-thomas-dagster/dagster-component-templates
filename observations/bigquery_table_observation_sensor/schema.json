@@ -85,5 +85,5 @@
     "table",
     "sensor"
   ],
-  "name": "BigQuery Table Observation Sensor"
+  "name": "Track BigQuery Table Health"
 }

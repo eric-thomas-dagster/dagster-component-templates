@@ -266,5 +266,5 @@
     "clustering",
     "kmeans"
   ],
-  "name": "AppendCluster"
+  "name": "Add Cluster Label"
 }

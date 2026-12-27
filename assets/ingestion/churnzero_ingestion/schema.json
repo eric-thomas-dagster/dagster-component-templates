@@ -243,5 +243,5 @@
     "churn-score",
     "accounts"
   ],
-  "name": "ChurnZero Accounts Ingestion"
+  "name": "ChurnZero Accounts"
 }

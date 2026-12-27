@@ -43,5 +43,5 @@
     "search",
     "reverse-etl"
   ],
-  "name": "Algolia Resource"
+  "name": "Algolia Connection"
 }

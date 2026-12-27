@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.Neo4jWriterComponent",
-  "name": "Neo4j Writer",
+  "name": "Write to Neo4j",
   "category": "sink",
   "description": "Write rows to Neo4j as graph nodes.",
   "summary": "Write rows to Neo4j as graph nodes.",

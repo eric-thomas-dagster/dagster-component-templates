@@ -204,5 +204,5 @@
     "airflow",
     "storage"
   ],
-  "name": "GcsCopyAsset"
+  "name": "Copy Google Cloud Storage Files (Deprecated)"
 }

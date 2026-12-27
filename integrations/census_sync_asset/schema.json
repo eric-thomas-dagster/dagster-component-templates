@@ -55,5 +55,5 @@
     "reverse-etl",
     "official"
   ],
-  "name": "CensusSyncAsset"
+  "name": "Run Census Sync"
 }

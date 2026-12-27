@@ -58,5 +58,5 @@
     "olap",
     "official"
   ],
-  "name": "ClickhouseIOManager"
+  "name": "Save Results in ClickHouse"
 }

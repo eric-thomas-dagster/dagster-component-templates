@@ -117,5 +117,5 @@
     "cloud",
     "asset"
   ],
-  "name": "Terraform Cloud Asset"
+  "name": "Terraform Cloud Workspaces"
 }

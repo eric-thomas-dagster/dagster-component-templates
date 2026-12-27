@@ -291,6 +291,6 @@
     "catalogs",
     "rest-api"
   ],
-  "name": "Braze Sink",
+  "name": "Update Braze Users",
   "vertical": "marketing"
 }

@@ -221,5 +221,5 @@
     "cloud-dlp-inspect-asset",
     "ai"
   ],
-  "name": "Cloud Dlp Inspect Asset"
+  "name": "Find Personal Data (Google Cloud DLP)"
 }

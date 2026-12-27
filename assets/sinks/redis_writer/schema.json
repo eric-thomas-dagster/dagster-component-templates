@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RedisWriterComponent",
-  "name": "Redis Writer",
+  "name": "Write to Redis",
   "category": "sink",
   "description": "Write rows to Redis as hashes, strings, or lists, with optional expiry.",
   "summary": "Write rows to Redis as hashes, strings, or lists, with optional expiry.",

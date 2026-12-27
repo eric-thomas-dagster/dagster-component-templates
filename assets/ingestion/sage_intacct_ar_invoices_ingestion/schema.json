@@ -270,5 +270,5 @@
     "ar-invoices",
     "erp"
   ],
-  "name": "Sage Intacct AR Invoices Ingestion"
+  "name": "Sage Intacct AR Invoices"
 }

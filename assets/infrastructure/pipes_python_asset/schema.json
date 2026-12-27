@@ -314,5 +314,5 @@
     "virtualenv",
     "official"
   ],
-  "name": "PipesPythonAsset"
+  "name": "Run Python Script"
 }

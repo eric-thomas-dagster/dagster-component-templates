@@ -129,5 +129,5 @@
     "mqtt",
     "monitor"
   ],
-  "name": "MQTT Monitor"
+  "name": "When an MQTT Message Arrives"
 }

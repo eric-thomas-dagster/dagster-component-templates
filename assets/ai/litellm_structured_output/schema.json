@@ -330,5 +330,5 @@
     "extraction",
     "json"
   ],
-  "name": "Litellm Structured Output"
+  "name": "LiteLLM Structured Output"
 }

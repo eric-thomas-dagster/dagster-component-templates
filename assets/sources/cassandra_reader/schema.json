@@ -305,5 +305,5 @@
     "cassandra",
     "reader"
   ],
-  "name": "Cassandra Reader"
+  "name": "Read from Cassandra"
 }

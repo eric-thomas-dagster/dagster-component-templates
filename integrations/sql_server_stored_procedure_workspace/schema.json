@@ -166,5 +166,5 @@
     }
   },
   "tags": ["sqlserver", "tsql", "sql-server", "etl", "workspace", "stored-procedure"],
-  "name": "SQL Server Stored Procedure Workspace"
+  "name": "SQL Server Stored Procedures"
 }

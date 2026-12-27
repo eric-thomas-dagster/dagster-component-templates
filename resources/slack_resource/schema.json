@@ -36,5 +36,5 @@
     "slack",
     "notification"
   ],
-  "name": "Slack Resource"
+  "name": "Slack Connection"
 }

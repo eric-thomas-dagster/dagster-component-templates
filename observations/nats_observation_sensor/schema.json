@@ -73,5 +73,5 @@
     "nats",
     "sensor"
   ],
-  "name": "NATS Observation Sensor"
+  "name": "Track NATS Health"
 }

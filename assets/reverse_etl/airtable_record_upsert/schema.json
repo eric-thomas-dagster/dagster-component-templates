@@ -221,6 +221,6 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "Airtable Record Upsert",
+  "name": "Update Airtable Records",
   "vertical": "productivity"
 }

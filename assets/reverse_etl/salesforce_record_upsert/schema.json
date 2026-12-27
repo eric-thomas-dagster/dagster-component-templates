@@ -243,6 +243,6 @@
     "sobject",
     "external-id"
   ],
-  "name": "Salesforce Record Upsert",
+  "name": "Update Salesforce Records",
   "vertical": "crm-sales"
 }

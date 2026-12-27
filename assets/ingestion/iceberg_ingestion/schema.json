@@ -314,5 +314,5 @@
     "snowflake",
     "s3-tables"
   ],
-  "name": "Iceberg Ingestion"
+  "name": "Iceberg Table"
 }

@@ -35,5 +35,5 @@
     "local",
     "dev"
   ],
-  "name": "LocalCsvIOManager"
+  "name": "Save Results on This Computer (CSV)"
 }

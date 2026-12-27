@@ -183,5 +183,5 @@
     "airflow",
     "official"
   ],
-  "name": "S3UploadFileAsset"
+  "name": "Upload File to S3 (Deprecated)"
 }

@@ -303,5 +303,5 @@
     "litellm",
     "speech-to-text"
   ],
-  "name": "Litellm Audio Transcription"
+  "name": "LiteLLM Audio Transcription"
 }

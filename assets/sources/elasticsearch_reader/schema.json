@@ -388,5 +388,5 @@
     "elasticsearch",
     "reader"
   ],
-  "name": "Elasticsearch Reader"
+  "name": "Search Elasticsearch"
 }

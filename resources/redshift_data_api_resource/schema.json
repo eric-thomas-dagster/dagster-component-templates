@@ -35,5 +35,5 @@
     "aws",
     "redshift"
   ],
-  "name": "Redshift Data Api Resource"
+  "name": "Redshift Data API Connection"
 }

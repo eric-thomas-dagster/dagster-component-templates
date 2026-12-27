@@ -56,5 +56,5 @@
     "smtp",
     "email"
   ],
-  "name": "SMTP Resource"
+  "name": "Email Server Connection (SMTP)"
 }

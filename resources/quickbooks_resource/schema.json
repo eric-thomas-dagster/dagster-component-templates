@@ -64,6 +64,6 @@
     "erp",
     "oauth2"
   ],
-  "name": "QuickBooks Resource",
+  "name": "QuickBooks Connection",
   "vertical": "erp-finance"
 }

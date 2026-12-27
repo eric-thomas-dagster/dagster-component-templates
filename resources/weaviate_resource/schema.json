@@ -51,5 +51,5 @@
     "vector-db",
     "ai"
   ],
-  "name": "Weaviate Resource"
+  "name": "Weaviate Connection"
 }

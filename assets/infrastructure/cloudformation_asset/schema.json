@@ -316,5 +316,5 @@
     "cloudformation",
     "asset"
   ],
-  "name": "CloudFormation Asset"
+  "name": "Deploy CloudFormation Stack"
 }

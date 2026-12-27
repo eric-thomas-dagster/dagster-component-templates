@@ -207,5 +207,5 @@
     "bigtable-reader-asset",
     "source"
   ],
-  "name": "Bigtable Reader Asset"
+  "name": "Read from Bigtable"
 }

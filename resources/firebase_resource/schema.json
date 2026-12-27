@@ -64,5 +64,5 @@
     "storage",
     "gcp"
   ],
-  "name": "Firebase Resource"
+  "name": "Firebase Connection"
 }

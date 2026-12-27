@@ -542,5 +542,5 @@
     "database",
     "asset"
   ],
-  "name": "ADLS to Database"
+  "name": "Azure Data Lake to Database"
 }

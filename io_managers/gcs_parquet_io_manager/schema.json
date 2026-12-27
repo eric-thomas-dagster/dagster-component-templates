@@ -54,5 +54,5 @@
     "parquet",
     "object-storage"
   ],
-  "name": "GCS Parquet IO Manager"
+  "name": "Save Results in Google Cloud Storage"
 }

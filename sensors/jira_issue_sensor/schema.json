@@ -157,5 +157,5 @@
     "atlassian",
     "issue-tracking"
   ],
-  "name": "JiraIssueSensor"
+  "name": "When a Jira Issue Matches"
 }

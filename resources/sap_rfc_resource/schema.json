@@ -26,5 +26,5 @@
     "connect_timeout_seconds": {"type": "integer", "label": "Connect Timeout (s)", "required": false, "default": 30}
   },
   "tags": ["resource", "sap", "rfc", "bapi", "idoc", "ecc", "r3", "s4hana"],
-  "name": "SAP RFC Resource"
+  "name": "SAP RFC Connection"
 }

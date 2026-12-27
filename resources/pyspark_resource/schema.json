@@ -45,5 +45,5 @@
     "pyspark",
     "big-data"
   ],
-  "name": "PySpark Resource"
+  "name": "PySpark Connection"
 }

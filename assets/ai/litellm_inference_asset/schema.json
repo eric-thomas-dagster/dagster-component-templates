@@ -321,5 +321,5 @@
     "inference",
     "asset"
   ],
-  "name": "LiteLLM Inference Asset"
+  "name": "LiteLLM Shared Settings"
 }

@@ -200,6 +200,6 @@
     "index",
     "upsert"
   ],
-  "name": "Algolia Index Upsert",
+  "name": "Update Algolia Index",
   "vertical": "search-activation"
 }

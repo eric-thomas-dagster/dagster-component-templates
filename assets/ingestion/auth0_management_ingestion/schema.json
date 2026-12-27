@@ -747,5 +747,5 @@
     "dlt",
     "rest_api"
   ],
-  "name": "Auth0 (Management API) Ingestion"
+  "name": "Auth0 Management Data"
 }

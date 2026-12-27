@@ -404,5 +404,5 @@
     "elasticsearch",
     "asset"
   ],
-  "name": "Elasticsearch Asset"
+  "name": "Elasticsearch Index or Search"
 }

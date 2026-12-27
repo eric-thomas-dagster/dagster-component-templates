@@ -56,6 +56,6 @@
     "oauth2",
     "phi"
   ],
-  "name": "Zocdoc Resource",
+  "name": "Zocdoc Connection",
   "vertical": "healthcare-scheduling"
 }

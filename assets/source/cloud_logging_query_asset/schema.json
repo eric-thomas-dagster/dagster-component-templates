@@ -186,5 +186,5 @@
     "cloud-logging-query-asset",
     "source"
   ],
-  "name": "Cloud Logging Query Asset"
+  "name": "Query Google Cloud Logs"
 }

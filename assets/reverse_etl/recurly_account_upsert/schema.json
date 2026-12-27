@@ -200,6 +200,6 @@
     "account",
     "billing"
   ],
-  "name": "Recurly Account Upsert",
+  "name": "Update Recurly Accounts",
   "vertical": "erp-finance"
 }

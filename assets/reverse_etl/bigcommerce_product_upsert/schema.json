@@ -193,6 +193,6 @@
     "products",
     "e-commerce"
   ],
-  "name": "BigCommerce Product Upsert",
+  "name": "Update BigCommerce Products",
   "vertical": "crm-sales"
 }

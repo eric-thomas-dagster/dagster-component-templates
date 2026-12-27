@@ -65,5 +65,5 @@
     "warehouse",
     "official"
   ],
-  "name": "SnowflakePolarsIOManager"
+  "name": "Save Results in Snowflake (Polars)"
 }

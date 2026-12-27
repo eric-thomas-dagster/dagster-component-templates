@@ -58,6 +58,6 @@
     "oauth1",
     "suitetalk"
   ],
-  "name": "NetSuite Resource",
+  "name": "NetSuite Connection",
   "vertical": "erp-finance"
 }

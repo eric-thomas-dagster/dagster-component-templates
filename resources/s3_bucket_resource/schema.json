@@ -68,5 +68,5 @@
     "s3",
     "storage"
   ],
-  "name": "S3 Bucket Resource"
+  "name": "Amazon S3 Bucket Connection (Deprecated)"
 }

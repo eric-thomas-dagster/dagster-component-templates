@@ -138,5 +138,5 @@
     "rabbitmq",
     "monitor"
   ],
-  "name": "RabbitMQ Monitor"
+  "name": "When a RabbitMQ Message Arrives"
 }

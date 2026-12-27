@@ -251,6 +251,6 @@
     "marketing",
     "contact-sync"
   ],
-  "name": "SendGrid Contact Upsert",
+  "name": "Update SendGrid Contacts",
   "vertical": "marketing"
 }

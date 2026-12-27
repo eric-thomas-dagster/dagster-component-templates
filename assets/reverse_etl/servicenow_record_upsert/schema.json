@@ -203,6 +203,6 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "ServiceNow Record Upsert",
+  "name": "Update ServiceNow Records",
   "vertical": "devops-observability"
 }

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.KinesisResourceComponent",
-  "name": "AWS Kinesis Resource",
+  "name": "Amazon Kinesis Connection",
   "description": "Set up one AWS Kinesis login and use it in every component that talks to AWS Kinesis, through its resource_key.",
   "summary": "Share one AWS Kinesis login with other components.",
   "category": "resource",

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SftpIngestionComponent",
-  "name": "SFTP Ingestion",
+  "name": "Load New SFTP Files",
   "category": "ingestion",
   "description": "Watch an SFTP folder and load new files into any dlt-supported destination. One component owns both the sensor and the load.",
   "summary": "Watch an SFTP folder and load new files into the database or warehouse you choose.",

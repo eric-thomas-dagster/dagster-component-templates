@@ -200,6 +200,6 @@
     "lead",
     "createOrUpdate"
   ],
-  "name": "Marketo Lead Upsert",
+  "name": "Update Marketo Leads",
   "vertical": "marketing-automation"
 }

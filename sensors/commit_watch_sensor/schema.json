@@ -109,5 +109,5 @@
     "vcs",
     "ci"
   ],
-  "name": "CommitWatchSensor"
+  "name": "When a GitHub Branch Changes"
 }

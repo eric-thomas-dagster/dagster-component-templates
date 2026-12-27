@@ -194,6 +194,6 @@
     "activation",
     "messaging"
   ],
-  "name": "OneSignal Push Send",
+  "name": "Send OneSignal Push Notifications",
   "vertical": "messaging-activation"
 }

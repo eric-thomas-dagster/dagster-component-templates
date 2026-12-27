@@ -197,5 +197,5 @@
     "kafka",
     "asset"
   ],
-  "name": "External Kafka Asset"
+  "name": "Existing Kafka Topic"
 }

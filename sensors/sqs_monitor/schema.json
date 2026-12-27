@@ -107,5 +107,5 @@
     "sqs",
     "monitor"
   ],
-  "name": "SQS Monitor"
+  "name": "When an Amazon SQS Message Arrives"
 }

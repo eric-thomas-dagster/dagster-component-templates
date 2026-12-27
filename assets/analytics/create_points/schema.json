@@ -281,5 +281,5 @@
     "geopandas",
     "points"
   ],
-  "name": "CreatePoints"
+  "name": "Create Map Points"
 }

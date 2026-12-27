@@ -229,5 +229,5 @@
     "contract",
     "asset-checks"
   ],
-  "name": "Enriched dbt Cloud Workspace"
+  "name": "dbt Cloud Jobs"
 }

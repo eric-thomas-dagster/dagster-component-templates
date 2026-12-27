@@ -540,7 +540,7 @@
     "cache"
   ],
   "icon": "si:hazelcast",
-  "name": "Hazelcast Writer",
+  "name": "Write to Hazelcast",
   "attributes": {
     "asset_name": {
       "description": "Name of the output asset to create",

@@ -95,5 +95,5 @@
     "legacy",
     "infrastructure"
   ],
-  "name": "Log Prints Asset"
+  "name": "Show Printed Text in the Log"
 }

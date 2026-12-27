@@ -112,5 +112,5 @@
     "dbt-alternative",
     "data-quality"
   ],
-  "name": "Coalesce Workspace"
+  "name": "Coalesce Transformations"
 }

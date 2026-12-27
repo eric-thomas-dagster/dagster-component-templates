@@ -186,5 +186,5 @@
     "dataplex-dq-scan-results-asset",
     "source"
   ],
-  "name": "Dataplex Dq Scan Results Asset"
+  "name": "Dataplex Data Quality Results"
 }

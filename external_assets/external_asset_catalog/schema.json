@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ExternalAssetCatalogComponent",
-  "name": "External Asset Catalog",
+  "name": "List of Existing Tables and Files",
   "description": "Declare many external (non-executable) assets from one YAML table.",
   "summary": "Show many tables or files made elsewhere on your map, from one list.",
   "category": "external",

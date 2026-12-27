@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.OllamaResourceComponent",
-  "name": "Ollama Resource",
+  "name": "Ollama Connection",
   "description": "Set up one Ollama login and use it in every component that talks to Ollama, through its resource_key.",
   "summary": "Share one Ollama login with other components.",
   "category": "resource",

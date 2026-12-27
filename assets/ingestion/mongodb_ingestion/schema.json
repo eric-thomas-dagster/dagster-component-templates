@@ -721,5 +721,5 @@
     "ingestion",
     "mongodb"
   ],
-  "name": "MongoDB Ingestion"
+  "name": "MongoDB Data"
 }

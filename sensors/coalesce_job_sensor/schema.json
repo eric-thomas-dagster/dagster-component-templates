@@ -78,5 +78,5 @@
     "coalesce",
     "job"
   ],
-  "name": "Coalesce Job Sensor"
+  "name": "When a Coalesce Job Finishes"
 }

@@ -277,6 +277,6 @@
     "event-tracking",
     "user-properties"
   ],
-  "name": "Amplitude Event Track",
+  "name": "Send Amplitude Events",
   "vertical": "marketing"
 }

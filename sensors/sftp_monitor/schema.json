@@ -132,5 +132,5 @@
     "sftp",
     "monitor"
   ],
-  "name": "SFTP Monitor"
+  "name": "When an SFTP File Arrives"
 }

@@ -96,5 +96,5 @@
     "path",
     "sensor"
   ],
-  "name": "SFTP Path Observation Sensor"
+  "name": "Track SFTP Folder Health"
 }

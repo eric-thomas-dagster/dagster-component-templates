@@ -318,5 +318,5 @@
     "dataframe",
     "gcs"
   ],
-  "name": "Write to GCS"
+  "name": "Write to Google Cloud Storage"
 }

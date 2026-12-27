@@ -153,5 +153,5 @@
     "data-flow",
     "multi-asset"
   ],
-  "name": "Transform Chain"
+  "name": "Transform Table in Several Steps"
 }

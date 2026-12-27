@@ -206,5 +206,5 @@
     "warehouse",
     "status-report"
   ],
-  "name": "Database Views Migration"
+  "name": "Copy All Database Views"
 }

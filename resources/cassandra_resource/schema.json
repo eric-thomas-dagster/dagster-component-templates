@@ -54,7 +54,7 @@
     "nosql"
   ],
   "icon": "si:apachecassandra",
-  "name": "Apache Cassandra Resource",
+  "name": "Apache Cassandra Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

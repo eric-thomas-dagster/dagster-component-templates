@@ -42,6 +42,6 @@
     "elt",
     "official"
   ],
-  "name": "SlingReplicationAsset",
+  "name": "Run Sling Replication",
   "vertical": "database"
 }

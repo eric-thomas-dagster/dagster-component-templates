@@ -31,5 +31,5 @@
     "dataproc",
     "spark"
   ],
-  "name": "Dataproc Resource"
+  "name": "Dataproc Connection"
 }

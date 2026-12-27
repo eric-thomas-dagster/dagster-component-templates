@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.SparkSubmitResourceComponent",
-  "name": "Spark Submit Resource",
+  "name": "Spark Submit Connection",
   "category": "resource",
   "icon": "si:apachespark",
   "description": "Register a SparkSubmitResource (run spark-submit as a reusable resource method) for use by other components.",

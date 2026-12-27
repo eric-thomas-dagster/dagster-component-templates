@@ -179,5 +179,5 @@
     "spanner-query-asset",
     "source"
   ],
-  "name": "Spanner Query Asset"
+  "name": "Query Google Cloud Spanner"
 }

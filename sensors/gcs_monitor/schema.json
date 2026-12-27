@@ -110,5 +110,5 @@
     "gcs",
     "monitor"
   ],
-  "name": "GCS Monitor"
+  "name": "When a Google Cloud Storage File Arrives"
 }

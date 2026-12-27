@@ -44,5 +44,5 @@
     "sql",
     "database"
   ],
-  "name": "SQL URL Resource"
+  "name": "Database Connection (Any Database)"
 }

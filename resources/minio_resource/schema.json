@@ -62,5 +62,5 @@
     "object-storage",
     "lakehouse"
   ],
-  "name": "MinIO Resource"
+  "name": "MinIO Connection"
 }

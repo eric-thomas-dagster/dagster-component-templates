@@ -65,5 +65,5 @@
     "kinesis",
     "sensor"
   ],
-  "name": "Kinesis Observation Sensor"
+  "name": "Track Kinesis Health"
 }

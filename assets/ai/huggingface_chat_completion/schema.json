@@ -144,5 +144,5 @@
     "llm",
     "router"
   ],
-  "name": "HuggingFace Chat Completion"
+  "name": "Hugging Face Chat Completion"
 }

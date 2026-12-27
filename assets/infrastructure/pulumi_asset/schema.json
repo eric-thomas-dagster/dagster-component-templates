@@ -299,5 +299,5 @@
     "pulumi",
     "asset"
   ],
-  "name": "Pulumi Asset"
+  "name": "Deploy Pulumi Stack"
 }

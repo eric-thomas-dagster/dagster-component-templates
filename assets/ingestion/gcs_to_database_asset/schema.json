@@ -399,5 +399,5 @@
     "database",
     "asset"
   ],
-  "name": "GCS to Database"
+  "name": "Google Cloud Storage to Database"
 }

@@ -39,7 +39,7 @@
     "nosql"
   ],
   "icon": "si:apachecouchdb",
-  "name": "Apache CouchDB Resource",
+  "name": "Apache CouchDB Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

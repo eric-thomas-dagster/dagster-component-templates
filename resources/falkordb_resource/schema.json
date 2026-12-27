@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FalkorDBResourceComponent",
-  "name": "FalkorDB Resource",
+  "name": "FalkorDB Connection",
   "description": "Set up one FalkorDB login and use it in every component that talks to FalkorDB, through its resource_key.",
   "summary": "Share one FalkorDB login with other components.",
   "category": "resource",

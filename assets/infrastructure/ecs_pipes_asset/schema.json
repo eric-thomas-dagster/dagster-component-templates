@@ -366,5 +366,5 @@
     "gpu",
     "batch"
   ],
-  "name": "ECS Pipes Asset"
+  "name": "Run AWS ECS Container"
 }

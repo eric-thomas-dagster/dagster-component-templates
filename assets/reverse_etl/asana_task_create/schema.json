@@ -224,6 +224,6 @@
     "create",
     "project-management"
   ],
-  "name": "Asana Task Create",
+  "name": "Create Asana Tasks",
   "vertical": "productivity"
 }

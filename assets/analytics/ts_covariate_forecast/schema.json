@@ -282,5 +282,5 @@
     "forecast",
     "sarimax"
   ],
-  "name": "TSCovariateForecast"
+  "name": "Forecast With Extra Factors"
 }

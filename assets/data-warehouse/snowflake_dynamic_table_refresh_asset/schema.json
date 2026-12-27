@@ -150,5 +150,5 @@
     "dynamic-table",
     "refresh"
   ],
-  "name": "Snowflake Dynamic Table Refresh Asset"
+  "name": "Refresh Snowflake Dynamic Table"
 }

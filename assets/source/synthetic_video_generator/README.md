@@ -94,9 +94,9 @@ attributes:
     - { clip_id: short_4k, duration_seconds: 0.5, fps: 60, width: 3840, height: 2160, tone_hz: 1000.0 }
 ```
 
-## Requires ffmpeg in PATH
+## ffmpeg
 
-Same as `audio_transform_asset`. macOS: `brew install ffmpeg`.
+Uses the ffmpeg on this machine when there is one, else the one that comes with `imageio-ffmpeg` (in `requirements.txt`), so there is nothing to install by hand and it works on Dagster+ Serverless.
 
 ## Why this exists
 

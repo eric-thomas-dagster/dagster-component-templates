@@ -1,3 +1,4 @@
 dagster
 pandas>=1.5.0
 openai-whisper>=20230918
+imageio-ffmpeg>=0.5  # brings its own ffmpeg, for machines without one

@@ -391,8 +391,7 @@ class VideoAudioExtractAssetComponent(Component, Model, Resolvable):
                         _pk_filtered = True
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-            if shutil.which(ffmpeg_binary) is None:
-                raise RuntimeError(f"ffmpeg binary {ffmpeg_binary!r} not in PATH.")
+            ffmpeg = _ffmpeg_path(ffmpeg_binary)
             if video_path_column not in upstream.columns:
                 raise ValueError(
                     f"video_path_column={video_path_column!r} not in upstream: {list(upstream.columns)}"
@@ -429,7 +428,7 @@ class VideoAudioExtractAssetComponent(Component, Model, Resolvable):
                     fname = f"{base}_{i}.{target_format}"
                 out_path = os.path.join(output_dir, fname)
 
-                cmd: List[str] = [ffmpeg_binary, "-y", "-i", src, "-vn"]
+                cmd: List[str] = [ffmpeg, "-y", "-i", src, "-vn"]
                 if sample_rate is not None:
                     cmd.extend(["-ar", str(sample_rate)])
                 if channels is not None:
@@ -479,3 +478,41 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN bundled ffmpeg (inlined per component; keep copies identical, see tests/test_bundled_ffmpeg_drift.py)
+def _ffmpeg_path(binary=None):
+    """The ffmpeg to run: `binary` if this machine has it, else the one that comes with the imageio-ffmpeg package.
+
+    That one has the platform in its file name, so it is copied once to a folder of its own as plain "ffmpeg" and the folder
+    is put on PATH: libraries like Whisper start "ffmpeg" by that name themselves.
+    """
+    import os
+    import shutil
+    import tempfile
+
+    binary = binary or "ffmpeg"
+    found = shutil.which(binary)
+    if found:
+        return found
+    if binary != "ffmpeg":
+        raise RuntimeError(f"There is no ffmpeg at {binary!r}. Clear that setting to use the one that comes with this step.")
+    try:
+        import imageio_ffmpeg
+    except ImportError as e:
+        raise RuntimeError("This step needs ffmpeg. Run `pip install imageio-ffmpeg`, or install ffmpeg on this computer.") from e
+    bundled = imageio_ffmpeg.get_ffmpeg_exe()
+    folder = os.path.join(tempfile.gettempdir(), "dagster_ffmpeg", os.path.splitext(os.path.basename(bundled))[0])
+    target = os.path.join(folder, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(bundled):
+        os.makedirs(folder, exist_ok=True)
+        part = f"{target}.{os.getpid()}"
+        shutil.copy2(bundled, part)
+        try:
+            os.replace(part, target)
+        except OSError:  # another run got there first and is using it
+            os.remove(part)
+    if folder not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    return target
+# END bundled ffmpeg

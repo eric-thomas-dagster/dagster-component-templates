@@ -46,7 +46,7 @@ whisper_model_size: base
 
 **Before using this backend:** `pyannote/speaker-diarization-3.1` (the default pipeline) is a **gated model on HuggingFace** — you need your own HuggingFace account, an access token (`hf_token_env_var`), and to accept the model's terms on huggingface.co with that account *before* it will download. There's no way around this from inside the component; if the token is missing or lacks access, you get a clear error before any model-loading is attempted, not a confusing downstream failure.
 
-Also requires `ffmpeg` in PATH, `pip install pyannote.audio` (pulls in `torch`/`torchaudio`), and `pip install openai-whisper`.
+Also requires `pip install pyannote.audio` (pulls in `torch`/`torchaudio`), and `pip install openai-whisper`.
 
 `max_segments_per_file` (default 200) caps how many speaker turns get transcribed per file — a misdetected/noisy file can otherwise produce thousands of tiny turns and burn enormous Whisper runtime. `min_segment_seconds` (default 0.3) drops sub-threshold micro-turns that pyannote frequently emits at speaker-change boundaries, which are too short to transcribe meaningfully anyway.
 

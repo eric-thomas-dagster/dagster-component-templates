@@ -100,10 +100,6 @@ from dagster import (
 from pydantic import Field
 
 
-# --- _vendor_client_session: begin (identical in every component that takes a vendor-client resource; drift-tested) ---
-_GENERATOR_CLIENTS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()   # generator -> the client it yielded
-
-
 # BEGIN shared chromadb import
 def _ready_chromadb() -> None:
     """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and the part of
@@ -136,6 +132,10 @@ def _ready_chromadb() -> None:
             else:
                 sys.modules[name] = module
 # END shared chromadb import
+
+
+# --- _vendor_client_session: begin (identical in every component that takes a vendor-client resource; drift-tested) ---
+_GENERATOR_CLIENTS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()   # generator -> the client it yielded
 
 
 @contextlib.contextmanager

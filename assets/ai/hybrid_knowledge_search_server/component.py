@@ -58,11 +58,6 @@ import dagster as dg
 from dagster import AssetExecutionContext, AssetKey, Definitions, MetadataValue, asset
 from pydantic import Field
 
-# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
-from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
-from pydantic import model_validator  # noqa: E402,F401
-
-
 # BEGIN shared chromadb import
 def _ready_chromadb() -> None:
     """Call before `import chromadb`. Dagster+ puts its own older opentelemetry packages first on the path, and the part of
@@ -95,6 +90,11 @@ def _ready_chromadb() -> None:
             else:
                 sys.modules[name] = module
 # END shared chromadb import
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
 
 
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):

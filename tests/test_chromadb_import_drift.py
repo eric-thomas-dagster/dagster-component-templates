@@ -51,7 +51,8 @@ def _package(folder, name, files):
 def test_chromadb_loads_beside_dagster_plus_packages(tmp_path):
     old, new = tmp_path / "otel-auto-instrumentation-python", tmp_path / "site"
     sender = "exporter/otlp/proto/grpc/trace_exporter.py"
-    _package(old, "opentelemetry", {"names.py": "OLD = 1\n", sender: "from opentelemetry.names import NEW\n"})
+    # The __init__.py makes this one win when the real package is installed too, as it does on Dagster+.
+    _package(old, "opentelemetry", {"names.py": "OLD = 1\n", "exporter/otlp/proto/grpc/__init__.py": "", sender: "from opentelemetry.names import NEW\n"})
     _package(new, "chromadb", {"__init__.py": "from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter\nOK = 1\n"})
     block = _block(next(iter(_sources().values())))
     code = (f"import sys, opentelemetry.names as before\n{block}\n_ready_chromadb()\nimport chromadb\n"

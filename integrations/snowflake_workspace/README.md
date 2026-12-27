@@ -36,8 +36,8 @@ uv run dg dev                   # auto-loads .env + .env.secrets
 
 ## Features
 
-- **Tables**: Observe (default), materialize (`table_modeling: asset` + `materialize_sql:`), or treat as virtual lineage-only nodes (`table_modeling: virtual`) — covers regular / Iceberg / Hybrid / Event tables. See [Tables and views](#tables-and-views)
-- **Views**: Virtual (default — zero Dagster overhead, lineage inherits from upstream), materialize on click (`view_modeling: asset`, re-runs `CREATE OR REPLACE VIEW`), or observe (`view_modeling: observable`)
+- **Tables**: Observe (default), materialize (`table_modeling: asset` + `materialize_sql:`), treat as virtual lineage-only nodes (`table_modeling: virtual`), or just list them as external assets (`table_modeling: external`) — covers regular / Iceberg / Hybrid / Event tables. See [Tables and views](#tables-and-views)
+- **Views**: Virtual (default — zero Dagster overhead, lineage inherits from upstream), materialize on click (`view_modeling: asset`, re-runs `CREATE OR REPLACE VIEW`), observe (`view_modeling: observable`), or just list (`view_modeling: external`)
 - **Tasks**: Execute Snowflake tasks on demand from Dagster
 - **Stored Procedures**: Call stored procedures from Dagster
 - **Dynamic Tables**: Trigger manual refreshes for dynamic tables
@@ -86,7 +86,7 @@ uv run dg dev                   # auto-loads .env + .env.secrets
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `table_modeling` | `str` | `"observable"` | How imported tables are emitted. One of: 'observable' (default) — @observable_source_asset polling row_count + last_altered via INFORMATION_SCHEMA. No click-to-materialize. 'asset' — @asset that runs CREATE OR REPLACE TA… _(full docs in schema.json + component README)_ |
+| `table_modeling` | `str` | `"observable"` | How imported tables are emitted. One of: 'observable' (default) — @observable_source_asset polling row_count + last_altered via INFORMATION_SCHEMA. No click-to-materialize. 'asset' — @asset that runs CREATE OR REPLACE TA… _(full docs in schema.json + component README)_ 'external' — a plain external AssetSpec. The table is listed and nothing else: no polling, no queries, no warehouse use, and it isn't tied to upstream status. Use it for tables something outside Dagster fills, when you want them in the catalog and asset checks can be attached to them. |
 | `filter_by_name_pattern` | `str` | — | Regex pattern to filter entities by name |
 | `filter_by_comment_pattern` | `str` | — | Regex pattern to filter pipes by their real Snowflake COMMENT field (already returned by SHOW PIPES, just not previously used as a filter). A deterministic alternative to filter_by_name_pattern for teams that annotate ca… _(full docs in schema.json + component README)_ |
 
@@ -109,7 +109,7 @@ uv run dg dev                   # auto-loads .env + .env.secrets
 | `import_openflow_flows` | `bool` | `false` | Import OpenFlow data integration flows as external assets. The observation sensor queries SNOWFLAKE.TELEMETRY.EVENTS and emits AssetMaterialization when new metrics land. |
 | `import_tables` | `bool` | `false` | Import tables as Dagster assets. **NOT recommended for most cases** — regular tables aren't orchestration primitives (no EXECUTE / REFRESH / server-side event), so the best Dagster can do is poll INFORMATION_SCHEMA.TABLE… _(full docs in schema.json + component README)_ |
 | `import_views` | `bool` | `false` | Import non-materialized views (TABLE_TYPE='VIEW') as Dagster assets. **NOT recommended for most cases** — same reasoning as `import_tables`. Views have no server-side event Dagster can key off; the best we can do is obse… _(full docs in schema.json + component README)_ |
-| `view_modeling` | `str` | `"virtual"` | How imported views are emitted. One of: 'virtual' (default) — AssetSpec(is_virtual=True). Views have no state of their own (Snowflake reads the underlying tables live on every query) and INFORMATION_SCHEMA.TABLES.ROW_COU… _(full docs in schema.json + component README)_ |
+| `view_modeling` | `str` | `"virtual"` | How imported views are emitted. One of: 'virtual' (default) — AssetSpec(is_virtual=True). Views have no state of their own (Snowflake reads the underlying tables live on every query) and INFORMATION_SCHEMA.TABLES.ROW_COU… _(full docs in schema.json + component README)_ 'external' — a plain external AssetSpec: listed in the catalog, nothing polled or run, and asset checks can be attached to it. Unlike 'virtual', its status isn't derived from upstream. |
 | `exclude_name_pattern` | `str` | — | Regex pattern to exclude entities by name |
 | `include_names` | `List[str]` | — | Explicit, exact-match allow-list of entity names (case-insensitive) -- bypasses filter_by_name_pattern entirely when set, the same way an explicit key list works ahead of a selection DSL elsewhere in this catalog. Use th… _(full docs in schema.json + component README)_ |
 | `task_filter_by_state` | `str` | — | Filter tasks by state (STARTED, SUSPENDED). If not specified, imports all tasks. |
@@ -384,6 +384,7 @@ This works for `instances[].config_schema:` too — useful when one Snowflake ta
 | `observable` (default) | `@observable_source_asset`. Polls `INFORMATION_SCHEMA.TABLES.{ROW_COUNT, LAST_ALTERED}` on each tick. Emits `ObserveResult` with `data_version = f"{row_count}:{last_altered}"` so downstream eager only fires on real change. No click-to-materialize. | Catalog discoverability, lineage display, freshness checks against tables an external system writes. |
 | `asset` | `@asset` that runs `CREATE OR REPLACE TABLE <name> AS <materialize_sql>` on materialize. Emits `MaterializeResult` with the same row_count + last_altered metadata plus the executed query_id. | "Rebuild this table from SQL" — the customer-supplied SELECT plays the same role as a dbt model's `.sql` file. |
 | `virtual` | `AssetSpec(is_virtual=True)`. No execution, no observation polling, no Dagster credits. Downstream eager resolves through via `AutomationCondition.eager().resolve_through_virtual()`. | Table is written by a Dagster asset upstream — just want it in the lineage graph. Wire `assets_by_name.<TABLE>.deps:` to the upstream asset. Without `deps:`, the table is an orphan node with no incoming edges. |
+| `external` | A plain external `AssetSpec`. Listed in the catalog, nothing polled or run, no warehouse use. | Something outside Dagster fills the table and you want to see it, build on it, or attach asset checks to it. |
 
 When `table_modeling: asset` is set, each imported table **must** carry a `materialize_sql:` in `assets_by_name`:
 
@@ -420,6 +421,7 @@ The component raises `ValueError` at build time if any imported table is missing
 | `virtual` (default) | `AssetSpec(is_virtual=True)`. No execution, no observation polling, no Dagster credits. Status inherits from upstream via `AutomationCondition.eager().resolve_through_virtual()`. | Default — and the right choice for most views. Views have no state of their own (Snowflake reads the underlying tables live on every query) and `INFORMATION_SCHEMA.TABLES.ROW_COUNT` for views is mostly NULL anyway, so observation is uninformative. Materialization (`CREATE OR REPLACE VIEW`) doesn't actually produce data — it just re-applies the DDL. Virtual gives lineage display with the most accurate semantics and zero overhead. |
 | `asset` | `@asset` that runs `CREATE OR REPLACE VIEW <name> AS <VIEW_DEFINITION>`. The SELECT is auto-loaded from `INFORMATION_SCHEMA.VIEWS.VIEW_DEFINITION` — zero customer input. Click materialize = recompile against current upstream schema, catches schema drift. | Use when you want click-to-materialize as a force-recompile after upstream schema changes, or to validate the view definition is still valid. |
 | `observable` | `@observable_source_asset`. Polls row_count + last_altered. Rarely useful for views (row_count is usually NULL); included for symmetry with `table_modeling`. | When you specifically want observation events on a view. |
+| `external` | A plain external `AssetSpec`. Listed in the catalog, nothing polled or run. Its status isn't derived from upstream. | You want views in the catalog next to external tables, or asset checks on them. |
 
 In `virtual` mode, wire upstream lineage via `assets_by_name.<VIEW>.deps:`. The workspace component doesn't auto-parse the view's SELECT to extract table refs — that's on you (or use `asset`/`observable` modes if you'd rather not).
 

@@ -678,7 +678,11 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "no Dagster credits. Status inherits from upstream via "
             "AutomationCondition.eager().resolve_through_virtual(). Useful when the table is "
             "written by a Dagster asset upstream and you just want it in the lineage graph; "
-            "wire `assets_by_name.<TABLE>.deps:` to that upstream asset."
+            "wire `assets_by_name.<TABLE>.deps:` to that upstream asset.\n"
+            "  'external' — a plain external AssetSpec. The table is listed and nothing else: "
+            "no polling, no queries, no warehouse use, and it isn't tied to upstream status. "
+            "Use it for tables something outside Dagster fills, when you want them in the "
+            "catalog and asset checks can be attached to them."
         ),
     )
 
@@ -710,7 +714,10 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             "  'asset' — @asset that runs CREATE OR REPLACE VIEW <name> AS <VIEW_DEFINITION>. "
             "Use when you want click-to-materialize as a force-recompile / schema-drift check.\n"
             "  'observable' — @observable_source_asset polling row_count + last_altered. "
-            "Rarely useful for views; included for symmetry with table_modeling."
+            "Rarely useful for views; included for symmetry with table_modeling.\n"
+            "  'external' — a plain external AssetSpec: listed in the catalog, nothing polled "
+            "or run, and asset checks can be attached to it. Unlike 'virtual', its status "
+            "isn't derived from upstream."
         ),
     )
 
@@ -3219,7 +3226,8 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                             self.workspace.schema_ or "",
                         )
 
-                        if modeling == "virtual":
+                        if modeling in ("virtual", "external"):
+                            # 'external' is the same spec without is_virtual: declared only.
                             # AssetSpec(is_virtual=True) — no execution, no
                             # observation, no Dagster credits. Downstream
                             # eager resolves through via
@@ -3233,6 +3241,9 @@ class SnowflakeWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                             for k in ("deps", "kinds", "tags", "owners"):
                                 if k in _table_kwargs:
                                     spec_kwargs[k] = _table_kwargs[k]
+                            if modeling == "external":
+                                assets_list.append(AssetSpec(**spec_kwargs))
+                                continue
                             try:
                                 assets_list.append(AssetSpec(is_virtual=True, **spec_kwargs))
                             except TypeError as exc:

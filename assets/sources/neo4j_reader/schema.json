@@ -312,5 +312,5 @@
     "neo4j",
     "reader"
   ],
-  "name": "Neo4j Reader"
+  "name": "Read from Neo4j"
 }

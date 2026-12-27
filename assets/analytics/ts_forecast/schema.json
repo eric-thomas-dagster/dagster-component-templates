@@ -324,5 +324,5 @@
     "analytics",
     "forecast"
   ],
-  "name": "Ts Forecast"
+  "name": "Time Series Forecast"
 }

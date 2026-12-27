@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.QuestdbSqlQueryComponent",
-  "name": "QuestDB SQL Query",
+  "name": "Query QuestDB",
   "category": "source",
   "icon": "si:questdb",
   "description": "Run a SQL query on QuestDB and get the results as a table.",

@@ -334,5 +334,5 @@
     "sink",
     "email"
   ],
-  "name": "Smtp Send Asset"
+  "name": "Send Emails (SMTP)"
 }

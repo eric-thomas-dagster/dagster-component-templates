@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RiveryResourceComponent",
-  "name": "Rivery Resource",
+  "name": "Rivery Connection",
   "description": "Set up one Rivery login and use it in every component that talks to Rivery, through its resource_key.",
   "summary": "Share one Rivery login with other components.",
   "category": "resource",

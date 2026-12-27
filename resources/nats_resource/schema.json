@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.NATSResourceComponent",
-  "name": "NATS Resource",
+  "name": "NATS Connection",
   "description": "Set up one NATS login and use it in every component that talks to NATS, through its resource_key.",
   "summary": "Share one NATS login with other components.",
   "category": "resource",

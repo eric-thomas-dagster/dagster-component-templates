@@ -31,5 +31,5 @@
     "metrics",
     "official"
   ],
-  "name": "PrometheusResource"
+  "name": "Prometheus Connection"
 }

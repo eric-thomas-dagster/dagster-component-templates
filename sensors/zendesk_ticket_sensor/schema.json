@@ -151,5 +151,5 @@
     "support",
     "ticket"
   ],
-  "name": "ZendeskTicketSensor"
+  "name": "When a Zendesk Ticket Matches"
 }

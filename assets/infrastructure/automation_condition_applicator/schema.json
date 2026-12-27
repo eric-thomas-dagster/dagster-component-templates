@@ -73,5 +73,5 @@
     }
   },
   "tags": ["infrastructure", "automation", "automation-condition", "declarative-automation", "bulk-apply", "lineage", "cron"],
-  "name": "Automation Condition Applicator"
+  "name": "Run Steps Automatically"
 }

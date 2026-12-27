@@ -260,6 +260,6 @@
     "upsert",
     "support"
   ],
-  "name": "Help Scout Conversation Upsert",
+  "name": "Update Help Scout Conversations",
   "vertical": "support"
 }

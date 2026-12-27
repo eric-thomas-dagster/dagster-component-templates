@@ -143,5 +143,5 @@
     "orchestration",
     "hybrid-deployment"
   ],
-  "name": "JenkinsIntegration"
+  "name": "Jenkins Jobs"
 }

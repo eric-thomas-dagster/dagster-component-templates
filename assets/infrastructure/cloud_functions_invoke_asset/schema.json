@@ -145,5 +145,5 @@
     "trigger",
     "oidc"
   ],
-  "name": "Cloud Functions Invoke"
+  "name": "Call Google Cloud Function"
 }

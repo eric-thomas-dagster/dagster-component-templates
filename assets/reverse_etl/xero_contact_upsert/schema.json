@@ -200,6 +200,6 @@
     "contact",
     "accounting"
   ],
-  "name": "Xero Contact Upsert",
+  "name": "Update Xero Contacts",
   "vertical": "erp-finance"
 }

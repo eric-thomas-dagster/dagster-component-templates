@@ -265,5 +265,5 @@
     "warehouse",
     "query"
   ],
-  "name": "BigQuery Query Asset"
+  "name": "Query BigQuery"
 }

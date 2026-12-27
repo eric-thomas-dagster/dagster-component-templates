@@ -124,5 +124,5 @@
     "servicebus",
     "monitor"
   ],
-  "name": "Azure Service Bus Monitor"
+  "name": "When an Azure Service Bus Message Arrives"
 }

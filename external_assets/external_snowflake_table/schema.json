@@ -250,5 +250,5 @@
     "snowflake",
     "table"
   ],
-  "name": "External Snowflake Table"
+  "name": "Existing Snowflake Table"
 }

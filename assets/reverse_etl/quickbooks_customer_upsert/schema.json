@@ -201,6 +201,6 @@
     "accounting",
     "synctoken"
   ],
-  "name": "QuickBooks Customer Upsert",
+  "name": "Update QuickBooks Customers",
   "vertical": "erp-finance"
 }

@@ -230,6 +230,6 @@
     "upsert",
     "project-management"
   ],
-  "name": "Trello Card Upsert",
+  "name": "Update Trello Cards",
   "vertical": "productivity"
 }

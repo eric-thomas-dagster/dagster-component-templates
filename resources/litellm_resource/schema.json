@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LiteLLMResourceComponent",
-  "name": "LiteLLM Resource",
+  "name": "LiteLLM Connection",
   "description": "Set up one LiteLLM login and use it in every component that talks to LiteLLM, through its resource_key.",
   "summary": "Share one LiteLLM login with other components.",
   "category": "resource",

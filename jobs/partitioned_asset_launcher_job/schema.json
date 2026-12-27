@@ -52,5 +52,5 @@
     "dynamic-partition",
     "config-driven"
   ],
-  "name": "Partitioned Asset Launcher Job"
+  "name": "Run Chosen Partitions"
 }

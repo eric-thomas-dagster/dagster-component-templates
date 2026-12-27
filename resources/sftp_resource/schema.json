@@ -78,5 +78,5 @@
     "ssh",
     "file-transfer"
   ],
-  "name": "SFTP Resource"
+  "name": "SFTP Connection"
 }

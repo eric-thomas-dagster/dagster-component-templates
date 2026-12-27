@@ -173,5 +173,5 @@
     "sensor",
     "monitor"
   ],
-  "name": "S3 Monitor"
+  "name": "When an Amazon S3 File Arrives"
 }

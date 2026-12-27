@@ -178,5 +178,5 @@
     "external",
     "asset"
   ],
-  "name": "External S3 Asset"
+  "name": "Existing Amazon S3 Bucket"
 }

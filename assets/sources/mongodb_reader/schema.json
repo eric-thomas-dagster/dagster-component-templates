@@ -364,5 +364,5 @@
     "mongodb",
     "reader"
   ],
-  "name": "MongoDB Reader"
+  "name": "Read from MongoDB"
 }

@@ -79,5 +79,5 @@
     "vcs",
     "ci"
   ],
-  "name": "GithubEventSensor"
+  "name": "When a GitHub Event Happens"
 }

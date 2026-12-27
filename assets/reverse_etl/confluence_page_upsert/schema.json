@@ -212,5 +212,5 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "Confluence Page Upsert"
+  "name": "Update Confluence Pages"
 }

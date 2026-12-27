@@ -130,5 +130,5 @@
     "trigger",
     "external-job"
   ],
-  "name": "Cloud Run Job Trigger"
+  "name": "Run Google Cloud Run Job"
 }

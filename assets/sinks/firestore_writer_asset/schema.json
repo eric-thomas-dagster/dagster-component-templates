@@ -267,5 +267,5 @@
     "document-db",
     "real-time"
   ],
-  "name": "Firestore Writer"
+  "name": "Write to Firestore"
 }

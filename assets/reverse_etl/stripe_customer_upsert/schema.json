@@ -240,6 +240,6 @@
     "upsert",
     "finance"
   ],
-  "name": "Stripe Customer Upsert",
+  "name": "Update Stripe Customers",
   "vertical": "finance-hr"
 }

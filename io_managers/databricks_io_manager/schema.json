@@ -73,5 +73,5 @@
     "unity-catalog",
     "spark"
   ],
-  "name": "Databricks IO Manager"
+  "name": "Save Results in Databricks"
 }

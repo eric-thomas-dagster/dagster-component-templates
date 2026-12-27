@@ -127,5 +127,5 @@
     "polling",
     "generic"
   ],
-  "name": "HttpPollSensor"
+  "name": "When a Web Address Changes"
 }

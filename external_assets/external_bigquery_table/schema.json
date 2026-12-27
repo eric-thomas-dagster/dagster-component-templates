@@ -207,5 +207,5 @@
     "bigquery",
     "table"
   ],
-  "name": "External BigQuery Table"
+  "name": "Existing BigQuery Table"
 }

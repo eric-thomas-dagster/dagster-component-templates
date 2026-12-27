@@ -12,7 +12,7 @@
     "adf",
     "synapse"
   ],
-  "name": "Azure ML Pipeline Run",
+  "name": "Run Azure ML Pipeline",
   "attributes": {
     "asset_name": {
       "type": "string",

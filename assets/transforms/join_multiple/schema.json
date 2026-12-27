@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.JoinMultipleComponent",
-  "name": "Join Multiple",
+  "name": "Join Several Tables",
   "description": "Join several tables on key columns in one step.",
   "summary": "Join several tables on key columns in one step.",
   "category": "transformation",

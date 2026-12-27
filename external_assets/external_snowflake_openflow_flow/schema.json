@@ -20,5 +20,5 @@
     "deps": {"description": "Upstream Dagster asset keys.", "type": "array", "items": { "type": "string" }, "label": "Deps", "required": false, "ui:widget": "list" }
   },
   "tags": ["external", "snowflake", "openflow", "asset-spec"],
-  "name": "External Snowflake OpenFlow Flow Asset"
+  "name": "Existing Snowflake Openflow Flow"
 }

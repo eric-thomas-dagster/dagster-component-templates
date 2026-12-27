@@ -38,6 +38,6 @@
     "subscriptions",
     "erp"
   ],
-  "name": "Recurly Resource",
+  "name": "Recurly Connection",
   "vertical": "erp-finance"
 }

@@ -193,6 +193,6 @@
     "products",
     "e-commerce"
   ],
-  "name": "Shopify Product Upsert",
+  "name": "Update Shopify Products",
   "vertical": "crm-sales"
 }

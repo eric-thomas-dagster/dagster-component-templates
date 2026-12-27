@@ -223,6 +223,6 @@
     "ats",
     "hr"
   ],
-  "name": "Workable Candidate Upsert",
+  "name": "Update Workable Candidates",
   "vertical": "finance-hr"
 }

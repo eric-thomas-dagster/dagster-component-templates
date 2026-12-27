@@ -247,5 +247,5 @@
     "bigquery-vector-search-asset",
     "source"
   ],
-  "name": "Bigquery Vector Search Asset"
+  "name": "Search BigQuery Vectors"
 }

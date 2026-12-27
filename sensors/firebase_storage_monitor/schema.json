@@ -86,5 +86,5 @@
     "gcs",
     "monitor"
   ],
-  "name": "Firebase Storage Monitor"
+  "name": "When a Firebase Storage File Arrives"
 }

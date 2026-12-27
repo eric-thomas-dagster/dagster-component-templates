@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FirestoreWriterComponent",
-  "name": "Firestore Writer",
+  "name": "Write to Firestore (Batches)",
   "category": "sink",
   "description": "Write rows to a Google Cloud Firestore collection in batches.",
   "summary": "Write rows to a Google Cloud Firestore collection in batches.",

@@ -113,5 +113,5 @@
     "twilio",
     "notification"
   ],
-  "name": "Twilio Notification Sensor"
+  "name": "Text Message When a Step Runs"
 }

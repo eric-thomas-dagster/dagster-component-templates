@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.EventHubsResourceComponent",
-  "name": "Azure Event Hubs Resource",
+  "name": "Azure Event Hubs Connection",
   "description": "Set up one Azure Event Hubs login and use it in every component that talks to Azure Event Hubs, through its resource_key.",
   "summary": "Share one Azure Event Hubs login with other components.",
   "category": "resource",

@@ -167,5 +167,5 @@
     "docs",
     "project"
   ],
-  "name": "Enriched dbt Project"
+  "name": "dbt Project With Contracts"
 }

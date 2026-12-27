@@ -201,5 +201,5 @@
     "custom-audience",
     "audience"
   ],
-  "name": "Meta Custom Audience Upsert"
+  "name": "Update Meta Custom Audience"
 }

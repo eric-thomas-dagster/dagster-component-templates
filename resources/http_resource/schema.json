@@ -256,5 +256,5 @@
     "http",
     "api"
   ],
-  "name": "HTTP Resource"
+  "name": "Web API Connection"
 }

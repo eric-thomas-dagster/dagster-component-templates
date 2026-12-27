@@ -5,7 +5,7 @@
   "category": "ingestion",
   "vertical": "data-platform",
   "icon": "Globe",
-  "name": "Firecrawl Ingestion",
+  "name": "Firecrawl Data",
   "tags": [
     "ingestion",
     "firecrawl",

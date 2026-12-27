@@ -88,5 +88,5 @@
     "stream",
     "sensor"
   ],
-  "name": "Redis Stream Observation Sensor"
+  "name": "Track Redis Stream Health"
 }

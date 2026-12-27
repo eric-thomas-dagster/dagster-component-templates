@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CassandraWriterComponent",
-  "name": "Cassandra Writer",
+  "name": "Write to Cassandra",
   "category": "sink",
   "description": "Write rows to an Apache Cassandra table in batches.",
   "summary": "Write rows to an Apache Cassandra table in batches.",

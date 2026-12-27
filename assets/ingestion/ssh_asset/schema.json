@@ -465,5 +465,5 @@
     "ssh",
     "asset"
   ],
-  "name": "SSH Asset"
+  "name": "Run Commands Over SSH"
 }

@@ -324,5 +324,5 @@
     "dataframe",
     "adls"
   ],
-  "name": "Write to ADLS"
+  "name": "Write to Azure Data Lake"
 }

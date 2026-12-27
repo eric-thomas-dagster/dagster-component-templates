@@ -257,5 +257,5 @@
     "cloud-tasks-enqueue-asset",
     "sinks"
   ],
-  "name": "Cloud Tasks Enqueue Asset"
+  "name": "Add Google Cloud Tasks"
 }

@@ -212,6 +212,6 @@
     "upsert",
     "safety-critical"
   ],
-  "name": "Auth0 User Upsert",
+  "name": "Update Auth0 Users",
   "vertical": "identity-sso"
 }

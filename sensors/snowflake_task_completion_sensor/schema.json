@@ -139,5 +139,5 @@
     "task",
     "completion"
   ],
-  "name": "Snowflake Task Completion Sensor"
+  "name": "When a Snowflake Task Finishes"
 }

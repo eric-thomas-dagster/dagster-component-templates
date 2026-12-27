@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DruidSqlQueryComponent",
-  "name": "Druid SQL Query",
+  "name": "Query Druid",
   "category": "source",
   "icon": "si:apachedruid",
   "description": "Run a SQL query on Apache Druid and get the results as a table.",

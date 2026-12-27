@@ -52,5 +52,5 @@
     "lakehouse",
     "official"
   ],
-  "name": "IcebergIOManager"
+  "name": "Save Results in Iceberg"
 }

@@ -235,5 +235,5 @@
     "input-table",
     "webhook"
   ],
-  "name": "Sigma Input Table Upsert"
+  "name": "Update Sigma Input Table"
 }

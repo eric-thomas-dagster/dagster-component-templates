@@ -168,5 +168,5 @@
     "pubsub",
     "asset"
   ],
-  "name": "External Pub/Sub Asset"
+  "name": "Existing Google Pub/Sub Topic"
 }

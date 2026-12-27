@@ -348,5 +348,5 @@
     "database",
     "asset"
   ],
-  "name": "Pub/Sub to Database"
+  "name": "Google Pub/Sub to Database"
 }

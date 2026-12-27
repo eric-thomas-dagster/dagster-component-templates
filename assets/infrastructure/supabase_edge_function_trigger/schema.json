@@ -102,5 +102,5 @@
     "edge-function",
     "trigger"
   ],
-  "name": "Supabase Edge Function Trigger"
+  "name": "Call Supabase Edge Function"
 }

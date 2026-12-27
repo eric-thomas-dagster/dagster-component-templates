@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.RabbitMQResourceComponent",
-  "name": "RabbitMQ Resource",
+  "name": "RabbitMQ Connection",
   "description": "Set up one RabbitMQ login and use it in every component that talks to RabbitMQ, through its resource_key.",
   "summary": "Share one RabbitMQ login with other components.",
   "category": "resource",

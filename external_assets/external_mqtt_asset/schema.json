@@ -176,5 +176,5 @@
     "mqtt",
     "asset"
   ],
-  "name": "External MQTT Asset"
+  "name": "Existing MQTT Topic"
 }

@@ -63,5 +63,5 @@
     "atom",
     "feed"
   ],
-  "name": "RssFeedSensor"
+  "name": "When an RSS Feed Has a New Entry"
 }

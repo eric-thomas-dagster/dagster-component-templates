@@ -132,5 +132,5 @@
     "image-generation",
     "text-to-image"
   ],
-  "name": "HuggingFace Text-to-Image"
+  "name": "Hugging Face Text-to-Image"
 }

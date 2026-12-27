@@ -78,5 +78,5 @@
     "notion",
     "knowledge-base"
   ],
-  "name": "NotionDatabaseSensor"
+  "name": "When a Notion Database Changes"
 }

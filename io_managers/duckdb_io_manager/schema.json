@@ -67,5 +67,5 @@
     "analytics",
     "embedded"
   ],
-  "name": "DuckDB IO Manager"
+  "name": "Save Results in DuckDB"
 }

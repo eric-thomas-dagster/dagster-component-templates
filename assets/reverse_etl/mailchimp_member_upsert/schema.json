@@ -225,6 +225,6 @@
     "upsert",
     "marketing"
   ],
-  "name": "Mailchimp Member Upsert",
+  "name": "Update Mailchimp Audience",
   "vertical": "marketing"
 }

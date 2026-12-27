@@ -259,5 +259,5 @@
     "video-frame-extract-asset",
     "transforms"
   ],
-  "name": "Video Frame Extract Asset"
+  "name": "Get Images From Video"
 }

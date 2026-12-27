@@ -505,7 +505,7 @@
     "cache"
   ],
   "icon": "si:hazelcast",
-  "name": "Hazelcast Reader",
+  "name": "Read from Hazelcast",
   "attributes": {
     "asset_name": {
       "description": "Name of the asset to create",

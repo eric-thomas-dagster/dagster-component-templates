@@ -355,5 +355,5 @@
     "ariba",
     "sap"
   ],
-  "name": "OAuth REST Ingestion"
+  "name": "Web API Data (OAuth Sign-In)"
 }

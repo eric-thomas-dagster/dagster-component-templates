@@ -28,7 +28,7 @@
     "analytics"
   ],
   "icon": "si:duckdb",
-  "name": "DuckDB Resource",
+  "name": "DuckDB Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

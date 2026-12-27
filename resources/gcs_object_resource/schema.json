@@ -31,5 +31,5 @@
     "gcs",
     "storage"
   ],
-  "name": "GCS Object Resource"
+  "name": "Google Cloud Storage Files Connection"
 }

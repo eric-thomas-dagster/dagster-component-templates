@@ -60,5 +60,5 @@
     "search",
     "reverse-etl"
   ],
-  "name": "OpenSearch Resource"
+  "name": "OpenSearch Connection"
 }

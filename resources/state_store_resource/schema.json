@@ -29,5 +29,5 @@
     "key-value",
     "retry-recovery"
   ],
-  "name": "State Store Resource"
+  "name": "Saved State Between Runs"
 }

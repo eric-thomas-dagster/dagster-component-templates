@@ -318,5 +318,5 @@
     "tool-use",
     "routing"
   ],
-  "name": "Litellm Function Calling"
+  "name": "LiteLLM Function Calling"
 }

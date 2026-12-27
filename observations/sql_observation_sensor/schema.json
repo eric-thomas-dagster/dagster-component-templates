@@ -126,5 +126,5 @@
     "sql",
     "sensor"
   ],
-  "name": "SQL Observation Sensor"
+  "name": "Track Database Table Health"
 }

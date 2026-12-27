@@ -219,5 +219,5 @@
     "sftp",
     "path"
   ],
-  "name": "External SFTP Path"
+  "name": "Existing SFTP Folder"
 }

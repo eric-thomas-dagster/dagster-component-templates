@@ -140,5 +140,5 @@
     "inference-endpoints",
     "dedicated"
   ],
-  "name": "HuggingFace Inference Endpoint"
+  "name": "Hugging Face Inference Endpoint"
 }

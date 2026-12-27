@@ -228,5 +228,5 @@
     "download",
     "fsspec"
   ],
-  "name": "HTTP File Download Asset"
+  "name": "Download a File"
 }

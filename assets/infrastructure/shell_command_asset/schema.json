@@ -429,5 +429,5 @@
     "exec",
     "official"
   ],
-  "name": "ShellCommandAsset"
+  "name": "Run Shell Command"
 }

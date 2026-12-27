@@ -20,5 +20,5 @@
     "request_timeout_seconds": {"label": "Request Timeout Seconds", "type": "integer", "required": false, "default": 30}
   },
   "tags": ["resource", "mixpanel", "product-analytics", "event-tracking", "user-profiles"],
-  "name": "Mixpanel Resource"
+  "name": "Mixpanel Connection"
 }

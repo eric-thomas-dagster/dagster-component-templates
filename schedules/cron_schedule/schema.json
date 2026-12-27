@@ -234,5 +234,5 @@
     "orchestration",
     "partitioned"
   ],
-  "name": "CronSchedule"
+  "name": "Schedule"
 }

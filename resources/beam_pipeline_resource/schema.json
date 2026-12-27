@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.BeamPipelineResourceComponent",
-  "name": "Beam Pipeline Resource",
+  "name": "Apache Beam Pipeline",
   "category": "resource",
   "icon": "si:apache",
   "description": "Deprecated: use `shell_command_asset`. Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components.",

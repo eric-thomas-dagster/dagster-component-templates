@@ -75,5 +75,5 @@
     "s3",
     "parquet"
   ],
-  "name": "Athena IO Manager"
+  "name": "Save Results in Athena"
 }

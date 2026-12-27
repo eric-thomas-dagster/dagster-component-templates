@@ -189,5 +189,5 @@
     "stored-procedure",
     "call"
   ],
-  "name": "Snowflake Stored Procedure Call Asset"
+  "name": "Run Snowflake Stored Procedure"
 }

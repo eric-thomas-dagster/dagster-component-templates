@@ -44,5 +44,5 @@
     "airbyte",
     "ingestion"
   ],
-  "name": "Airbyte Resource"
+  "name": "Airbyte Connection"
 }

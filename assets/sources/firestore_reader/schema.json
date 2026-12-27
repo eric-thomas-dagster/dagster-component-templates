@@ -304,5 +304,5 @@
     "firestore",
     "reader"
   ],
-  "name": "Firestore Reader"
+  "name": "Query Firestore"
 }

@@ -45,6 +45,6 @@
     "erp",
     "oauth2"
   ],
-  "name": "Zuora Resource",
+  "name": "Zuora Connection",
   "vertical": "erp-finance"
 }

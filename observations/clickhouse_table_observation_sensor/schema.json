@@ -121,5 +121,5 @@
     "table",
     "sensor"
   ],
-  "name": "ClickHouse Table Observation Sensor"
+  "name": "Track ClickHouse Table Health"
 }

@@ -73,5 +73,5 @@
     "bigquery-table-freshness-check",
     "asset_checks"
   ],
-  "name": "Bigquery Table Freshness Check"
+  "name": "BigQuery Table Freshness Check"
 }

@@ -1,5 +1,5 @@
 {
-  "name": "dbt Semantic Layer Query",
+  "name": "Query dbt Semantic Layer",
   "component_type": "dagster_community_components.DbtSemanticLayerQueryComponent",
   "description": "Query dbt's Semantic Layer (governed MetricFlow metrics) through its GraphQL API and materialize the result as a pandas DataFrame: name metrics, group-bys (with time grains), where filters in dbt's Dimension()/TimeDimension() syntax, ordering and a limit, and dbt compiles and runs the SQL. Polls until the query finishes, fetches every page, and records row count, metrics, group-bys, query id, the compiled SQL and a preview. Partition tokens ({partition_date}, {partition_key}...) can scope each run's where filter. Works for pipelines and for agents (agentic_pipeline invoke_component) that should get numbers from metric definitions instead of ad-hoc SQL.",
   "summary": "Query dbt Semantic Layer metrics into a table.",

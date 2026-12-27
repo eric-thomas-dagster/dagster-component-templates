@@ -357,5 +357,5 @@
     "ansible",
     "asset"
   ],
-  "name": "Ansible Asset"
+  "name": "Run Ansible Playbook"
 }

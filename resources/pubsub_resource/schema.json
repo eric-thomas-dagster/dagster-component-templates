@@ -30,5 +30,5 @@
     "gcp",
     "pubsub"
   ],
-  "name": "Pub/Sub Resource"
+  "name": "Google Pub/Sub Connection"
 }

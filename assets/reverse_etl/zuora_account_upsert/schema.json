@@ -201,6 +201,6 @@
     "billing",
     "zoql"
   ],
-  "name": "Zuora Account Upsert",
+  "name": "Update Zuora Accounts",
   "vertical": "erp-finance"
 }

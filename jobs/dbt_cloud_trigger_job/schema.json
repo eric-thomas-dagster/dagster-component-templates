@@ -396,5 +396,5 @@
     "dbt-cloud",
     "trigger"
   ],
-  "name": "dbt Cloud Trigger Job"
+  "name": "Run dbt Cloud Job"
 }

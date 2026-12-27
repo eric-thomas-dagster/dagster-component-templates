@@ -18,5 +18,5 @@
     "description": {"description": "Sensor description.", "type": "string", "label": "Description"}
   },
   "tags": ["sensor", "streaming", "self-heal", "always-on", "run-health"],
-  "name": "Streaming Run Health Sensor"
+  "name": "Restart a Streaming Job When It Stops"
 }

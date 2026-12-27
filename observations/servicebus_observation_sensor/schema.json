@@ -89,5 +89,5 @@
     "servicebus",
     "sensor"
   ],
-  "name": "Service Bus Observation Sensor"
+  "name": "Track Azure Service Bus Health"
 }

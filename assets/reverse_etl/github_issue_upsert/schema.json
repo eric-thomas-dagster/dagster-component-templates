@@ -249,6 +249,6 @@
     "upsert",
     "devops"
   ],
-  "name": "GitHub Issue Upsert",
+  "name": "Update GitHub Issues",
   "vertical": "devops-observability"
 }

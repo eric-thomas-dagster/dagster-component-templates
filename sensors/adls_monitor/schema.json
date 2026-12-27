@@ -169,5 +169,5 @@
     "adls",
     "monitor"
   ],
-  "name": "ADLS Monitor"
+  "name": "When an Azure Data Lake File Arrives"
 }

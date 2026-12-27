@@ -15,7 +15,7 @@
     "lock",
     "control-m"
   ],
-  "name": "Resource Gate Resource",
+  "name": "Shared Locks and Counters",
   "attributes": {
     "resource_key": {
       "type": "string",

@@ -266,5 +266,5 @@
     "poisson",
     "glm"
   ],
-  "name": "CountRegression"
+  "name": "Predict Counts"
 }

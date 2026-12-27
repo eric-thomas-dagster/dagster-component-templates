@@ -201,6 +201,6 @@
     "upsert",
     "bulk"
   ],
-  "name": "OpenSearch Index Upsert",
+  "name": "Update OpenSearch Index",
   "vertical": "search-activation"
 }

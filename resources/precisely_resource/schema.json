@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PreciselyResourceComponent",
-  "name": "Precisely Connect Resource",
+  "name": "Precisely Connect Connection",
   "description": "Set up one Precisely Connect login and use it in every component that talks to Precisely Connect, through its resource_key.",
   "summary": "Share one Precisely Connect login with other components.",
   "category": "resource",

@@ -204,6 +204,6 @@
     "reverse-etl",
     "sync"
   ],
-  "name": "Notion Page Sync",
+  "name": "Update Notion Page",
   "vertical": "productivity"
 }

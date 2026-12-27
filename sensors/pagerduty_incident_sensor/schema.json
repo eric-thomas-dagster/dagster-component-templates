@@ -92,5 +92,5 @@
     "incidents",
     "oncall"
   ],
-  "name": "PagerDutyIncidentSensor"
+  "name": "When a PagerDuty Incident Changes"
 }

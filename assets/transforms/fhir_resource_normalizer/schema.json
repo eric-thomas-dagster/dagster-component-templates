@@ -214,5 +214,5 @@
     "fhir-resource-normalizer",
     "transforms"
   ],
-  "name": "Fhir Resource Normalizer"
+  "name": "FHIR Records to Table"
 }

@@ -210,6 +210,6 @@
     "crm",
     "search-then-write"
   ],
-  "name": "Copper Record Upsert",
+  "name": "Update Copper Records",
   "vertical": "crm-sales"
 }

@@ -333,5 +333,5 @@
     "redis",
     "reader"
   ],
-  "name": "Redis Reader"
+  "name": "Read from Redis"
 }

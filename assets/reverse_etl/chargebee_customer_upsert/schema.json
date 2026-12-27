@@ -200,6 +200,6 @@
     "customer",
     "billing"
   ],
-  "name": "Chargebee Customer Upsert",
+  "name": "Update Chargebee Customers",
   "vertical": "erp-finance"
 }

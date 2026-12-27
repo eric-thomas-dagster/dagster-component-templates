@@ -362,5 +362,5 @@
     "completion",
     "parallel"
   ],
-  "name": "Litellm Batch Completion"
+  "name": "LiteLLM Batch Completion"
 }

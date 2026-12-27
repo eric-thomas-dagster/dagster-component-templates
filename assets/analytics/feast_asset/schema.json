@@ -284,5 +284,5 @@
     "feast",
     "asset"
   ],
-  "name": "Feast Feature Store Asset"
+  "name": "Write to Feast Feature Store"
 }

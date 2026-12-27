@@ -5,7 +5,7 @@
   "category": "ingestion",
   "vertical": "data-platform",
   "icon": "FileText",
-  "name": "Cloud Documents",
+  "name": "Cloud Storage Documents",
   "tags": [
     "ingestion",
     "cloud-storage",

@@ -33,5 +33,5 @@
     "local",
     "official"
   ],
-  "name": "DuckDBPySparkIOManager"
+  "name": "Save Results in DuckDB (PySpark)"
 }

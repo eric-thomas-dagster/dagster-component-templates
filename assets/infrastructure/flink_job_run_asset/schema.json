@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FlinkJobRunAssetComponent",
-  "name": "Flink Job Run",
+  "name": "Run Flink Job",
   "category": "infrastructure",
   "icon": "si:apacheflink",
   "description": "Submit (and optionally wait on) a job on a self-hosted Apache Flink cluster via its real JobManager REST API -- standalone, Kubernetes, or YARN-session, as distinct from AWS's managed runtime.",

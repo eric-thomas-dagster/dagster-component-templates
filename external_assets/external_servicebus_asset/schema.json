@@ -186,5 +186,5 @@
     "servicebus",
     "asset"
   ],
-  "name": "External Service Bus Asset"
+  "name": "Existing Azure Service Bus Queue"
 }

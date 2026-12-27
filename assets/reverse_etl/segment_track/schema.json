@@ -269,6 +269,6 @@
     "event-tracking",
     "customer-data-platform"
   ],
-  "name": "Segment Track",
+  "name": "Send Segment Events",
   "vertical": "marketing"
 }

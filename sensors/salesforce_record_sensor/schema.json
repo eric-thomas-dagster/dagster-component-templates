@@ -133,5 +133,5 @@
     "crm",
     "automation"
   ],
-  "name": "SalesforceRecordSensor"
+  "name": "When a Salesforce Record Changes"
 }

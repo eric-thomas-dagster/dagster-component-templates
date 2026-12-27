@@ -209,6 +209,6 @@
     "crm",
     "duplicate-check-fields"
   ],
-  "name": "Zoho CRM Record Upsert",
+  "name": "Update Zoho CRM Records",
   "vertical": "crm-sales"
 }

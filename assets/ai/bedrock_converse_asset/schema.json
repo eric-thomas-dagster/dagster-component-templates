@@ -392,5 +392,5 @@
     "qwen",
     "converse"
   ],
-  "name": "Bedrock Converse Asset"
+  "name": "AWS Bedrock LLM"
 }

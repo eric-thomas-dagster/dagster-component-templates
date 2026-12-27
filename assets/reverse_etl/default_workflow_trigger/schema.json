@@ -207,6 +207,6 @@
     "trigger",
     "lead-routing"
   ],
-  "name": "Default Workflow Trigger",
+  "name": "Start Default.com Workflow",
   "vertical": "marketing-automation"
 }

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.PinotSqlQueryComponent",
-  "name": "Pinot SQL Query",
+  "name": "Query Pinot",
   "category": "source",
   "icon": "si:apachepinot",
   "description": "Run a SQL query on Apache Pinot and get the results as a table.",

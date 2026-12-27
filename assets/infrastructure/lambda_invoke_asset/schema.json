@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LambdaInvokeAssetComponent",
-  "name": "Lambda Invoke",
+  "name": "Call AWS Lambda",
   "category": "infrastructure",
   "icon": "si:awslambda",
   "description": "Invoke an AWS Lambda function as a Dagster asset -- synchronous (parses the JSON response) or async fire-and-forget, fails loudly on a Lambda-side FunctionError unless told not to.",

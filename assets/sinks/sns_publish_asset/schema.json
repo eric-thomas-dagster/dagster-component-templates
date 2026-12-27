@@ -267,5 +267,5 @@
     "aws",
     "publish"
   ],
-  "name": "SNS Publish Asset"
+  "name": "Send to Amazon SNS"
 }

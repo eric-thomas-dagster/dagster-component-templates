@@ -237,6 +237,6 @@
     "upsert",
     "devops"
   ],
-  "name": "PagerDuty Incident Upsert",
+  "name": "Update PagerDuty Incidents",
   "vertical": "devops-observability"
 }

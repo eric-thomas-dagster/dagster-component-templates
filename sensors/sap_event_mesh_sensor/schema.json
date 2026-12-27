@@ -123,5 +123,5 @@
     "amqp",
     "s4hana"
   ],
-  "name": "SAP Event Mesh Sensor"
+  "name": "When an SAP Event Mesh Event Arrives"
 }

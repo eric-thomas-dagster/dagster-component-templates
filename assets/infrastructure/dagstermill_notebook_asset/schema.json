@@ -52,5 +52,5 @@
     "papermill",
     "official"
   ],
-  "name": "DagstermillNotebookAsset"
+  "name": "Run Jupyter Notebook (Dagstermill)"
 }

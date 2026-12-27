@@ -297,5 +297,5 @@
     "dynamodb",
     "writer"
   ],
-  "name": "DynamoDB Writer"
+  "name": "Write to DynamoDB"
 }

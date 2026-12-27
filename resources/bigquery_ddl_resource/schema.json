@@ -58,5 +58,5 @@
     "gcp",
     "bigquery"
   ],
-  "name": "BigQuery Ddl Resource"
+  "name": "BigQuery Table Setup Connection"
 }

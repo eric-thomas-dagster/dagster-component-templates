@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ExternalFlinkJobComponent",
-  "name": "External Flink Job",
+  "name": "Existing Flink Jobs",
   "category": "external",
   "icon": "si:apacheflink",
   "description": "Declare one or several Flink jobs on a self-hosted cluster as external assets in the Dagster asset graph (jobs: for several jobs sharing one sensor/overview call) -- makes them visible for lineage without materializing them from Dagster.",

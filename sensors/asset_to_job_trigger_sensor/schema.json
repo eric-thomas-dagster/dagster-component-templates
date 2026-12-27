@@ -68,5 +68,5 @@
     "job",
     "selection"
   ],
-  "name": "Asset To Job Trigger Sensor"
+  "name": "When a Step Runs, Start a Job"
 }

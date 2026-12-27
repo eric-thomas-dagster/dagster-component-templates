@@ -112,5 +112,5 @@
     "airflow",
     "official"
   ],
-  "name": "S3ListKeysAsset"
+  "name": "List S3 Files (Deprecated)"
 }

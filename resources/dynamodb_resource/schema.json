@@ -45,7 +45,7 @@
     "nosql"
   ],
   "icon": "si:amazondynamodb",
-  "name": "Amazon DynamoDB Resource",
+  "name": "Amazon DynamoDB Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

@@ -347,5 +347,5 @@
     "pipes",
     "containers"
   ],
-  "name": "AWS Batch Workspace"
+  "name": "AWS Batch Jobs"
 }

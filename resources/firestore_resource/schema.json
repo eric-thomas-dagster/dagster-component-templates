@@ -40,7 +40,7 @@
     "nosql"
   ],
   "icon": "si:firebase",
-  "name": "Google Firestore Resource",
+  "name": "Google Firestore Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

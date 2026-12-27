@@ -79,5 +79,5 @@
     "fivetran",
     "sync"
   ],
-  "name": "Fivetran Sync Sensor"
+  "name": "When a Fivetran Sync Finishes"
 }

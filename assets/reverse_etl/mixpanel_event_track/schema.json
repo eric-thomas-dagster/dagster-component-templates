@@ -257,6 +257,6 @@
     "event-tracking",
     "user-profiles"
   ],
-  "name": "Mixpanel Event Track",
+  "name": "Send Mixpanel Events",
   "vertical": "marketing"
 }

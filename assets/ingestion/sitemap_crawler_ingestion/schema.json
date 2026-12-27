@@ -5,7 +5,7 @@
   "category": "ingestion",
   "vertical": "data-platform",
   "icon": "Globe",
-  "name": "Sitemap Crawler Ingestion",
+  "name": "Website Pages (Sitemap)",
   "tags": [
     "ingestion",
     "sitemap",

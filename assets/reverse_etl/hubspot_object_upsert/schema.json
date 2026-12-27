@@ -211,6 +211,6 @@
     "upsert",
     "crm"
   ],
-  "name": "HubSpot Object Upsert",
+  "name": "Update HubSpot Records",
   "vertical": "marketing"
 }

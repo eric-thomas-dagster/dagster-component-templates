@@ -92,5 +92,5 @@
     "table",
     "sensor"
   ],
-  "name": "Databricks Table Observation Sensor"
+  "name": "Track Databricks Table Health"
 }

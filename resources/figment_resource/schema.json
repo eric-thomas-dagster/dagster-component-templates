@@ -38,6 +38,6 @@
     "crypto",
     "fintech"
   ],
-  "name": "Figment Resource",
+  "name": "Figment Connection",
   "vertical": "crypto-staking"
 }

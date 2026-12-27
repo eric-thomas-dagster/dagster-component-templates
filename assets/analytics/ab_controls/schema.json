@@ -267,5 +267,5 @@
     "power-analysis",
     "sample-size"
   ],
-  "name": "ABControls"
+  "name": "A/B Test Sample Size"
 }

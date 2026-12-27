@@ -46,5 +46,5 @@
     "mariadb",
     "sql"
   ],
-  "name": "MySQLIOManager"
+  "name": "Save Results in MySQL"
 }

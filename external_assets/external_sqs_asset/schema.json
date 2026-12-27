@@ -162,5 +162,5 @@
     "sqs",
     "asset"
   ],
-  "name": "External SQS Asset"
+  "name": "Existing Amazon SQS Queue"
 }

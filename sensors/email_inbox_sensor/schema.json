@@ -172,5 +172,5 @@
     "email",
     "imap"
   ],
-  "name": "EmailInboxSensor"
+  "name": "When an Email Arrives"
 }

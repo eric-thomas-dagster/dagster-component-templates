@@ -66,5 +66,5 @@
     "vector-db",
     "ai"
   ],
-  "name": "Chroma Resource"
+  "name": "Chroma Connection"
 }

@@ -190,5 +190,5 @@
     "databricks",
     "table"
   ],
-  "name": "External Databricks Table"
+  "name": "Existing Databricks Table"
 }

@@ -80,5 +80,5 @@
     "adls",
     "sensor"
   ],
-  "name": "ADLS Observation Sensor"
+  "name": "Track Azure Data Lake Health"
 }

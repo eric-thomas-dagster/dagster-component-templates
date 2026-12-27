@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.NiFiResourceComponent",
-  "name": "NiFi Resource",
+  "name": "NiFi Connection",
   "category": "resource",
   "icon": "Workflow",
   "description": "Register a NiFiResource for driving Apache NiFi's real REST API directly -- start/stop a process group's components and read its status; a reusable action, not itself an asset.",

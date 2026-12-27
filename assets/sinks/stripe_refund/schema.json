@@ -1,5 +1,5 @@
 {
-  "name": "Stripe Refund",
+  "name": "Refund Stripe Payments",
   "component_type": "dagster_community_components.StripeRefundComponent",
   "description": "Issue Stripe refunds for the rows of an upstream DataFrame: one refund per row against a charge or PaymentIntent, full or partial (minor units), with reason and metadata. Every refund carries an idempotency key (from a column or derived from charge id + amount) and, by default, the charge's existing refunds are checked first, so retries and re-runs never refund twice. Dry run, per-row error capture and fail_on_error. Outputs one row per input row with refund id and status.",
   "summary": "Issue Stripe refunds for rows of a table.",

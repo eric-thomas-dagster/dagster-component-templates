@@ -200,6 +200,6 @@
     "customer",
     "erp"
   ],
-  "name": "NetSuite Record Upsert",
+  "name": "Update NetSuite Records",
   "vertical": "erp-finance"
 }

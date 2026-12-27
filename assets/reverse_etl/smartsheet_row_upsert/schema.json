@@ -203,6 +203,6 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "Smartsheet Row Upsert",
+  "name": "Update Smartsheet Rows",
   "vertical": "productivity"
 }

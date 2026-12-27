@@ -241,5 +241,5 @@
     "bigtable-writer-asset",
     "sinks"
   ],
-  "name": "Bigtable Writer Asset"
+  "name": "Write to Bigtable"
 }

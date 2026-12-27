@@ -126,5 +126,5 @@
     "lakehouse",
     "observable"
   ],
-  "name": "External Delta Lake Table"
+  "name": "Existing Delta Lake Table"
 }

@@ -169,5 +169,5 @@
     "gcs",
     "asset"
   ],
-  "name": "External GCS Asset"
+  "name": "Existing Google Cloud Storage Bucket"
 }

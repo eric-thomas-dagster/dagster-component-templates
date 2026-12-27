@@ -275,5 +275,5 @@
     "export",
     "warehouse-to-lake"
   ],
-  "name": "BigQuery to GCS Export"
+  "name": "BigQuery to Google Cloud Storage"
 }

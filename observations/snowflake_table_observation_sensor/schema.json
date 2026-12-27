@@ -142,5 +142,5 @@
     "table",
     "sensor"
   ],
-  "name": "Snowflake Table Observation Sensor"
+  "name": "Track Snowflake Table Health"
 }

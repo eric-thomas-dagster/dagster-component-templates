@@ -76,5 +76,5 @@
     "lakehouse",
     "iceberg"
   ],
-  "name": "Trino IO Manager"
+  "name": "Save Results in Trino"
 }

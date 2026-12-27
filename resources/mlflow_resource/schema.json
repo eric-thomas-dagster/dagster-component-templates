@@ -52,5 +52,5 @@
     "ml",
     "experiment-tracking"
   ],
-  "name": "MLflow Resource"
+  "name": "MLflow Connection"
 }

@@ -42,5 +42,5 @@
     "payments",
     "billing"
   ],
-  "name": "Stripe Resource"
+  "name": "Stripe Connection"
 }

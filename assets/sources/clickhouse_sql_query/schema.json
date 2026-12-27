@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ClickhouseSqlQueryComponent",
-  "name": "ClickHouse SQL Query",
+  "name": "Query ClickHouse",
   "category": "source",
   "icon": "si:clickhouse",
   "description": "Run a SQL query on ClickHouse and get the results as a table.",

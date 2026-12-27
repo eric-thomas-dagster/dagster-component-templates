@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.ComfyUIWorkflowRunAssetComponent",
-  "name": "ComfyUI Workflow Run",
+  "name": "Run ComfyUI Workflow",
   "category": "ai",
   "icon": "Image",
   "description": "Submit a ComfyUI workflow (exported in API format) as a Dagster asset: queue, poll to completion, and download the generated image(s) -- LoRA/ControlNet/inpainting/img2img/batching all live in the workflow graph itself.",

@@ -327,6 +327,6 @@
     "create",
     "update"
   ],
-  "name": "Ramp Reimbursement Card Write",
+  "name": "Update Ramp Reimbursements and Cards",
   "vertical": "finance"
 }

@@ -312,5 +312,5 @@
     "inference",
     "asset"
   ],
-  "name": "Ollama Inference Asset"
+  "name": "Ollama Shared Settings"
 }

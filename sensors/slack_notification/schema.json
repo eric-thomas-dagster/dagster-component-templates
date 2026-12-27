@@ -75,5 +75,5 @@
     "slack",
     "notification"
   ],
-  "name": "Slack Notification Sensor"
+  "name": "When a Slack Message Arrives"
 }

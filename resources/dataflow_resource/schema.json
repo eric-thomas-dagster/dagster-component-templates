@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DataflowResourceComponent",
-  "name": "Dataflow Resource",
+  "name": "Dataflow Connection",
   "category": "resource",
   "icon": "si:googlecloud",
   "description": "Register a DataflowResource (launch Dataflow classic/Flex template jobs and poll to completion) for use by other components, as an injectable resource.",

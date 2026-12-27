@@ -266,5 +266,5 @@
     "query",
     "reader"
   ],
-  "name": "DuckDB Query"
+  "name": "Query DuckDB"
 }

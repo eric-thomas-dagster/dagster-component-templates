@@ -323,5 +323,5 @@
     "chromadb",
     "reader"
   ],
-  "name": "ChromaDB Reader"
+  "name": "Search ChromaDB"
 }

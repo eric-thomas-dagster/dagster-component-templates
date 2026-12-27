@@ -89,5 +89,5 @@
     "abinitio",
     "job"
   ],
-  "name": "Ab Initio Job Sensor"
+  "name": "When an Ab Initio Job Finishes"
 }

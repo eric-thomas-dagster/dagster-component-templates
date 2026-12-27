@@ -200,5 +200,5 @@
     "customer-list",
     "audience"
   ],
-  "name": "Pinterest Audience Upsert"
+  "name": "Update Pinterest Audience"
 }

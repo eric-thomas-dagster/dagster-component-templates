@@ -237,6 +237,6 @@
     "upsert",
     "project-management"
   ],
-  "name": "ClickUp Task Upsert",
+  "name": "Update ClickUp Tasks",
   "vertical": "productivity"
 }

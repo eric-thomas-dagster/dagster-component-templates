@@ -429,5 +429,5 @@
     "store",
     "writer"
   ],
-  "name": "Vector Store Writer"
+  "name": "Write to Vector Store"
 }

@@ -104,5 +104,5 @@
     "snowflake",
     "warehouse"
   ],
-  "name": "Snowflake Resource"
+  "name": "Snowflake Connection"
 }

@@ -46,6 +46,6 @@
     "sso",
     "oauth2"
   ],
-  "name": "Auth0 Resource",
+  "name": "Auth0 Connection",
   "vertical": "identity-sso"
 }

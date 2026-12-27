@@ -97,5 +97,5 @@
     "job",
     "etl"
   ],
-  "name": "Precisely Job Sensor"
+  "name": "When a Precisely Job Finishes"
 }

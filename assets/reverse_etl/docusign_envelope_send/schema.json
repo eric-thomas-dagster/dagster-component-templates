@@ -220,6 +220,6 @@
     "activation",
     "document"
   ],
-  "name": "DocuSign Envelope Send",
+  "name": "Send DocuSign Envelopes",
   "vertical": "esignature-activation"
 }

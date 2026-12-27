@@ -33,5 +33,5 @@
     "local",
     "official"
   ],
-  "name": "DuckDBPolarsIOManager"
+  "name": "Save Results in DuckDB (Polars)"
 }

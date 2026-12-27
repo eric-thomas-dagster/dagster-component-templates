@@ -100,5 +100,5 @@
     "pubsub",
     "monitor"
   ],
-  "name": "Google Pub/Sub Monitor"
+  "name": "When a Google Pub/Sub Message Arrives"
 }

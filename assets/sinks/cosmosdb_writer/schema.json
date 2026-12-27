@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CosmosdbWriterComponent",
-  "name": "CosmosDB Writer",
+  "name": "Write to Azure Cosmos DB",
   "category": "sink",
   "description": "Write rows to an Azure Cosmos DB container (insert or update).",
   "summary": "Write rows to an Azure Cosmos DB container (insert or update).",

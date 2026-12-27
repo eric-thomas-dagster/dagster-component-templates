@@ -265,6 +265,6 @@
     "push",
     "in-app"
   ],
-  "name": "Customer.io Sink",
+  "name": "Update Customer.io Profiles",
   "vertical": "marketing"
 }

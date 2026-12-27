@@ -56,5 +56,5 @@
     "warehouse",
     "sql"
   ],
-  "name": "Databricks SQL Resource"
+  "name": "Databricks SQL Connection"
 }

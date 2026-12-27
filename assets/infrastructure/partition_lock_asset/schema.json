@@ -130,5 +130,5 @@
     "event-log",
     "infrastructure"
   ],
-  "name": "Partition Lock Asset"
+  "name": "Step That Runs One at a Time"
 }

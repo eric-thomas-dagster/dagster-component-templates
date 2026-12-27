@@ -451,5 +451,5 @@
     "database",
     "asset"
   ],
-  "name": "S3 to Database"
+  "name": "Amazon S3 to Database"
 }

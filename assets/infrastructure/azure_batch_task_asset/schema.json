@@ -12,7 +12,7 @@
     "synapse",
     "compute"
   ],
-  "name": "Azure Batch Task",
+  "name": "Run Azure Batch Task",
   "attributes": {
     "asset_name": {
       "type": "string",

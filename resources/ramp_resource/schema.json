@@ -67,6 +67,6 @@
     "spend-management",
     "oauth2"
   ],
-  "name": "Ramp Resource",
+  "name": "Ramp Connection",
   "vertical": "finance"
 }

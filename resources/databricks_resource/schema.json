@@ -64,5 +64,5 @@
     "databricks",
     "spark"
   ],
-  "name": "Databricks Resource"
+  "name": "Databricks Connection"
 }

@@ -227,5 +227,5 @@
     "etl",
     "workspace"
   ],
-  "name": "SSIS Workspace"
+  "name": "SSIS Packages"
 }

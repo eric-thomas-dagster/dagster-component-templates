@@ -262,5 +262,5 @@
     "load",
     "lake-to-warehouse"
   ],
-  "name": "BigQuery Load from GCS"
+  "name": "Google Cloud Storage to BigQuery"
 }

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DatabricksCleanRoomNotebookRunComponent",
-  "name": "Databricks Clean Room Notebook Run",
+  "name": "Run Databricks Clean Room Notebook",
   "category": "integration",
   "icon": "si:databricks",
   "description": "Run a Databricks Clean Room notebook as a Dagster asset, via the Jobs API's clean_rooms_notebook_task (Clean Rooms itself has no submit-a-run REST endpoint).",

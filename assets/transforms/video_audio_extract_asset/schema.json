@@ -235,5 +235,5 @@
     "video-audio-extract-asset",
     "transforms"
   ],
-  "name": "Video Audio Extract Asset"
+  "name": "Get Audio From Video"
 }

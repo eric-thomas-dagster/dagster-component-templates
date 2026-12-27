@@ -281,5 +281,5 @@
     "preparation",
     "binning"
   ],
-  "name": "MultiFieldBinning"
+  "name": "Group Values Into Ranges"
 }

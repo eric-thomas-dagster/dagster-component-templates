@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AbInitioResourceComponent",
-  "name": "Ab Initio Resource",
+  "name": "Ab Initio Connection",
   "description": "Set up one Ab Initio login and use it in every component that talks to Ab Initio, through its resource_key.",
   "summary": "Share one Ab Initio login with other components.",
   "category": "resource",

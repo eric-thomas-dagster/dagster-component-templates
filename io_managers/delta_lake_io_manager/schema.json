@@ -85,5 +85,5 @@
     "lakehouse",
     "multi-cloud"
   ],
-  "name": "Delta Lake IO Manager"
+  "name": "Save Results in Delta Lake"
 }

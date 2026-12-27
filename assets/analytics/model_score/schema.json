@@ -276,5 +276,5 @@
     "score",
     "inference"
   ],
-  "name": "ModelScore"
+  "name": "Score With a Saved Model"
 }

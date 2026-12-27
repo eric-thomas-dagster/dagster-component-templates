@@ -774,5 +774,5 @@
     "merge-requests",
     "rest-api"
   ],
-  "name": "GitLab Ingestion"
+  "name": "GitLab Data"
 }

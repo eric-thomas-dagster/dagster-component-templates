@@ -60,6 +60,6 @@
     "sso",
     "oauth2"
   ],
-  "name": "Okta Resource",
+  "name": "Okta Connection",
   "vertical": "identity-sso"
 }

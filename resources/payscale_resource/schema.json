@@ -88,6 +88,6 @@
     "hr",
     "oauth2"
   ],
-  "name": "PayScale Resource",
+  "name": "PayScale Connection",
   "vertical": "finance-hr"
 }

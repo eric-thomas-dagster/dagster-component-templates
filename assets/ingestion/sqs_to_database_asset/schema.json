@@ -388,5 +388,5 @@
     "database",
     "asset"
   ],
-  "name": "SQS to Database"
+  "name": "Amazon SQS to Database"
 }

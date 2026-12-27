@@ -27,5 +27,5 @@
     "parquet",
     "official"
   ],
-  "name": "PolarsIOManager"
+  "name": "Save Results on This Computer (Polars)"
 }

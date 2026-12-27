@@ -337,5 +337,5 @@
     "dynamodb",
     "reader"
   ],
-  "name": "DynamoDB Reader"
+  "name": "Read from DynamoDB"
 }

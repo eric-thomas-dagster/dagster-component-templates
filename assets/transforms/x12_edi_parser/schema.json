@@ -194,5 +194,5 @@
     "x12-edi-parser",
     "transforms"
   ],
-  "name": "X12 Edi Parser"
+  "name": "X12 EDI Parser"
 }

@@ -64,5 +64,5 @@
     "dataform-repository-resource",
     "resources"
   ],
-  "name": "Dataform Repository Resource"
+  "name": "Dataform Repository Connection"
 }

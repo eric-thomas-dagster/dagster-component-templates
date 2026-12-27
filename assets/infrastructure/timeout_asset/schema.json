@@ -118,5 +118,5 @@
     "resilience",
     "infrastructure"
   ],
-  "name": "Timeout Asset"
+  "name": "Step With a Time Limit"
 }

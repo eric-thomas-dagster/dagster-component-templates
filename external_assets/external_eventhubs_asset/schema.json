@@ -170,5 +170,5 @@
     "eventhubs",
     "asset"
   ],
-  "name": "External Event Hubs Asset"
+  "name": "Existing Azure Event Hub"
 }

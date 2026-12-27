@@ -264,5 +264,5 @@
     "association-rules",
     "apriori"
   ],
-  "name": "MarketBasketRules"
+  "name": "Bought Together (Market Basket)"
 }

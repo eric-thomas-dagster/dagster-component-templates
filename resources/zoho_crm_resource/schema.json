@@ -93,6 +93,6 @@
     "upsert",
     "reverse-etl"
   ],
-  "name": "Zoho CRM Resource",
+  "name": "Zoho CRM Connection",
   "vertical": "crm-sales"
 }

@@ -263,5 +263,5 @@
     "upsert",
     "alternate-key"
   ],
-  "name": "Dynamics CRM Record Upsert"
+  "name": "Update Dynamics CRM Records"
 }

@@ -273,5 +273,5 @@
     "databricks",
     "unity-catalog"
   ],
-  "name": "Delta Lake Ingestion"
+  "name": "Delta Lake Table"
 }

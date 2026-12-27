@@ -72,5 +72,5 @@
     "pubsub",
     "sensor"
   ],
-  "name": "Pub/Sub Observation Sensor"
+  "name": "Track Google Pub/Sub Health"
 }

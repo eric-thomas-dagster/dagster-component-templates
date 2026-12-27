@@ -95,5 +95,5 @@
     "rabbitmq",
     "sensor"
   ],
-  "name": "RabbitMQ Observation Sensor"
+  "name": "Track RabbitMQ Health"
 }

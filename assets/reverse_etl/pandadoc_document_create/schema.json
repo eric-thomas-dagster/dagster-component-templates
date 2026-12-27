@@ -245,6 +245,6 @@
     "activation",
     "document"
   ],
-  "name": "PandaDoc Document Create",
+  "name": "Create PandaDoc Documents",
   "vertical": "esignature-activation"
 }

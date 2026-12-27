@@ -88,5 +88,5 @@
     "vcs",
     "ci"
   ],
-  "name": "GitlabEventSensor"
+  "name": "When a GitLab Event Happens"
 }

@@ -23,5 +23,5 @@
     "deps": {"description": "Upstream Dagster asset keys.", "type": "array", "items": { "type": "string" }, "label": "Deps", "required": false, "ui:widget": "list" }
   },
   "tags": ["external", "precisely", "etl", "asset-spec"],
-  "name": "External Precisely Job Asset"
+  "name": "Existing Precisely Job"
 }

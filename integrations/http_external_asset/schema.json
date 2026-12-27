@@ -344,5 +344,5 @@
     "poll",
     "webhook"
   ],
-  "name": "HTTP External Asset"
+  "name": "Run a Job by Web API"
 }

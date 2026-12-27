@@ -223,5 +223,5 @@
     "slack",
     "notification"
   ],
-  "name": "Slack Message Send"
+  "name": "Send Slack Message"
 }

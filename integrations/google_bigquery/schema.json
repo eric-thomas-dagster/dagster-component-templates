@@ -168,5 +168,5 @@
     "google",
     "bigquery"
   ],
-  "name": "Google Bigquery"
+  "name": "BigQuery Procedures and Scheduled Queries"
 }

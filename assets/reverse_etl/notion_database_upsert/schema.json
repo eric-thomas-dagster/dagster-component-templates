@@ -216,6 +216,6 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "Notion Database Upsert",
+  "name": "Update Notion Database",
   "vertical": "productivity"
 }

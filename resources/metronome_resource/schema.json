@@ -38,6 +38,6 @@
     "usage-based-billing",
     "fintech"
   ],
-  "name": "Metronome Resource",
+  "name": "Metronome Connection",
   "vertical": "billing-metering"
 }

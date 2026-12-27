@@ -204,5 +204,5 @@
     "fix-message-parser",
     "transforms"
   ],
-  "name": "Fix Message Parser"
+  "name": "FIX Message Parser"
 }

@@ -212,6 +212,6 @@
     "upsert",
     "support"
   ],
-  "name": "Zendesk User Upsert",
+  "name": "Update Zendesk Users",
   "vertical": "support"
 }

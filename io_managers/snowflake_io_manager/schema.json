@@ -70,5 +70,5 @@
     "warehouse",
     "cloud"
   ],
-  "name": "Snowflake IO Manager"
+  "name": "Save Results in Snowflake"
 }

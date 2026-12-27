@@ -302,5 +302,5 @@
     "airflow",
     "official"
   ],
-  "name": "PythonCallableAsset"
+  "name": "Python Function"
 }

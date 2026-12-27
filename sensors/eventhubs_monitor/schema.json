@@ -92,5 +92,5 @@
     "eventhubs",
     "monitor"
   ],
-  "name": "Azure Event Hubs Monitor"
+  "name": "When an Azure Event Hubs Event Arrives"
 }

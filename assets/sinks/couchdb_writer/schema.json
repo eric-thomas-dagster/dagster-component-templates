@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.CouchdbWriterComponent",
-  "name": "CouchDB Writer",
+  "name": "Write to CouchDB",
   "category": "sink",
   "description": "Write rows to an Apache CouchDB database (insert or update).",
   "summary": "Write rows to an Apache CouchDB database (insert or update).",

@@ -139,5 +139,5 @@
     "salesforce",
     "headless"
   ],
-  "name": "OAuth Token Resource"
+  "name": "OAuth Sign-In Connection"
 }

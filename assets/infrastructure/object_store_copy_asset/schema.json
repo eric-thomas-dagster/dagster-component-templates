@@ -874,5 +874,5 @@
     "database",
     "load"
   ],
-  "name": "ObjectStoreCopyAsset"
+  "name": "Copy Files"
 }

@@ -100,5 +100,5 @@
     "aws",
     "s3"
   ],
-  "name": "AWS S3 Resource"
+  "name": "Amazon S3 Connection"
 }

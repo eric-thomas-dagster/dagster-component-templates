@@ -48,5 +48,5 @@
     "lakehouse",
     "pyiceberg"
   ],
-  "name": "Iceberg Catalog Resource"
+  "name": "Iceberg Catalog Connection"
 }

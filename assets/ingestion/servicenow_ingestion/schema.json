@@ -787,5 +787,5 @@
     "change-management",
     "rest-api"
   ],
-  "name": "ServiceNow Ingestion"
+  "name": "ServiceNow Data"
 }

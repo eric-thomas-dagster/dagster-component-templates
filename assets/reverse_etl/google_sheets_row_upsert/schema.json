@@ -209,6 +209,6 @@
     "reverse-etl",
     "upsert"
   ],
-  "name": "Google Sheets Row Upsert",
+  "name": "Update Google Sheets Rows",
   "vertical": "productivity"
 }

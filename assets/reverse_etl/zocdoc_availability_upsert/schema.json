@@ -195,6 +195,6 @@
     "timeslots",
     "phi"
   ],
-  "name": "Zocdoc Availability Upsert",
+  "name": "Update Zocdoc Availability",
   "vertical": "healthcare-scheduling"
 }

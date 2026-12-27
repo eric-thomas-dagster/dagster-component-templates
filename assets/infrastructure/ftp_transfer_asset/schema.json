@@ -184,5 +184,5 @@
     "ftps",
     "file-transfer"
   ],
-  "name": "FTP Transfer Asset"
+  "name": "Transfer Files by FTP"
 }

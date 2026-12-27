@@ -117,5 +117,5 @@
     "notifications",
     "infrastructure"
   ],
-  "name": "Hooks Asset"
+  "name": "After a Step Succeeds or Fails"
 }

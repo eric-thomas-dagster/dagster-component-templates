@@ -150,5 +150,5 @@
     "task",
     "execute"
   ],
-  "name": "Snowflake Task Execute Asset"
+  "name": "Run Snowflake Task"
 }

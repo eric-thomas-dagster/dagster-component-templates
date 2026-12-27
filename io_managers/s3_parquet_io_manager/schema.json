@@ -68,5 +68,5 @@
     "parquet",
     "object-storage"
   ],
-  "name": "S3 Parquet IO Manager"
+  "name": "Save Results in Amazon S3 (Parquet)"
 }

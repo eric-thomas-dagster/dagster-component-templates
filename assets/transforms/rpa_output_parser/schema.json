@@ -64,5 +64,5 @@
     "vendor-agnostic",
     "downstream-friendly"
   ],
-  "name": "RPAOutputParser"
+  "name": "RPA Output Parser"
 }

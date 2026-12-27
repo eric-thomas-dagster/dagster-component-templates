@@ -256,5 +256,5 @@
     "audio-transform-asset",
     "transforms"
   ],
-  "name": "Audio Transform Asset"
+  "name": "Convert Audio"
 }

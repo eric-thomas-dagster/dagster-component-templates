@@ -250,5 +250,5 @@
     "text-codec-convert-asset",
     "transforms"
   ],
-  "name": "Text Codec Convert Asset"
+  "name": "Convert Text Encoding"
 }

@@ -171,5 +171,5 @@
     "filesystem",
     "monitor"
   ],
-  "name": "Filesystem Monitor"
+  "name": "When a Local File Arrives"
 }

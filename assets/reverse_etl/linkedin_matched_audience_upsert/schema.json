@@ -208,5 +208,5 @@
     "dmp-segment",
     "audience"
   ],
-  "name": "LinkedIn Matched Audience Upsert"
+  "name": "Update LinkedIn Audience"
 }

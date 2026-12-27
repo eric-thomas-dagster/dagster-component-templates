@@ -396,5 +396,5 @@
     "compute",
     "official"
   ],
-  "name": "K8sJobAsset"
+  "name": "Run Kubernetes Job"
 }

@@ -217,5 +217,5 @@
     "msteams",
     "notification"
   ],
-  "name": "MS Teams Message Send"
+  "name": "Send Teams Message"
 }

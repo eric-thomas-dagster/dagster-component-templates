@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.DbtCommandResourceComponent",
-  "name": "Dbt Command Resource",
+  "name": "dbt Command Connection",
   "category": "resource",
   "icon": "si:dbt",
   "description": "Register a DbtCommandResource (run an arbitrary dbt CLI command) for use by any op/asset -- the reusable action, not itself an asset.",

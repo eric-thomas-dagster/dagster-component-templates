@@ -44,5 +44,5 @@
     "deps": {"description": "Component-level default deps (lineage-only upstream asset keys, no data passed at runtime); a `jobs` entry may override with its own `deps`.", "type": "array", "items": {"type": "string"}, "label": "Lineage Deps"}
   },
   "tags": ["infrastructure", "orchestration", "scheduling", "cron", "warm-compute", "isolated", "long-running", "precision-timing", "multi-job"],
-  "name": "Warm Scheduled Job"
+  "name": "Schedule With Exact Start"
 }

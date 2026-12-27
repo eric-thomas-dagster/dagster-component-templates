@@ -44,5 +44,5 @@
     "fivetran",
     "ingestion"
   ],
-  "name": "Fivetran Resource"
+  "name": "Fivetran Connection"
 }

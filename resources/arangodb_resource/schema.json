@@ -54,7 +54,7 @@
     "document"
   ],
   "icon": "Database",
-  "name": "ArangoDB Resource",
+  "name": "ArangoDB Connection",
   "attributes": {
     "resource_key": {
       "description": "Key used to register this resource. Other components reference it via resource_key.",

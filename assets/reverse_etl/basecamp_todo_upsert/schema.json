@@ -237,6 +237,6 @@
     "project-management",
     "oauth2"
   ],
-  "name": "Basecamp To-do Upsert",
+  "name": "Update Basecamp To-dos",
   "vertical": "productivity"
 }

@@ -79,5 +79,5 @@
     "usage",
     "mar"
   ],
-  "name": "Fivetran Usage Observation Sensor"
+  "name": "Track Fivetran Usage"
 }

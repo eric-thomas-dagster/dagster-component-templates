@@ -63,5 +63,5 @@
     "embeddings",
     "ml"
   ],
-  "name": "Lance IO Manager"
+  "name": "Save Results in LanceDB"
 }

@@ -210,5 +210,5 @@
     "firestore",
     "nosql"
   ],
-  "name": "Firestore Collection Ingestion"
+  "name": "Firestore Collection"
 }

@@ -194,6 +194,6 @@
     "activation",
     "messaging"
   ],
-  "name": "Twilio SMS Send",
+  "name": "Send Text Messages",
   "vertical": "messaging-activation"
 }

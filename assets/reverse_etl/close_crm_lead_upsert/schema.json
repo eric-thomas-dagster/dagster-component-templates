@@ -206,5 +206,5 @@
     "lead",
     "search-then-write"
   ],
-  "name": "Close CRM Lead Upsert"
+  "name": "Update Close CRM Leads"
 }

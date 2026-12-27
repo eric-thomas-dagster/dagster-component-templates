@@ -78,5 +78,5 @@
     "adls",
     "storage"
   ],
-  "name": "ADLS Resource"
+  "name": "Azure Data Lake Connection"
 }

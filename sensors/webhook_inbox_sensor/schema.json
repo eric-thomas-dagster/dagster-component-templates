@@ -163,5 +163,5 @@
     "polling",
     "generic"
   ],
-  "name": "Webhook Inbox Sensor"
+  "name": "When a Webhook Arrives"
 }

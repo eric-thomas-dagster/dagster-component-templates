@@ -163,5 +163,5 @@
     "warehouse",
     "schema-rebuild"
   ],
-  "name": "Database View Migration"
+  "name": "Copy One Database View"
 }

@@ -3,7 +3,7 @@
   "name": "Firestore Writer",
   "category": "sink",
   "description": "Write rows to a Google Cloud Firestore collection in batches.",
-  "summary": "Write a DataFrame to a Google Cloud Firestore collection with merge or overwrite support.",
+  "summary": "Write rows to a Google Cloud Firestore collection in batches.",
   "icon": "si:firebase",
   "x-dagster-io": {
     "inputs": {

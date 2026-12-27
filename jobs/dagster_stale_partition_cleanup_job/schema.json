@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterStalePartitionCleanupJobComponent",
   "description": "Op-shaped job that detects orphaned partition materialization events for assets whose PartitionsDefinition has been re-shaped. Reports by default; opt-in wipe when threshold exceeded.",
-  "summary": "Detect and optionally clean up orphaned partition materializations after a partitions definition changes.",
+  "summary": "Find, and optionally clean up, leftover partitions after a step's partitions change.",
   "category": "jobs",
   "icon": "Trash",
   "attributes": {

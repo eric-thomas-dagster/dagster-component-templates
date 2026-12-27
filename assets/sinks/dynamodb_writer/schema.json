@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamodbWriterComponent",
   "description": "Write rows to an AWS DynamoDB table in batches.",
-  "summary": "Write a DataFrame to an AWS DynamoDB table using batch writes.",
+  "summary": "Write rows to an AWS DynamoDB table in batches.",
   "category": "sink",
   "icon": "si:amazondynamodb",
   "x-dagster-io": {

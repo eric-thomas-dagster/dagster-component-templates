@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToFabricLakehouseComponent",
   "description": "Write a table to a Microsoft Fabric Lakehouse.",
-  "summary": "Write a DataFrame as a Delta table into a Microsoft Fabric Lakehouse on OneLake.",
+  "summary": "Write a table to a Microsoft Fabric Lakehouse.",
   "category": "sink",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

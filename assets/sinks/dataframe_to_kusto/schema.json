@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToKustoComponent",
   "description": "Load rows into a table on Azure Data Explorer (Kusto).",
-  "summary": "Push a DataFrame into a Kusto table on an Azure Data Explorer cluster.",
+  "summary": "Load rows into a table on Azure Data Explorer (Kusto).",
   "category": "sink",
   "icon": "Upload",
   "x-dagster-io": {

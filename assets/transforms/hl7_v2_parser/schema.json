@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.Hl7V2ParserComponent",
   "description": "Parse HL7 v2 healthcare messages into a table.",
-  "summary": "Parse pipe-delimited HL7 v2 healthcare messages into a DataFrame.",
+  "summary": "Parse HL7 v2 healthcare messages into a table.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

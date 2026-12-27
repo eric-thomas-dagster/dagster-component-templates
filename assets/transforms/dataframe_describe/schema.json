@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeDescribeComponent",
   "description": "Profile every column with counts, averages, ranges, and most common values.",
-  "summary": "Profile every column in a DataFrame with pandas describe()-style statistics.",
+  "summary": "Profile every column with counts, averages, ranges, and most common values.",
   "category": "transformation",
   "icon": "Activity",
   "x-dagster-io": {

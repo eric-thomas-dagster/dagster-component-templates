@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ChromadbReaderComponent",
   "description": "Search a ChromaDB collection for similar documents and get the matches as a table.",
-  "summary": "Query a ChromaDB collection for similar documents and return the matches as a DataFrame.",
+  "summary": "Search a ChromaDB collection for similar documents and get the matches as a table.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

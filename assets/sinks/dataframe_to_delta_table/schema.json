@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToDeltaTableComponent",
   "description": "Write a table to Delta Lake (append, overwrite, or merge).",
-  "summary": "Append, overwrite, or merge a DataFrame into a Delta Lake table (created if missing).",
+  "summary": "Write a table to Delta Lake (append, overwrite, or merge).",
   "category": "sink",
   "icon": "si:databricks",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FirestoreWriterAssetComponent",
   "description": "Write rows to a Firestore collection, one document per row.",
-  "summary": "Write DataFrame rows as documents into a Firestore collection, one document per row.",
+  "summary": "Write rows to a Firestore collection, one document per row.",
   "category": "sink",
   "icon": "si:firebase",
   "x-dagster-io": {

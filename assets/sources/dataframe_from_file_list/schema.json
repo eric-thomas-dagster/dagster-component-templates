@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromFileListComponent",
   "description": "Read every file in a list of paths and combine them into one table.",
-  "summary": "Read every file path in an upstream DataFrame's column and union them into one DataFrame.",
+  "summary": "Read every file in a list of paths and combine them into one table.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

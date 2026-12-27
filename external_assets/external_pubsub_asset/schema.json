@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalPubsubAsset",
   "description": "Declare a Pub/Sub topic as an external asset in the Dagster asset graph \u2014 makes it visible for lineage without materializing it from Dagster.",
-  "summary": "Mirror a Google Cloud Pub/Sub topic as an external asset for lineage.",
+  "summary": "Show a Google Cloud Pub/Sub topic on your map, next to the steps that use it.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataCleansingComponent",
   "description": "Fix common data quality problems in text columns.",
-  "summary": "Clean up common string-quality issues across a DataFrame's columns.",
+  "summary": "Fix common data quality problems in text columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

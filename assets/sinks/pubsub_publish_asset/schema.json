@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PubSubPublishAssetComponent",
   "description": "Publish rows to Google Pub/Sub, one message per row.",
-  "summary": "Publish DataFrame rows as Google Cloud Pub/Sub messages, one per row.",
+  "summary": "Publish rows to Google Pub/Sub, one message per row.",
   "category": "sink",
   "icon": "si:googlecloud",
   "x-dagster-io": {

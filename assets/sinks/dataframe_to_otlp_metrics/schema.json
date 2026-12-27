@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToOtlpMetricsComponent",
   "description": "Send rows as OpenTelemetry metrics to any OTLP-compatible tool.",
-  "summary": "Push DataFrame rows as OpenTelemetry metrics to any OTLP/HTTP backend.",
+  "summary": "Send rows as OpenTelemetry metrics to any OTLP-compatible tool.",
   "category": "sink",
   "icon": "LineChart",
   "x-dagster-io": {

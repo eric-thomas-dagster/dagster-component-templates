@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToOtlpTracesComponent",
   "description": "Send rows as OpenTelemetry traces to any OTLP-compatible tool.",
-  "summary": "Emit DataFrame rows as synthetic OpenTelemetry spans via OTLP/HTTP.",
+  "summary": "Send rows as OpenTelemetry traces to any OTLP-compatible tool.",
   "category": "sink",
   "icon": "GitBranch",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.RScriptComponent",
   "description": "Run an R script on incoming data.",
-  "summary": "Run an R script against an upstream DataFrame.",
+  "summary": "Run an R script on incoming data.",
   "category": "transformation",
   "icon": "Code",
   "x-dagster-io": {

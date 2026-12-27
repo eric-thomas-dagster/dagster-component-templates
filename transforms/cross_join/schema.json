@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.CrossJoinComponent",
   "description": "Pair every row of one table with every row of another.",
-  "summary": "Compute the cartesian product of two DataFrames, with a row-count safety guard.",
+  "summary": "Pair every row of one table with every row of another.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

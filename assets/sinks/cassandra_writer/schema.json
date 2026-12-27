@@ -3,7 +3,7 @@
   "name": "Cassandra Writer",
   "category": "sink",
   "description": "Write rows to an Apache Cassandra table in batches.",
-  "summary": "Write a DataFrame to an Apache Cassandra table using batched prepared INSERT statements.",
+  "summary": "Write rows to an Apache Cassandra table in batches.",
   "icon": "si:apachecassandra",
   "x-dagster-io": {
     "inputs": {

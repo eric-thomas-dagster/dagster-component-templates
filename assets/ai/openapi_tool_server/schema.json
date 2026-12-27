@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenApiToolServerComponent",
   "description": "Turn an OpenAPI/Swagger spec's operations into agent-callable tools, gated by an operationId allow-list.",
-  "summary": "Expose OpenAPI operations as agent-callable tools: one asset per operation, or a real MCP server built from the spec.",
+  "summary": "Turn an OpenAPI/Swagger spec's operations into agent-callable tools, gated by an operationId allow-list.",
   "category": "ai",
   "vertical": "internal",
   "icon": "Workflow",

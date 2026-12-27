@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToPrometheusComponent",
   "description": "Send rows to a Prometheus Pushgateway as metrics.",
-  "summary": "Push DataFrame rows to Prometheus as metrics via a pushgateway.",
+  "summary": "Send rows to a Prometheus Pushgateway as metrics.",
   "category": "sink",
   "icon": "Upload",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.EnhancedDataQualityChecks",
   "description": "Declare data-quality checks on any Dagster asset in YAML — row counts, nulls, uniqueness, value ranges, accepted values, regex patterns, anomalies against history, cross-table referential integrity, or custom SQL/Python — each one becomes its own Dagster asset check with pass/fail and the observed value as metadata. Runs against the asset's DataFrame or straight against a warehouse table, and each check can block the run or just warn.",
-  "summary": "Data quality asset checks in YAML: row count, nulls, uniqueness, ranges, accepted values, regex, anomalies, cross-table and custom SQL; blocking or warn.",
+  "summary": "Check data quality: row counts, blanks, duplicates, ranges, allowed values, patterns, anomalies, and your own SQL.",
   "category": "check",
   "icon": "CheckCircle",
   "x-dagster-io": {

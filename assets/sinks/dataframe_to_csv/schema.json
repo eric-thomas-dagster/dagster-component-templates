@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToCsvComponent",
   "description": "Write a table to a CSV file.",
-  "summary": "Write a DataFrame, or a warehouse table's rows, to one or more CSV files.",
+  "summary": "Write a table to a CSV file.",
   "category": "sink",
   "icon": "Table",
   "x-dagster-io": {

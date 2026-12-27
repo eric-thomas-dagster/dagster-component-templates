@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToBigqueryComponent",
   "description": "Write a table to Google BigQuery.",
-  "summary": "Write a DataFrame to a Google BigQuery table.",
+  "summary": "Write a table to Google BigQuery.",
   "category": "sink",
   "icon": "si:googlebigquery",
   "x-dagster-io": {

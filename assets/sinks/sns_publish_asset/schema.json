@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.SnsPublishAssetComponent",
   "description": "Publish rows to an AWS SNS topic, one message per row.",
-  "summary": "Publish DataFrame rows to an AWS SNS topic, one message per row.",
+  "summary": "Publish rows to an AWS SNS topic, one message per row.",
   "category": "sink",
   "icon": "si:amazonsns",
   "x-dagster-io": {

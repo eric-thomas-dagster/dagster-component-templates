@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PartitionWindowSensorComponent",
   "description": "Waits for a window of an upstream asset's partitions (categorical or time-based), then triggers a downstream job -- rollup / fan-out key mapping, day / week / month / segment windows, wait for all or a minimum count.",
-  "summary": "Wait for a full window of upstream partitions, then trigger a downstream job.",
+  "summary": "Wait until every day (or other partition) in a range is ready, then start a job.",
   "category": "sensor",
   "icon": "Clock",
   "x-dagster-io": {

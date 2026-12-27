@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.LoopGateAssetComponent",
   "description": "Deprecated: use `python_asset`. Set callable_path and loop_max_iterations (until_callable_path -> loop_until_callable_path, feedback_mode -> loop_mode: feedback). Repeat a callable until a condition is met, as one asset.",
-  "summary": "Deprecated: use `python_asset`. Repeat a callable until a condition is met.",
+  "summary": "Deprecated: use python_asset. Repeat a callable until a condition is met.",
   "category": "infrastructure",
   "icon": "Repeat",
   "x-dagster-io": {

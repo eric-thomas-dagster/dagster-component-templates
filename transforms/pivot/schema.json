@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PivotComponent",
   "description": "Pivot from long to wide: turn row values into column headers.",
-  "summary": "Pivot a DataFrame from long to wide, turning row values into columns.",
+  "summary": "Pivot from long to wide: turn row values into column headers.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

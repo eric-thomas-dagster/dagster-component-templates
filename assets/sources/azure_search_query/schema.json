@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureSearchQueryComponent",
   "description": "Search an Azure AI Search index and get the results as a table.",
-  "summary": "Search an Azure AI Search index and return matching documents as a DataFrame.",
+  "summary": "Search an Azure AI Search index and get the results as a table.",
   "category": "source",
   "icon": "Search",
   "x-dagster-io": {

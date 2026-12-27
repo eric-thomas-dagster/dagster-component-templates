@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToDorisComponent",
   "description": "Bulk-load rows into Apache Doris.",
-  "summary": "Bulk-load a DataFrame into an Apache Doris table via Stream Load.",
+  "summary": "Bulk-load rows into Apache Doris.",
   "category": "sink",
   "icon": "si:apache",
   "x-dagster-io": {

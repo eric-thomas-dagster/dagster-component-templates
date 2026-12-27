@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.RestApiIngestionComponent",
   "description": "Fetch data from a REST API endpoint, with sign-in options and caching.",
-  "summary": "Fetch and ingest data from any REST API endpoint you configure.",
+  "summary": "Load data from any web API.",
   "category": "ingestion",
   "vertical": "internal",
   "icon": "ArrowUpFromLine",

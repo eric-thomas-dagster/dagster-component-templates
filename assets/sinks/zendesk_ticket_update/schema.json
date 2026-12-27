@@ -2,7 +2,7 @@
   "name": "Zendesk Ticket Update",
   "component_type": "dagster_community_components.ZendeskTicketUpdateComponent",
   "description": "Write back to Zendesk tickets from the rows of an upstream DataFrame: one update per row with a comment (internal note by default, public reply when a column or default_public says so), status, priority, tags to add/remove, assignee and custom fields. Each update tags the ticket with a dagster-update-<hash> marker derived from an idempotency key (from a column or the ticket id + change set) and re-runs skip tickets that already carry it, so replies are never posted twice. Rows with nothing to change are skipped; dry run, HTTP 429 Retry-After handling, per-row error capture and fail_on_error. Outputs one row per input row with ticket id, action, status and error.",
-  "summary": "Post replies/notes and update Zendesk tickets from DataFrame rows.",
+  "summary": "Post replies/notes and update Zendesk tickets from rows of a table.",
   "category": "sink",
   "icon": "si:zendesk",
   "tags": [

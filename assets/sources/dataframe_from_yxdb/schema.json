@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromYxdbComponent",
   "description": "Read an Alteryx .yxdb file into a table.",
-  "summary": "Read an Alteryx .yxdb file into a pandas DataFrame.",
+  "summary": "Read an Alteryx .yxdb file into a table.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.X12EdiParserComponent",
   "description": "Parse X12 EDI files into a flat table.",
-  "summary": "Parse ASC X12 EDI messages into a flat DataFrame.",
+  "summary": "Parse X12 EDI files into a flat table.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

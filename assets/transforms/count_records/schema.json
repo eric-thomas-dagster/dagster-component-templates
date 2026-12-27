@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.CountRecordsComponent",
   "description": "Count rows, optionally grouped by one or more columns.",
-  "summary": "Tally row counts for a DataFrame, with optional group-by columns.",
+  "summary": "Count rows, optionally grouped by one or more columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

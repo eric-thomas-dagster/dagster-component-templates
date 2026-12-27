@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FileIngestionComponent",
   "description": "Read a CSV, TSV, JSON, JSON Lines, Parquet, or Excel file into a table.",
-  "summary": "Load tabular files (CSV, JSON, Parquet, Excel) from local storage, cloud storage, or an upstream asset.",
+  "summary": "Read a CSV, TSV, JSON, JSON Lines, Parquet, or Excel file into a table.",
   "category": "source",
   "vertical": "cloud-storage",
   "icon": "ArrowUpFromLine",

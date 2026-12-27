@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TradeDeskIngestionComponent",
   "description": "Ingest advertiser and campaign entities from The Trade Desk's Platform API using dlt's generic REST API source.",
-  "summary": "Ingest The Trade Desk advertisers and campaigns via the Platform API's partner-scoped query endpoints.",
+  "summary": "Load advertisers and campaigns from The Trade Desk.",
   "category": "ingestion",
   "vertical": "marketing",
   "icon": "Megaphone",

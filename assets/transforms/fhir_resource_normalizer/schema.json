@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FhirResourceNormalizerComponent",
   "description": "Flatten FHIR healthcare records into a table.",
-  "summary": "Flatten FHIR R4/R5 healthcare resources into a tabular DataFrame.",
+  "summary": "Flatten FHIR healthcare records into a table.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TectonAssetComponent",
   "description": "Trigger Tecton feature view materialization jobs via the Tecton SDK.",
-  "summary": "Trigger Tecton feature view materialization jobs.",
+  "summary": "Refresh Tecton feature views as a step.",
   "category": "analytics",
   "icon": "BarChart2",
   "x-dagster-io": {

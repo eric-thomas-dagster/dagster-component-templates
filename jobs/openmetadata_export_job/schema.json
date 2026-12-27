@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.OpenMetadataExportJobComponent",
   "description": "Op-shaped job that walks the live Dagster asset graph and pushes lineage + metadata to OpenMetadata's REST API (service → database → schemas → tables → lineage edges). Idempotent PUTs.",
-  "summary": "Push the current Dagster asset graph's lineage and metadata into OpenMetadata.",
+  "summary": "Send a map of your pipeline to OpenMetadata.",
   "category": "jobs",
   "icon": "Activity",
   "attributes": {

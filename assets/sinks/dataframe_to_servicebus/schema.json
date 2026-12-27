@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToServiceBusComponent",
   "description": "Send each row to an Azure Service Bus queue or topic.",
-  "summary": "Send each DataFrame row as a JSON message to an Azure Service Bus queue or topic.",
+  "summary": "Send each row to an Azure Service Bus queue or topic.",
   "category": "sink",
   "icon": "MessageSquare",
   "x-dagster-io": {

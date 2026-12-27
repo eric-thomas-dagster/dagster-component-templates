@@ -2,7 +2,7 @@
   "component_type": "dagster_community_components.JoinMultipleComponent",
   "name": "Join Multiple",
   "description": "Join several tables on key columns in one step.",
-  "summary": "Join N DataFrames together on key columns in a single step.",
+  "summary": "Join several tables on key columns in one step.",
   "category": "transformation",
   "icon": "GitMerge",
   "x-dagster-io": {

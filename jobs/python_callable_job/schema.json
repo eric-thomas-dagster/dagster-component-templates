@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonCallableJobComponent",
   "description": "Run an arbitrary Python callable as a Dagster job.",
-  "summary": "Run an arbitrary Python callable as a Dagster job.",
+  "summary": "Run a Python function as a job.",
   "category": "jobs",
   "icon": "Cog",
   "attributes": {

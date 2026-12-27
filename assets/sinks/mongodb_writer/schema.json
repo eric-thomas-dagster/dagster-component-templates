@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.MongodbWriterComponent",
   "description": "Write rows to a MongoDB collection (replace, append, or update by key).",
-  "summary": "Write a DataFrame to a MongoDB collection with replace, append, or upsert-by-key modes.",
+  "summary": "Write rows to a MongoDB collection (replace, append, or update by key).",
   "category": "sink",
   "icon": "si:mongodb",
   "x-dagster-io": {

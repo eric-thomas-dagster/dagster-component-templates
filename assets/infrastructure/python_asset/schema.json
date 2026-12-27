@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PythonAssetComponent",
   "description": "Run Python as a Dagster asset: inline code (in a subprocess) or an importable function by callable_path with args/kwargs/inputs, optionally in a loop (until a condition, or feeding a DataFrame back). The general-purpose Python component.",
-  "summary": "Run inline Python code or an importable function as a Dagster asset.",
+  "summary": "Run inline Python code or an importable function as a step.",
   "category": "infrastructure",
   "x-dagster-io": {
     "outputs": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataikuAssetComponent",
   "description": "Dataiku DSS scenario component — one Dagster asset per Dataiku scenario.",
-  "summary": "Trigger a Dataiku DSS scenario and materialize it as a Dagster asset.",
+  "summary": "Run a Dataiku DSS scenario as a step.",
   "category": "analytics",
   "icon": "si:dataiku",
   "x-dagster-io": {

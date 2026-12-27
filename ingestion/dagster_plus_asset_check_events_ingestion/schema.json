@@ -2,7 +2,7 @@
   "name": "Dagster+ Asset Check Events Ingestion",
   "component_type": "dagster_community_components.DagsterPlusAssetCheckEventsIngestionComponent",
   "description": "Pull asset check executions from the Dagster+ GraphQL API (assetCheckExecutions, the query asset_check_monitor_site uses) into a DataFrame asset: one row per execution with asset_key, check_name, status, success, severity, timestamp (UTC), run_id, partition, description, execution_id, target_materialization_run_id and the evaluation's metadata as JSON. Filter by asset keys, groups and check names; keeps the last lookback_days. Land it in a warehouse table to keep data quality history (e.g. from enhanced_data_quality_checks), chart pass rates or alert on trends. The Dagster+ token is read from an env var.",
-  "summary": "Dagster+ asset check executions (status, severity, metadata) as a DataFrame, one row per execution.",
+  "summary": "Dagster+ check executions (status, severity, metadata) as a table, one row per execution.",
   "category": "ingestion",
   "vertical": "internal",
   "icon": "lu:list-checks",

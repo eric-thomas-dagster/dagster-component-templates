@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PipesPythonAssetComponent",
   "description": "Run a Python script (or an importable function) through Dagster Pipes in an isolated environment: a cached virtualenv, an existing interpreter, or a uv environment built at run time. Upstream values reach the script as extras; optionally its last custom message becomes the asset value.",
-  "summary": "Run a Python script through Dagster Pipes in a virtualenv, external interpreter or uv environment.",
+  "summary": "Run a Python script in its own Python setup as a step.",
   "category": "infrastructure",
   "icon": "Terminal",
   "x-dagster-io": {

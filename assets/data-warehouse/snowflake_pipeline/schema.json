@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakePipelineComponent",
   "description": "Chain Snowflake SQL, stored procedures, tasks (waiting for each run), dynamic-table refreshes and COPY INTO in one asset, with ADF-style control flow: run-config parameters, variables, foreach / if / switch / until, depends_on with Succeeded / Failed / Completed / Skipped, retries and timeouts.",
-  "summary": "Orchestrate Snowflake procedures, tasks, dynamic tables and SQL as one pipeline asset.",
+  "summary": "Run Snowflake procedures, tasks, dynamic tables and SQL in order as one step.",
   "category": "integration",
   "icon": "si:snowflake",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToAvroComponent",
   "description": "Write a table to an Avro file.",
-  "summary": "Write a DataFrame to Avro format on a local path or remote storage.",
+  "summary": "Write a table to an Avro file.",
   "category": "sink",
   "icon": "Download",
   "x-dagster-io": {

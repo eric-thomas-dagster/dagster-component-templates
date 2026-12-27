@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.RPAOutputParserComponent",
   "description": "Combine UiPath, Automation Anywhere, Blue Prism, or Power Automate output into one table.",
-  "summary": "Normalize RPA bot output from different vendors into one flat DataFrame shape.",
+  "summary": "Combine UiPath, Automation Anywhere, Blue Prism, or Power Automate output into one table.",
   "category": "transformation",
   "icon": "TableView",
   "x-dagster-io": {

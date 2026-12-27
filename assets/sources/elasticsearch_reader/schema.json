@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ElasticsearchReaderComponent",
   "description": "Search an Elasticsearch index and get the matching documents as a table.",
-  "summary": "Search an Elasticsearch index and return matching documents as a DataFrame.",
+  "summary": "Search an Elasticsearch index and get the matching documents as a table.",
   "category": "source",
   "icon": "si:elasticsearch",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToHttpComponent",
   "description": "Send rows to a web API with POST or PUT, one at a time or in batches.",
-  "summary": "Write a DataFrame to an HTTP/REST endpoint via POST or PUT, per-record or batched.",
+  "summary": "Send rows to a web API with POST or PUT, one at a time or in batches.",
   "category": "sink",
   "icon": "Globe",
   "x-dagster-io": {

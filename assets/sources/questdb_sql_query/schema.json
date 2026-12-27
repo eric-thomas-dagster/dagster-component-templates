@@ -4,7 +4,7 @@
   "category": "source",
   "icon": "si:questdb",
   "description": "Run a SQL query on QuestDB and get the results as a table.",
-  "summary": "Run a SQL query against QuestDB over its HTTP REST API and return the result as a DataFrame.",
+  "summary": "Run a SQL query on QuestDB and get the results as a table.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {

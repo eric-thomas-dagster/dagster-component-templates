@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.CreateSamplesComponent",
   "description": "Split rows into training, test, and validation sets.",
-  "summary": "Split a DataFrame into train, test, and validation subsets.",
+  "summary": "Split rows into training, test, and validation sets.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

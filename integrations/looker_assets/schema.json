@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.LookerAssetsComponent",
   "description": "Import Looker LookML views + dashboards as Dagster external assets via dagster-looker.",
-  "summary": "Mirror Looker LookML views and dashboards as Dagster external assets.",
+  "summary": "Show Looker views and dashboards on your map, next to the steps that use them.",
   "category": "integration",
   "icon": "si:looker",
   "x-dagster-io": {

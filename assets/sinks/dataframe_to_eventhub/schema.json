@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToEventHubComponent",
   "description": "Send each row to an Azure Event Hub as a JSON event.",
-  "summary": "Send each DataFrame row as a JSON event to an Azure Event Hub.",
+  "summary": "Send each row to an Azure Event Hub as a JSON event.",
   "category": "sink",
   "icon": "si:azure",
   "x-dagster-io": {

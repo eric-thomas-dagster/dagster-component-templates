@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.IcebergIOManagerComponent",
   "description": "Wrap the official `dagster-iceberg` PyArrowIcebergIOManager so assets persist as Iceberg tables.",
-  "summary": "Store asset DataFrames as Apache Iceberg tables.",
+  "summary": "Keep each step's result as an Apache Iceberg table.",
   "category": "io_manager",
   "icon": "si:apacheiceberg",
   "x-dagster-io": {},

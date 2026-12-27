@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterMaterializationsToPrometheusSensorComponent",
   "description": "Push per-asset materialization metrics (counter + last-materialized timestamp) to Prometheus Push Gateway / VictoriaMetrics. Workspace-wide or filtered to specific asset keys.",
-  "summary": "Watch asset materializations and push their counts to Prometheus Push Gateway.",
+  "summary": "Count step runs and send the counts to Prometheus.",
   "category": "sensor",
   "icon": "si:prometheus",
   "attributes": {

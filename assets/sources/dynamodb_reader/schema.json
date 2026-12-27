@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DynamodbReaderComponent",
   "description": "Read every item from an AWS DynamoDB table.",
-  "summary": "Scan a DynamoDB table and return all items as a DataFrame.",
+  "summary": "Read every item from an AWS DynamoDB table.",
   "category": "source",
   "icon": "si:amazondynamodb",
   "x-dagster-io": {

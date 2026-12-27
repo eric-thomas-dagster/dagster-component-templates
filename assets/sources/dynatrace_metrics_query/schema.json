@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DynatraceMetricsQueryComponent",
   "description": "Pull Dynatrace metrics into a table, one row per series and time.",
-  "summary": "Query Dynatrace metrics via the v2 Metrics API and return per-series rows as a DataFrame.",
+  "summary": "Pull Dynatrace metrics into a table, one row per series and time.",
   "category": "source",
   "icon": "LineChart",
   "x-dagster-io": {

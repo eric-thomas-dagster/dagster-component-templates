@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AbInitioJobSensorComponent",
   "description": "Resource for connecting to Ab Initio EME REST API.",
-  "summary": "Poll Ab Initio EME for a completed job run and trigger a Dagster job.",
+  "summary": "Watch Ab Initio and start a job when one of its jobs completes.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {

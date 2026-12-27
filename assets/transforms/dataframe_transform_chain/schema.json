@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeTransformChainComponent",
   "description": "Run an ordered list of transform steps (derived column, filter, conditional split, multicast, convert, row count, sort, lookup, union, aggregate, select) on one upstream DataFrame inside one asset; split and multicast outputs can be emitted as extra assets.",
-  "summary": "An SSIS-style data flow as one asset: chained in-memory transforms with named outputs.",
+  "summary": "Run several transforms in a row in one step, with named results.",
   "category": "transformation",
   "icon": "Workflow",
   "x-dagster-io": {

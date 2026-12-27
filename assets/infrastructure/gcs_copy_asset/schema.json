@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.GcsCopyAssetComponent",
   "description": "Deprecated: use `object_store_copy_asset`. Copy GCS object(s) as a Dagster asset: one object, or every object under a prefix (a sync).",
-  "summary": "Deprecated: use `object_store_copy_asset`. Copy or sync objects between GCS locations.",
+  "summary": "Deprecated: use object_store_copy_asset. Copy or sync objects between GCS locations.",
   "category": "infrastructure",
   "icon": "si:googlecloudstorage",
   "x-dagster-io": {

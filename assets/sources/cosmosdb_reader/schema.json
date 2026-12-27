@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.CosmosdbReaderComponent",
   "description": "Query items from an Azure Cosmos DB container into a table.",
-  "summary": "Query items from an Azure Cosmos DB container and return the results as a DataFrame.",
+  "summary": "Query items from an Azure Cosmos DB container into a table.",
   "category": "source",
   "icon": "si:microsoftazure",
   "x-dagster-io": {

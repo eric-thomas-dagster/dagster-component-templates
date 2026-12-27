@@ -2,7 +2,7 @@
   "name": "Asset Check Alert Sensor",
   "component_type": "dagster_community_components.AssetCheckAlertSensorComponent",
   "description": "Alerts on specific named asset checks, not every check on an asset, routing failures to Slack, Microsoft Teams, PagerDuty, or a webhook — with rules for which checks count as failing, and a recovery notice once they pass again.",
-  "summary": "Page on one asset check, not every check of its asset.",
+  "summary": "Send an alert when one particular check fails.",
   "category": "sensor",
   "icon": "BellRing",
   "tags": [

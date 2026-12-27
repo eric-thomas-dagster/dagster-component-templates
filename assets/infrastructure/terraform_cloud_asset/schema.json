@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TerraformCloudAssetComponent",
   "description": "HCP Terraform (Terraform Cloud) asset component.",
-  "summary": "Discover HCP Terraform workspaces and trigger runs on them as Dagster assets.",
+  "summary": "Discover HCP Terraform workspaces and trigger runs on them as steps.",
   "category": "infrastructure",
   "icon": "si:terraform",
   "x-dagster-io": {

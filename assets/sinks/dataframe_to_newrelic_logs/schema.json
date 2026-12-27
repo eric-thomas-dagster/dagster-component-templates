@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToNewRelicLogsComponent",
   "description": "Send rows to New Relic as log entries.",
-  "summary": "Push DataFrame rows to New Relic as log events, one row per log entry.",
+  "summary": "Send rows to New Relic as log entries.",
   "category": "sink",
   "icon": "Upload",
   "x-dagster-io": {

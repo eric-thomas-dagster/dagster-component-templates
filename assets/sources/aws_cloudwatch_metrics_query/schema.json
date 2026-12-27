@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AwsCloudwatchMetricsQueryComponent",
   "description": "Pull AWS CloudWatch metrics into a table.",
-  "summary": "Pull CloudWatch metric data points via GetMetricData into a DataFrame.",
+  "summary": "Pull AWS CloudWatch metrics into a table.",
   "category": "source",
   "icon": "LineChart",
   "x-dagster-io": {

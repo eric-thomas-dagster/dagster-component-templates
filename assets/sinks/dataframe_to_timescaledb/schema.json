@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToTimescaleDBComponent",
   "description": "Write rows to a TimescaleDB table set up for time-series data.",
-  "summary": "Write a DataFrame into a TimescaleDB table, converting it to a hypertable.",
+  "summary": "Write rows to a TimescaleDB table set up for time-series data.",
   "category": "sink",
   "icon": "si:timescale",
   "x-dagster-io": {

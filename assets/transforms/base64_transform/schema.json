@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.Base64TransformComponent",
   "description": "Base64-encode or decode one or more columns.",
-  "summary": "Base64-encode or decode one or more DataFrame columns.",
+  "summary": "Base64-encode or decode one or more columns.",
   "category": "transformation",
   "icon": "Binary",
   "x-dagster-io": {

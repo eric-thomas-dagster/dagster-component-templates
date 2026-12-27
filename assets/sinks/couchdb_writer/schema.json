@@ -3,7 +3,7 @@
   "name": "CouchDB Writer",
   "category": "sink",
   "description": "Write rows to an Apache CouchDB database (insert or update).",
-  "summary": "Write a DataFrame to an Apache CouchDB database, upserting or inserting documents.",
+  "summary": "Write rows to an Apache CouchDB database (insert or update).",
   "icon": "si:apachecouchdb",
   "x-dagster-io": {
     "inputs": {

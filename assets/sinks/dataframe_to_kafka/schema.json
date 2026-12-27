@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToKafkaComponent",
   "description": "Send each row to a Kafka topic as a JSON message.",
-  "summary": "Send each DataFrame row to a Kafka topic as a JSON message.",
+  "summary": "Send each row to a Kafka topic as a JSON message.",
   "category": "sink",
   "icon": "si:apachekafka",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToOtlpLogsComponent",
   "description": "Send rows as OpenTelemetry logs to any OTLP-compatible tool.",
-  "summary": "Push DataFrame rows as OpenTelemetry log records to any OTLP/HTTP backend.",
+  "summary": "Send rows as OpenTelemetry logs to any OTLP-compatible tool.",
   "category": "sink",
   "icon": "FileText",
   "x-dagster-io": {

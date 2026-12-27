@@ -3,7 +3,7 @@
   "name": "Neo4j Writer",
   "category": "sink",
   "description": "Write rows to Neo4j as graph nodes.",
-  "summary": "Write a DataFrame to Neo4j as graph nodes using batched MERGE or CREATE.",
+  "summary": "Write rows to Neo4j as graph nodes.",
   "icon": "si:neo4j",
   "x-dagster-io": {
     "inputs": {

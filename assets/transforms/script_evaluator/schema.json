@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ScriptEvaluatorComponent",
   "description": "Run your own script on each record or batch of records.",
-  "summary": "Run a custom transform script per record or batch against an upstream DataFrame.",
+  "summary": "Run your own script on each record or batch of records.",
   "category": "transformation",
   "icon": "Code",
   "x-dagster-io": {

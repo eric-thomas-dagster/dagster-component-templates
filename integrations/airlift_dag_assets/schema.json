@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AirliftDagAssetsComponent",
   "description": "Mirror an Airflow DAG as Dagster assets via dagster-airlift.",
-  "summary": "Mirror an Airflow DAG's tasks as Dagster assets for shared observability.",
+  "summary": "Show an Airflow DAG's tasks on your map, next to the steps that use them.",
   "category": "integration",
   "icon": "ArrowRight",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.LocalJsonIOManagerComponent",
   "description": "Store DataFrames as JSON Lines (.jsonl) files on the local filesystem.",
-  "summary": "Store asset DataFrames as JSON Lines files on the local filesystem.",
+  "summary": "Keep each step's result as a JSON Lines file on this computer.",
   "category": "io_manager",
   "icon": "Save",
   "x-dagster-io": {},

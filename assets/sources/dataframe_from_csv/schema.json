@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromCsvComponent",
   "description": "Read a CSV file into a table.",
-  "summary": "Read a local CSV file into a pandas DataFrame.",
+  "summary": "Read a CSV file into a table.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

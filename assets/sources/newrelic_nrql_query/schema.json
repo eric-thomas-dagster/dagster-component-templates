@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.NewRelicNrqlQueryComponent",
   "description": "Run a New Relic NRQL query and get the results as a table.",
-  "summary": "Run a New Relic NRQL query via NerdGraph and return the results as a DataFrame.",
+  "summary": "Run a New Relic NRQL query and get the results as a table.",
   "category": "source",
   "icon": "Search",
   "x-dagster-io": {

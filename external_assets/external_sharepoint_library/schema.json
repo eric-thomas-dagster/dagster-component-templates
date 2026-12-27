@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalSharePointLibraryAsset",
   "description": "Declare a SharePoint document library as an observable external asset.",
-  "summary": "Mirror a SharePoint document library as an observable external asset.",
+  "summary": "Show a SharePoint document library on your map, next to the steps that use it.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

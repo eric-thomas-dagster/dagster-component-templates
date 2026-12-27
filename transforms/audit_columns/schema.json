@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AuditColumnsComponent",
   "description": "Add audit columns to every row, like run ID and load time.",
-  "summary": "Stamp every row with run_id, asset_key, and materialization-time audit columns.",
+  "summary": "Add audit columns to every row, like run ID and load time.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

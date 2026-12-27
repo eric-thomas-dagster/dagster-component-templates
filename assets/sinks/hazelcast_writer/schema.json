@@ -532,7 +532,7 @@
     "key_column"
   ],
   "description": "Write rows into a Hazelcast distributed map.",
-  "summary": "Write a DataFrame into a Hazelcast distributed map.",
+  "summary": "Write rows into a Hazelcast distributed map.",
   "tags": [
     "sink",
     "hazelcast",

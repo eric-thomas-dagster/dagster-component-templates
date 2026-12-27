@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeUnion",
   "description": "Stack several tables on top of each other.",
-  "summary": "Stack multiple DataFrame assets into one, like a SQL UNION ALL.",
+  "summary": "Stack several tables on top of each other.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

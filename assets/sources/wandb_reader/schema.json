@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.WandbReaderComponent",
   "description": "Pull Weights & Biases experiment runs, settings, and summary metrics into a table.",
-  "summary": "Fetch Weights & Biases run metadata, config, and summary metrics into a DataFrame.",
+  "summary": "Pull Weights & Biases experiment runs, settings, and summary metrics into a table.",
   "category": "source",
   "icon": "si:weightsandbiases",
   "x-dagster-io": {

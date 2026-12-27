@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DltYamlSourceComponent",
   "description": "Declare a collection of dlt resources (tables, REST endpoints, or file globs) entirely in YAML across dlt's built-in sql_database, rest_api, and filesystem source engines -- no custom Python module required.",
-  "summary": "Load a collection of tables/endpoints/files declared entirely in YAML, via dlt's generic sql_database, rest_api, or filesystem source engines.",
+  "summary": "Load a set of tables, web API data, or files into the database or warehouse you choose.",
   "category": "ingestion",
   "vertical": "internal",
   "icon": "Wrench",

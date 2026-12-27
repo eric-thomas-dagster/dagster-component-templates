@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalSnowflakeTableAsset",
   "description": "Declare a Snowflake table as an observable external asset.",
-  "summary": "Mirror a Snowflake table as an observable external asset.",
+  "summary": "Show a Snowflake table on your map, next to the steps that use it.",
   "category": "external",
   "icon": "Link",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.MySQLIOManagerComponent",
   "description": "Persist DataFrames to a MySQL/MariaDB schema, one table per asset.",
-  "summary": "Store asset DataFrames as tables in a MySQL/MariaDB schema, one table per asset.",
+  "summary": "Keep each step's result as a table in MySQL or MariaDB.",
   "category": "io_manager",
   "icon": "si:mysql",
   "x-dagster-io": {},

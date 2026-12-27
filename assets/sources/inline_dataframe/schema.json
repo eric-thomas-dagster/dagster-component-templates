@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.InlineDataframeComponent",
   "description": "A small table you type in directly, for lookup lists or test data.",
-  "summary": "Build a small DataFrame directly from rows written inline in YAML.",
+  "summary": "A small table you type in directly, for lookup lists or test data.",
   "category": "source",
   "icon": "Table",
   "x-dagster-io": {

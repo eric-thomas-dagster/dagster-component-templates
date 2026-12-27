@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DagsterAssetMaterializationPruneJobComponent",
   "description": "Op-shaped job that wipes asset materialization history for configured assets, preserving the last N via synthetic re-emission tagged _re_emitted_by_prune_job=true.",
-  "summary": "Prune old asset materialization history while keeping the last N per asset.",
+  "summary": "Clear old run history for steps, keeping the last few for each.",
   "category": "jobs",
   "icon": "Trash",
   "attributes": {

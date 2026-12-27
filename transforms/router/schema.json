@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.RouterComponent",
   "description": "Split rows into several outputs based on conditions.",
-  "summary": "Split a DataFrame into multiple outputs by routing rows to matching predicates.",
+  "summary": "Split rows into several outputs based on conditions.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

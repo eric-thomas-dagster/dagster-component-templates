@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TrainTestSplitterComponent",
   "description": "Split rows into training and test (and optional validation) sets.",
-  "summary": "Split a DataFrame into train/test (and optional validation) sets.",
+  "summary": "Split rows into training and test (and optional validation) sets.",
   "category": "transformation",
   "icon": "Split",
   "x-dagster-io": {

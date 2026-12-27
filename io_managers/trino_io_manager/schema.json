@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TrinoIOManagerComponent",
   "description": "Register a Trino IO manager that reads and writes Pandas DataFrames via Trino SQL",
-  "summary": "Store and load asset pandas DataFrames as tables via Trino SQL.",
+  "summary": "Keep each step's result as a table in Trino.",
   "category": "io_manager",
   "icon": "si:trino",
   "x-dagster-io": {},

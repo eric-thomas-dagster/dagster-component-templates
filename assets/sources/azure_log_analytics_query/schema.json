@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureLogAnalyticsQueryComponent",
   "description": "Run a KQL query on an Azure Log Analytics workspace and get the results as a table.",
-  "summary": "Run a KQL query against Azure Log Analytics and return the rows as a DataFrame.",
+  "summary": "Run a KQL query on an Azure Log Analytics workspace and get the results as a table.",
   "category": "source",
   "icon": "Search",
   "x-dagster-io": {

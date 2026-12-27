@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.ExternalSnowflakeOpenflowFlowAsset",
   "description": "Declare a Snowflake OpenFlow process group as an external Dagster asset. Pair with snowflake_openflow_status_sensor to materialize on completion.",
-  "summary": "Declare a Snowflake OpenFlow process group as an external asset that materializes on completion.",
+  "summary": "Show a Snowflake OpenFlow process group on your map, next to the steps that use it.",
   "category": "external",
   "icon": "si:snowflake",
   "x-dagster-io": {

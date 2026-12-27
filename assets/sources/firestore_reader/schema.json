@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FirestoreReaderComponent",
   "description": "Query documents from a Google Cloud Firestore collection into a table.",
-  "summary": "Query documents from a Firestore collection and return them as a DataFrame.",
+  "summary": "Query documents from a Google Cloud Firestore collection into a table.",
   "category": "source",
   "icon": "si:firebase",
   "x-dagster-io": {

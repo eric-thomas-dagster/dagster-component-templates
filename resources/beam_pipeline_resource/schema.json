@@ -4,7 +4,7 @@
   "category": "resource",
   "icon": "si:apache",
   "description": "Deprecated: use `shell_command_asset`. Register a BeamPipelineResource (run an Apache Beam Python pipeline via subprocess as a reusable resource method) for use by other components.",
-  "summary": "Deprecated: use `shell_command_asset`. Run an Apache Beam Python pipeline as a reusable resource.",
+  "summary": "Deprecated: use shell_command_asset. Run an Apache Beam Python pipeline as a reusable resource.",
   "version": "1.0.0",
   "author": "Dagster Community",
   "x-dagster-io": {},

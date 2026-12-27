@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DeltaIngestionComponent",
   "description": "Read an existing Delta Lake table (S3, ADLS, GCS, or Unity Catalog).",
-  "summary": "Read an existing Delta Lake table into a Dagster asset.",
+  "summary": "Read an existing Delta Lake table (S3, ADLS, GCS, or Unity Catalog).",
   "category": "source",
 
   "vertical": "database",

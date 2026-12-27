@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TransposeComponent",
   "description": "Flip a table so rows become columns.",
-  "summary": "Transpose a DataFrame so rows become columns and columns become rows.",
+  "summary": "Flip a table so rows become columns.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

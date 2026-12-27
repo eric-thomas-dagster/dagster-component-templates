@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToAzureTableComponent",
   "description": "Write rows to Azure Table Storage.",
-  "summary": "Write DataFrame rows as entities into Azure Table Storage.",
+  "summary": "Write rows to Azure Table Storage.",
   "category": "sink",
   "icon": "Table",
   "x-dagster-io": {

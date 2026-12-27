@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TableauAssetsComponent",
   "description": "Import Tableau workbooks + sheets as Dagster external assets via dagster-tableau.",
-  "summary": "Mirror Tableau workbooks and sheets as Dagster external assets.",
+  "summary": "Show Tableau workbooks and sheets on your map, next to the steps that use them.",
   "category": "integration",
   "icon": "BarChart3",
   "x-dagster-io": {

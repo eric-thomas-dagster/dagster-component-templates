@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DetectChangesComponent",
   "description": "Compare rows to the last snapshot and mark each as new, changed, deleted, or unchanged.",
-  "summary": "Diff an incoming DataFrame against its prior snapshot and flag what changed.",
+  "summary": "Compare rows to the last snapshot and mark each as new, changed, deleted, or unchanged.",
   "category": "transformation",
   "x-dagster-io": {
     "inputs": {

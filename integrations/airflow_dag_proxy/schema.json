@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AirflowDagProxyComponent",
   "description": "Convert an Airflow DAG to Dagster definitions via dagster-airflow.",
-  "summary": "Convert an existing Airflow DAG into native Dagster definitions.",
+  "summary": "Turn an existing Airflow DAG into Dagster steps.",
   "category": "integration",
   "icon": "ArrowRight",
   "x-dagster-io": {

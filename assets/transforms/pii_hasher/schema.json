@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.PiiHasherComponent",
   "description": "Clean up and hash personal identifiers like email and phone numbers.",
-  "summary": "Normalize and SHA-256 hash PII columns like email and phone for safe downstream use.",
+  "summary": "Clean up and hash personal identifiers like email and phone numbers.",
   "category": "transformation",
   "icon": "Lock",
   "x-dagster-io": {

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FivetranAssetsComponent",
   "description": "Import each Fivetran connector as a Dagster external asset via dagster-fivetran.",
-  "summary": "Mirror each Fivetran connector as a Dagster external asset.",
+  "summary": "Show each Fivetran connector on your map, next to the steps that use it.",
   "category": "integration",
   "icon": "Cloud",
   "x-dagster-io": {

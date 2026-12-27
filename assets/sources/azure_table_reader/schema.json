@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureTableReaderComponent",
   "description": "Read entities from Azure Table Storage into a table, with optional filters.",
-  "summary": "Read entities from an Azure Table Storage table into a DataFrame.",
+  "summary": "Read entities from Azure Table Storage into a table, with optional filters.",
   "category": "source",
   "icon": "Table",
   "x-dagster-io": {

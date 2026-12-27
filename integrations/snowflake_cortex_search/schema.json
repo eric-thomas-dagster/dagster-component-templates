@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.SnowflakeCortexSearchComponent",
   "description": "Query a Snowflake Cortex Search Service and materialize the results as a Dagster asset.",
-  "summary": "Query a Snowflake Cortex Search Service and materialize the results as an asset.",
+  "summary": "Search with Snowflake Cortex Search and keep the results as a table.",
   "category": "ai",
   "icon": "si:snowflake",
   "x-dagster-io": {

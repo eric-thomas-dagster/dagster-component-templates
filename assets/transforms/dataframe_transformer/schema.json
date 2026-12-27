@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataFrameTransformerComponent",
   "description": "Transform a DataFrame passed in automatically from an upstream asset via Dagster's IO manager pattern, with no extra dependency wiring needed.",
-  "summary": "Apply a custom transform to an upstream DataFrame with no manual dependency wiring.",
+  "summary": "Clean, filter, group, and reshape a table in one step.",
   "category": "transformation",
   "icon": "Shuffle",
   "x-dagster-io": {

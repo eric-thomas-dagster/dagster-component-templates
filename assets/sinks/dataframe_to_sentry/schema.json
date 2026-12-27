@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToSentryComponent",
   "description": "Send each row to Sentry as an event.",
-  "summary": "Send each row of a DataFrame to Sentry as an event, for alongside-app error visibility.",
+  "summary": "Send each row to Sentry as an event.",
   "category": "sink",
   "x-dagster-io": {
     "inputs": {

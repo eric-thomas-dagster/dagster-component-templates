@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeFromExcelComponent",
   "description": "Read an Excel workbook (.xlsx, .xlsm, .xls) into a table.",
-  "summary": "Read a local Excel workbook into a pandas DataFrame.",
+  "summary": "Read an Excel workbook (.xlsx, .xlsm, .xls) into a table.",
   "category": "source",
   "icon": "Database",
   "x-dagster-io": {

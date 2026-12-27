@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.AzureSearchIndexerComponent",
   "description": "Send rows to an Azure AI Search index, one document per row.",
-  "summary": "Index DataFrame rows as documents in an Azure AI Search index for search or RAG retrieval.",
+  "summary": "Send rows to an Azure AI Search index, one document per row.",
   "category": "sink",
   "icon": "Search",
   "x-dagster-io": {

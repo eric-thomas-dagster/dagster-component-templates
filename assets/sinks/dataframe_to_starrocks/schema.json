@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.DataframeToStarRocksComponent",
   "description": "Bulk-load rows into StarRocks.",
-  "summary": "Bulk-load a DataFrame into a StarRocks table via Stream Load.",
+  "summary": "Bulk-load rows into StarRocks.",
   "category": "sink",
   "icon": "favicon:starrocks.io",
   "x-dagster-io": {

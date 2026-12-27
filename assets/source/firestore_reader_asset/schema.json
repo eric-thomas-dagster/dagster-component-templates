@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FirestoreReaderAssetComponent",
   "description": "Read documents from a Firestore collection into a table, with filters and sorting.",
-  "summary": "Read a Firestore collection or collection group into a DataFrame, with doc ids in an _id column.",
+  "summary": "Read documents from a Firestore collection into a table, with filters and sorting.",
   "category": "source",
   "icon": "si:firebase",
   "x-dagster-io": {

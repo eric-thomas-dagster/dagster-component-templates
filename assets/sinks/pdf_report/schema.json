@@ -2,7 +2,7 @@
   "name": "PDF Report",
   "component_type": "dagster_community_components.PdfReportComponent",
   "description": "Turn a table into a PDF report.",
-  "summary": "Render an upstream DataFrame into a PDF report.",
+  "summary": "Turn a table into a PDF report.",
   "category": "sink",
   "icon": "FileText",
   "x-dagster-io": {

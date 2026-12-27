@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.TypeCoercerComponent",
   "description": "Convert columns to the types you choose.",
-  "summary": "Cast DataFrame columns to specified types, handling mixed-type values.",
+  "summary": "Convert columns to the types you choose.",
   "category": "transformation",
   "icon": "RefreshCw",
   "x-dagster-io": {

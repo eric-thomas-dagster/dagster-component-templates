@@ -3,7 +3,7 @@
   "name": "Redis Writer",
   "category": "sink",
   "description": "Write rows to Redis as hashes, strings, or lists, with optional expiry.",
-  "summary": "Write a DataFrame to Redis as hashes, strings, or lists with optional TTL.",
+  "summary": "Write rows to Redis as hashes, strings, or lists, with optional expiry.",
   "icon": "si:redis",
   "x-dagster-io": {
     "inputs": {

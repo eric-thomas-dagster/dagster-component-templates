@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.InsightsCustomMetricsSyncComponent",
   "description": "Idempotently registers Dagster+ Insights custom metrics (by metadata_key) via the Dagster+ GraphQL API: presets for this repo's components, `presets: auto` discovery from asset tags, explicit metrics, safelisted prune, dry-run by default.",
-  "summary": "Register custom Dagster+ Insights metrics from asset metadata, with auto-discovery and a safe dry-run.",
+  "summary": "Set up your own Dagster+ Insights metrics from what your steps record.",
   "category": "ai",
   "icon": "ChartLine",
   "x-dagster-io": {

@@ -1,0 +1,709 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "documents",
+      "title": "Answer questions from your documents",
+      "description": "Searches your knowledge bases and graphs, then answers with what it found and where.",
+      "category": "Documents and web pages",
+      "words": "rag chatbot knowledge base pdf search",
+      "needs": "An AI key",
+      "name": "doc_answers",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "How long do refunds take?"
+        },
+        "steps": [
+          {
+            "id": "answer",
+            "op": "tool_use_loop",
+            "model": "",
+            "source": "source",
+            "mcp_servers": [],
+            "system_prompt": "Search for what the question is about, more than once if the first search isn't enough. Answer only from what you find, and say which document it came from. If it isn't there, say so."
+          }
+        ]
+      }
+    },
+    {
+      "id": "slack",
+      "title": "Answer questions in Slack",
+      "description": "Mention it in a channel and it looks up the answer, then replies under your message.",
+      "category": "Messages and support",
+      "words": "chatbot chat bot",
+      "needs": "An AI key and Slack",
+      "name": "slack_helper",
+      "featured": true,
+      "runs": true,
+      "settings": {
+        "source": {
+          "kind": "slack",
+          "channels": [],
+          "listens": "mention"
+        },
+        "steps": [
+          {
+            "id": "answer",
+            "op": "tool_use_loop",
+            "model": "",
+            "source": "source",
+            "mcp_servers": [],
+            "system_prompt": "This is a Slack conversation, oldest message first. Answer the last question somebody asked you. Look things up first, more than once if you need to, and answer only from what you find. If it is not there, say so. Keep it short: a few sentences or a short list."
+          }
+        ],
+        "slack_reply": {
+          "step": "answer"
+        }
+      }
+    },
+    {
+      "id": "inbox",
+      "title": "Sort and answer messages",
+      "description": "Sends each message to the right specialist for a draft reply, then sums up the day.",
+      "category": "Messages and support",
+      "words": "email gmail outlook triage support tickets",
+      "needs": "An AI key",
+      "name": "inbox",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "My parcel was due on Monday and the tracking page has not changed since.\nI was charged twice for my October subscription.\nThe export button does nothing when I click it."
+        },
+        "steps": [
+          {
+            "id": "replies",
+            "op": "route",
+            "source": "source",
+            "per_item": true,
+            "output_join": "records",
+            "router": {
+              "model": ""
+            },
+            "specialists": [
+              {
+                "name": "orders",
+                "description": "Deliveries, returns, and missing or damaged items.",
+                "model": "",
+                "system_prompt": "Draft a short, friendly reply. Say what happens next, and ask for the order number if it is missing."
+              },
+              {
+                "name": "billing",
+                "description": "Charges, refunds, invoices and subscriptions.",
+                "model": "",
+                "system_prompt": "Draft a short, friendly reply. Never promise a refund; say that the billing team will check it."
+              },
+              {
+                "name": "technical",
+                "description": "Errors, bugs, and things that do not work.",
+                "model": "",
+                "system_prompt": "Draft a short, friendly reply. Suggest one thing to try, and ask for what is needed to look into it."
+              }
+            ]
+          },
+          {
+            "id": "overview",
+            "op": "synthesize",
+            "sources": [
+              "replies"
+            ],
+            "model": "",
+            "system_prompt": "Write one line per message: what it is about, who handled it, and whether a person should look at it soon. Put the urgent ones first."
+          }
+        ]
+      }
+    },
+    {
+      "id": "summary",
+      "title": "Summarize and list what to do",
+      "description": "Turns a long document or meeting notes into a short summary and a list of tasks.",
+      "category": "Teams and planning",
+      "words": "meeting minutes notes tasks",
+      "needs": "An AI key",
+      "name": "notes",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "Weekly sync, 12 May. The new checkout page went live on Tuesday. Two customers reported slow loading; Priya will look at the image sizes by Friday. Marketing wants the spring campaign moved to 2 June, and Sam agreed to update the calendar. We still need a decision on the support hours."
+        },
+        "steps": [
+          {
+            "id": "summary",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Summarize this in at most five sentences for someone who was not there. Keep names, dates and numbers exactly as written."
+          },
+          {
+            "id": "to_do",
+            "op": "extract",
+            "model": "",
+            "source": "source",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What someone agreed to do, with who and by when"
+                },
+                "open_questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What still has to be decided"
+                }
+              },
+              "required": [
+                "tasks",
+                "open_questions"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "feedback",
+      "title": "Find the themes in feedback",
+      "description": "Reads every comment, groups what people say, and suggests what to fix first.",
+      "category": "Messages and support",
+      "words": "reviews survey comments sentiment",
+      "needs": "An AI key",
+      "name": "feedback",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "Love the new design, but it takes ages to load.\nSupport answered within an hour, great.\nI could not find where to change my password.\nLoading is slow on my phone.\nThe settings page is confusing."
+        },
+        "steps": [
+          {
+            "id": "each_comment",
+            "op": "map",
+            "model": "",
+            "source": "source",
+            "system_prompt": "In a few words, say what this comment is about and whether it is positive or negative."
+          },
+          {
+            "id": "themes",
+            "op": "synthesize",
+            "sources": [
+              "each_comment"
+            ],
+            "model": "",
+            "system_prompt": "Group these into themes. For each one say how many comments mention it and give one example."
+          },
+          {
+            "id": "suggestions",
+            "op": "llm_call",
+            "model": "",
+            "source": "themes",
+            "system_prompt": "Suggest the three things to fix first, each with one sentence on why. Use only what the themes say."
+          }
+        ]
+      }
+    },
+    {
+      "id": "writer",
+      "title": "Write, check and improve",
+      "description": "One model writes a draft, another points out what is weak, and the draft is rewritten.",
+      "category": "Sales and marketing",
+      "words": "email blog content copy",
+      "needs": "An AI key",
+      "name": "writer",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "An email that tells customers our prices go up by 5% on 1 September. Friendly, honest and short."
+        },
+        "steps": [
+          {
+            "id": "draft",
+            "op": "critique_loop",
+            "source": "source",
+            "iterations": 1,
+            "drafter": {
+              "model": "",
+              "system_prompt": "Write what is asked for. Plain words, short sentences."
+            },
+            "critic": {
+              "model": "",
+              "system_prompt": "Read it as the person who will receive it. Point out what is unclear, missing or could annoy them. Be specific."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "campaign",
+      "title": "Turn a brief into a campaign",
+      "description": "Works out the message from a short brief, then writes the posts and an email from it.",
+      "category": "Sales and marketing",
+      "words": "linkedin email marketing",
+      "needs": "An AI key",
+      "name": "campaign",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "Product: a scheduling app for small dental practices. Goal: 50 trial sign-ups in June. Audience: practice managers who still use paper calendars. Tone: calm and practical."
+        },
+        "steps": [
+          {
+            "id": "message",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "From this brief, write who it is for, the one thing they should remember, and three reasons to believe it. Do not invent facts or numbers."
+          },
+          {
+            "id": "posts",
+            "op": "llm_call",
+            "model": "",
+            "source": "message",
+            "system_prompt": "Write three short LinkedIn posts from this, each with a different angle. No hashtags."
+          },
+          {
+            "id": "email",
+            "op": "llm_call",
+            "model": "",
+            "source": "message",
+            "system_prompt": "Write one short email from this, with a subject line and one clear thing to do."
+          }
+        ]
+      }
+    },
+    {
+      "id": "debate",
+      "title": "Argue both sides, then decide",
+      "description": "Makes the best case for and against an idea before a judge weighs them up.",
+      "category": "Teams and planning",
+      "words": "decision pros cons",
+      "needs": "An AI key",
+      "name": "second_opinion",
+      "featured": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "Should our team of eight move from two-week planning to releasing every day?"
+        },
+        "steps": [
+          {
+            "id": "decision",
+            "op": "debate",
+            "source": "source",
+            "proposers": [
+              {
+                "model": "",
+                "system_prompt": "Make the strongest honest case for it in under 200 words."
+              },
+              {
+                "model": "",
+                "system_prompt": "Make the strongest honest case against it in under 200 words."
+              }
+            ],
+            "arbitrator": {
+              "model": "",
+              "system_prompt": "Weigh both sides. Pick the stronger one, say why, and name what would change your mind."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "health",
+      "title": "Check on this project's runs",
+      "description": "Looks at what ran, what failed and what is out of date, and says what needs attention.",
+      "category": "Teams and planning",
+      "words": "errors failures monitoring",
+      "needs": "An AI key",
+      "name": "health",
+      "featured": true,
+      "runs": true,
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "How did this project do in the last 24 hours, and what needs my attention?"
+        },
+        "steps": [
+          {
+            "id": "report",
+            "op": "tool_use_loop",
+            "model": "",
+            "source": "source",
+            "mcp_servers": [],
+            "system_prompt": "Look at the recent runs and the failures. For each failure, read its log and explain the likely cause in plain words, with one thing to try. Mention what is out of date. If all is well, say so in one sentence. Ignore the run that is asking."
+          }
+        ]
+      }
+    },
+    {
+      "id": "invoice",
+      "title": "Read an invoice",
+      "description": "Pulls out who it is from, the dates, the lines and the total, and points out what does not look right.",
+      "category": "Documents and web pages",
+      "words": "bill receipt accounting extract ocr",
+      "needs": "An AI key",
+      "name": "invoice",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "INVOICE 2041\nFrom: Hill Street Print, 14 Hill Street\nDate: 3 June 2026, due 17 June 2026\n500 flyers, 0.12 each: 60.00\n2 banners, 45.00 each: 90.00\nDelivery: 12.00\nTotal: 172.00 EUR"
+        },
+        "steps": [
+          {
+            "id": "details",
+            "op": "extract",
+            "model": "",
+            "source": "source",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "Who sent it"
+                },
+                "number": {
+                  "type": "string",
+                  "description": "The invoice number"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The date on it"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "When it has to be paid"
+                },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Each line, with its amount"
+                },
+                "total": {
+                  "type": "string",
+                  "description": "The total, with the currency"
+                }
+              },
+              "required": [
+                "from",
+                "number",
+                "date",
+                "due",
+                "lines",
+                "total"
+              ]
+            }
+          },
+          {
+            "id": "to_check",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Check this invoice before it is paid. Add up the lines step by step and compare the sum with the total. Then list only what is missing or does not match. If all is well, say so in one sentence."
+          }
+        ]
+      }
+    },
+    {
+      "id": "contract",
+      "title": "Explain a contract in plain words",
+      "description": "Lists the dates, the costs and what each side has to do, and what to ask about before signing.",
+      "category": "Documents and web pages",
+      "words": "legal agreement terms lease",
+      "needs": "An AI key",
+      "name": "contract",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "The Client rents the premises for 24 months from 1 March 2026 at 1,450 EUR per month, payable in advance. The contract renews for 12 months unless ended in writing at least 90 days before its end. The Client pays for all repairs up to 500 EUR each. The Owner may raise the rent once a year by any amount with 30 days notice."
+        },
+        "steps": [
+          {
+            "id": "terms",
+            "op": "extract",
+            "model": "",
+            "source": "source",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "dates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Every date or deadline, and what happens then"
+                },
+                "costs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Every amount, and who pays it"
+                },
+                "you_must": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the person signing has to do"
+                },
+                "they_must": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the other side has to do"
+                }
+              },
+              "required": [
+                "dates",
+                "costs",
+                "you_must",
+                "they_must"
+              ]
+            }
+          },
+          {
+            "id": "ask_first",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "In plain words, list what is unusual, one-sided or unclear in this contract, the most important first. For each one, write the question to ask before signing. This is a reading aid, not legal advice; say so at the end."
+          }
+        ]
+      }
+    },
+    {
+      "id": "web_page",
+      "title": "Summarize a web page",
+      "description": "Reads a page and gives you the short version, with the facts worth keeping.",
+      "category": "Documents and web pages",
+      "words": "website scrape article url",
+      "needs": "An AI key",
+      "name": "web_page",
+      "settings": {
+        "source": {
+          "kind": "url",
+          "url": "https://docs.dagster.io/getting-started/concepts"
+        },
+        "steps": [
+          {
+            "id": "summary",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Summarize this web page in at most five sentences. Then list the facts, names and numbers worth keeping. Ignore menus, cookie notices and other page furniture."
+          }
+        ]
+      }
+    },
+    {
+      "id": "landing_page",
+      "title": "Improve a landing page",
+      "description": "Reads your page as a new visitor would, then rewrites the headline and says what to change first.",
+      "category": "Sales and marketing",
+      "words": "website seo copy conversion",
+      "needs": "An AI key",
+      "name": "landing_page",
+      "settings": {
+        "source": {
+          "kind": "url",
+          "url": "https://dagster.io"
+        },
+        "steps": [
+          {
+            "id": "first_look",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "You land on this page for the first time. In plain words: what is offered, who it is for, and what you should do next. Then say what was unclear and which question it left open. Quote the page when you point at something."
+          },
+          {
+            "id": "changes",
+            "op": "synthesize",
+            "sources": [
+              "source",
+              "first_look"
+            ],
+            "model": "",
+            "system_prompt": "Suggest the five changes that would help most, the most useful first, each with the new wording ready to paste. Write three other headlines. Use only facts that are on the page."
+          }
+        ]
+      }
+    },
+    {
+      "id": "leads",
+      "title": "Score new leads",
+      "description": "Compares each lead with your ideal customer, then lists who to call first and what to say.",
+      "category": "Sales and marketing",
+      "words": "crm qualify prospects",
+      "needs": "An AI key",
+      "name": "leads",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "Maria, head of operations at a chain of 12 dental clinics. Wants to stop planning on paper, asks for a demo this week.\nTom, student. Writing a paper about scheduling software.\nA. Okafor, owner of one physiotherapy practice. Asks what it costs, no hurry."
+        },
+        "steps": [
+          {
+            "id": "scores",
+            "op": "map",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Our ideal customer runs a health practice with more than one location and wants to start soon. Score this lead from 0 to 10 against that, and give the reason in one sentence. Use only what the lead says."
+          },
+          {
+            "id": "call_list",
+            "op": "synthesize",
+            "sources": [
+              "source",
+              "scores"
+            ],
+            "model": "",
+            "system_prompt": "List the leads from the best to the least good fit, with the score. For those worth a call, write the first sentence to say. For the others, say what to do instead."
+          }
+        ]
+      }
+    },
+    {
+      "id": "social_posts",
+      "title": "Turn an article into posts",
+      "description": "Finds the points worth sharing, then writes a LinkedIn post, a short thread and a newsletter item.",
+      "category": "Sales and marketing",
+      "words": "linkedin twitter social media blog content",
+      "needs": "An AI key",
+      "name": "social_posts",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "We moved our nightly reports from one long script to small steps that each check their own data. When a supplier sent an empty file last week, only one step stopped, and the other reports were ready at seven as always. Finding the cause took four minutes. It used to take a morning."
+        },
+        "steps": [
+          {
+            "id": "points",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "List the three points of this text that people would share, each in one sentence with the fact behind it. Do not add anything that is not in the text."
+          },
+          {
+            "id": "linkedin",
+            "op": "llm_call",
+            "model": "",
+            "source": "points",
+            "system_prompt": "Write one LinkedIn post from these points: a first line that makes people read on, short paragraphs, and a question at the end. No hashtags, no emoji."
+          },
+          {
+            "id": "thread",
+            "op": "llm_call",
+            "model": "",
+            "source": "points",
+            "system_prompt": "Write a thread of four short posts from these points, each under 280 characters. Number them. No hashtags, no emoji."
+          },
+          {
+            "id": "newsletter",
+            "op": "llm_call",
+            "model": "",
+            "source": "points",
+            "system_prompt": "Write a newsletter item from these points: a title and at most 80 words."
+          }
+        ]
+      }
+    },
+    {
+      "id": "resume",
+      "title": "Prepare a job interview",
+      "description": "Compares a resume with what the job asks for and writes the questions to ask. You decide.",
+      "category": "Teams and planning",
+      "words": "cv hiring hr recruiting candidate",
+      "needs": "An AI key",
+      "name": "interview",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "THE JOB: Support lead. Three years in customer support, has led a team, writes well, knows a ticket system.\n\nTHE RESUME: Five years in support at an online shop, the last two as shift lead for six people. Set up the help center and wrote 40 of its articles. Used Zendesk every day. Speaks German and English."
+        },
+        "steps": [
+          {
+            "id": "compared",
+            "op": "extract",
+            "model": "",
+            "source": "source",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "shown": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "For each thing the job asks for that the resume proves: that thing, a colon, then the exact words from the resume that prove it"
+                },
+                "not_shown": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Each thing the job asks for that the resume says nothing about"
+                }
+              },
+              "required": [
+                "shown",
+                "not_shown"
+              ]
+            }
+          },
+          {
+            "id": "questions",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Here are a job and a resume. Write six numbered interview questions and nothing else: first about what the job asks for and the resume does not show, then about what it does. Ask for a real example each time. Ask only about the work, never about age, family, health or origin. Do not say whether to hire the person."
+          }
+        ]
+      }
+    },
+    {
+      "id": "study",
+      "title": "Make study notes and a quiz",
+      "description": "Turns a text into notes that are easy to learn from, then writes questions with the answers.",
+      "category": "Documents and web pages",
+      "words": "learn school exam flashcards",
+      "needs": "An AI key",
+      "name": "study",
+      "settings": {
+        "source": {
+          "kind": "literal",
+          "text": "A lunar eclipse happens when the Earth is between the Sun and the Moon, so its shadow falls on the Moon. It can only happen at full moon. The Moon often looks red, because the air around the Earth bends red light into the shadow. It is safe to watch without glasses, unlike a solar eclipse."
+        },
+        "steps": [
+          {
+            "id": "notes",
+            "op": "llm_call",
+            "model": "",
+            "source": "source",
+            "system_prompt": "Turn this into study notes: short headings, one idea per line, and each new word explained. Use only what the text says."
+          },
+          {
+            "id": "quiz",
+            "op": "llm_call",
+            "model": "",
+            "source": "notes",
+            "system_prompt": "Write five questions that check whether someone understood these notes, from easy to hard. Put the answers below, after a line that says \"Answers\"."
+          }
+        ]
+      }
+    }
+  ]
+}

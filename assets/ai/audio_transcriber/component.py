@@ -585,6 +585,7 @@ group_name=group_name,
             if audio_path_column not in upstream.columns:
                 raise ValueError(f"Column '{audio_path_column}' not found in DataFrame.")
 
+            _ffmpeg_path()  # Whisper starts ffmpeg itself to open each recording
             context.log.info(f"Loading Whisper model: {model_size}")
             model = whisper.load_model(model_size)
 
@@ -680,3 +681,41 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN bundled ffmpeg (inlined per component; keep copies identical, see tests/test_bundled_ffmpeg_drift.py)
+def _ffmpeg_path(binary=None):
+    """The ffmpeg to run: `binary` if this machine has it, else the one that comes with the imageio-ffmpeg package.
+
+    That one has the platform in its file name, so it is copied once to a folder of its own as plain "ffmpeg" and the folder
+    is put on PATH: libraries like Whisper start "ffmpeg" by that name themselves.
+    """
+    import os
+    import shutil
+    import tempfile
+
+    binary = binary or "ffmpeg"
+    found = shutil.which(binary)
+    if found:
+        return found
+    if binary != "ffmpeg":
+        raise RuntimeError(f"There is no ffmpeg at {binary!r}. Clear that setting to use the one that comes with this step.")
+    try:
+        import imageio_ffmpeg
+    except ImportError as e:
+        raise RuntimeError("This step needs ffmpeg. Run `pip install imageio-ffmpeg`, or install ffmpeg on this computer.") from e
+    bundled = imageio_ffmpeg.get_ffmpeg_exe()
+    folder = os.path.join(tempfile.gettempdir(), "dagster_ffmpeg", os.path.splitext(os.path.basename(bundled))[0])
+    target = os.path.join(folder, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(bundled):
+        os.makedirs(folder, exist_ok=True)
+        part = f"{target}.{os.getpid()}"
+        shutil.copy2(bundled, part)
+        try:
+            os.replace(part, target)
+        except OSError:  # another run got there first and is using it
+            os.remove(part)
+    if folder not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    return target
+# END bundled ffmpeg

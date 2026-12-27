@@ -8837,7 +8837,8 @@
         "pip": [
           "pandas>=2.0.0",
           "google-cloud-speech>=2.20.0",
-          "google-auth>=2.0.0"
+          "google-auth>=2.0.0",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/audio_diarized_transcriber/README.md",
@@ -8908,10 +8909,8 @@
         "pip": [
           "dagster",
           "pandas>=1.5.0",
-          "openai-whisper>=20230918"
-        ],
-        "brew": [
-          "ffmpeg"
+          "openai-whisper>=20230918",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "produces": [
@@ -8945,7 +8944,8 @@
       ],
       "dependencies": {
         "pip": [
-          "pandas"
+          "pandas",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/audio_transform_asset/README.md",
@@ -85668,7 +85668,8 @@
       ],
       "dependencies": {
         "pip": [
-          "pandas"
+          "pandas",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/source/synthetic_video_generator/README.md",
@@ -91476,7 +91477,8 @@
       ],
       "dependencies": {
         "pip": [
-          "pandas"
+          "pandas",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_audio_extract_asset/README.md",
@@ -91573,7 +91575,8 @@
       ],
       "dependencies": {
         "pip": [
-          "pandas"
+          "pandas",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_frame_extract_asset/README.md",
@@ -91617,7 +91620,8 @@
       ],
       "dependencies": {
         "pip": [
-          "pandas"
+          "pandas",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_metadata_extractor/README.md",
@@ -91659,7 +91663,8 @@
       "dependencies": {
         "pip": [
           "pandas>=2.0.0",
-          "litellm>=1.30.0"
+          "litellm>=1.30.0",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_scene_summarizer/README.md",

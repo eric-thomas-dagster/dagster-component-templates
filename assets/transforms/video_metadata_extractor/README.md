@@ -78,9 +78,9 @@ attributes:
 
 [//]: # (FIELDS:END)
 
-## Requires ffprobe in PATH
+## ffmpeg
 
-`ffprobe` ships with ffmpeg. `brew install ffmpeg` / `apt install ffmpeg`.
+Uses the ffmpeg on this machine when there is one, else the one that comes with `imageio-ffmpeg` (in `requirements.txt`), so there is nothing to install by hand and it works on Dagster+ Serverless. `ffprobe` is used when it is installed; without it the same columns come from ffmpeg's own summary, and `streams_raw` holds its stream lines as text.
 
 ## Use cases
 

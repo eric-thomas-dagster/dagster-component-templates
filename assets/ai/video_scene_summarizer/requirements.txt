@@ -1,6 +1,3 @@
 pandas>=2.0.0
 litellm>=1.30.0
-
-# Requires ffmpeg in PATH (not a pip package):
-#   macOS: brew install ffmpeg
-#   Debian/Ubuntu: apt install ffmpeg
+imageio-ffmpeg>=0.5  # brings its own ffmpeg, for machines without one

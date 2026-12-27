@@ -21,6 +21,7 @@ Use cases:
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -100,6 +101,46 @@ def _probe(path: str, ffprobe_binary: str) -> Dict[str, Any]:
             out["audio_bit_rate"]    = int(s["bit_rate"]) if s.get("bit_rate") else None
     return out
 
+
+def _probe_with_ffmpeg(path: str, ffmpeg: str) -> Dict[str, Any]:
+    """The same columns as _probe, read from what `ffmpeg -i` prints. streams_raw holds its stream lines as text."""
+    said = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace").stderr
+    # Only the file's own part: stop where ffmpeg complains that it was given nothing to write.
+    streams = [line.strip() for line in said.splitlines() if re.match(r"\s*Stream #0:\d+", line)]
+    container = re.search(r"Input #0, (.+?), from ", said)
+    if not container:
+        raise ValueError((said.strip().splitlines() or ["ffmpeg can't read this file"])[-1])
+
+    def first(pattern: str, text: str) -> Optional[str]:
+        m = re.search(pattern, text)
+        return m.group(1) if m else None
+
+    def number(value: Optional[str], kind: Any = int) -> Any:
+        return kind(value) if value else None
+
+    video = next((x for x in streams if ": Video: " in x), "")
+    audio = next((x for x in streams if ": Audio: " in x), "")
+    length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", said)
+    size = re.search(r", (\d{2,5})x(\d{2,5})", video)
+    total = number(first(r"Duration: .*bitrate: (\d+) kb/s", said))
+    channels = first(r"\d+ Hz, ([^,]+)", audio)
+    sound = number(first(r", (\d+) kb/s", audio))
+    return {
+        "video_format_name":     container.group(1),
+        "video_duration_seconds": int(length[1]) * 3600 + int(length[2]) * 60 + float(length[3]) if length else None,
+        "video_size_bytes":      os.path.getsize(path),
+        "video_bit_rate":        total * 1000 if total else None,
+        "video_codec":           first(r"Video: (\w+)", video),
+        "video_width":           int(size[1]) if size else None,
+        "video_height":          int(size[2]) if size else None,
+        "video_fps":             number(first(r"([\d.]+) fps", video), float),
+        "video_pix_fmt":         first(r"Video: \w+(?: \([^)]*\))*, (\w+)", video),
+        "audio_codec":           first(r"Audio: (\w+)", audio),
+        "audio_sample_rate":     number(first(r"(\d+) Hz", audio)),
+        "audio_channels":        {"mono": 1, "stereo": 2, "5.1": 6, "5.1(side)": 6, "7.1": 8}.get(channels or "") or number(first(r"^(\d+) channels", channels or "")),
+        "audio_bit_rate":        sound * 1000 if sound else None,
+        "streams_raw":           streams,
+    }
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -419,10 +460,14 @@ class VideoMetadataExtractorComponent(Component, Model, Resolvable):
                         _pk_filtered = True
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
-            if shutil.which(ffprobe_binary) is None:
-                raise RuntimeError(
-                    f"ffprobe binary {ffprobe_binary!r} not in PATH. Install ffmpeg (ffprobe ships with it)."
-                )
+            # ffprobe says more, but only comes with a full ffmpeg install; ffmpeg's own summary has the columns people use.
+            if shutil.which(ffprobe_binary):
+                read = lambda src: _probe(src, ffprobe_binary)  # noqa: E731
+            elif ffprobe_binary != "ffprobe":
+                raise RuntimeError(f"There is no ffprobe at {ffprobe_binary!r}. Clear that setting to use the ffmpeg that comes with this step.")
+            else:
+                ffmpeg = _ffmpeg_path()
+                read = lambda src: _probe_with_ffmpeg(src, ffmpeg)  # noqa: E731
             if video_path_column not in upstream.columns:
                 raise ValueError(
                     f"video_path_column={video_path_column!r} not in upstream: {list(upstream.columns)}"
@@ -437,7 +482,7 @@ class VideoMetadataExtractorComponent(Component, Model, Resolvable):
                     extracted.append({}); errors.append(f"missing: {src!r}")
                     continue
                 try:
-                    extracted.append(_probe(src, ffprobe_binary)); errors.append(None)
+                    extracted.append(read(src)); errors.append(None)
                 except subprocess.CalledProcessError as e:
                     extracted.append({})
                     errors.append((e.stderr or "").splitlines()[-1] if e.stderr else str(e))
@@ -476,3 +521,41 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN bundled ffmpeg (inlined per component; keep copies identical, see tests/test_bundled_ffmpeg_drift.py)
+def _ffmpeg_path(binary=None):
+    """The ffmpeg to run: `binary` if this machine has it, else the one that comes with the imageio-ffmpeg package.
+
+    That one has the platform in its file name, so it is copied once to a folder of its own as plain "ffmpeg" and the folder
+    is put on PATH: libraries like Whisper start "ffmpeg" by that name themselves.
+    """
+    import os
+    import shutil
+    import tempfile
+
+    binary = binary or "ffmpeg"
+    found = shutil.which(binary)
+    if found:
+        return found
+    if binary != "ffmpeg":
+        raise RuntimeError(f"There is no ffmpeg at {binary!r}. Clear that setting to use the one that comes with this step.")
+    try:
+        import imageio_ffmpeg
+    except ImportError as e:
+        raise RuntimeError("This step needs ffmpeg. Run `pip install imageio-ffmpeg`, or install ffmpeg on this computer.") from e
+    bundled = imageio_ffmpeg.get_ffmpeg_exe()
+    folder = os.path.join(tempfile.gettempdir(), "dagster_ffmpeg", os.path.splitext(os.path.basename(bundled))[0])
+    target = os.path.join(folder, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(bundled):
+        os.makedirs(folder, exist_ok=True)
+        part = f"{target}.{os.getpid()}"
+        shutil.copy2(bundled, part)
+        try:
+            os.replace(part, target)
+        except OSError:  # another run got there first and is using it
+            os.remove(part)
+    if folder not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    return target
+# END bundled ffmpeg

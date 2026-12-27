@@ -1,0 +1,125 @@
+{
+  "name": "Pick the Best Moments of a Video",
+  "component_type": "dagster_community_components.VideoMomentPickerComponent",
+  "description": "Pick the best moments of each video from what is said in it. Reads a transcript with times, asks a language model which parts stand on their own, and returns one row per moment with its start, end, title and why it was picked. The times come from the transcript, not from the model, so clips start and end with whole sentences.",
+  "summary": "AI finds the parts of a video worth sharing, from what is said in it.",
+  "category": "ai",
+  "icon": "Sparkles",
+  "tags": [
+    "ai",
+    "video",
+    "litellm",
+    "shorts",
+    "clips"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per video, with what was said and when (segments_column of a transcription step)"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per moment, best first, with its times, title and transcript"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "The transcripts, one row per video.",
+      "required": true
+    },
+    "segments_column": {
+      "type": "string",
+      "label": "Segments Column",
+      "description": "Column with what was said and when: a list of {start_seconds, end_seconds, text}, as the transcription steps write it.",
+      "required": false,
+      "default": "segments"
+    },
+    "looking_for": {
+      "type": "string",
+      "label": "Looking For",
+      "description": "What makes a good moment, in your own words.",
+      "required": false,
+      "default": "Moments that make sense on their own and would make someone stop scrolling: a surprising fact, a strong opinion, a good story, a useful tip or a funny line."
+    },
+    "moments_per_video": {
+      "type": "integer",
+      "label": "Moments Per Video",
+      "description": "The most moments to pick from one video. You get fewer when there aren't that many good ones.",
+      "required": false,
+      "default": 3
+    },
+    "shortest_seconds": {
+      "type": "number",
+      "label": "Shortest Seconds",
+      "description": "No moment is shorter than this.",
+      "required": false,
+      "default": 15
+    },
+    "longest_seconds": {
+      "type": "number",
+      "label": "Longest Seconds",
+      "description": "No moment is longer than this.",
+      "required": false,
+      "default": 60
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "The language model, the way LiteLLM names it, e.g. 'gpt-4o-mini', 'claude-sonnet-5-6', 'mistral/mistral-large-latest' or 'nvidia_nim/meta/llama-3.3-70b-instruct'.",
+      "required": false,
+      "default": "gpt-4o-mini"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.",
+      "required": false
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var with the model provider's API key, e.g. OPENAI_API_KEY.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "api_base_env_var": {
+      "type": "string",
+      "label": "Api Base Env Var",
+      "description": "Env var with a custom API address, for a proxy, a gateway or a model on this computer.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "on_error": {
+      "type": "string",
+      "label": "On Error",
+      "description": "When one video can't be done: 'skip' goes on with the others (it still fails when none worked). 'fail' stops at the first one.",
+      "required": false,
+      "enum": [
+        "skip",
+        "fail"
+      ],
+      "default": "skip"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    }
+  }
+}

@@ -16,6 +16,8 @@ COMPONENTS = [
     "assets/ai/video_scene_summarizer",
     "assets/ai/audio_transcriber",
     "assets/ai/audio_diarized_transcriber",
+    "assets/ai/litellm_audio_transcription",
+    "assets/transforms/video_clip_maker",
 ]
 
 

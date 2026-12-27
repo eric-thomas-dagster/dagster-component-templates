@@ -1,0 +1,9 @@
+type: dagster_community_components.VideoClipMakerComponent
+attributes:
+  asset_name: talk_shorts
+  upstream_asset_key: talk_moments
+  video_column: local_path
+  shape: "9:16"
+  fit: fill
+  captions: true
+  output_dir: shorts

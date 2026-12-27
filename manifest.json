@@ -51809,7 +51809,8 @@
       "dependencies": {
         "pip": [
           "litellm>=1.0.0",
-          "pandas>=1.5.0"
+          "pandas>=1.5.0",
+          "imageio-ffmpeg>=0.5"
         ]
       },
       "produces": [
@@ -95535,6 +95536,124 @@
       "vendor": "Zuora",
       "first_added": "2026-10-02T06:07:10+00:00",
       "summary": "Connect to Zuora's billing API using OAuth2 client credentials."
+    },
+    {
+      "id": "video_moment_picker",
+      "name": "Pick the Best Moments of a Video",
+      "category": "ai",
+      "description": "Pick the best moments of each video from what is said in it. Reads a transcript with times, asks a language model which parts stand on their own, and returns one row per moment with its start, end, title and why it was picked. The times come from the transcript, not from the model, so clips start and end with whole sentences.",
+      "path": "assets/ai/video_moment_picker",
+      "tags": [
+        "ai",
+        "video",
+        "litellm",
+        "shorts",
+        "clips"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_moment_picker/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_moment_picker/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_moment_picker/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_moment_picker/example.yaml",
+      "summary": "AI finds the parts of a video worth sharing, from what is said in it.",
+      "component_type": "dagster_community_components.VideoMomentPickerComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/video_moment_picker/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "litellm>=1.30.0",
+          "pandas>=1.5.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "first_added": "2026-12-27T22:33:22+00:00",
+      "icon": "Sparkles",
+      "type": "dagster_community_components.VideoMomentPickerComponent",
+      "produces": [
+        "asset"
+      ],
+      "consumes": [
+        "resource:litellm"
+      ],
+      "keywords": [
+        "highlights",
+        "shorts",
+        "clips",
+        "reels",
+        "best moments",
+        "repurpose",
+        "podcast",
+        "webinar",
+        "llm"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "One row per moment, best first: the video's own columns plus moment, title, reason, score, start_seconds, end_seconds, duration_seconds, text and segments. Upstream must have a transcript with times: set segments_column on litellm_audio_transcription (whisper-1) or audio_transcriber. Feed it to video_clip_maker."
+      },
+      "validation": {
+        "level": "code"
+      }
+    },
+    {
+      "id": "video_clip_maker",
+      "name": "Cut and Caption Videos",
+      "category": "transformation",
+      "description": "Cut a clip out of a video for every row, shape it for Shorts, Reels, TikTok or a feed, and show the words on screen as they are said. 'fill' cuts off the sides, 'whole' keeps the whole picture over a blurred background. Leave the times out to caption whole videos. Saves an .srt file next to each clip. Brings its own ffmpeg.",
+      "path": "assets/transforms/video_clip_maker",
+      "tags": [
+        "video",
+        "ffmpeg",
+        "captions",
+        "subtitles",
+        "shorts"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_clip_maker/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_clip_maker/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_clip_maker/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_clip_maker/example.yaml",
+      "summary": "Cut clips out of videos, make them vertical and add captions.",
+      "component_type": "dagster_community_components.VideoClipMakerComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_clip_maker/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas>=1.5.0",
+          "Pillow>=10.1",
+          "tabulate>=0.9.0",
+          "imageio-ffmpeg>=0.5"
+        ]
+      },
+      "first_added": "2026-12-27T22:33:22+00:00",
+      "icon": "Scissors",
+      "type": "dagster_community_components.VideoClipMakerComponent",
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "shorts",
+        "reels",
+        "tiktok",
+        "youtube",
+        "trim",
+        "cut",
+        "crop",
+        "vertical",
+        "captions",
+        "subtitles",
+        "srt",
+        "clips"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "The upstream rows without the segments, plus clip_path (an .mp4), subtitles_path (an .srt), clip_seconds and clip_error. Files are on the machine that ran it. Without start_column/end_column values it captions the whole video."
+      },
+      "validation": {
+        "level": "code"
+      }
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

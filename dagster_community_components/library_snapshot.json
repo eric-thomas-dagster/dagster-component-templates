@@ -45438,6 +45438,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "segments_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segments Column"
+        },
         "upstream_asset_key": {
           "anyOf": [
             {
@@ -45489,6 +45501,7 @@
         "audio_path_column",
         "output_column",
         "language_column",
+        "segments_column",
         "model_size",
         "language",
         "retry_policy_max_retries",
@@ -373474,7 +373487,7 @@
               "type": "integer"
             }
           ],
-          "description": "Column containing local audio file paths",
+          "description": "Column with the paths of the audio or video files on this machine. A video's sound is taken out first.",
           "title": "Audio Path Column"
         },
         "backfill_policy": {
@@ -373904,6 +373917,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "segments_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segments Column"
+        },
         "upstream_asset_key": {
           "anyOf": [
             {
@@ -373933,6 +373958,7 @@
         "audio_path_column",
         "output_column",
         "model_id",
+        "segments_column",
         "language",
         "resource_key",
         "api_key_env_var",
@@ -669735,6 +669761,291 @@
       "tags": []
     }
   },
+  "VideoClipMakerComponent": {
+    "deps_missing": false,
+    "doc": "Cut a clip out of a video for every row, shape it for phones and put the words on screen.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VideoClipMakerComponent\n        attributes:\n          asset_name: talk_shorts\n          upstream_asset_key: talk_moments\n          output_dir: shorts\n        ```\n    ",
+    "module": "dagster_community_components.assets.transforms.video_clip_maker.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "caption_font": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption Font"
+        },
+        "caption_max_letters": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 22,
+          "ge": 5,
+          "le": 200,
+          "title": "Caption Max Letters"
+        },
+        "caption_position": {
+          "anyOf": [
+            {
+              "enum": [
+                "bottom",
+                "middle",
+                "top"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "bottom",
+          "title": "Caption Position"
+        },
+        "caption_size": {
+          "anyOf": [
+            {
+              "maximum": 400,
+              "minimum": 10,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 80,
+          "ge": 10,
+          "le": 400,
+          "title": "Caption Size"
+        },
+        "captions": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Captions"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "end_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "end_seconds",
+          "title": "End Column"
+        },
+        "ffmpeg_binary": {
+          "default": "ffmpeg",
+          "title": "Ffmpeg Binary",
+          "type": "string"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "enum": [
+                "fill",
+                "whole"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "fill",
+          "title": "Fit"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "keep_side": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "center",
+          "title": "Keep Side"
+        },
+        "output_dir": {
+          "description": "Folder to save the clips in.",
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "segments_column": {
+          "default": "segments",
+          "title": "Segments Column",
+          "type": "string"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "enum": [
+                "9:16",
+                "1:1",
+                "4:5",
+                "16:9",
+                "same"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "9:16",
+          "title": "Shape"
+        },
+        "start_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "start_seconds",
+          "title": "Start Column"
+        },
+        "title_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "title",
+          "title": "Title Column"
+        },
+        "title_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "ge": 0,
+          "title": "Title Seconds"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "One row per clip: which video, and from when to when (e.g. from video_moment_picker).",
+          "title": "Upstream Asset Key"
+        },
+        "video_column": {
+          "default": "local_path",
+          "title": "Video Column",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "output_dir"
+      ],
+      "title": "Video Clip Maker Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "video_column",
+        "start_column",
+        "end_column",
+        "title_column",
+        "shape",
+        "fit",
+        "keep_side",
+        "captions",
+        "segments_column",
+        "caption_position",
+        "caption_size",
+        "caption_max_letters",
+        "caption_font",
+        "title_seconds",
+        "output_dir",
+        "ffmpeg_binary",
+        "group_name",
+        "description"
+      ]
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "VideoComposeComponent": {
     "deps_missing": false,
     "doc": "Join per-scene clips + voice-over + captions into one MP4 and a page that plays it (publishable as-is).",
@@ -670831,6 +671142,202 @@
         "backfill_policy_max_partitions_per_run"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "VideoMomentPickerComponent": {
+    "deps_missing": false,
+    "doc": "Pick the best moments of each video from its transcript, one row per moment with its times and a title.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VideoMomentPickerComponent\n        attributes:\n          asset_name: talk_moments\n          upstream_asset_key: talk_transcripts\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          moments_per_video: 3\n        ```\n    ",
+    "module": "dagster_community_components.assets.ai.video_moment_picker.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_base_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Base Env Var",
+          "ui:widget": "env_var"
+        },
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "longest_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 60,
+          "gt": 0,
+          "title": "Longest Seconds"
+        },
+        "looking_for": {
+          "default": "Moments that make sense on their own and would make someone stop scrolling: a surprising fact, a strong opinion, a good story, a useful tip or a funny line.",
+          "title": "Looking For",
+          "type": "string"
+        },
+        "model": {
+          "default": "gpt-4o-mini",
+          "title": "Model",
+          "type": "string"
+        },
+        "moments_per_video": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "ge": 1,
+          "le": 20,
+          "title": "Moments Per Video"
+        },
+        "on_error": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip",
+          "title": "On Error"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "segments_column": {
+          "default": "segments",
+          "title": "Segments Column",
+          "type": "string"
+        },
+        "shortest_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 15,
+          "gt": 0,
+          "title": "Shortest Seconds"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "The transcripts, one row per video.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key"
+      ],
+      "title": "Video Moment Picker Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "segments_column",
+        "looking_for",
+        "moments_per_video",
+        "shortest_seconds",
+        "longest_seconds",
+        "model_id",
+        "resource_key",
+        "api_key_env_var",
+        "api_base_env_var",
+        "on_error",
+        "group_name",
+        "description"
+      ]
     },
     "spec": {
       "description": null,
@@ -674529,8 +675036,8 @@
           "anyOf": [
             {
               "enum": [
-                "fail",
-                "skip"
+                "skip",
+                "fail"
               ],
               "type": "string"
             },

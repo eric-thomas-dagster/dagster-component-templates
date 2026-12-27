@@ -3,6 +3,9 @@
 Transcribe audio files using Whisper via LiteLLM.
 Processes a column of audio file paths and writes transcriptions back.
 """
+import tempfile
+import subprocess
+import os
 from typing import Any, Dict, List, Optional, Union
 from typing import Literal  # noqa: E402,F401
 import pandas as pd
@@ -19,6 +22,46 @@ from dagster import (
     asset,
 )
 from pydantic import ConfigDict, Field
+
+
+_AUDIO = {".flac", ".mp3", ".mpga", ".m4a", ".ogg", ".wav"}
+_MAX_BYTES = 24 * 1024 * 1024  # speech services take files up to 25 MB
+
+
+def _sendable_parts(path: str, work: str) -> list:
+    """[(file, its start in seconds)]: the file itself, or, for a video or a long recording, its sound in 20-minute parts."""
+    if os.path.splitext(path)[1].lower() in _AUDIO and os.path.getsize(path) <= _MAX_BYTES:
+        return [(path, 0.0)]
+    listing = os.path.join(work, "parts.csv")
+    done = subprocess.run(
+        [_ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k",
+         "-f", "segment", "-segment_time", "1200", "-segment_list", listing, "-segment_list_type", "csv", os.path.join(work, "part%03d.mp3")],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        if "does not contain any stream" in done.stderr or "matches no streams" in done.stderr:
+            return []  # a video without sound: nothing was said
+        raise RuntimeError(f"Couldn't read the sound of {path}: {done.stderr.strip()[-400:]}")
+    with open(listing, encoding="utf-8") as f:
+        return [(os.path.join(work, name), float(start)) for name, start, _ in (line.strip().split(",") for line in f if line.strip())]
+
+
+def _timed_segments(response: Any, offset: float) -> list:
+    """The answer's segments as {start_seconds, end_seconds, text, words}, counted from the start of the whole recording."""
+    def get(thing, name):
+        return thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
+
+    words = [{"word": str(get(w, "word")).strip(), "start_seconds": round(get(w, "start") + offset, 2), "end_seconds": round(get(w, "end") + offset, 2)}
+             for w in get(response, "words") or []]
+    out, at = [], 0
+    segments = get(response, "segments") or []
+    for n, seg in enumerate(segments):
+        end = get(seg, "end") + offset
+        mine = []
+        while at < len(words) and (n == len(segments) - 1 or (words[at]["start_seconds"] + words[at]["end_seconds"]) / 2 <= end):
+            mine.append(words[at])
+            at += 1
+        out.append({"start_seconds": round(get(seg, "start") + offset, 2), "end_seconds": round(end, 2), "text": str(get(seg, "text")).strip(), "words": mine})
+    return out
 
 
 def _require_env(name: str) -> str:
@@ -271,11 +314,12 @@ class LitellmAudioTranscriptionComponent(Component, Model, Resolvable):
     model_config = ConfigDict(populate_by_name=True)
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
-    audio_path_column: Union[str, int] = Field(description="Column containing local audio file paths")
+    audio_path_column: Union[str, int] = Field(description="Column with the paths of the audio or video files on this machine. A video's sound is taken out first.")
     output_column: Union[str, int] = Field(default="transcription", description="Column to write transcribed text")
     model_id: str = Field(
         alias="model",
         default="whisper-1", description="Transcription model (e.g. whisper-1)")
+    segments_column: Optional[str] = Field(default=None, description="Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1.")
     language: Optional[str] = Field(default=None, description="ISO 639-1 language code hint (e.g. en, es, fr)")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
@@ -455,6 +499,7 @@ class LitellmAudioTranscriptionComponent(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         audio_path_column = self.audio_path_column
         output_column = self.output_column
+        segments_column = self.segments_column
         model = self.model_id
         language = self.language
         api_key_env_var = self.api_key_env_var
@@ -606,8 +651,6 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("pip install litellm>=1.0.0")
 
-            import os
-
             df = upstream.copy()
             context.log.info(f"Transcribing {len(df)} audio files with model={model}")
 
@@ -619,17 +662,28 @@ group_name=group_name,
             elif api_key_env_var:
                 kwargs["api_key"] = _require_env(api_key_env_var)
 
-            transcriptions = []
-            for i, row in df.iterrows():
-                audio_path = str(row[audio_path_column])
-                with open(audio_path, "rb") as audio_file:
-                    response = litellm.transcription(file=audio_file, **kwargs)
-                transcriptions.append(response.text)
-
-                if (i + 1) % 10 == 0:
-                    context.log.info(f"Transcribed {i + 1}/{len(df)} files")
+            if segments_column:
+                kwargs.update(response_format="verbose_json", timestamp_granularities=["word", "segment"])
+            transcriptions, timed = [], []
+            for n, audio_path in enumerate(df[audio_path_column].astype(str), 1):
+                texts, segments = [], []
+                with tempfile.TemporaryDirectory() as work:
+                    for part, offset in _sendable_parts(audio_path, work):
+                        with open(part, "rb") as audio_file:
+                            response = litellm.transcription(file=audio_file, **kwargs)
+                        texts.append((response.text or "").strip())
+                        if segments_column:
+                            segments += _timed_segments(response, offset)
+                text = " ".join(t for t in texts if t)
+                if segments_column and text and not segments:
+                    raise ValueError(f"{model} doesn't say when each part was said. Use a model that does, such as whisper-1, or clear segments_column.")
+                transcriptions.append(text)
+                timed.append(segments)
+                context.log.info(f"Transcribed {n}/{len(df)}: {os.path.basename(audio_path)}")
 
             df[output_column] = transcriptions
+            if segments_column:
+                df[segments_column] = timed
 
 
             # Build column schema metadata
@@ -668,6 +722,8 @@ group_name=group_name,
             if include_preview and len(df) > 0:
                 try:
                     _prev = df.sample(min(preview_rows, len(df))) if len(df) > preview_rows * 10 else df.head(preview_rows)
+                    if segments_column:
+                        _prev = _prev.drop(columns=[segments_column])
                     _metadata["preview"] = MetadataValue.md(_prev.to_markdown(index=False))
                 except Exception as _e:
                     context.log.warning(f"preview emission failed: {_e}")
@@ -697,3 +753,41 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN bundled ffmpeg (inlined per component; keep copies identical, see tests/test_bundled_ffmpeg_drift.py)
+def _ffmpeg_path(binary=None):
+    """The ffmpeg to run: `binary` if this machine has it, else the one that comes with the imageio-ffmpeg package.
+
+    That one has the platform in its file name, so it is copied once to a folder of its own as plain "ffmpeg" and the folder
+    is put on PATH: libraries like Whisper start "ffmpeg" by that name themselves.
+    """
+    import os
+    import shutil
+    import tempfile
+
+    binary = binary or "ffmpeg"
+    found = shutil.which(binary)
+    if found:
+        return found
+    if binary != "ffmpeg":
+        raise RuntimeError(f"There is no ffmpeg at {binary!r}. Clear that setting to use the one that comes with this step.")
+    try:
+        import imageio_ffmpeg
+    except ImportError as e:
+        raise RuntimeError("This step needs ffmpeg. Run `pip install imageio-ffmpeg`, or install ffmpeg on this computer.") from e
+    bundled = imageio_ffmpeg.get_ffmpeg_exe()
+    folder = os.path.join(tempfile.gettempdir(), "dagster_ffmpeg", os.path.splitext(os.path.basename(bundled))[0])
+    target = os.path.join(folder, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(bundled):
+        os.makedirs(folder, exist_ok=True)
+        part = f"{target}.{os.getpid()}"
+        shutil.copy2(bundled, part)
+        try:
+            os.replace(part, target)
+        except OSError:  # another run got there first and is using it
+            os.remove(part)
+    if folder not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    return target
+# END bundled ffmpeg

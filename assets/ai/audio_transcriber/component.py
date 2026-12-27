@@ -366,6 +366,7 @@ class AudioTranscriberComponent(Component, Model, Resolvable):
         default=None,
         description="Column to write the detected language code",
     )
+    segments_column: Optional[str] = Field(default=None, description="Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}.")
     model_size: str = Field(
         default="base",
         description="Local Whisper model size: tiny, base, small, medium, or large",
@@ -435,6 +436,7 @@ class AudioTranscriberComponent(Component, Model, Resolvable):
         audio_path_column = self.audio_path_column
         output_column = self.output_column
         language_column = self.language_column
+        segments_column = self.segments_column
         model_size = self.model_size
         language = self.language
 
@@ -592,25 +594,37 @@ group_name=group_name,
             df = upstream.copy()
             transcriptions = []
             detected_languages = []
+            timed = []
 
             for path in df[audio_path_column]:
                 if path is None or (isinstance(path, float) and pd.isna(path)):
                     transcriptions.append(None)
                     detected_languages.append(None)
+                    timed.append(None)
                     continue
                 try:
                     kwargs = {}
                     if language:
                         kwargs["language"] = language
+                    if segments_column:
+                        kwargs["word_timestamps"] = True
                     result = model.transcribe(str(path), **kwargs)
                     transcriptions.append(result.get("text", ""))
                     detected_languages.append(result.get("language"))
+                    timed.append([
+                        {"start_seconds": round(float(seg["start"]), 2), "end_seconds": round(float(seg["end"]), 2), "text": seg["text"].strip(),
+                         "words": [{"word": w["word"].strip(), "start_seconds": round(float(w["start"]), 2), "end_seconds": round(float(w["end"]), 2)} for w in seg.get("words") or []]}
+                        for seg in result.get("segments") or []
+                    ])
                 except Exception as e:
                     context.log.warning(f"Failed to transcribe '{path}': {e}")
                     transcriptions.append(None)
                     detected_languages.append(None)
+                    timed.append(None)
 
             df[output_column] = transcriptions
+            if segments_column:
+                df[segments_column] = timed
             if language_column:
                 df[language_column] = detected_languages
 

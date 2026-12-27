@@ -4,6 +4,12 @@
 
 Transcribe audio files using Whisper via LiteLLM. Processes a column of audio file paths and writes transcribed text to a new column.
 
+Set `segments_column` to also get when each part was said: a list of `{start_seconds, end_seconds, text, words}` per row.
+`video_moment_picker` and `video_clip_maker` use it to find and caption clips.
+It needs a model that gives times, such as `whisper-1`.
+
+Video files work too: their sound is taken out first. Recordings over 24 MB are sent in 20-minute parts.
+
 ## Purpose
 
 `LitellmAudioTranscriptionComponent` reads an upstream Dagster asset as a DataFrame, opens each audio file referenced in the path column, calls `litellm.transcription()` with the Whisper model, and writes the resulting text to a new column.

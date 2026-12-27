@@ -1,0 +1,11 @@
+type: dagster_community_components.VideoMomentPickerComponent
+attributes:
+  asset_name: talk_moments
+  upstream_asset_key: talk_transcripts
+  segments_column: segments
+  looking_for: Useful tips someone can try the same day.
+  moments_per_video: 3
+  shortest_seconds: 15
+  longest_seconds: 60
+  model: gpt-4o-mini
+  api_key_env_var: OPENAI_API_KEY

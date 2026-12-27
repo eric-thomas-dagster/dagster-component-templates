@@ -1,0 +1,183 @@
+{
+  "name": "Cut and Caption Videos",
+  "component_type": "dagster_community_components.VideoClipMakerComponent",
+  "description": "Cut a clip out of a video for every row, shape it for Shorts, Reels, TikTok or a feed, and show the words on screen as they are said. 'fill' cuts off the sides, 'whole' keeps the whole picture over a blurred background. Leave the times out to caption whole videos. Saves an .srt file next to each clip. Brings its own ffmpeg.",
+  "summary": "Cut clips out of videos, make them vertical and add captions.",
+  "category": "transformation",
+  "icon": "Scissors",
+  "tags": [
+    "video",
+    "ffmpeg",
+    "captions",
+    "subtitles",
+    "shorts"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per clip: the path of the video, and optionally start and end seconds, a title and timed text"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "The rows, with clip_path, subtitles_path, clip_seconds and clip_error"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "One row per clip: which video, and from when to when (e.g. from video_moment_picker).",
+      "required": true
+    },
+    "video_column": {
+      "type": "string",
+      "label": "Video Column",
+      "description": "Column with the path of the video on this machine.",
+      "required": false,
+      "default": "local_path"
+    },
+    "start_column": {
+      "type": "string",
+      "label": "Start Column",
+      "description": "Column with where the clip starts, in seconds. Empty, or no such column: the start of the video.",
+      "required": false,
+      "default": "start_seconds"
+    },
+    "end_column": {
+      "type": "string",
+      "label": "End Column",
+      "description": "Column with where the clip ends, in seconds. Empty, or no such column: the end of the video.",
+      "required": false,
+      "default": "end_seconds"
+    },
+    "title_column": {
+      "type": "string",
+      "label": "Title Column",
+      "description": "Column with the clip's title, used in its file name.",
+      "required": false,
+      "default": "title"
+    },
+    "shape": {
+      "type": "string",
+      "label": "Shape",
+      "description": "The shape of the clip: 9:16 for Shorts, Reels and TikTok, 1:1 or 4:5 for feeds, 16:9 for wide, or 'same' as the video.",
+      "required": false,
+      "enum": [
+        "9:16",
+        "1:1",
+        "4:5",
+        "16:9",
+        "same"
+      ],
+      "default": "9:16"
+    },
+    "fit": {
+      "type": "string",
+      "label": "Fit",
+      "description": "When the shape is different: 'fill' cuts off the sides, 'whole' keeps the whole picture over a blurred background (better for screen recordings and slides).",
+      "required": false,
+      "enum": [
+        "fill",
+        "whole"
+      ],
+      "default": "fill"
+    },
+    "keep_side": {
+      "type": "string",
+      "label": "Keep Side",
+      "description": "With 'fill', which part of the picture to keep.",
+      "required": false,
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "default": "center"
+    },
+    "captions": {
+      "type": "boolean",
+      "label": "Captions",
+      "description": "Show the words on screen as they are said.",
+      "required": false,
+      "default": true
+    },
+    "segments_column": {
+      "type": "string",
+      "label": "Segments Column",
+      "description": "Column with what was said and when: a list of {start_seconds, end_seconds, text}, as the transcription steps write it. No such column: no captions.",
+      "required": false,
+      "default": "segments"
+    },
+    "caption_position": {
+      "type": "string",
+      "label": "Caption Position",
+      "description": "Where the words go.",
+      "required": false,
+      "enum": [
+        "bottom",
+        "middle",
+        "top"
+      ],
+      "default": "bottom"
+    },
+    "caption_size": {
+      "type": "integer",
+      "label": "Caption Size",
+      "description": "Size of the words, in pixels on a 1080 wide video.",
+      "required": false,
+      "default": 80
+    },
+    "caption_max_letters": {
+      "type": "integer",
+      "label": "Caption Max Letters",
+      "description": "About how many letters to show at once.",
+      "required": false,
+      "default": 22
+    },
+    "caption_font": {
+      "type": "string",
+      "label": "Caption Font",
+      "description": "Path of a font file (.ttf or .otf). Empty: a bold font from this machine.",
+      "required": false
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder to save the clips in.",
+      "required": true
+    },
+    "ffmpeg_binary": {
+      "type": "string",
+      "label": "Ffmpeg Binary",
+      "description": "ffmpeg to use. Leave as it is to use this machine's, or the one that comes with this step.",
+      "required": false,
+      "default": "ffmpeg"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "title_seconds": {
+      "type": "number",
+      "label": "Title Seconds",
+      "description": "Show the clip's title at the top for this many seconds at the start. 0: don't show it.",
+      "required": false,
+      "default": 0
+    }
+  }
+}

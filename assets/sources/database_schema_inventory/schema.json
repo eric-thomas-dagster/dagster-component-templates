@@ -124,7 +124,13 @@
     "inventory",
     "migration",
     "warehouse",
-    "schema"
+    "schema",
+    "postgres",
+    "mysql",
+    "sql-server",
+    "oracle",
+    "redshift",
+    "database"
   ],
   "name": "List Database Tables"
 }

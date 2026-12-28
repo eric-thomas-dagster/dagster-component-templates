@@ -6913,7 +6913,7 @@ _PLAN_JSON_HINT = (
 
 
 _JSON_META_KEYS = {"candidates", "escalations", "plan", "steps", "scores", "rationales", "unsupported_claims", "issues", "evidence",
-                   "skills_available", "skills_loaded", "routing_counts"}
+                   "skills_available", "skills_loaded", "routing_counts", "files_changed", "tools_refused"}
 
 
 def _code_version(obj: Any) -> str:
@@ -9022,25 +9022,25 @@ def _find_claude(command: Optional[str]) -> str:
     )
 
 
-def _claude_code_servers(step: dict, context) -> Dict[str, Dict[str, Any]]:
-    """The step's own `mcp_servers`, as Claude Code's --mcp-config wants them."""
+def _claude_code_servers(step: dict, context, op: str = "claude_code") -> Dict[str, Dict[str, Any]]:
+    """The step's own `mcp_servers`, as Claude Code's --mcp-config wants them. The opencode step reads its own from here too."""
     out: Dict[str, Dict[str, Any]] = {}
     for entry in step.get("mcp_servers") or []:
-        cfg = _resolve_mcp_server_cfg(entry, context, where=f"claude_code:{step.get('id', '?')}")
+        cfg = _resolve_mcp_server_cfg(entry, context, where=f"{op}:{step.get('id', '?')}")
         name = re.sub(r"[^A-Za-z0-9_-]", "_", str(cfg.get("name") or entry.get("server_resource_key")))
         if name in out:
-            raise ValueError(f"claude_code: two tool servers are called {name!r}. Give each its own name.")
+            raise ValueError(f"{op}: two tool servers are called {name!r}. Give each its own name.")
         kind = cfg.get("type") or "stdio"
         if kind == "stdio":
             command = cfg.get("command")
             if not command or isinstance(command, str):
-                raise ValueError(f"claude_code: tool server {name!r} needs `command` as a list, such as [npx, -y, some-server].")
+                raise ValueError(f"{op}: tool server {name!r} needs `command` as a list, such as [npx, -y, some-server].")
             out[name] = {"type": "stdio", "command": command[0], "args": [str(a) for a in command[1:]],
                          "env": {str(k): str(v) for k, v in (cfg.get("env") or {}).items()}}
             continue
         url = cfg.get("url")
         if not url:
-            raise ValueError(f"claude_code: tool server {name!r} needs a `url`.")
+            raise ValueError(f"{op}: tool server {name!r} needs a `url`.")
         _pol_url(url)
         headers = _resolve_mcp_headers(cfg, name)
         if cfg.get("bearer_env"):
@@ -9295,6 +9295,311 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     return result
 
 
+# ── opencode: the OpenCode installed on this machine does the step ─────
+
+_OPENCODE_AGENT = "dagster_step"
+# Settings of the person or of a session around it that would change what the step does.
+_OPENCODE_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG",
+                 "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SESSION_ID", "OPENCODE_SIMULATE")
+# What people call a tool, and the name OpenCode's permissions have for it.
+_OPENCODE_TOOLS = {"write": "edit", "patch": "edit", "bash": "shell"}
+
+
+def _find_opencode(command: Optional[str]) -> str:
+    """OpenCode's program, version 2 or later. An older one doesn't know the permissions this step sets, and would allow everything."""
+    import shutil
+    import subprocess
+
+    found = shutil.which(command or "opencode")
+    if not found and not command:
+        home = os.path.expanduser("~")
+        for folder in ((".opencode", "bin"), (".local", "bin"), (".npm-global", "bin"), (".bun", "bin")):
+            for name in ("opencode", "opencode.exe", "opencode.cmd"):
+                path = os.path.join(home, *folder, name)
+                if not found and os.path.isfile(path):
+                    found = path
+    if not found:
+        raise RuntimeError(
+            f"opencode: {command or 'opencode'!r} was not found on this machine. Install OpenCode where this pipeline runs "
+            "(`npm install -g @opencode/cli`, https://opencode.ai/docs), or set `opencode_command` to its full path."
+        )
+    said = subprocess.run([found, "--version"], capture_output=True, encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    version = re.search(r"(\d+)\.\d+\.\d+", said or "")
+    if not version or int(version.group(1)) < 2:
+        raise RuntimeError(f"opencode: this step needs OpenCode 2 or later, and {found} is {version.group(0) if version else 'another program'}. "
+                           "Install it with `npm install -g @opencode/cli` (the package `opencode-ai` is the old version).")
+    return found
+
+
+def _opencode_rules(allowed: List[str], denied: List[str]) -> List[Dict[str, str]]:
+    """OpenCode's permission rules. The last one that fits counts, so it starts with nothing allowed. Nothing is left to ask:
+    nobody is there to answer."""
+    def rule(tool: str, effect: str) -> Dict[str, str]:
+        name, _, rest = tool.partition("(")
+        name = name.strip()
+        return {"action": _OPENCODE_TOOLS.get(name, name), "resource": rest.rstrip()[:-1].strip() if rest.rstrip().endswith(")") else "*", "effect": effect}
+
+    rules = [rule("*", "deny")]
+    for tool in allowed:
+        rules.append(rule(tool, "allow"))
+        if rules[-1]["action"] == "read" and rules[-1]["resource"] == "*":  # files with passwords only when they are named
+            rules += [{"action": "read", "resource": "*.env", "effect": "deny"}, {"action": "read", "resource": "*.env.*", "effect": "deny"},
+                      {"action": "read", "resource": "*.env.example", "effect": "allow"}]
+    return rules + [rule(tool, "deny") for tool in denied]
+
+
+def _opencode_config(step: dict, allowed: List[str], denied: List[str], servers: Dict[str, Dict[str, Any]], login: Dict[str, Any]) -> Dict[str, Any]:
+    """The settings of this run. They come after the person's and the folder's own, so those can't allow more."""
+    agent: Dict[str, Any] = {"mode": "primary", "description": "Does one step of a pipeline.", "permissions": _opencode_rules(allowed, denied)}
+    if step.get("max_turns"):
+        agent["steps"] = int(step["max_turns"])
+    config: Dict[str, Any] = {"share": "disabled", "update": "disable", "snapshots": False, "agents": {_OPENCODE_AGENT: agent}}
+    if login:
+        provider, _, name = step["model"].partition("/")
+        settings = {theirs: login[ours] for ours, theirs in (("api_key", "apiKey"), ("api_base", "baseURL")) if login.get(ours)}
+        config["providers"] = {provider: {"settings": settings}}
+        if login.get("api_base"):  # an address of one's own: OpenCode can't know which models it has
+            config["providers"][provider]["models"] = {name.split("#", 1)[0]: {}}
+            if provider not in ("anthropic", "openai", "google"):  # those keep their own format
+                config["providers"][provider]["package"] = "@opencode/ai/providers/openai-compatible"
+    if servers:
+        config["mcp"] = {"servers": {}}
+        for name, cfg in servers.items():
+            if cfg["type"] == "stdio":
+                entry = {"type": "local", "command": [cfg["command"], *cfg["args"]], "environment": cfg["env"]}
+            elif cfg["type"] == "sse":
+                raise ValueError(f"opencode: tool server {name!r} has an /sse address, which OpenCode can't use. Give its streamable HTTP address (often /mcp).")
+            else:
+                entry = {"type": "remote", "url": cfg["url"], "headers": cfg["headers"], "oauth": False}
+            config["mcp"]["servers"][name] = {**entry, "codemode": False}  # its tools by name, so each can be allowed
+    return config
+
+
+def _folder_files(folder: str) -> Dict[str, Tuple[int, int]]:
+    """Size and time of each file, to see afterwards what changed. Not what tools keep for themselves."""
+    skip, out = {".git", "node_modules", ".venv", "venv", "__pycache__", ".dagster"}, {}
+    for where, folders, names in os.walk(folder):
+        folders[:] = [d for d in folders if d not in skip]
+        for name in names:
+            path = os.path.join(where, name)
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            out[os.path.relpath(path, folder).replace(os.sep, "/")] = (info.st_size, info.st_mtime_ns)
+    return out
+
+
+def _stop_opencode(proc) -> None:
+    """Stop it and what it started. On Windows `opencode` can be a small script that starts the real program."""
+    import subprocess
+
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        proc.terminate()  # it then stops its own commands
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+    if proc.poll() is None:
+        proc.kill()
+
+
+def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """One step done by the OpenCode installed on this machine, with the model the step names."""
+    import subprocess
+    import tempfile
+    import threading
+
+    materialized_at = _now_iso()
+    label = f"opencode:{step.get('id', '?')}"
+    source_id = step.get("source", _ROOT_SOURCE_ID)
+    src_text = _get_source_text(state, source_id) if source_id else ""
+    inputs = _resolve_inputs(step, state)
+    prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
+    instructions = _substitute_ports(step.get("system_prompt") or "", inputs)
+    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip()) if p)
+    if not message:
+        raise ValueError("opencode requires something to do: `system_prompt`, `prompt_template` or a source with text.")
+    model = step["model"]
+    if not all(model.partition("/")[::2]):
+        raise ValueError(f"opencode: model {model!r} needs its provider in front, such as anthropic/claude-sonnet-5-5 or ollama/qwen3.")
+
+    allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["read", "glob", "grep"])]
+    servers = _claude_code_servers(step, context, "opencode")
+    allowed += [f"{n}_*" for n in servers if not any(t.startswith(f"{n}_") for t in allowed)]
+    denied = [str(t) for t in step.get("disallowed_tools") or []]
+    policy = _pol()
+    if policy is not None:
+        policy.before_llm_call()
+        refused = [t for t in allowed if not policy.tool_visible(t.split("(", 1)[0])]
+        if refused:
+            context.log.warning(f"[{label}] not given, the policy doesn't allow them: {refused}")
+        allowed = [t for t in allowed if t not in refused]
+        p = policy
+        while p is not None:  # a whole tool server may be allowed while one of its tools is denied
+            denied += [str(t) for t in p._sec("tools").get("deny") or []]
+            p = p.parent
+
+    key_var, base_var = step.get("api_key_env_var"), step.get("api_base_env_var")
+    login = dict(_MODEL_LOGIN.get() or {}) if not (key_var or base_var) else {}
+    if key_var:
+        login["api_key"] = _require_env(key_var)
+    if base_var:
+        login["api_base"] = _require_env(base_var)
+    if login.get("api_base"):
+        _pol_url(login["api_base"])
+
+    folder = step.get("working_directory")
+    if folder and not os.path.isdir(folder):
+        raise ValueError(f"opencode: working_directory {folder!r} doesn't exist on this machine.")
+    can_change = any(r["effect"] == "allow" and r["action"] not in ("read", "glob", "grep", "webfetch", "websearch") for r in _opencode_rules(allowed, []))
+    if folder:
+        _pol_path(folder, "read")
+        if can_change:
+            _pol_path(folder, "write")
+    before = _folder_files(folder) if folder and can_change else None
+
+    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _OPENCODE_ENV}
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(_opencode_config(step, allowed, denied, servers, login))
+    if not step.get("use_project_settings"):
+        env["OPENCODE_DISABLE_PROJECT_CONFIG"] = env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
+    cmd = [_find_opencode(step.get("opencode_command")), "run", "--standalone", "--format", "json", "--archived", "--agent", _OPENCODE_AGENT,
+           "--model", model, "--title", f"Dagster: {step.get('id', 'step')}"]
+    timeout, budget = float(step.get("timeout_seconds") or 1800), step.get("max_budget_usd")
+
+    trajectory: List[Dict[str, Any]] = []
+    texts: Dict[str, str] = {}
+    last_message, problem, stop_reason = None, None, None
+    cost, tokens_in, tokens_out, n_llm_calls = 0.0, 0, 0, 0
+    late, over_budget = threading.Event(), False
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix="opencode_", ignore_cleanup_errors=True) as empty, \
+            tempfile.TemporaryDirectory(prefix="opencode_", ignore_cleanup_errors=True) as private, tempfile.TemporaryFile() as errors:
+        if not step.get("use_own_settings"):
+            env["OPENCODE_CONFIG_DIR"] = private  # the person's sign-ins are kept elsewhere, and still count
+        proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+        def _stop():
+            late.set()
+            _stop_opencode(proc)
+
+        timer = threading.Timer(timeout, _stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            try:
+                proc.stdin.write(message.encode("utf-8"))
+                proc.stdin.close()
+            except OSError:  # it stopped early; its own error is reported below
+                pass
+            for raw in proc.stdout:
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind, part = event.get("type"), event.get("part") or {}
+                if kind == "step_start":
+                    n_llm_calls += 1
+                    last_message = part.get("messageID")
+                elif kind == "text":
+                    last_message = part.get("messageID")
+                    texts[last_message] = texts.get(last_message, "") + str(part.get("text") or "")
+                elif kind == "tool_use":
+                    did = part.get("state") or {}
+                    entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": part.get("tool"), "tool_args": did.get("input")}
+                    if did.get("status") == "error":
+                        entry.update(phase="tool_call_error", error=str(did.get("error"))[:600])
+                    else:
+                        entry.update(tool_result_preview=str(did.get("output") or "")[:600], tool_result_chars=len(str(did.get("output") or "")))
+                    trajectory.append(entry)
+                    _note_tool_call()
+                    context.log.info(f"[{label}] {part.get('tool')}")
+                elif kind == "step_finish":
+                    used = part.get("tokens") or {}
+                    cache = used.get("cache") or {}
+                    tokens_in += sum(int(n or 0) for n in (used.get("input"), cache.get("read"), cache.get("write")))
+                    tokens_out += sum(int(n or 0) for n in (used.get("output"), used.get("reasoning")))
+                    cost += float(part.get("cost") or 0)
+                    stop_reason = part.get("reason")
+                    if budget and cost > float(budget):
+                        over_budget = True
+                        break
+                elif kind == "error":
+                    problem = str((event.get("error") or {}).get("message") or event.get("error"))
+            if not over_budget:
+                proc.wait()
+        finally:
+            timer.cancel()
+            _stop_opencode(proc)
+            proc.wait()
+            proc.stdout.close()
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", "replace").strip()
+
+    if n_llm_calls:
+        _note_spend(cost, tokens_in + tokens_out)
+        if policy is not None:
+            policy.after_llm_call(cost, tokens_in + tokens_out, model)
+    if over_budget:
+        raise RuntimeError(f"opencode: it reached `max_budget_usd`: ${cost:.4f} so far.")
+    if late.is_set():
+        raise RuntimeError(f"opencode: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
+    if problem or proc.returncode:
+        raise RuntimeError(f"opencode: {problem or f'it stopped with exit code {proc.returncode}. {stderr[-600:]}'.strip()}")
+    text = texts.get(last_message, "").strip()
+    if not text:
+        raise RuntimeError(f"opencode: it finished without an answer. {stderr[-600:]}".strip())
+    refused = sorted({str(t["tool_name"]) for t in trajectory if t["phase"] == "tool_call_error"
+                      and re.match(r"Permission denied|No tool named|This non-interactive run cannot ask", t["error"])})
+    if refused:
+        context.log.warning(f"[{label}] it asked for something it wasn't given: {refused}. Add it to `allowed_tools` if it needs it.")
+    for name in servers:  # OpenCode goes on without a server that doesn't start, and doesn't say so
+        if not any(str(t["tool_name"]).startswith(f"{name}_") for t in trajectory):
+            context.log.warning(f"[{label}] it used no tool of the tool server {name!r}. If it should have, check that the server starts, "
+                                "and name the tool in `required_tool_calls` so that the step fails without it.")
+
+    result = {
+        "text": text,
+        "op": "opencode",
+        "model": model,
+        "n_llm_calls": n_llm_calls,
+        "n_tool_calls": len(trajectory),
+        "stop_reason": stop_reason,
+        "cost_usd": round(cost, 6),
+        "latency_ms": int((time.time() - t0) * 1000),
+        "tokens_in": tokens_in or None,
+        "tokens_out": tokens_out or None,
+        "tokens_total": (tokens_in + tokens_out) or None,
+        "tool_call_trace": trajectory,
+        "tools_refused": refused,
+        "materialized_at": materialized_at,
+    }
+    if before is not None:
+        after = _folder_files(folder)
+        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        result["n_files_changed"] = len(changed)
+        result["files_changed"] = [{"file": f, "change": "added" if f not in before else "removed" if f not in after else "changed"} for f in changed[:200]]
+    required = step.get("required_tool_calls")
+    if required:
+        # A tool that failed or was refused didn't do its job.
+        called = [(str(t["tool_name"]), str(t["tool_name"])) for t in trajectory if t["phase"] == "tool_call"]
+        for name in servers:  # a server's tool also by its own name
+            called += [(c[len(name) + 1:], c) for c, _ in list(called) if c.startswith(f"{name}_")]
+        missing = _missing_required_tool_groups(called, required)
+        result["required_tools_missing"] = missing
+        if missing:
+            raise RuntimeError(f"opencode: it finished without using {'; '.join(' or '.join(m) if isinstance(m, list) else m for m in missing)}. Its answer: {text[:400]}")
+    return result
+
+
 _OPS = {
     "llm_call": _do_llm_call,
     "route": _do_route,
@@ -9305,6 +9610,7 @@ _OPS = {
     "mcp_call": _do_mcp_call,
     "tool_use_loop": _do_tool_use_loop,
     "claude_code": _do_claude_code,
+    "opencode": _do_opencode,
     "handoff": _do_handoff,
     "map": _do_map,
     "extract": _do_extract,
@@ -10677,6 +10983,27 @@ class ClaudeCodeStep(_StepBase):
     claude_command: Optional[str] = Field(default=None, description="Full path of the claude program, when it isn't found by itself.")
 
 
+class OpenCodeStep(_StepBase):
+    """One step done by the OpenCode installed on the machine that runs it: an open source coding agent that works with the model you choose, also one on your own machine (Ollama, LM Studio, vLLM). It can read a folder, and change files or run commands only when you allow it."""
+    op: Literal["opencode"]
+    model: str = Field(description="Provider and model, such as anthropic/claude-sonnet-5-5, openai/gpt-5.5 or ollama/qwen3. How long it thinks can follow after #, such as #high. `opencode models` lists what this machine has.")
+    system_prompt: Optional[str] = Field(default=None, description="What it should do. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
+    prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it has: read, glob, grep, edit (also new files), webfetch, websearch, subagent, skill, or shell. Part of a tool goes in brackets: shell(git *), edit(docs/*). A tool of a tool server: <server>_<tool>. Default: read, glob and grep, so it changes nothing.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them.")
+    disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as shell(git push *) when shell(git *) is allowed.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
+    working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder.")
+    use_project_settings: bool = Field(default=False, description="Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust.")
+    use_own_settings: bool = Field(default=False, description="Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins.")
+    max_turns: Optional[int] = Field(default=None, ge=1, description="After this many turns it has to answer with what it has.")
+    max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of.")
+    timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY.", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the address of a model server of your own, in the format of OpenAI, such as http://my-server:8000/v1.", json_schema_extra={"ui:widget": "env_var"})
+    opencode_command: Optional[str] = Field(default=None, description="Full path of the opencode program, when it isn't found by itself. Version 2 or later.")
+
+
 class FilterStep(_StepBase):
     """Deterministic row filter over the upstream step's list of records -- no LLM, no asset/lineage node. Same `condition` syntax as the standalone FilterComponent."""
     op: Literal["filter"]
@@ -10800,7 +11127,7 @@ class ApproveStep(_StepBase):
 _STEP_MODELS: Dict[str, type] = {
     "llm_call": LlmCallStep, "route": RouteStep, "conditional_route": ConditionalRouteStep,
     "debate": DebateStep, "critique_loop": CritiqueLoopStep, "synthesize": SynthesizeStep,
-    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "handoff": HandoffStep,
+    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "opencode": OpenCodeStep, "handoff": HandoffStep,
     "map": MapStep, "extract": ExtractStep, "classify": ClassifyStep, "reduce": ReduceStep,
     "self_reflect": SelfReflectStep, "sub_pipeline": SubPipelineStep, "agent_call": AgentCallStep,
     "delegate": DelegateStep, "invoke_component": InvokeComponentStep, "filter": FilterStep, "group": GroupStep,
@@ -10979,8 +11306,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). "
             "Any step can join from any number of prior steps by port name — the "
             "shape common in agentic-orchestration graphs (fan-out → typed-join).\n\n"
-            "28 ops: llm_call, route, conditional_route, debate, critique_loop, "
-            "synthesize, mcp_call, tool_use_loop, claude_code, handoff, map, extract, classify, "
+            "29 ops: llm_call, route, conditional_route, debate, critique_loop, "
+            "synthesize, mcp_call, tool_use_loop, claude_code, opencode, handoff, map, extract, classify, "
             "reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, "
             "filter, group, verify, eval, best_of_n, cascade, plan, decide, approve."
         ),

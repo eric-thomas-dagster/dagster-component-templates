@@ -3247,6 +3247,177 @@
               "additionalProperties": false
             },
             {
+              "title": "opencode",
+              "type": "object",
+              "required": [
+                "id",
+                "op",
+                "model"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "What it works on this run. {text} is the source."
+                },
+                "required_tool_calls": {
+                  "type": "array",
+                  "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this long."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                },
+                "op": {
+                  "const": "opencode"
+                },
+                "allowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The only tools it has: read, glob, grep, edit (also new files), webfetch, websearch, subagent, skill, or shell. Part of a tool goes in brackets: shell(git *), edit(docs/*). A tool of a tool server: <server>_<tool>. Default: read, glob and grep, so it changes nothing."
+                },
+                "api_base_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds the address of a model server of your own, in the format of OpenAI, such as http://my-server:8000/v1."
+                },
+                "api_key_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI."
+                },
+                "disallowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Taken away again, such as shell(git push *) when shell(git *) is allowed."
+                },
+                "max_budget_usd": {
+                  "type": "number",
+                  "description": "Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of."
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "description": "After this many turns it has to answer with what it has."
+                },
+                "mcp_servers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Same shape as mcp_call.server."
+                  },
+                  "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Provider and model, such as anthropic/claude-sonnet-5-5, openai/gpt-5.5 or ollama/qwen3. How long it thinks can follow after #, such as #high. `opencode models` lists what this machine has."
+                },
+                "opencode_command": {
+                  "type": "string",
+                  "description": "Full path of the opencode program, when it isn't found by itself. Version 2 or later."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s)."
+                },
+                "system_prompt": {
+                  "type": "string",
+                  "description": "What it should do. Sent first, followed by prompt_template."
+                },
+                "use_own_settings": {
+                  "type": "boolean",
+                  "description": "Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins.",
+                  "default": false
+                },
+                "use_project_settings": {
+                  "type": "boolean",
+                  "description": "Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust.",
+                  "default": false
+                },
+                "working_directory": {
+                  "type": "string",
+                  "description": "Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
               "title": "filter",
               "type": "object",
               "required": [

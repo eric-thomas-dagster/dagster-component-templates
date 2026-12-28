@@ -228,3 +228,21 @@ def test_without_opencode_it_says_how_to_get_it(mod, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
     with pytest.raises(RuntimeError, match="npm install -g @opencode/cli"):
         mod._find_opencode("/nowhere/opencode")
+
+
+def test_it_loads_from_yaml(mod, monkeypatch):
+    """Dagster reads the YAML through its own model of the component, which takes fewer kinds of fields than building it in Python.
+    One field it can't take, in any step, stops every pipeline from loading."""
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    monkeypatch.setitem(sys.modules, mod.AgenticPipelineComponent.__module__, mod)
+    assert "OpenCodeStep" in mod.AgenticPipelineComponent.get_model_cls().model_json_schema()["$defs"]
+    with create_defs_folder_sandbox() as sandbox:
+        path = sandbox.scaffold_component(component_cls=mod.AgenticPipelineComponent, defs_yaml_contents={
+            "type": f"{mod.AgenticPipelineComponent.__module__}.AgenticPipelineComponent",
+            "attributes": {"asset_name_prefix": "p", "source": {"kind": "literal", "text": "go"}, "outputs": {"assets": ["work"]},
+                           "steps": [{"id": "work", "op": "opencode", "model": "ollama/qwen3", "max_turns": 3}]}})
+        with sandbox.load_component_and_build_defs(defs_path=path) as (component, defs):
+            step = component.steps[0]
+            assert (step["max_turns"] if isinstance(step, dict) else step.max_turns) == 3
+            assert len(list(defs.assets)) == 1

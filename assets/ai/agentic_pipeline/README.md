@@ -400,6 +400,8 @@ See [`SyntheticPromptGeneratorComponent`](../../source/synthetic_prompt_generato
 | `synthesize` | 1 LLM merges N upstream step texts | Combine multiple prior step outputs into one coherent response. Fan-in. |
 | `mcp_call` | 1 MCP tool invocation, no LLM | Direct call to an MCP server tool over stdio / http / sse / fastmcp. `tool_args` strings support `{text}` (source) + `{port_name}` (typed inputs) + `{partition_key}` + `{partition.<name>}` substitution. Turns "grounding-data fetch" into a first-class asset with lineage + metadata. |
 | `tool_use_loop` | LLM has MCP tools; iterates picks until `finalize` | Open-ended agent tool-use loop. LLM picks a tool, sees the result, picks the next tool, ... bounded by `max_iterations`. One Dagster asset materializes with the full tool-call trajectory in metadata. The shape people reach for LangGraph for, done as one first-class asset. |
+| `claude_code` | The Claude Code on this machine does the step | Uses the Claude sign-in and connectors of that machine; no API key. For scheduled Claude tasks and work in a folder. |
+| `opencode` | The OpenCode on this machine does the step | An open source coding agent with the model you choose, also a local one. Can only read unless you allow more. |
 | `handoff` | Invoke user-provided callable (LangGraph / AutoGen / CrewAI / DSPy) | Bring existing framework code as ONE step of the Dagster pipeline. Framework's internal per-node lineage lives in asset metadata; adjacent Dagster steps stay first-class. Composition over wrapping. |
 | `map` | Apply an LLM call to each item in a list source | Fan-out one LLM call per item in a JSON list. Aggregate per-item outputs into one asset (metadata carries the per-item results). `max_concurrent` opt-in threading. |
 | `extract` | Text → structured JSON via schema | Reliable structured extraction using tool_choice-forced JSON. Supply `output_schema` (JSON Schema object); the returned dict lands in metadata (`extracted:`) and its JSON serialization becomes `text` for downstream steps. |
@@ -1288,6 +1290,53 @@ outputs: {assets: [brief]}
 | `claude_command` |  | found by itself | Full path of the `claude` program. |
 
 Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.
+
+### `op: opencode`
+
+The [OpenCode](https://opencode.ai/docs/) installed on the machine that runs the pipeline does the step. OpenCode is an open source coding agent, like Claude Code, that works with the model you choose: Claude, GPT, Gemini, Mistral and many others, or one on your own machine (Ollama, LM Studio, vLLM). Made for work in a folder: look through a repository, write a summary of what changed, fix a file.
+
+```yaml
+source: {kind: literal, text: "Look through this repository."}
+steps:
+  - id: docs_check
+    op: opencode
+    model: ollama/qwen3               # or anthropic/claude-sonnet-5-5, openai/gpt-5.5, ...
+    working_directory: /data/repos/my-project
+    system_prompt: |
+      Find places where the README no longer matches the code, and correct the README.
+    allowed_tools: [read, glob, grep, edit(README.md), "shell(git diff *)"]
+    required_tool_calls: [read]
+outputs: {assets: [docs_check]}
+```
+
+**Where it runs.** Where OpenCode 2 or later is installed: `npm install -g @opencode/cli`. The npm package `opencode-ai` is version 1; the step refuses it, because it would ignore the limits below. For the model it uses the sign-in or the provider's usual variable it finds on the machine, the pipeline's `llm_resource_key`, or `api_key_env_var`.
+
+**What it may do.** By default it can only read the folder. It never asks, so what isn't in `allowed_tools` is refused and named in `tools_refused`. `.env` files are refused too, unless you name them: `read(.env)`. These limits come after the settings of the folder and of the person, so those can't widen them. With `shell` it can run commands as the user the pipeline runs as, with that user's environment variables, so allow only the commands it needs, or run it in a container.
+
+**Tool servers.** OpenCode goes on without a tool server that doesn't start. The step warns when it used none of a server's tools; name the tool in `required_tool_calls` to make that a failure.
+
+**A model server of your own, or a LiteLLM gateway.** Put its address in a variable and name it in `api_base_env_var`. The part of `model` before the `/` can then be any name: `gateway/my-model`.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `model` | ✅ | — | Provider and model, such as anthropic/claude-sonnet-5-5, openai/gpt-5.5 or ollama/qwen3. How long it thinks can follow after #, such as #high. `opencode models` lists what this machine has. |
+| `system_prompt` |  | — | What it should do. Sent first, followed by prompt_template. |
+| `prompt_template` |  | `"{text}"` | What it works on this run. {text} is the source. |
+| `allowed_tools` |  | — | The only tools it has: read, glob, grep, edit (also new files), webfetch, websearch, subagent, skill, or shell. Part of a tool goes in brackets: shell(git *), edit(docs/*). A tool of a tool server: <server>_<tool>. Default: read, glob and grep, so it changes nothing. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. |
+| `disallowed_tools` |  | — | Taken away again, such as shell(git push *) when shell(git *) is allowed. |
+| `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
+| `working_directory` |  | — | Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder. |
+| `use_project_settings` |  | `false` | Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust. |
+| `use_own_settings` |  | `false` | Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins. |
+| `max_turns` |  | — | After this many turns it has to answer with what it has. |
+| `max_budget_usd` |  | — | Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of. |
+| `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
+| `api_key_env_var` |  | — | Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY. |
+| `api_base_env_var` |  | — | Name of the variable that holds the address of a model server of your own, in the format of OpenAI, such as http://my-server:8000/v1. |
+| `opencode_command` |  | — | Full path of the opencode program, when it isn't found by itself. Version 2 or later. |
+
+Metadata: `model`, `cost_usd` (from OpenCode's price list; 0 for a local model or one it has no price for), `tokens_*`, `n_llm_calls`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`.
 
 ### `op: filter`
 

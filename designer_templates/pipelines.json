@@ -3,7 +3,10 @@
  "library": {
   "feed_ingestion": "0.10.302",
   "data_enricher": "0.10.302",
-  "google_sheets_row_upsert": "0.10.302"
+  "google_sheets_row_upsert": "0.10.302",
+  "file_lister": "0.10.302",
+  "notion_brief_page": "0.10.302",
+  "filesystem_monitor": "0.10.302"
  },
  "parts": {
   "send": {
@@ -2299,7 +2302,8 @@
        "tax",
        "currency",
        "check"
-      ]
+      ],
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -2322,7 +2326,12 @@
       "key": "filename"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "receipts",
@@ -2417,7 +2426,8 @@
        "currency",
        "category",
        "what"
-      ]
+      ],
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -2438,7 +2448,12 @@
       "key": "filename"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "resumes",
@@ -2521,7 +2536,8 @@
        "meets",
        "not_shown",
        "questions"
-      ]
+      ],
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -2540,7 +2556,12 @@
       "key": "filename"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "contracts",
@@ -2618,7 +2639,8 @@
        "notice",
        "cost",
        "watch_out"
-      ]
+      ],
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -2640,7 +2662,12 @@
       "key": "filename"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "own_fields",
@@ -2734,7 +2761,8 @@
         "$each": "{{wanted}}",
         "make": "{{item:id}}"
        }
-      ]
+      ],
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -2753,7 +2781,12 @@
       "key": "filename"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "folder_summary",
@@ -2829,7 +2862,8 @@
        "filename",
        "text"
       ],
-      "description": "Each document in short."
+      "description": "Each document in short.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     },
     {
@@ -2905,7 +2939,12 @@
     {
      "part": "send"
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.pdf$"
+   }
   },
   {
    "id": "meeting_notes",
@@ -2922,13 +2961,44 @@
    ],
    "form": [
     {
-     "title": "The recording",
+     "title": "What to listen to",
      "fields": [
       {
+       "id": "listen_to",
+       "label": "Work on",
+       "type": "choice",
+       "default": "folder",
+       "help": "",
+       "options": [
+        {
+         "value": "folder",
+         "label": "Every new recording in a folder"
+        },
+        {
+         "value": "file",
+         "label": "One recording"
+        }
+       ]
+      },
+      {
+       "id": "folder",
+       "label": "Folder",
+       "type": "folder",
+       "required": true,
+       "when": {
+        "listen_to": "folder"
+       },
+       "help": "Each recording you put in it is done by itself, one at a time. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
+      },
+      {
        "id": "file",
-       "label": "Recording of the meeting",
+       "label": "File",
+       "setting": "recording.path",
        "type": "file",
        "required": true,
+       "when": {
+        "listen_to": "file"
+       },
        "help": "An MP3, M4A, WAV or MP4. Files over 25 MB may be refused by the speech service."
       },
       {
@@ -2961,7 +3031,6 @@
      "id": "recording",
      "component": "file_lister",
      "settings": {
-      "path": "{{file}}",
       "description": "The recording."
      }
     },
@@ -3036,7 +3105,16 @@
     {
      "part": "send"
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new recording",
+    "when": {
+     "listen_to": "folder"
+    },
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(mp3|m4a|wav|mp4|mpeg|mpga|webm|ogg|flac)$",
+    "each": "recording.path"
+   }
   },
   {
    "id": "podcast_notes",
@@ -3053,13 +3131,44 @@
    ],
    "form": [
     {
-     "title": "The recording",
+     "title": "What to listen to",
      "fields": [
       {
+       "id": "listen_to",
+       "label": "Work on",
+       "type": "choice",
+       "default": "folder",
+       "help": "",
+       "options": [
+        {
+         "value": "folder",
+         "label": "Every new episode in a folder"
+        },
+        {
+         "value": "file",
+         "label": "One episode"
+        }
+       ]
+      },
+      {
+       "id": "folder",
+       "label": "Folder",
+       "type": "folder",
+       "required": true,
+       "when": {
+        "listen_to": "folder"
+       },
+       "help": "Each episode you put in it is done by itself, one at a time. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
+      },
+      {
        "id": "file",
-       "label": "The episode",
+       "label": "File",
+       "setting": "recording.path",
        "type": "file",
        "required": true,
+       "when": {
+        "listen_to": "file"
+       },
        "help": "An MP3, M4A, WAV or MP4. Files over 25 MB may be refused by the speech service."
       },
       {
@@ -3092,7 +3201,6 @@
      "id": "recording",
      "component": "file_lister",
      "settings": {
-      "path": "{{file}}",
       "description": "The recording."
      }
     },
@@ -3167,7 +3275,16 @@
     {
      "part": "send"
     }
-   ]
+   ],
+   "watch": {
+    "label": "When there is a new recording",
+    "when": {
+     "listen_to": "folder"
+    },
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(mp3|m4a|wav|mp4|mpeg|mpga|webm|ogg|flac)$",
+    "each": "recording.path"
+   }
   },
   {
    "id": "reviews",
@@ -3229,7 +3346,8 @@
        "problem": "the problem the customer had, in one sentence, or null"
       },
       "instructions": "You read customer reviews of {{about}}. Judge only by what the customer wrote.",
-      "description": "How each customer feels, and about what."
+      "description": "How each customer feels, and about what.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     },
     {
@@ -3292,7 +3410,11 @@
     {
      "part": "send"
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "leads",
@@ -3377,7 +3499,8 @@
        "missing": "what you would need to find out first"
       },
       "instructions": "You help sell this: {{us}}\nJudge each lead only by its row; you know nothing else about them. How the first line should sound: {{tone}}. Never invent a fact about them.",
-      "description": "How well each lead fits."
+      "description": "How well each lead fits.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     },
     {
@@ -3402,7 +3525,11 @@
       "key": "{{id_column}}"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "categorize",
@@ -3491,7 +3618,8 @@
        "sure": "high, medium or low: how sure you are"
       },
       "instructions": "You sort rows into categories. How to choose: {{hint|use the meaning of the names}}",
-      "description": "Each row with its category."
+      "description": "Each row with its category.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -3504,7 +3632,11 @@
       "key": "{{id_column}}"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "fill_column",
@@ -3590,7 +3722,8 @@
        "make": "{{what}}"
       },
       "instructions": "You fill in one new column of a table. Use only what the row says. When it can't be told from the row, answer null.",
-      "description": "The table with the new column."
+      "description": "The table with the new column.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -3603,7 +3736,11 @@
       "key": "{{id_column}}"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "translate_table",
@@ -3701,7 +3838,8 @@
       "context_columns": [
        "{{text_column}}"
       ],
-      "description": "The table with its translations."
+      "description": "The table with its translations.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -3714,7 +3852,11 @@
       "key": "{{id_column}}"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "product_texts",
@@ -3803,7 +3945,8 @@
        "keywords": "five search words, separated by commas"
       },
       "instructions": "You write texts for a web shop. The buyers: {{audience}}. How it sounds: {{tone}}. Use only the facts in the row: never invent a material, a size or a claim.",
-      "description": "Texts for each product."
+      "description": "Texts for each product.",
+      "remember_answers_in": ".answers/{{name}}_answers.json"
      }
     }
    ],
@@ -3816,7 +3959,11 @@
       "key": "{{id_column}}"
      }
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "explain_numbers",
@@ -3947,7 +4094,11 @@
     {
      "part": "send"
     }
-   ]
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
   },
   {
    "id": "database_report",
@@ -5227,6 +5378,1659 @@
      }
     }
    ]
+  },
+  {
+   "id": "clean_table",
+   "title": "Clean up a spreadsheet",
+   "description": "Removes extra spaces, blank rows and duplicates, and fixes capitals.",
+   "category": "Tables and reports",
+   "words": "tidy duplicates dedupe trim whitespace capitals names emails contacts csv excel",
+   "needs": "Only your file",
+   "name": "tidy",
+   "shows": [
+    "Table",
+    "Fixed",
+    "Clean table"
+   ],
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What to fix",
+     "fields": [
+      {
+       "id": "names",
+       "label": "Columns to write Like This",
+       "type": "list",
+       "example": [
+        "Full Name",
+        "City"
+       ],
+       "help": "Optional. Names and places, one column on each line."
+      },
+      {
+       "id": "lower",
+       "label": "Columns to write in small letters",
+       "type": "list",
+       "example": [
+        "E-mail"
+       ],
+       "help": "Optional. Email addresses, for example."
+      },
+      {
+       "id": "same",
+       "label": "Columns that tell if two rows are the same",
+       "setting": "clean.subset",
+       "type": "list",
+       "example": [
+        "E-mail"
+       ],
+       "help": "Leave it empty to remove only rows that are the same in every column. The first of them stays."
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "trimmed",
+     "component": "data_cleansing",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "trim_whitespace": true,
+      "description": "Without the extra spaces."
+     }
+    },
+    {
+     "id": "fixed",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "fixed",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_trimmed"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "blank_row": "df.isna().all(axis=1)"
+          }
+         },
+         {
+          "op": "with_columns",
+          "expressions": {
+           "blank_row": "blank_row"
+          },
+          "python_expressions": {
+           "$each": "{{names}}",
+           "key": "{{item}}",
+           "make": "df['{{item}}'].str.title()"
+          }
+         },
+         {
+          "op": "with_columns",
+          "expressions": {
+           "blank_row": "blank_row"
+          },
+          "python_expressions": {
+           "$each": "{{lower}}",
+           "key": "{{item}}",
+           "make": "df['{{item}}'].str.lower()"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT * EXCLUDE (blank_row) FROM self WHERE NOT blank_row"
+         }
+        ]
+       }
+      ],
+      "description": "With the right capitals, and without blank rows."
+     }
+    },
+    {
+     "id": "clean",
+     "component": "unique_dedup",
+     "settings": {
+      "upstream_asset_key": "{{name}}_fixed",
+      "keep": "first",
+      "description": "The clean table, without duplicates."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "clean",
+      "columns": null,
+      "key": "{{id_column}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "totals",
+   "title": "Get totals for each day, week or month",
+   "description": "Adds up the numbers in a table for each day, week or month, newest first.",
+   "category": "Tables and reports",
+   "words": "report sales revenue sum daily weekly monthly orders kpi summary csv excel",
+   "needs": "Only your file",
+   "name": "totals",
+   "shows": [
+    "Table",
+    "Totals"
+   ],
+   "schedule": {
+    "cadence": "weekly",
+    "time": "08:00",
+    "weekday": 1
+   },
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What to add up",
+     "fields": [
+      {
+       "id": "date",
+       "label": "Column with the date",
+       "type": "text",
+       "required": true,
+       "example": "order_date",
+       "help": "Its name as it is in the first row."
+      },
+      {
+       "id": "numbers",
+       "label": "Columns to add up",
+       "type": "list",
+       "required": true,
+       "example": [
+        "quantity",
+        "revenue"
+       ],
+       "help": "One on each line. They can only have numbers in them."
+      },
+      {
+       "id": "period",
+       "label": "One row for each",
+       "type": "choice",
+       "default": "W",
+       "options": [
+        {
+         "value": "D",
+         "label": "Day"
+        },
+        {
+         "value": "W",
+         "label": "Week, from Monday"
+        },
+        {
+         "value": "M",
+         "label": "Month"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "totals",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "totals",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_table"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "starting": "pd.to_datetime(df['{{date}}']).dt.to_period('{{period}}').dt.start_time.dt.strftime('%Y-%m-%d')",
+           "rows": "1"
+          }
+         },
+         {
+          "op": "group_by",
+          "group_by": [
+           "starting"
+          ],
+          "aggregations": {
+           "$each": [
+            "rows",
+            {
+             "$each": "{{numbers}}",
+             "make": "{{item}}"
+            }
+           ],
+           "key": "{{item}}",
+           "make": {
+            "col": "{{item}}",
+            "agg": "sum"
+           }
+          }
+         },
+         {
+          "op": "sort",
+          "by": [
+           "starting"
+          ],
+          "descending": true
+         }
+        ]
+       }
+      ],
+      "description": "The totals, newest first."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "totals",
+      "columns": null,
+      "key": "starting"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "combine_files",
+   "title": "Combine two files",
+   "description": "Matches the rows of two tables, like orders and customers, and makes one table of them.",
+   "category": "Tables and reports",
+   "words": "join merge match lookup vlookup csv excel spreadsheets",
+   "needs": "Only your files",
+   "name": "combined",
+   "shows": [
+    "Two tables",
+    "One table"
+   ],
+   "form": [
+    {
+     "title": "Your first table",
+     "fields": [
+      {
+       "id": "first_file",
+       "label": "File",
+       "setting": "first.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The one with the rows you want to add to, like orders."
+      },
+      {
+       "id": "first_column",
+       "label": "Column to match on",
+       "type": "text",
+       "required": true,
+       "example": "customer_id"
+      }
+     ]
+    },
+    {
+     "title": "Your second table",
+     "fields": [
+      {
+       "id": "second_file",
+       "label": "File",
+       "setting": "second.file_path",
+       "type": "file",
+       "required": true,
+       "help": "The one with what you want to add, like customers."
+      },
+      {
+       "id": "second_column",
+       "label": "The same thing in this file",
+       "type": "text",
+       "required": true,
+       "example": "id",
+       "help": "Often it has another name here."
+      }
+     ]
+    },
+    {
+     "title": "Rows without a match",
+     "fields": [
+      {
+       "id": "how",
+       "label": "What to keep",
+       "setting": "combined.how",
+       "type": "choice",
+       "default": "left",
+       "help": "",
+       "options": [
+        {
+         "value": "left",
+         "label": "Every row of the first table"
+        },
+        {
+         "value": "inner",
+         "label": "Only rows that are in both"
+        },
+        {
+         "value": "outer",
+         "label": "Every row of both tables"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "first",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The first table."
+     }
+    },
+    {
+     "id": "second",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The second table."
+     }
+    },
+    {
+     "id": "combined",
+     "component": "dataframe_join",
+     "settings": {
+      "left_asset_key": "{{name}}_first",
+      "right_asset_key": "{{name}}_second",
+      "left_on": [
+       "{{first_column}}"
+      ],
+      "right_on": [
+       "{{second_column}}"
+      ],
+      "description": "One table, with the rows matched."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "combined",
+      "columns": null,
+      "key": "{{id_column}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{first_file}}"
+   }
+  },
+  {
+   "id": "group_totals",
+   "title": "Compare groups in a table",
+   "description": "Adds up or averages the numbers for each group, like sales per region, with the highest first.",
+   "category": "Tables and reports",
+   "words": "pivot group by region product sum average count top ranking csv excel",
+   "needs": "Only your file",
+   "name": "groups",
+   "shows": [
+    "Table",
+    "Groups"
+   ],
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What to compare",
+     "fields": [
+      {
+       "id": "group",
+       "label": "Column with the groups",
+       "type": "text",
+       "required": true,
+       "example": "region",
+       "help": "One row for each value in it."
+      },
+      {
+       "id": "number",
+       "label": "Column with the numbers",
+       "type": "text",
+       "required": true,
+       "example": "revenue"
+      },
+      {
+       "id": "how",
+       "label": "What to work out",
+       "type": "choice",
+       "default": "sum",
+       "options": [
+        {
+         "value": "sum",
+         "label": "The total"
+        },
+        {
+         "value": "mean",
+         "label": "The average"
+        },
+        {
+         "value": "max",
+         "label": "The highest"
+        },
+        {
+         "value": "min",
+         "label": "The lowest"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "groups",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "groups",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_table"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "rows": "1"
+          }
+         },
+         {
+          "op": "group_by",
+          "group_by": [
+           "{{group}}"
+          ],
+          "aggregations": {
+           "rows": {
+            "col": "rows",
+            "agg": "sum"
+           },
+           "{{number}}": {
+            "col": "{{number}}",
+            "agg": "{{how}}"
+           }
+          }
+         },
+         {
+          "op": "sort",
+          "by": [
+           "{{number}}"
+          ],
+          "descending": true
+         }
+        ]
+       }
+      ],
+      "description": "One row for each group, the highest first."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "groups",
+      "columns": null,
+      "key": "{{group}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "problem_rows",
+   "title": "Find the rows that need fixing",
+   "description": "Lists the rows of a table with something missing or that are in it twice, and says what is wrong.",
+   "category": "Tables and reports",
+   "words": "data quality check validate missing empty duplicates errors audit csv excel",
+   "needs": "Only your file",
+   "name": "problems",
+   "shows": [
+    "Table",
+    "Rows to fix"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What to check",
+     "fields": [
+      {
+       "id": "must",
+       "label": "Columns that have to be filled in",
+       "type": "list",
+       "required": true,
+       "example": [
+        "email",
+        "phone"
+       ],
+       "help": "One on each line."
+      },
+      {
+       "id": "key",
+       "label": "Column that has to be different for every row",
+       "type": "text",
+       "required": true,
+       "example": "id"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "problems",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "problems",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_table"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "problem": "df['{{must}}'.split(', ')].isna().dot(df['{{must}}'.split(', ')].columns + ' is empty. ') + (df['{{key}}'].notna() & df.duplicated('{{key}}', keep=False)).map({True: '{{key}} is in the table more than once. ', False: ''})"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT trim(problem) AS problem, * EXCLUDE (problem) FROM self WHERE problem <> ''"
+         }
+        ]
+       }
+      ],
+      "description": "The rows with a problem, and what it is."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "problems",
+      "columns": null,
+      "key": "{{key}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "what_changed",
+   "title": "See what changed between two files",
+   "description": "Compares an older and a newer version of a table and lists the rows that were added, removed or changed.",
+   "category": "Tables and reports",
+   "words": "diff compare versions price list stock before after csv excel",
+   "needs": "Only your files",
+   "name": "changes",
+   "shows": [
+    "Two versions",
+    "What changed"
+   ],
+   "form": [
+    {
+     "title": "Your files",
+     "fields": [
+      {
+       "id": "before_file",
+       "label": "The older one",
+       "setting": "before.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one."
+      },
+      {
+       "id": "after_file",
+       "label": "The newer one",
+       "setting": "after.file_path",
+       "type": "file",
+       "required": true,
+       "help": "With the same columns."
+      },
+      {
+       "id": "key",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "example": "id",
+       "help": "So a row can be found in the other file."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "before",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The older version."
+     }
+    },
+    {
+     "id": "after",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The newer version."
+     }
+    },
+    {
+     "id": "changes",
+     "component": "pandas_pipeline",
+     "settings": {
+      "primary_step": "changes",
+      "steps": [
+       {
+        "id": "older",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_before"
+        },
+        "operations": []
+       },
+       {
+        "id": "newer",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_after"
+        },
+        "operations": []
+       },
+       {
+        "id": "changes",
+        "source": {
+         "kind": "ref",
+         "ref": "newer"
+        },
+        "operations": [
+         {
+          "op": "sql",
+          "sql": "SELECT 'Added' AS change, n.* FROM newer n WHERE NOT EXISTS (SELECT 1 FROM older o WHERE o.\"{{key}}\"::VARCHAR = n.\"{{key}}\"::VARCHAR) UNION ALL BY NAME SELECT 'Changed' AS change, n.* FROM newer n JOIN older o ON o.\"{{key}}\"::VARCHAR = n.\"{{key}}\"::VARCHAR WHERE to_json(n)::VARCHAR <> to_json(o)::VARCHAR UNION ALL BY NAME SELECT 'Removed' AS change, o.* FROM older o WHERE NOT EXISTS (SELECT 1 FROM newer n WHERE o.\"{{key}}\"::VARCHAR = n.\"{{key}}\"::VARCHAR)"
+         }
+        ]
+       }
+      ],
+      "description": "Each row that was added, changed or removed."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "changes",
+      "columns": null,
+      "key": "{{key}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{after_file}}"
+   }
+  },
+  {
+   "id": "stack_files",
+   "title": "Put a folder of CSV files in one table",
+   "description": "Reads every CSV file in a folder and puts the rows under each other, with the name of the file they came from.",
+   "category": "Tables and reports",
+   "words": "merge append stack combine exports monthly files csv",
+   "needs": "Only your files",
+   "name": "stacked",
+   "shows": [
+    "CSV files",
+    "One table"
+   ],
+   "form": [
+    {
+     "title": "Your files",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with CSV files",
+       "type": "folder",
+       "required": true,
+       "help": "They need the same columns."
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "rows",
+     "component": "dataframe_from_csv",
+     "settings": {
+      "file_path": "{{folder:folder}}/*.csv",
+      "file_name_field": "file",
+      "on_missing_file": "fail",
+      "description": "The rows of every file."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "rows",
+      "columns": null,
+      "key": "{{id_column}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.csv$"
+   }
+  },
+  {
+   "id": "searchable_page",
+   "title": "Turn a spreadsheet into a web page",
+   "description": "Makes a page people can search and filter, with a card for each row.",
+   "category": "Tables and reports",
+   "words": "website directory catalog list publish site html search csv excel",
+   "needs": "Only your file",
+   "name": "webpage",
+   "shows": [
+    "Table",
+    "Web page"
+   ],
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What the page shows",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "Our suppliers",
+       "help": ""
+      },
+      {
+       "id": "name_column",
+       "label": "Column with the name",
+       "type": "text",
+       "required": true,
+       "example": "name",
+       "help": "It becomes the heading of each card."
+      },
+      {
+       "id": "fields",
+       "label": "Other columns to show",
+       "setting": "page.fields",
+       "type": "list",
+       "example": [
+        "city",
+        "phone"
+       ],
+       "help": "Optional. One on each line."
+      },
+      {
+       "id": "filters",
+       "label": "Columns to filter by",
+       "setting": "page.filters",
+       "type": "list",
+       "example": [
+        "category"
+       ],
+       "help": "Optional. Best for columns with a few different values."
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}",
+       "help": "A name on its own is a folder in this project."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "site_type": "directory",
+      "upstream_asset_key": "{{name}}_table",
+      "columns": {
+       "title": "{{name_column}}"
+      },
+      "noun": "items",
+      "description": "The finished page."
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "web_data",
+   "title": "Save data from a web address",
+   "description": "Reads a list from a web address (an API) and saves it as a table.",
+   "category": "Tables and reports",
+   "words": "api json rest http download fetch public data",
+   "needs": "An address that is open to everyone",
+   "name": "webdata",
+   "shows": [
+    "Web address",
+    "Table"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "Where to read it",
+     "fields": [
+      {
+       "id": "url",
+       "label": "Web address",
+       "setting": "rows.api_url",
+       "type": "text",
+       "required": true,
+       "example": "https://api.github.com/repos/dagster-io/dagster/releases",
+       "help": "One that answers with JSON."
+      },
+      {
+       "id": "path",
+       "label": "Where the list is in the answer",
+       "setting": "rows.json_path",
+       "type": "text",
+       "example": "data.results",
+       "help": "Optional. Leave it empty when the answer is the list itself."
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "rows",
+     "component": "rest_api_ingestion",
+     "settings": {
+      "description": "The rows from the web address."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "rows",
+      "columns": null,
+      "key": "{{id_column}}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "file_to_database",
+   "title": "Put a spreadsheet in your database",
+   "description": "Reads a CSV or Excel file and writes its rows to a table in your database.",
+   "category": "Copy and sync data",
+   "words": "load import upload postgres sql server oracle csv excel table",
+   "needs": "A database connection",
+   "name": "upload",
+   "shows": [
+    "Table",
+    "Database"
+   ],
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "Your database",
+     "fields": [
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "saved.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "db_table",
+       "label": "Name of the table there",
+       "setting": "saved.table",
+       "type": "text",
+       "required": true,
+       "default": "{{name}}",
+       "help": "It's made if it isn't there."
+      },
+      {
+       "id": "write",
+       "label": "When it is there already",
+       "setting": "saved.if_exists",
+       "type": "choice",
+       "default": "replace",
+       "help": "",
+       "options": [
+        {
+         "value": "replace",
+         "label": "Replace everything in it"
+        },
+        {
+         "value": "append",
+         "label": "Add the rows to it"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "saved",
+     "component": "dataframe_to_table",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The rows, in your database."
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "query_to_file",
+   "title": "Save a database query as a file",
+   "description": "Runs a query on your database and saves the answer as a file, as often as you like.",
+   "category": "Copy and sync data",
+   "words": "export report sql postgres mysql snowflake bigquery duckdb excel csv google sheets",
+   "needs": "A database connection",
+   "name": "export",
+   "shows": [
+    "Database",
+    "File"
+   ],
+   "schedule": {
+    "cadence": "weekdays",
+    "time": "08:00"
+   },
+   "form": [
+    {
+     "title": "Your database",
+     "fields": [
+      {
+       "id": "account",
+       "label": "Database connection",
+       "setting": "table.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "sql",
+       "label": "SQL query",
+       "setting": "table.query",
+       "type": "long_text",
+       "required": true,
+       "example": "select * from customers where country = 'DK'",
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "database_query",
+     "settings": {
+      "description": "The answer from the database."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "table",
+      "columns": null,
+      "key": "{{id_column}}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "hubspot_to_database",
+   "title": "Copy HubSpot into your database",
+   "description": "Reads your HubSpot data and writes it to a table in your database, as often as you like.",
+   "category": "Copy and sync data",
+   "words": "crm sales sync replicate warehouse etl postgres",
+   "needs": "A HubSpot and a database connection",
+   "name": "hubspot_copy",
+   "shows": [
+    "HubSpot",
+    "Database"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "What to copy",
+     "fields": [
+      {
+       "id": "account",
+       "label": "HubSpot connection",
+       "setting": "records.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "what",
+       "label": "What to copy",
+       "type": "choice",
+       "default": "deals",
+       "options": [
+        {
+         "value": "deals",
+         "label": "Deals"
+        },
+        {
+         "value": "contacts",
+         "label": "Contacts"
+        },
+        {
+         "value": "companies",
+         "label": "Companies"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Your database",
+     "fields": [
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "saved.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "db_table",
+       "label": "Name of the table there",
+       "setting": "saved.table",
+       "type": "text",
+       "required": true,
+       "default": "{{name}}",
+       "help": "It's made if it isn't there."
+      },
+      {
+       "id": "write",
+       "label": "When it is there already",
+       "setting": "saved.if_exists",
+       "type": "choice",
+       "default": "replace",
+       "help": "",
+       "options": [
+        {
+         "value": "replace",
+         "label": "Replace everything in it"
+        },
+        {
+         "value": "append",
+         "label": "Add the rows to it"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "records",
+     "component": "hubspot_ingestion",
+     "settings": {
+      "resources": [
+       "{{what}}"
+      ],
+      "description": "What was read from HubSpot."
+     }
+    },
+    {
+     "id": "saved",
+     "component": "dataframe_to_table",
+     "settings": {
+      "upstream_asset_key": "{{name}}_records",
+      "description": "The rows, in your database."
+     }
+    }
+   ]
+  },
+  {
+   "id": "stripe_to_database",
+   "title": "Copy Stripe into your database",
+   "description": "Reads your Stripe data and writes it to a table in your database, as often as you like.",
+   "category": "Copy and sync data",
+   "words": "revenue finance sync replicate warehouse etl postgres",
+   "needs": "A Stripe and a database connection",
+   "name": "stripe_copy",
+   "shows": [
+    "Stripe",
+    "Database"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "What to copy",
+     "fields": [
+      {
+       "id": "account",
+       "label": "Stripe connection",
+       "setting": "records.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "what",
+       "label": "What to copy",
+       "setting": "records.resources",
+       "type": "choice",
+       "default": "charges",
+       "options": [
+        {
+         "value": "charges",
+         "label": "Payments"
+        },
+        {
+         "value": "customers",
+         "label": "Customers"
+        },
+        {
+         "value": "invoices",
+         "label": "Invoices"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Your database",
+     "fields": [
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "saved.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "db_table",
+       "label": "Name of the table there",
+       "setting": "saved.table",
+       "type": "text",
+       "required": true,
+       "default": "{{name}}",
+       "help": "It's made if it isn't there."
+      },
+      {
+       "id": "write",
+       "label": "When it is there already",
+       "setting": "saved.if_exists",
+       "type": "choice",
+       "default": "replace",
+       "help": "",
+       "options": [
+        {
+         "value": "replace",
+         "label": "Replace everything in it"
+        },
+        {
+         "value": "append",
+         "label": "Add the rows to it"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "records",
+     "component": "stripe_ingestion",
+     "settings": {
+      "resources": "{{what}}",
+      "description": "What was read from Stripe."
+     }
+    },
+    {
+     "id": "saved",
+     "component": "dataframe_to_table",
+     "settings": {
+      "upstream_asset_key": "{{name}}_records",
+      "description": "The rows, in your database."
+     }
+    }
+   ]
+  },
+  {
+   "id": "shopify_to_database",
+   "title": "Copy Shopify into your database",
+   "description": "Reads your Shopify data and writes it to a table in your database, as often as you like.",
+   "category": "Copy and sync data",
+   "words": "shop ecommerce sync replicate warehouse etl postgres",
+   "needs": "A Shopify and a database connection",
+   "name": "shopify_copy",
+   "shows": [
+    "Shopify",
+    "Database"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "What to copy",
+     "fields": [
+      {
+       "id": "account",
+       "label": "Shopify connection",
+       "setting": "records.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "what",
+       "label": "What to copy",
+       "type": "choice",
+       "default": "orders",
+       "options": [
+        {
+         "value": "orders",
+         "label": "Orders"
+        },
+        {
+         "value": "customers",
+         "label": "Customers"
+        },
+        {
+         "value": "products",
+         "label": "Products"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Your database",
+     "fields": [
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "saved.resource_key",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "db_table",
+       "label": "Name of the table there",
+       "setting": "saved.table",
+       "type": "text",
+       "required": true,
+       "default": "{{name}}",
+       "help": "It's made if it isn't there."
+      },
+      {
+       "id": "write",
+       "label": "When it is there already",
+       "setting": "saved.if_exists",
+       "type": "choice",
+       "default": "replace",
+       "help": "",
+       "options": [
+        {
+         "value": "replace",
+         "label": "Replace everything in it"
+        },
+        {
+         "value": "append",
+         "label": "Add the rows to it"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "records",
+     "component": "shopify_ingestion",
+     "settings": {
+      "resources": [
+       "{{what}}"
+      ],
+      "description": "What was read from Shopify."
+     }
+    },
+    {
+     "id": "saved",
+     "component": "dataframe_to_table",
+     "settings": {
+      "upstream_asset_key": "{{name}}_records",
+      "description": "The rows, in your database."
+     }
+    }
+   ]
+  },
+  {
+   "id": "copy_files",
+   "title": "Keep a copy of a folder",
+   "description": "Copies the files in a folder to another place, like a backup disk or cloud storage.",
+   "category": "Copy and sync data",
+   "words": "backup sync move s3 google cloud azure storage archive",
+   "needs": "Nothing else",
+   "name": "backup",
+   "shows": [
+    "Files",
+    "Copy"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "What to copy",
+     "fields": [
+      {
+       "id": "from_folder",
+       "label": "Folder",
+       "setting": "copied.source_url",
+       "type": "folder",
+       "required": true,
+       "help": ""
+      },
+      {
+       "id": "to_folder",
+       "label": "Copy it to",
+       "setting": "copied.dest_url",
+       "type": "folder",
+       "required": true,
+       "help": "A folder, or a cloud address like s3://my-bucket/backup."
+      },
+      {
+       "id": "kinds",
+       "label": "Which files",
+       "setting": "copied.wildcard",
+       "type": "choice",
+       "default": "*",
+       "help": "",
+       "options": [
+        {
+         "value": "*",
+         "label": "All of them"
+        },
+        {
+         "value": "*.csv",
+         "label": "CSV files"
+        },
+        {
+         "value": "*.xlsx",
+         "label": "Excel files"
+        },
+        {
+         "value": "*.pdf",
+         "label": "PDFs"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "copied",
+     "component": "object_store_copy_asset",
+     "settings": {
+      "recursive": true,
+      "description": "The files that were copied. Nothing is deleted."
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new file",
+    "folder": "{{from_folder}}",
+    "files": ".*",
+    "recursive": true
+   }
   }
  ]
 }

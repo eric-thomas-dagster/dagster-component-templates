@@ -123,7 +123,35 @@ def build(template, given, name=None, model="openai/gpt-4o-mini", account=None):
                 settings.update(account or {}, model=model)
         settings["group_name"] = name
         out.append({"id": step["id"], "component": step["component"], "attributes": {k: v for k, v in settings.items() if not empty(v)}})
+    watch = template.get("watch")
+    if watch and "each" in watch and shown(watch.get("when"), answers):
+        # One run for each file: every step is about that file only.
+        where, _, setting = watch["each"].partition(".")
+        for step in out:
+            step["attributes"].update(partition_type="dynamic", dynamic_partition_name=f"{name}_files")
+            if step["id"] == where:
+                step["attributes"][setting] = fill(watch["folder"], known).rstrip("/\\") + "/{partition_key}"
     return out
+
+
+def watcher(template, given, name, steps):
+    """What runs the steps when a file arrives in a folder, or a file changes."""
+    watch, known = template["watch"], {"name": name, **given}
+    if "file" in watch:
+        folder, _, file = str(fill(watch["file"], known)).replace("\\", "/").rpartition("/")
+        files = f"^{re.escape(file)}$"
+    else:
+        folder, files = fill(watch["folder"], known), watch["files"]
+    assets = [a for s in steps for a in ([f"{name}_digest"] if s["component"] == "agentic_pipeline" else [s["attributes"]["asset_name"]])]
+    each = {"partition_mode": "dynamic_partition", "partition_key_template": "{file_name}", "dynamic_partitions_name": f"{name}_files"}
+    return [
+        {"component": "asset_job", "attributes": {"job_name": f"{name}_job", "asset_keys": assets}},
+        {"component": "filesystem_monitor", "attributes": {
+            "sensor_name": f"{name}_new_files", "directory_path": folder or ".", "file_pattern": files, "job_name": f"{name}_job",
+            "minimum_interval_seconds": 30, "min_age_seconds": 5, "track_each_file": True, "recursive": bool(watch.get("recursive")),
+            **(each if "each" in watch else {"batch_into_one_run": True}),
+        }},
+    ]
 
 
 def component_class(component_id):
@@ -209,8 +237,43 @@ def test_loads(template, tmp_path, monkeypatch):
         assert needed <= have, f"nothing makes {needed - have}"
 
 
+@pytest.mark.parametrize("template", [t for t in FILE["templates"] if "watch" in t], ids=lambda t: t["id"])
+def test_a_new_file_starts_it(template, tmp_path):
+    """The real sensor finds the file, also one with an old date, and its job loads with the steps of the template."""
+    import os
+
+    import dagster as dg
+    watch = template["watch"]
+    answers = {**ways(template)[0], **{k: v for k, v in watch.get("when", {}).items()}}
+    folder = tmp_path / "in"
+    folder.mkdir()
+    file = folder / ("one [1]." + ("mp3" if "each" in watch else "csv" if "csv" in watch.get("files", "csv") else "pdf"))
+    asked = HOLE.fullmatch(watch.get("file") or watch["folder"])[1]
+    answers[asked] = str(file if "file" in watch else folder)
+    steps = build(template, answers, name="mine")
+    context = SimpleNamespace(path=tmp_path)
+    made = []
+    for step in steps + watcher(template, answers, "mine", steps):
+        cls, schema = component_class(step["component"])
+        assert set(step["attributes"]) <= set(schema), step["component"]
+        made.append(cls(**step["attributes"]).build_defs(context))
+    defs = dg.Definitions.merge(*made, dg.Definitions(resources={"my_connection": object()}))
+    sensor, job = defs.resolve_sensor_def("mine_new_files"), defs.resolve_job_def("mine_job")
+    with dg.DagsterInstance.ephemeral() as instance:
+        def check(cursor):
+            tick = sensor(dg.build_sensor_context(instance=instance, cursor=cursor, definitions=defs))
+            return tick, [r.partition_key for r in tick.run_requests or []]
+        assert check(None)[1] == []
+        file.write_text("x", encoding="utf-8")
+        os.utime(file, (1_600_000_000, 1_600_000_000))
+        tick, found = check("{}")
+        assert found == ["one [1].mp3" if "each" in watch else None]
+        assert check(tick.cursor)[1] == []
+        assert bool(job.partitions_def) == ("each" in watch)
+
+
 def test_library_versions_are_of_components_that_are_used():
-    used = {s["component"] for t in FILE["templates"] for s in t["steps"]} | {s["component"] for p in FILE["parts"].values() for s in p["steps"]}
+    used = {"asset_job", "filesystem_monitor"} | {s["component"] for t in FILE["templates"] for s in t["steps"]} | {s["component"] for p in FILE["parts"].values() for s in p["steps"]}
     assert set(FILE["library"]) <= used
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in FILE["library"].values())
 

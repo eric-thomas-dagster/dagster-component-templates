@@ -4,6 +4,7 @@ Monitors a local filesystem directory for new files and triggers jobs when files
 Passes file information via run_config to downstream assets.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -351,6 +352,15 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         ),
     )
 
+    track_each_file: bool = Field(
+        default=False,
+        description=(
+            "Remember each file instead of the newest modification time. Use it for a folder people drop files into: a "
+            "copied file keeps its old modification time, and would be missed otherwise. A file is new when it wasn't "
+            "there at the last check, or was changed since."
+        ),
+    )
+
     @classmethod
     def get_form_config(cls):
         """UI-editable via the Dagster / Dagster+ Components tab
@@ -376,6 +386,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         dynamic_partition_keep_days = self.dynamic_partition_keep_days
         dynamic_partition_state_path = self.dynamic_partition_state_path or f"./{sensor_name}_dynamic_partition_state.json"
         batch_into_one_run = self.batch_into_one_run
+        track_each_file = self.track_each_file
         min_age_seconds = self.min_age_seconds
         min_size_bytes = self.min_size_bytes
         require_stable_size = self.require_stable_size
@@ -464,7 +475,10 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
 
             # Get cursor (last processed file timestamp)
             cursor = context.cursor or "0"
-            last_processed_time = float(cursor)
+            # {path: mtime} of the files done, with track_each_file; a number otherwise. Either can be switched to later.
+            seen = json.loads(cursor) if cursor.startswith("{") else None
+            last_processed_time = max(seen.values(), default=0.0) if seen is not None else float(cursor)
+            done_files: dict = {}
 
             # Compile regex pattern
             try:
@@ -515,7 +529,12 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     mtime = stat.st_mtime
 
                     # Skip if already processed
-                    if mtime <= last_processed_time:
+                    if track_each_file and seen is not None:
+                        if seen.get(file_path) == mtime:
+                            done_files[file_path] = mtime
+                            continue
+                    elif mtime <= last_processed_time:
+                        done_files[file_path] = mtime
                         continue
 
                     # Skip a file that might still be being written/transferred in.
@@ -653,11 +672,14 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     # Track latest modification time -- only for files that actually made it
                     # all the way through (including the archive move, when enabled).
                     latest_mtime = max(latest_mtime, mtime)
+                    if not move_after_processing:
+                        done_files[file_path] = mtime
 
                 except Exception as e:
                     context.log.error(f"Error processing file {file_path}: {e}")
                     continue
 
+            new_cursor = json.dumps(done_files, sort_keys=True) if track_each_file else str(latest_mtime)
             dynamic_partitions_requests = (
                 [AddDynamicPartitionsRequest(
                     partitions_def_name=dynamic_partitions_name or "",
@@ -687,20 +709,25 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                 context.log.info(f"Found {len(asset_events)} new file(s) matching pattern")
                 return SensorResult(
                     asset_events=asset_events,
-                    cursor=str(latest_mtime),
+                    cursor=new_cursor,
                     dynamic_partitions_requests=dynamic_partitions_requests,
                 )
 
             if run_requests:
                 context.log.info(f"Found {len(run_requests)} new file(s) matching pattern")
                 if batch_into_one_run:
-                    run_requests = [RunRequest(run_key=f"batch-{latest_mtime}-{len(run_requests)}")]
+                    run_requests = [RunRequest(run_key=(
+                        "batch-" + hashlib.sha256(new_cursor.encode("utf-8")).hexdigest()[:16] if track_each_file
+                        else f"batch-{latest_mtime}-{len(run_requests)}"
+                    ))]
                 return SensorResult(
                     run_requests=run_requests,
-                    cursor=str(latest_mtime),
+                    cursor=new_cursor,
                     dynamic_partitions_requests=dynamic_partitions_requests,
                 )
 
+            if track_each_file and new_cursor != cursor:
+                context.update_cursor(new_cursor)  # files that were removed are forgotten, so they count as new when they return
             if dynamic_partitions_requests:
                 return SensorResult(dynamic_partitions_requests=dynamic_partitions_requests)
 

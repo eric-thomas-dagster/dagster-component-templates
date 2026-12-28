@@ -200,6 +200,13 @@
       "required": false,
       "default": null
     },
+    "remember_answers_in": {
+      "type": "string",
+      "label": "Remember Answers In",
+      "description": "A JSON file to remember the answers in (a path, or an address like s3://bucket/answers.json). A row that was done before, with the same text, questions and model, gets its answer from there instead of asking the model again.",
+      "required": false,
+      "default": null
+    },
     "model": {
       "type": "string",
       "label": "Model",

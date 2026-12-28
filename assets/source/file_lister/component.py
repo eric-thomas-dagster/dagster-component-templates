@@ -167,6 +167,9 @@ def _list_files(path: str, max_files: Optional[int], recursive: bool = False, pr
     import fsspec
 
     fs, _, paths = fsspec.get_fs_token_paths(path)
+    if not paths and "[" in path and "*" not in path:  # one file with brackets in its name, not a pattern
+        fs, one = fsspec.core.url_to_fs(path)
+        paths = [one] if fs.isfile(one) else []
     folders: List[str] = []
     if prefix is not None:
         paths, folders = _list_prefix(fs, paths[0] if paths else fs._strip_protocol(path), prefix, recursive)

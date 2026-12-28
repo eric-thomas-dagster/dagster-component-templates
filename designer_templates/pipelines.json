@@ -1040,7 +1040,7 @@
      "settings": {
       "news_about": {
        "$each": "{{companies}}",
-       "make": "\"{{item}}\""
+       "make": "\"{{item}}\" OR \"{{item}}\""
       },
       "read_articles": true,
       "max_text_characters": 1500,
@@ -5128,7 +5128,6 @@
       {
        "id": "zoho_desk_org",
        "label": "Zoho Desk organization number",
-       "setting": "zoho_desk.org_id",
        "required": true,
        "when": {
         "app": "zoho_desk"
@@ -5749,7 +5748,8 @@
      },
      "settings": {
       "resources": "tickets",
-      "description": "What was read from Zoho Desk."
+      "description": "What was read from Zoho Desk.",
+      "org_id": "'{{zoho_desk_org}}'"
      }
     },
     {
@@ -8119,7 +8119,7 @@
           "op": "with_columns",
           "python_expressions": {
            "starting": "pd.to_datetime(df['{{date}}']).dt.to_period('{{period}}').dt.start_time.dt.strftime('%Y-%m-%d')",
-           "rows": "1"
+           "rows": "pd.Series(1, index=df.index)"
           }
          },
          {
@@ -8409,7 +8409,7 @@
          {
           "op": "with_columns",
           "python_expressions": {
-           "rows": "1"
+           "rows": "pd.Series(1, index=df.index)"
           }
          },
          {
@@ -16571,7 +16571,6 @@
       {
        "id": "survey",
        "label": "Survey number",
-       "setting": "surveymonkey.survey_id",
        "type": "text",
        "required": true,
        "when": {
@@ -16627,7 +16626,8 @@
      "settings": {
       "resources": "responses",
       "max_rows_per_resource": 200,
-      "description": "The answers, 200 at most."
+      "description": "The answers, 200 at most.",
+      "survey_id": "'{{survey}}'"
      }
     },
     {
@@ -17687,7 +17687,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -17733,7 +17733,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -18609,7 +18609,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -18655,7 +18655,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -19154,7 +19154,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -19200,7 +19200,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -19689,7 +19689,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -19735,7 +19735,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -20199,7 +20199,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -20245,7 +20245,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -20705,10 +20705,10 @@
           "python_expressions": {
            "o_customer": "df['{{customer}}'].astype('string')",
            "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "df['{{product}}'].astype('string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -20751,10 +20751,10 @@
           "python_expressions": {
            "o_customer": "df['{{customer}}'].astype('string')",
            "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "df['{{product}}'].astype('string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -20800,7 +20800,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['email', 'contact_email', 'customer__email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['name']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "df.reindex(columns=['cancelled_at']).astype('string').bfill(axis=1).iloc[:, 0].isna()"
@@ -20847,7 +20847,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['billing__email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['date_created'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['number']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
@@ -20894,7 +20894,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['customer_email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['increment_id']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
@@ -21175,10 +21175,10 @@
           "python_expressions": {
            "o_customer": "df['{{customer}}'].astype('string')",
            "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "df['{{product}}'].astype('string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -21221,10 +21221,10 @@
           "python_expressions": {
            "o_customer": "df['{{customer}}'].astype('string')",
            "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "df['{{product}}'].astype('string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -21270,7 +21270,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['email', 'contact_email', 'customer__email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['name']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "df.reindex(columns=['cancelled_at']).astype('string').bfill(axis=1).iloc[:, 0].isna()"
@@ -21317,7 +21317,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['billing__email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['date_created'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['number']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
@@ -21364,7 +21364,7 @@
           "python_expressions": {
            "o_customer": "df.reindex(columns=['customer_email']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
-           "o_amount": "1",
+           "o_amount": "pd.Series(1, index=df.index)",
            "o_id": "df.reindex(columns=['increment_id']).astype('string').bfill(axis=1).iloc[:, 0]",
            "o_items": "df['ordered_items'].astype('string').str.replace(r', (?=\\d+ x )', '\\n', regex=True)",
            "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
@@ -21704,7 +21704,6 @@
       {
        "id": "meta_list",
        "label": "Audience number",
-       "setting": "meta.custom_audience_id",
        "type": "text",
        "required": true,
        "when": {
@@ -21748,7 +21747,6 @@
       {
        "id": "linkedin_list",
        "label": "Audience number",
-       "setting": "linkedin.segment_id",
        "type": "text",
        "required": true,
        "when": {
@@ -21770,7 +21768,6 @@
       {
        "id": "tiktok_list",
        "label": "Audience number",
-       "setting": "tiktok.custom_audience_id",
        "type": "text",
        "required": true,
        "when": {
@@ -21792,7 +21789,6 @@
       {
        "id": "pinterest_list",
        "label": "Customer list number",
-       "setting": "pinterest.customer_list_id",
        "type": "text",
        "required": true,
        "when": {
@@ -21835,7 +21831,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -21881,7 +21877,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -22142,7 +22138,8 @@
       "fields_map": {
        "email": "email"
       },
-      "description": "Adds them to the audience in Meta (Facebook and Instagram)."
+      "description": "Adds them to the audience in Meta (Facebook and Instagram).",
+      "custom_audience_id": "'{{meta_list}}'"
      }
     },
     {
@@ -22170,7 +22167,8 @@
       "fields_map": {
        "email": "email"
       },
-      "description": "Adds them to the audience in LinkedIn."
+      "description": "Adds them to the audience in LinkedIn.",
+      "segment_id": "'{{linkedin_list}}'"
      }
     },
     {
@@ -22184,7 +22182,8 @@
       "fields_map": {
        "email": "email"
       },
-      "description": "Adds them to the audience in TikTok."
+      "description": "Adds them to the audience in TikTok.",
+      "custom_audience_id": "'{{tiktok_list}}'"
      }
     },
     {
@@ -22198,7 +22197,8 @@
       "fields_map": {
        "email": "email"
       },
-      "description": "Adds them to the audience in Pinterest."
+      "description": "Adds them to the audience in Pinterest.",
+      "customer_list_id": "'{{pinterest_list}}'"
      }
     }
    ],
@@ -22493,7 +22493,6 @@
       {
        "id": "mailchimp_list",
        "label": "Audience ID",
-       "setting": "mailchimp.list_id",
        "type": "text",
        "required": true,
        "when": {
@@ -22536,7 +22535,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -22582,7 +22581,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "df.get('{{order}}', pd.Series(pd.NA, index=df.index, dtype='string')).astype('string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -22922,7 +22921,8 @@
        "last_order": "LASTORDER"
       },
       "status_if_new": "transactional",
-      "description": "Adds the facts in Mailchimp."
+      "description": "Adds the facts in Mailchimp.",
+      "list_id": "'{{mailchimp_list}}'"
      }
     }
    ],
@@ -23739,7 +23739,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -23785,7 +23785,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -24269,7 +24269,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -24315,7 +24315,7 @@
            "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
            "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
            "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
-           "o_ok": "True"
+           "o_ok": "pd.Series(True, index=df.index)"
           }
          },
          {
@@ -24777,7 +24777,7 @@
          {
           "op": "with_columns",
           "python_expressions": {
-           "rows": "1"
+           "rows": "pd.Series(1, index=df.index)"
           }
          },
          {

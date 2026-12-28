@@ -92,7 +92,7 @@
     "conversion_date_field": {
       "type": "string",
       "label": "Conversion Date Field",
-      "description": "Conversion timestamp column (auto-detected if not specified)",
+      "description": "When each customer converted, on every one of their rows (blank if they didn't). Without it, a yes/no column named is_conversion, converted or conversion is used, or else each customer's last row.",
       "required": false,
       "default": null,
       "x-dagster-widget": "column"

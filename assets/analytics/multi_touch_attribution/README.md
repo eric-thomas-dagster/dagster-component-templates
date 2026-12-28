@@ -80,7 +80,7 @@ Returns one row per attributed touchpoint:
 - **`customer_id_field`** (string): Custom column name (auto-detected)
 - **`touchpoint_date_field`** (string): Custom column name (auto-detected)
 - **`channel_field`** (string): Custom column name (auto-detected)
-- **`conversion_date_field`** (string): Custom column name (auto-detected)
+- **`conversion_date_field`** (string): When each customer converted, on every one of their rows (blank if they didn't). Without it, a yes/no column named is_conversion, converted or conversion is used, or else each customer's last row.
 - **`conversion_value_field`** (string): Custom column name (auto-detected)
 - **`description`** (string): Asset description
 - **`group_name`** (string): Asset group (default: `marketing_analytics`)
@@ -150,7 +150,7 @@ Returns one row per attributed touchpoint:
 | `customer_id_field` | `str` | — | Customer ID column name (auto-detected if not specified) |
 | `touchpoint_date_field` | `str` | — | Touchpoint timestamp column (auto-detected if not specified) |
 | `channel_field` | `str` | — | Marketing channel column (auto-detected if not specified) |
-| `conversion_date_field` | `str` | — | Conversion timestamp column (auto-detected if not specified) |
+| `conversion_date_field` | `str` | — | When each customer converted, on every one of their rows (blank if they didn't). Without it, a yes/no column named is_conversion, converted or conversion is used, or else each customer's last row. |
 | `conversion_value_field` | `str` | — | Conversion value column (auto-detected if not specified) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `true` | Include sample data preview in metadata |

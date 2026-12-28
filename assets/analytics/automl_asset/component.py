@@ -690,9 +690,26 @@ class AutoMLAssetComponent(Component, Model, Resolvable):
             df = upstream.copy().reset_index(drop=True)
             df = _encode_non_numeric_features(df, _features, context)
 
-            stratify = df[target_column] if task_type == "classification" else None
+            # Learn only from rows that have an answer. The others get a prediction like every row does.
+            _answers = df[target_column]
+            _has_answer = _answers.notna()
+            if not pd.api.types.is_numeric_dtype(_answers):
+                _has_answer &= _answers.astype(str).str.strip() != ""
+            known_df = df[_has_answer]
+            if len(known_df) < 10:
+                raise ValueError(
+                    f"{len(known_df)} of the {len(df)} rows have a value in {target_column!r}. It takes at least 10 to learn from, "
+                    "and a hundred or more to predict well."
+                )
+            if len(known_df) < len(df):
+                context.log.info(f"automl_asset: learning from the {len(known_df)} rows with a value in {target_column!r}; {len(df) - len(known_df)} have none.")
+
+            stratify = known_df[target_column] if task_type == "classification" else None
+            if stratify is not None and stratify.value_counts().min() < 2:
+                context.log.info("automl_asset: an answer that occurs once can't be in both parts, so the held-out rows are picked without balancing the answers.")
+                stratify = None
             train_df, test_df = train_test_split(
-                df, test_size=test_size, random_state=random_state, stratify=stratify,
+                known_df, test_size=test_size, random_state=random_state, stratify=stratify,
             )
 
             cached_state = None if refresh_search else _load_state(state_path)
@@ -771,7 +788,10 @@ class AutoMLAssetComponent(Component, Model, Resolvable):
             except Exception as e:
                 context.log.warning(f"automl_asset: feature importance computation failed: {e}")
 
-            df[output_column] = automl.predict(df[_features])
+            _predicted = automl.predict(df[_features])
+            # The table as it came in, and not with its words turned into numbers for the model.
+            df = upstream.copy().reset_index(drop=True)
+            df[output_column] = _predicted
 
             if model_output_path:
                 import joblib
@@ -789,6 +809,7 @@ class AutoMLAssetComponent(Component, Model, Resolvable):
                 "dagster/row_count": MetadataValue.int(len(df)),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
                 "rows": MetadataValue.int(len(df)),
+                "rows_with_an_answer": MetadataValue.int(len(known_df)),
                 "search_mode": MetadataValue.text(search_mode),
                 "best_estimator": MetadataValue.text(automl.best_estimator or ""),
                 "best_config": MetadataValue.json(automl.best_config or {}),

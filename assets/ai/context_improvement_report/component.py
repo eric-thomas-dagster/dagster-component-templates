@@ -117,8 +117,10 @@ def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_co
                        control_variant="control", treatment_variant="treatment"):
     """Two-proportion z-test of a treatment against its control, plus lift, a CI for the treatment rate and a recommendation.
 
-    Rates, lift and CI bounds are raw (rates as fractions, lift in percent); callers round for display. The p-value is a
-    closed-form normal-CDF approximation. Both arms need at least one observation."""
+    Rates, lift and CI bounds are raw (rates as fractions, lift in percent); callers round for display. The p-value is
+    two-sided. Both arms need at least one observation."""
+    import math
+
     import numpy as np  # noqa: F811 -- local on purpose: this block is inlined into components that do not import numpy
 
     control_rate = control_conversions / control_n if control_n > 0 else 0
@@ -136,7 +138,7 @@ def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_co
     if se_pooled > 0:
         z_score = (treatment_rate - control_rate) / se_pooled
         is_significant = abs(z_score) >= critical_z
-        p_value = 2 * (1 - (0.5 * (1 + np.sign(z_score) * np.sqrt(1 - np.exp(-z_score**2 * 2/np.pi)))))  # Approximation
+        p_value = math.erfc(abs(z_score) / math.sqrt(2))
     else:
         z_score = 0
         p_value = 1.0

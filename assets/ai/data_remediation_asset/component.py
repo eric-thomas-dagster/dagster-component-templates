@@ -314,7 +314,7 @@ class DataRemediationAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         df = df[mask]
                     elif action == "strip_whitespace":
                         if pd.api.types.is_string_dtype(df[col]) or df[col].dtype == object:
-                            df[col] = df[col].astype(str).str.strip()
+                            df[col] = df[col].map(lambda v: v.strip() if isinstance(v, str) else v)
                     else:
                         msg = f"Unknown action {action!r} for column {col!r}"
                         if _self.fail_on_unknown_action:

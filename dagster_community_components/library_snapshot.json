@@ -15882,7 +15882,7 @@
                 }
               ],
               "default": null,
-              "description": "Small model is fine (gpt-4o-mini etc.). Optional if `persona:` on the step resolves it.",
+              "description": "Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "op": {
@@ -16591,6 +16591,298 @@
           "title": "ClaudeCodeStep",
           "type": "object"
         },
+        "CodexStep": {
+          "additionalProperties": true,
+          "description": "One step done by OpenAI's Codex on the machine that runs it: on a ChatGPT plan when Codex is signed in there, or with an API key. Also the way to run a scheduled task from ChatGPT here. By default it can read, and change nothing.",
+          "properties": {
+            "allowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them.",
+              "title": "Allowed Tools"
+            },
+            "api_key_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`).",
+              "title": "Api Key Env Var",
+              "ui:widget": "env_var"
+            },
+            "codex_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Full path of the codex program, when it isn't found by itself.",
+              "title": "Codex Command"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+              "title": "Description"
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How long it thinks, such as low, medium or high. Default: the model's own.",
+              "title": "Effort"
+            },
+            "file_access": {
+              "default": "read",
+              "description": "read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).",
+              "enum": [
+                "read",
+                "change"
+              ],
+              "title": "File Access",
+              "type": "string"
+            },
+            "id": {
+              "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+              "title": "Id",
+              "type": "string"
+            },
+            "inputs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/_InputPort"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+              "title": "Inputs"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/_MCPServerSpec"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed, unless allowed_tools names some of them.",
+              "title": "Mcp Servers"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Model, by OpenAI's name. Default: the one Codex picks.",
+              "title": "Model"
+            },
+            "network_access": {
+              "default": false,
+              "description": "With file_access change: its commands may use the network, such as git push.",
+              "title": "Network Access",
+              "type": "boolean"
+            },
+            "op": {
+              "const": "codex",
+              "title": "Op",
+              "type": "string"
+            },
+            "persona": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+              "title": "Persona"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_PolicyConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+            },
+            "prompt_template": {
+              "default": "{text}",
+              "description": "What it works on this run. {text} is the source.",
+              "title": "Prompt Template",
+              "type": "string"
+            },
+            "required_tool_calls": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.",
+              "title": "Required Tool Calls"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+              "title": "Source"
+            },
+            "system_prompt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "What it should do. Sent first, followed by prompt_template.",
+              "title": "System Prompt",
+              "ui:widget": "textarea"
+            },
+            "timeout_seconds": {
+              "default": 1800,
+              "description": "Stop, and fail, after this long.",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "use_own_settings": {
+              "default": false,
+              "description": "Also load the Codex settings of the person who is signed in on this machine, such as their tool servers.",
+              "title": "Use Own Settings",
+              "type": "boolean"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+              "title": "Version"
+            },
+            "web_search": {
+              "default": false,
+              "description": "It may search the web.",
+              "title": "Web Search",
+              "type": "boolean"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_WhenGuard"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+            },
+            "working_directory": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+              "title": "Working Directory"
+            }
+          },
+          "required": [
+            "id",
+            "op"
+          ],
+          "title": "CodexStep",
+          "type": "object"
+        },
         "ConditionalRouteStep": {
           "additionalProperties": true,
           "description": "Deterministic picker -- regex/contains/equals/JSON-path against upstream text -- routes to the matching specialist. No LLM call for the pick itself.\n\nBatch-level by default -- same `per_item` option as `route`: set it to match/route a list\nsource once per item (by that item's own field value, for a jsonpath condition) instead of\nmatching the whole batch as one unit.",
@@ -17104,7 +17396,7 @@
                 }
               ],
               "default": null,
-              "description": "LLM making the decision. Optional if `persona:` on the step resolves it.",
+              "description": "LLM making the decision. typesafe/jev-latest decides for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "op": {
@@ -21062,7 +21354,7 @@
                 }
               ],
               "default": null,
-              "description": "LLM making the verdict. Optional if `persona:` on the step resolves it.",
+              "description": "LLM making the verdict. typesafe/jev-latest checks each sentence by itself, for very little. Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "on_fail": {
@@ -21162,6 +21454,318 @@
             "op"
           ],
           "title": "VerifyStep",
+          "type": "object"
+        },
+        "VibeStep": {
+          "additionalProperties": true,
+          "description": "One step done by Mistral's Vibe on the machine that runs it: on the plan it is signed in to there, or with a Mistral API key. Also the way to run a scheduled task from Vibe here. By default it can only read files.",
+          "properties": {
+            "allowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The only tools it may use: read_file, write_file, edit, bash, web_search, web_fetch, or <server>_<tool> for one of a tool server. A * stands for anything. Default: read_file, so it changes nothing.",
+              "title": "Allowed Tools"
+            },
+            "api_key_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine.",
+              "title": "Api Key Env Var",
+              "ui:widget": "env_var"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+              "title": "Description"
+            },
+            "disallowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Taken away again, such as shop_delete_order when shop_* is allowed.",
+              "title": "Disallowed Tools"
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own.",
+              "title": "Effort"
+            },
+            "id": {
+              "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+              "title": "Id",
+              "type": "string"
+            },
+            "inputs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/_InputPort"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+              "title": "Inputs"
+            },
+            "max_budget_usd": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of.",
+              "title": "Max Budget Usd"
+            },
+            "max_turns": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Stop, and fail, after this many turns.",
+              "title": "Max Turns"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/_MCPServerSpec"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them.",
+              "title": "Mcp Servers"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Model, by the name Vibe's settings have for it. Default: the one Vibe picks.",
+              "title": "Model"
+            },
+            "op": {
+              "const": "vibe",
+              "title": "Op",
+              "type": "string"
+            },
+            "persona": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+              "title": "Persona"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_PolicyConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+            },
+            "prompt_template": {
+              "default": "{text}",
+              "description": "What it works on this run. {text} is the source.",
+              "title": "Prompt Template",
+              "type": "string"
+            },
+            "required_tool_calls": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
+              "title": "Required Tool Calls"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+              "title": "Source"
+            },
+            "system_prompt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "What it should do. Sent first, followed by prompt_template.",
+              "title": "System Prompt",
+              "ui:widget": "textarea"
+            },
+            "timeout_seconds": {
+              "default": 1800,
+              "description": "Stop, and fail, after this long.",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "use_project_settings": {
+              "default": false,
+              "description": "Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.",
+              "title": "Use Project Settings",
+              "type": "boolean"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+              "title": "Version"
+            },
+            "vibe_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Full path of the vibe program, when it isn't found by itself.",
+              "title": "Vibe Command"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_WhenGuard"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+            },
+            "working_directory": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+              "title": "Working Directory"
+            }
+          },
+          "required": [
+            "id",
+            "op"
+          ],
+          "title": "VibeStep",
           "type": "object"
         },
         "_ConditionSpec": {
@@ -22752,6 +23356,7 @@
                     "classify": "#/$defs/ClassifyStep",
                     "claude_cloud_task": "#/$defs/ClaudeCloudTaskStep",
                     "claude_code": "#/$defs/ClaudeCodeStep",
+                    "codex": "#/$defs/CodexStep",
                     "conditional_route": "#/$defs/ConditionalRouteStep",
                     "critique_loop": "#/$defs/CritiqueLoopStep",
                     "debate": "#/$defs/DebateStep",
@@ -22774,7 +23379,8 @@
                     "sub_pipeline": "#/$defs/SubPipelineStep",
                     "synthesize": "#/$defs/SynthesizeStep",
                     "tool_use_loop": "#/$defs/ToolUseLoopStep",
-                    "verify": "#/$defs/VerifyStep"
+                    "verify": "#/$defs/VerifyStep",
+                    "vibe": "#/$defs/VibeStep"
                   },
                   "propertyName": "op"
                 },
@@ -22811,6 +23417,12 @@
                   },
                   {
                     "$ref": "#/$defs/OpenCodeStep"
+                  },
+                  {
+                    "$ref": "#/$defs/CodexStep"
+                  },
+                  {
+                    "$ref": "#/$defs/VibeStep"
                   },
                   {
                     "$ref": "#/$defs/HandoffStep"
@@ -22877,7 +23489,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 28 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n30 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, group, verify, eval, best_of_n, cascade, plan, decide, approve.",
+          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 28 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n32 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, codex, vibe, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, group, verify, eval, best_of_n, cascade, plan, decide, approve.",
           "title": "Steps"
         },
         "tags": {
@@ -83080,7 +83692,7 @@
   },
   "CdnCachePurgeComponent": {
     "deps_missing": false,
-    "doc": "Clear a CDN's stored copies once new pages, files or data are out. Works with Fastly, Akamai, CloudFront and Cloudflare.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.CdnCachePurgeComponent\n        attributes:\n          asset_name: site_cache_cleared\n          provider: fastly\n          service_id: \"{{ env.FASTLY_SERVICE_ID }}\"\n          api_token_env_var: FASTLY_API_TOKEN\n          deps: [product_pages]\n          tags: [products]\n        ```\n    ",
+    "doc": "Clear a CDN's stored copies once new pages, files or data are out. Works with Fastly, Akamai, CloudFront and Cloudflare.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.CdnCachePurgeComponent\n        attributes:\n          asset_name: site_cache_cleared\n          provider: fastly\n          service_id: \"{{ env.FASTLY_SERVICE_ID }}\"\n          api_token_env_var: FASTLY_API_TOKEN\n          deps: [product_pages]\n          tags: [products]\n        ```\n\n    With job_name instead of asset_name it's a job, to start by hand or on a schedule.\n    ",
     "module": "dagster_community_components.assets.sinks.cdn_cache_purge.component",
     "schema": {
       "additionalProperties": false,
@@ -83099,9 +83711,16 @@
           "ui:widget": "env_var"
         },
         "asset_name": {
-          "description": "Asset key, with / between its parts.",
-          "title": "Asset Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Name"
         },
         "asset_tags": {
           "anyOf": [
@@ -83182,6 +83801,11 @@
           ],
           "default": null,
           "title": "Cp Codes"
+        },
+        "default_status": {
+          "default": "STOPPED",
+          "title": "Default Status",
+          "type": "string"
         },
         "demo_mode": {
           "anyOf": [
@@ -83283,6 +83907,36 @@
           ],
           "default": null,
           "title": "Hosts"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
+        },
+        "job_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Tags"
         },
         "kinds": {
           "anyOf": [
@@ -83462,6 +84116,18 @@
           "default": null,
           "title": "Resource Key"
         },
+        "schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
         "service_id": {
           "anyOf": [
             {
@@ -83578,13 +84244,16 @@
         }
       },
       "required": [
-        "asset_name",
         "provider"
       ],
       "title": "Clear a CDN's Cache",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "job_name",
+        "schedule",
+        "default_status",
+        "job_tags",
         "provider",
         "service_id",
         "api_token_env_var",

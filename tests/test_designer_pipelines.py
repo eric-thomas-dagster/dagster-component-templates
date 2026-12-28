@@ -217,6 +217,7 @@ def saved_connection(component_id, wanted, project):
 @pytest.mark.parametrize("template", FILE["templates"], ids=lambda t: t["id"])
 def test_loads(template, tmp_path, monkeypatch):
     import dagster as dg
+    from dagster.components.resolved.context import ResolutionContext
     monkeypatch.setenv("MAIL_PASSWORD", "x")
     monkeypatch.setenv("MY_KEY", "x")
     (tmp_path / "defs" / "connections").mkdir(parents=True)
@@ -254,6 +255,11 @@ def test_loads(template, tmp_path, monkeypatch):
                 attributes["resource_key"] = saved_connection(step["component"], schema["resource_key"], context.path)
             if step["component"] == "imap_inbox_source":
                 attributes = {**attributes, "resource_key": "my_inbox"}
+            # In a project's file, text like True, 1 or "a phrase" is read as a value.
+            read = ResolutionContext.default().resolve_value(attributes)
+            if step["component"] == "pandas_pipeline":
+                assert read["steps"] == attributes["steps"], step["id"]
+            attributes = read
             defs = cls(**attributes).build_defs(context)
             for a in defs.assets or []:
                 if isinstance(a, dg.AssetsDefinition):
@@ -272,7 +278,7 @@ def test_a_new_file_starts_it(template, tmp_path):
     answers = {**ways(template)[0], **{k: v for k, v in watch.get("when", {}).items()}}
     folder = tmp_path / "in"
     folder.mkdir()
-    file = folder / ("one [1]." + ("mp4" if "mp4" in watch.get("files", "") and "mp3" not in watch["files"] else "mp3" if "each" in watch else next(k for k in ("csv", "pdf", "png") if k in watch.get("files", "csv") or watch.get("files") == ".*")))
+    file = folder / ("one [1]." + ("mp4" if "mp4" in watch.get("files", "") and "mp3" not in watch["files"] else "mp3" if "mp3" in watch.get("files", "") else next(k for k in ("csv", "pdf", "png") if k in watch.get("files", "csv") or watch.get("files") == ".*")))
     asked = HOLE.fullmatch(watch.get("file") or watch["folder"])[1]
     answers[asked] = str(file if "file" in watch else folder)
     steps = build(template, answers, name="mine")

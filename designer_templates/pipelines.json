@@ -8030,6 +8030,7 @@
   },
   {
    "id": "clean_table",
+   "tabs": "each",
    "title": "Clean up a spreadsheet",
    "description": "Removes extra spaces, blank rows and duplicates, and fixes capitals.",
    "category": "Tables and reports",

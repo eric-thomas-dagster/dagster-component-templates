@@ -9,8 +9,16 @@ name: tests
 on:
   push:
     branches: [main]
-  pull_request: {}
+  pull_request:
+    types: [opened, synchronize, reopened, closed]   # closed: only to cancel, see concurrency
   workflow_dispatch: {}
+
+# One run at a time per PR, and per branch. A new push to a PR cancels its older run, and so does closing or merging it:
+# the `closed` event starts a run in the same group whose jobs are all skipped. On main the running one finishes, and of
+# those waiting only the newest is kept, so a busy stretch still gets results.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -72,6 +80,7 @@ env:
 
 jobs:
   checks:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +113,7 @@ jobs:
           python tools/verify_receipts_backend.py sqlite --path "$RUNNER_TEMP/receipts.sqlite3"
 
   tests:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -159,7 +159,8 @@ _DIALECT_STRING_STYLE = {"duckdb": "standard", "postgres": "standard", "postgres
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
               "group_by", "sort", "limit", "sample", "text_case", "top_n", "top_n_per_group",
               "dedup", "distinct", "union", "join", "sql",
-              "pivot", "lookup", "window_calculation", "unpivot", "rank"}
+              "pivot", "lookup", "window_calculation", "unpivot", "rank",
+              "surrogate_key", "window", "alter_row", "assert", "flatten", "parse", "stringify"}
 
 # SQL-native window-function ranking (op='rank'): RANK/DENSE_RANK/ROW_NUMBER are standard
 # across every dialect this component targets. The pandas-style tie-breaking vocabulary
@@ -431,6 +432,495 @@ def _sample_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
     if dialect == "mssql":
         return f"SELECT TOP ({count}) * FROM {prev}{order}"
     return f"SELECT * FROM {prev}{order} LIMIT {count}"
+
+
+# ---- ADF Mapping Data Flow ops -------------------------------------------------------------------------------------
+# surrogate_key, window, alter_row, assert, flatten, parse, stringify. The SQL form of the pandas_pipeline /
+# polars_pipeline ops of the same names and fields. Semantics follow the data flow reference (Microsoft's
+# documented examples): an alter_row row that matches no policy is inserted; a window aggregate covers the whole
+# partition unless `rows_between` narrows it; flatten keeps a row with a null item for a null or empty array; parse
+# turns text that is not JSON into null.
+
+_ROW_ACTIONS = ("insert", "update", "delete", "upsert")
+_WINDOW_FUNCS = ("row_number", "rank", "dense_rank", "lag", "lead", "first", "last", "sum", "mean", "min", "max", "count")
+_WINDOW_NEEDS_ORDER = ("row_number", "rank", "dense_rank", "lag", "lead", "first", "last")
+
+
+def _df_list(v) -> List[Any]:
+    if v is None:
+        return []
+    return list(v) if isinstance(v, (list, tuple)) else [v]
+
+
+def _df_order(op: Dict[str, Any], where: str) -> Tuple[List[str], List[bool], bool]:
+    """(order_by columns, ascending per column, nulls_first) for ops that take an ordering."""
+    order_by = _df_list(op.get("order_by"))
+    asc = op.get("ascending", True)
+    asc = [bool(a) for a in asc] if isinstance(asc, list) else [bool(asc)] * len(order_by)
+    if len(asc) != len(order_by):
+        raise ValueError(f"{where}: 'ascending' has {len(asc)} values for {len(order_by)} order_by columns")
+    return order_by, asc, bool(op.get("nulls_first", False))
+
+
+def _window_frame(rows_between) -> Optional[Tuple[str, Optional[int]]]:
+    """None = the whole partition; ('rows', None) = running (unbounded preceding to the current row);
+    ('rows', k) = the k rows before the current one plus the current row."""
+    if rows_between is None:
+        return None
+    if not isinstance(rows_between, (list, tuple)) or len(rows_between) != 2:
+        raise ValueError("window op: rows_between must be [start, end], e.g. [null, 0] (running) or [-2, 0] (the last 3 rows)")
+    start, end = rows_between
+    if start is None and end is None:
+        return None
+    if end is None or int(end) != 0:
+        raise ValueError("window op: rows_between must end at 0 (the current row), or be [null, null] (the whole partition)")
+    if start is None:
+        return ("rows", None)
+    if int(start) > 0:
+        raise ValueError("window op: rows_between start must be 0 or negative (rows before the current one)")
+    return ("rows", -int(start))
+
+
+def _window_spec(op: Dict[str, Any]):
+    """Validate a `window` op: (group_by, order_by, ascending, nulls_first, [(out, function, column, offset, default, frame)])."""
+    group_by = _df_list(op.get("group_by"))
+    order_by, asc, nulls_first = _df_order(op, "window op")
+    columns = op.get("columns") or {}
+    if not isinstance(columns, dict) or not columns:
+        raise ValueError("window op: 'columns' must map each output column to {function, column, ...}")
+    specs = []
+    for out, spec in columns.items():
+        if isinstance(spec, str):
+            spec = {"function": spec}
+        fn = str(spec.get("function") or "").lower()
+        fn = {"avg": "mean", "rownumber": "row_number", "denserank": "dense_rank"}.get(fn, fn)
+        if fn not in _WINDOW_FUNCS:
+            raise ValueError(f"window op: columns.{out}.function must be one of {list(_WINDOW_FUNCS)}, got {spec.get('function')!r}")
+        col = spec.get("column")
+        if not col and fn not in ("row_number", "rank", "dense_rank", "count"):
+            raise ValueError(f"window op: columns.{out} ({fn}) needs 'column'")
+        if fn in _WINDOW_NEEDS_ORDER and not order_by:
+            raise ValueError(f"window op: {fn} needs 'order_by'")
+        frame = _window_frame(spec.get("rows_between", op.get("rows_between")))
+        specs.append((out, fn, col, int(spec.get("offset", 1)), spec.get("default"), frame))
+    return group_by, order_by, asc, nulls_first, specs
+
+
+def _alter_row_spec(op: Dict[str, Any]) -> Tuple[List[Tuple[str, str]], str, str]:
+    """([(action, condition)], output column, default action) for an `alter_row` op."""
+    policies = op.get("policies")
+    if isinstance(policies, dict):
+        policies = [{"action": a, "condition": c} for a, c in policies.items()]
+    if not policies:
+        raise ValueError("alter_row op: 'policies' must list {action: insert|update|delete|upsert, condition: <predicate>}")
+    out = []
+    for p in policies:
+        action = str(p.get("action") or "").lower()
+        if action not in _ROW_ACTIONS:
+            raise ValueError(f"alter_row op: action must be one of {list(_ROW_ACTIONS)}, got {p.get('action')!r}")
+        cond = p.get("condition")
+        out.append((action, "TRUE" if cond in (None, "", True) else str(cond)))
+    default = str(op.get("default_action") or "insert").lower()
+    if default not in _ROW_ACTIONS:
+        raise ValueError(f"alter_row op: default_action must be one of {list(_ROW_ACTIONS)}, got {op.get('default_action')!r}")
+    return out, str(op.get("column") or "_row_action"), default
+
+
+def _alter_row_case_sql(policies: List[Tuple[str, str]], default: str) -> str:
+    whens = " ".join(f"WHEN ({cond}) THEN '{action}'" for action, cond in policies)
+    return f"CASE {whens} ELSE '{default}' END"
+
+
+def _assert_spec(op: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str, str, str]:
+    """(checks, on_failure, error column, per-check column prefix) for an `assert` op."""
+    checks = op.get("checks")
+    if not checks:
+        raise ValueError("assert op: 'checks' must list {id, expect: true|unique|exists, ...}")
+    out, seen = [], set()
+    for c in checks:
+        cid = str(c.get("id") or "")
+        if not cid or cid in seen:
+            raise ValueError(f"assert op: every check needs a unique 'id', got {c.get('id')!r}")
+        seen.add(cid)
+        expect = str(c.get("expect") or "true").lower()
+        if expect not in ("true", "unique", "exists"):
+            raise ValueError(f"assert op: check {cid!r} expect must be true, unique or exists, got {c.get('expect')!r}")
+        if expect == "true" and not c.get("condition"):
+            raise ValueError(f"assert op: check {cid!r} (expect: true) needs 'condition'")
+        if expect == "unique" and not _df_list(c.get("columns")):
+            raise ValueError(f"assert op: check {cid!r} (expect: unique) needs 'columns'")
+        if expect == "exists" and not (isinstance(c.get("right"), dict) and (c.get("on_columns") or (c.get("left_on") and c.get("right_on")))):
+            raise ValueError(f"assert op: check {cid!r} (expect: exists) needs right: {{ref: <step>}} and on_columns (or left_on + right_on)")
+        out.append(dict(c, id=cid, expect=expect))
+    on_failure = str(op.get("on_failure") or "fail").lower()
+    if on_failure not in ("fail", "record"):
+        raise ValueError(f"assert op: on_failure must be fail or record, got {op.get('on_failure')!r}")
+    return out, on_failure, str(op.get("error_column") or "_is_error"), str(op.get("check_column_prefix") or "_assert_")
+
+
+def _assert_true_fail_sql(c: Dict[str, Any]) -> str:
+    """A SQL expression that is TRUE when an `expect: true` check fails on a row. NOT (cond) is NULL for a NULL
+    condition, so the ELSE branch is where ignore_nulls decides."""
+    null_fails = "FALSE" if c.get("ignore_nulls") else "TRUE"
+    inner = f"CASE WHEN ({c['condition']}) THEN FALSE WHEN NOT ({c['condition']}) THEN TRUE ELSE {null_fails} END"
+    return f"CASE WHEN ({c['filter']}) THEN {inner} ELSE FALSE END" if c.get("filter") else inner
+
+
+def _assert_message(c: Dict[str, Any], failed: int, first_row: int) -> str:
+    desc = f": {c['description']}" if c.get("description") else ""
+    return f"assert op: check {c['id']!r} failed on {failed} row(s), first at row {first_row}{desc}"
+
+
+def _json_path(obj, path: str):
+    """Read a dotted path from parsed JSON; keys match case-insensitively when there is no exact match."""
+    for part in str(path).split("."):
+        if isinstance(obj, dict):
+            obj = obj[part] if part in obj else next((v for k, v in obj.items() if str(k).lower() == part.lower()), None)
+        else:
+            return None
+    return obj
+
+
+def _json_loads_or_none(v):
+    if v is None or (isinstance(v, float) and v != v):
+        return None
+    if isinstance(v, (dict, list)):
+        return v
+    try:
+        return _json.loads(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_spec(op: Dict[str, Any]) -> Tuple[str, Optional[str], Dict[str, str]]:
+    """(column, output column or None, {field column: path}) for a `parse` op."""
+    col = op.get("column")
+    if not col:
+        raise ValueError("parse op: 'column' (the JSON text column) is required")
+    fields = op.get("fields") or {}
+    if not isinstance(fields, dict):
+        raise ValueError("parse op: 'fields' must map output columns to JSON paths, e.g. {city: address.city}")
+    out = op.get("output_column") or (None if fields else col)
+    return col, out, {str(k): str(v) for k, v in fields.items()}
+
+
+def _stringify_spec(op: Dict[str, Any]) -> Tuple[Optional[List[str]], Optional[str], str]:
+    """(columns for a JSON object, or None; single column, or None; output column) for a `stringify` op."""
+    cols, col = _df_list(op.get("columns")), op.get("column")
+    if bool(cols) == bool(col):
+        raise ValueError("stringify op: set exactly one of 'columns' (a JSON object of those columns) or 'column' (one value)")
+    out = op.get("output_column") or col
+    if not out:
+        raise ValueError("stringify op: 'output_column' is required with 'columns'")
+    return (cols or None), col, str(out)
+
+
+def _flatten_spec(op: Dict[str, Any]) -> Tuple[str, str, bool, Dict[str, str]]:
+    col = op.get("column")
+    if not col:
+        raise ValueError("flatten op: 'column' (the array column to unroll) is required")
+    fields = op.get("fields") or {}
+    if not isinstance(fields, dict):
+        raise ValueError("flatten op: 'fields' must map output columns to paths inside each item, e.g. {sku: product.sku}")
+    return col, str(op.get("output_column") or col), bool(op.get("keep_empty", True)), {str(k): str(v) for k, v in fields.items()}
+
+
+def _surrogate_key_spec(op: Dict[str, Any]) -> Tuple[str, int, int]:
+    col = op.get("column")
+    if not col:
+        raise ValueError("surrogate_key op: 'column' is required")
+    step = int(op.get("step", 1))
+    if step == 0:
+        raise ValueError("surrogate_key op: step must not be 0")
+    return str(col), int(op.get("start", 1)), step
+
+
+class _AssertGatedSQL(str):
+    """A CTE body (a plain pass-through SELECT) that also carries an `assert` op's checks. `_execute_sink` runs the
+    checks before writing and fails the run when one does not hold (on_failure: fail)."""
+    gate: Tuple[str, List[Dict[str, Any]], str]
+    checked: bool = False
+
+
+def _wh_bool_literals(dialect: str) -> Tuple[str, str]:
+    return ("1", "0") if dialect == "mssql" else ("TRUE", "FALSE")
+
+
+def _wh_order_sql(order_by: List[str], asc: List[bool], nulls_first: bool, dialect: str) -> str:
+    parts = []
+    for c, a in zip(order_by, asc):
+        qc = _quote(c, dialect)
+        if dialect in _NATIVE_NULLS_ORDER_DIALECTS:
+            parts.append(f"{qc} {'ASC' if a else 'DESC'} NULLS {'FIRST' if nulls_first else 'LAST'}")
+        else:
+            parts.append(f"(CASE WHEN {qc} IS NULL THEN {0 if nulls_first else 1} ELSE {1 if nulls_first else 0} END) ASC")
+            parts.append(f"{qc} {'ASC' if a else 'DESC'}")
+    return ", ".join(parts)
+
+
+def _wh_surrogate_key_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    col, start, step = _surrogate_key_spec(op)
+    order_by, asc, nulls_first = _df_order(op, "surrogate_key op")
+    if order_by:
+        over = "ORDER BY " + _wh_order_sql(order_by, asc, nulls_first, dialect)
+    elif dialect == "mssql":
+        over = "ORDER BY (SELECT NULL)"
+    elif dialect == "redshift":
+        raise ValueError("surrogate_key op: Redshift's ROW_NUMBER() needs an ORDER BY; set 'order_by'")
+    else:
+        over = ""
+    return f"SELECT *, ({start} + (ROW_NUMBER() OVER ({over}) - 1) * {step}) AS {_quote_alias(col, dialect)} FROM {prev}"
+
+
+_WH_RANKING = {"row_number": "ROW_NUMBER()", "rank": "RANK()", "dense_rank": "DENSE_RANK()"}
+
+
+def _wh_window_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    group_by, order_by, asc, nulls_first, specs = _window_spec(op)
+    partition = ("PARTITION BY " + ", ".join(_quote(c, dialect) for c in group_by)) if group_by else ""
+    order = ("ORDER BY " + _wh_order_sql(order_by, asc, nulls_first, dialect)) if order_by else ""
+    cols = []
+    for name, fn, col, offset, default, frame in specs:
+        qc = _quote(col, dialect) if col else None
+        frame_sql = ""
+        if fn in _WH_RANKING:
+            expr = _WH_RANKING[fn]
+        elif fn in ("lag", "lead"):
+            dflt = f", {_literal(default, dialect)}" if default is not None else ""
+            expr = f"{fn.upper()}({qc}, {offset}{dflt})"
+        else:
+            avg_arg = f"CAST({qc} AS FLOAT)" if dialect == "mssql" else qc   # SQL Server's AVG of an int column is an int
+            expr = {"sum": f"SUM({qc})", "mean": f"AVG({avg_arg})", "min": f"MIN({qc})", "max": f"MAX({qc})",
+                    "count": f"COUNT({qc})" if qc else "COUNT(*)", "first": f"FIRST_VALUE({qc})",
+                    "last": f"LAST_VALUE({qc})"}[fn]
+            if frame is not None and not order_by:
+                raise ValueError("window op: rows_between needs 'order_by' in SQL")
+            if order_by:
+                frame_sql = ("ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING" if frame is None
+                             else "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" if frame[1] is None
+                             else f"ROWS BETWEEN {frame[1]} PRECEDING AND CURRENT ROW")
+        over = " ".join(x for x in (partition, order, frame_sql) if x)
+        cols.append(f"{expr} OVER ({over}) AS {_quote_alias(name, dialect)}")
+    return f"SELECT *, {', '.join(cols)} FROM {prev}"
+
+
+def _wh_alter_row_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    policies, col, default = _alter_row_spec(op)
+    return f"SELECT *, {_alter_row_case_sql(policies, default)} AS {_quote_alias(col, dialect)} FROM {prev}"
+
+
+def _wh_assert_flags_sql(prev: str, checks: List[Dict[str, Any]], prefix: str, dialect: str,
+                         step_refs: Dict[str, str]) -> str:
+    """SELECT _l.*, plus one flag column per check that is true where the check fails."""
+    t, f = _wh_bool_literals(dialect)
+    flags = []
+    for c in checks:
+        keep = f"({c['filter']})" if c.get("filter") else "1=1"
+        if c["expect"] == "true":
+            cond = c["condition"]
+            null_fails = f if c.get("ignore_nulls") else t
+            expr = f"CASE WHEN ({cond}) THEN {f} WHEN NOT ({cond}) THEN {t} ELSE {null_fails} END"
+            if c.get("filter"):
+                expr = f"CASE WHEN {keep} THEN {expr} ELSE {f} END"
+        elif c["expect"] == "unique":
+            qcols = [f"_l.{_quote(x, dialect)}" for x in _df_list(c["columns"])]
+            elig = keep + (f" AND NOT ({' OR '.join(q + ' IS NULL' for q in qcols)})" if c.get("ignore_nulls") else "")
+            cols_sql = ", ".join(qcols)
+            expr = (f"CASE WHEN {elig} THEN CASE WHEN ROW_NUMBER() OVER (PARTITION BY (CASE WHEN {elig} THEN 1 ELSE 0 END), "
+                    f"{cols_sql} ORDER BY {cols_sql}) > 1 THEN {t} ELSE {f} END ELSE {f} END")
+        else:
+            right = _resolve_right_ref(c["right"], step_refs, dialect)
+            expr = f"CASE WHEN {keep} AND NOT EXISTS (SELECT 1 FROM {right} AS _r WHERE {_build_on_clause(c, dialect)}) THEN {t} ELSE {f} END"
+        flags.append(f"{expr} AS {_quote_alias(prefix + c['id'], dialect)}")
+    return f"SELECT _l.*, {', '.join(flags)} FROM {prev} AS _l"
+
+
+def _wh_assert_sql(prev: str, op: Dict[str, Any], dialect: str, step_refs: Dict[str, str]) -> str:
+    checks, on_failure, error_col, prefix = _assert_spec(op)
+    flags_sql = _wh_assert_flags_sql(prev, checks, prefix, dialect, step_refs)
+    if on_failure == "fail":
+        body = _AssertGatedSQL(f"SELECT * FROM {prev}")
+        body.gate = (flags_sql, checks, prefix)
+        return body
+    t, f = _wh_bool_literals(dialect)
+    any_failed = " OR ".join(f"{_quote_alias(prefix + c['id'], dialect)} = {t}" for c in checks)
+    return f"SELECT *, CASE WHEN {any_failed} THEN {t} ELSE {f} END AS {_quote_alias(error_col, dialect)} FROM ({flags_sql}) AS _a"
+
+
+def _run_assert_gates(conn, all_ctes: List[Tuple[str, str]], dialect: str) -> None:
+    """Run the checks of every `assert` op with on_failure: fail before a sink writes; raise on the first that fails."""
+    gated = [body for _, body in all_ctes if isinstance(body, _AssertGatedSQL) and not body.checked]
+    if not gated:
+        return
+    with_clause = "WITH " + ",\n  ".join(f"{_quote(name, dialect)} AS (\n    {body}\n  )" for name, body in all_ctes)
+    t, _ = _wh_bool_literals(dialect)
+    for body in gated:
+        flags_sql, checks, prefix = body.gate
+        sums = ", ".join(f"SUM(CASE WHEN {_quote_alias(prefix + c['id'], dialect)} = {t} THEN 1 ELSE 0 END)" for c in checks)
+        row = conn.exec_driver_sql(f"{with_clause}\nSELECT {sums} FROM ({flags_sql}) AS _g").fetchone()
+        for c, n in zip(checks, row or []):
+            if n:
+                desc = f": {c['description']}" if c.get("description") else ""
+                raise ValueError(f"assert op: check {c['id']!r} failed on {int(n)} row(s){desc}")
+        body.checked = True
+
+
+def _wh_exclude(dialect: str, cols: List[str], alias: str = "_l") -> str:
+    """`_l.* EXCLUDE (...)` (or EXCEPT), to replace columns in place; only where the dialect has the wildcard."""
+    kw = _EXCLUDE_COLUMNS_KEYWORD.get(dialect)
+    if not kw:
+        raise ValueError(f"{dialect} can't drop a column from `*`; write the result to a new column (output_column)")
+    return f"{alias}.* {kw} ({', '.join(_quote(c, dialect) for c in cols)})"
+
+
+def _wh_flatten_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    col, out_col, keep_empty, fields = _flatten_spec(op)
+    qc = f"_l.{_quote(col, dialect)}"
+    if dialect == "duckdb":
+        item = "_u.item"
+        join = f"{'LEFT JOIN' if keep_empty else 'JOIN'} LATERAL (SELECT UNNEST({qc}) AS item) AS _u ON TRUE"
+        field = lambda p: "".join(f"[{_literal(x, dialect)}]" for x in p.split("."))
+        fields_sql = {n: f"{item}{field(p)}" for n, p in fields.items()}
+    elif dialect in ("postgres", "postgresql"):
+        if fields:
+            raise ValueError("flatten op: 'fields' isn't supported on postgres; unroll, then read the item's fields with with_columns")
+        item = "_u.item"
+        join = f"{'LEFT JOIN' if keep_empty else 'JOIN'} LATERAL unnest({qc}) AS _u(item) ON TRUE"
+        fields_sql = {}
+    elif dialect == "snowflake":
+        item = "_u.value"
+        join = f", LATERAL FLATTEN(input => {qc}, outer => {'TRUE' if keep_empty else 'FALSE'}) AS _u"
+        fields_sql = {n: f"GET_PATH(_u.value, {_literal(p, dialect)})" for n, p in fields.items()}
+    elif dialect == "bigquery":
+        item = "_u"
+        join = f"{'LEFT JOIN' if keep_empty else 'CROSS JOIN'} UNNEST({qc}) AS _u"
+        fields_sql = {n: "_u." + ".".join(_quote(x, dialect) for x in p.split(".")) for n, p in fields.items()}
+    elif dialect == "databricks":
+        item = "_u.item"
+        join = f"LATERAL VIEW {'OUTER ' if keep_empty else ''}explode({qc}) _u AS item"
+        fields_sql = {n: "_u.item." + ".".join(_quote(x, dialect) for x in p.split(".")) for n, p in fields.items()}
+    else:
+        raise ValueError(f"flatten op: {dialect} keeps arrays as JSON text; unroll with op: sql (OPENJSON / JSON_TABLE) instead")
+    head = _wh_exclude(dialect, [col]) if out_col == col else "_l.*"
+    extra = [f"{item} AS {_quote_alias(out_col, dialect)}"] + [f"{e} AS {_quote_alias(n, dialect)}" for n, e in fields_sql.items()]
+    return f"SELECT {head}, {', '.join(extra)} FROM {prev} AS _l {join}"
+
+
+def _wh_json_text(dialect: str, qc: str, path: str) -> str:
+    """The text at a dotted path inside a JSON text column; NULL for text that is not JSON where the dialect can tell."""
+    dollar = _literal("$." + path, dialect)
+    if dialect == "duckdb":
+        return f"CASE WHEN json_valid({qc}) THEN json_extract_string({qc}, {dollar}) END"
+    if dialect in ("postgres", "postgresql"):
+        return f"(({qc})::jsonb #>> {_literal('{' + ','.join(path.split('.')) + '}', dialect)})"
+    if dialect == "snowflake":
+        return f"GET_PATH(TRY_PARSE_JSON({qc}), {_literal(path, dialect)})::VARCHAR"
+    if dialect == "bigquery":
+        return f"JSON_VALUE(SAFE.PARSE_JSON({qc}), {dollar})"
+    if dialect == "databricks":
+        return f"get_json_object({qc}, {dollar})"
+    if dialect == "mssql":
+        return f"CASE WHEN ISJSON({qc}) = 1 THEN JSON_VALUE({qc}, {dollar}) END"
+    if dialect == "mysql":
+        return f"CASE WHEN JSON_VALID({qc}) THEN JSON_UNQUOTE(JSON_EXTRACT({qc}, {dollar})) END"
+    if dialect == "redshift":
+        keys = ", ".join(_literal(p, dialect) for p in path.split("."))
+        return f"JSON_EXTRACT_PATH_TEXT({qc}, {keys}, TRUE)"
+    raise ValueError(f"parse op: no JSON functions known for {dialect}")
+
+
+_WH_JSON_PARSE = {
+    "duckdb": "TRY_CAST({c} AS JSON)", "postgres": "({c})::jsonb", "postgresql": "({c})::jsonb",
+    "snowflake": "TRY_PARSE_JSON({c})", "bigquery": "SAFE.PARSE_JSON({c})",
+    "mysql": "CASE WHEN JSON_VALID({c}) THEN CAST({c} AS JSON) END",
+}
+
+
+def _wh_parse_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    col, out_col, fields = _parse_spec(op)
+    qc = f"_l.{_quote(col, dialect)}"
+    extra = []
+    if out_col:
+        if dialect not in _WH_JSON_PARSE:
+            raise ValueError(f"parse op: {dialect} has no JSON value type to parse into; list the values you need under 'fields'")
+        extra.append(f"{_WH_JSON_PARSE[dialect].format(c=qc)} AS {_quote_alias(out_col, dialect)}")
+    extra += [f"{_wh_json_text(dialect, qc, p)} AS {_quote_alias(n, dialect)}" for n, p in fields.items()]
+    head = _wh_exclude(dialect, [col]) if out_col == col else "_l.*"
+    return f"SELECT {head}, {', '.join(extra)} FROM {prev} AS _l"
+
+
+def _wh_stringify_sql(prev: str, op: Dict[str, Any], dialect: str) -> str:
+    cols, col, out_col = _stringify_spec(op)
+    if cols:
+        q = [f"_l.{_quote(c, dialect)}" for c in cols]
+        pairs = ", ".join(f"{_literal(c, dialect)}, {qc}" for c, qc in zip(cols, q))
+        if dialect == "duckdb":
+            expr = f"CAST(json_object({pairs}) AS VARCHAR)"
+        elif dialect in ("postgres", "postgresql"):
+            expr = f"CAST(json_build_object({pairs}) AS TEXT)"
+        elif dialect == "snowflake":
+            expr = f"TO_JSON(OBJECT_CONSTRUCT_KEEP_NULL({pairs}))"
+        elif dialect == "bigquery":
+            expr = "TO_JSON_STRING(STRUCT(" + ", ".join(f"{qc} AS {_quote(c, dialect)}" for c, qc in zip(cols, q)) + "))"
+        elif dialect == "databricks":
+            expr = f"to_json(named_struct({pairs}))"
+        elif dialect == "mysql":
+            expr = f"CAST(JSON_OBJECT({pairs}) AS CHAR)"
+        elif dialect == "mssql":
+            expr = "(SELECT " + ", ".join(f"{qc} AS {_quote_alias(c, dialect)}" for c, qc in zip(cols, q)) + \
+                   " FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)"
+        else:
+            raise ValueError(f"stringify op: no JSON object builder known for {dialect}")
+    else:
+        qc = f"_l.{_quote(col, dialect)}"
+        single = {"duckdb": "CAST(to_json({c}) AS VARCHAR)", "postgres": "CAST(to_json({c}) AS TEXT)",
+                  "postgresql": "CAST(to_json({c}) AS TEXT)", "snowflake": "TO_JSON({c})", "bigquery": "TO_JSON_STRING({c})",
+                  "databricks": "to_json({c})"}
+        if dialect not in single:
+            raise ValueError(f"stringify op: {dialect} can't write one value as JSON; use 'columns' to build an object")
+        expr = f"CASE WHEN {qc} IS NULL THEN NULL ELSE {single[dialect].format(c=qc)} END"
+    head = _wh_exclude(dialect, [out_col]) if out_col == col else "_l.*"
+    return f"SELECT {head}, {expr} AS {_quote_alias(out_col, dialect)} FROM {prev} AS _l"
+
+
+def _merge_row_actions_sql(out_quoted: str, select_sql: str, columns: List[str], merge_keys: List[str],
+                           action_col: str, dialect: str, table: str) -> str:
+    """mode=merge with row_action_column (an alter_row op's tag): delete / update / upsert / insert per row. A row
+    whose action cannot apply (update or delete of a missing key, insert of a key already there) is skipped."""
+    if action_col not in columns:
+        raise ValueError(f"sink {table!r}: row_action_column {action_col!r} is not an output column; add an alter_row op")
+    q = lambda c: _quote(c, dialect)  # noqa: E731
+    data_cols = [c for c in columns if c != action_col]
+    non_key = [c for c in data_cols if c not in merge_keys]
+    act = f"s.{q(action_col)}"
+    col_list = ", ".join(q(c) for c in data_cols)
+    src_cols = ", ".join(f"s.{q(c)}" for c in data_cols)
+    create_sql = (f"CREATE TABLE IF NOT EXISTS {out_quoted} AS\nSELECT {', '.join(f'_schema.{q(c)}' for c in data_cols)} "
+                  f"FROM (\n{select_sql}\n) AS _schema WHERE 1=0")
+    if dialect in _MERGE_INTO_DIALECTS and dialect != "redshift":
+        on = " AND ".join(f"t.{q(k)} = s.{q(k)}" for k in merge_keys)
+        clauses = [f"WHEN MATCHED AND {act} = 'delete' THEN DELETE"]
+        if non_key:
+            clauses.append(f"WHEN MATCHED AND {act} IN ('update', 'upsert') THEN UPDATE SET "
+                           + ", ".join(f"{q(c)} = s.{q(c)}" for c in non_key))
+        clauses.append(f"WHEN NOT MATCHED AND {act} IN ('insert', 'upsert') THEN INSERT ({col_list}) VALUES ({src_cols})")
+        return f"{create_sql};\nMERGE INTO {out_quoted} AS t USING (\n{select_sql}\n) AS s ON {on} " + " ".join(clauses)
+    if dialect not in ("postgres", "postgresql", "sqlite", "mysql", "redshift"):
+        raise ValueError(f"sink {table!r} mode=merge with row_action_column has no known syntax for dialect {dialect!r}.")
+    src = f"(\n{select_sql}\n) AS s"
+    match = " AND ".join(f"{out_quoted}.{q(k)} = s.{q(k)}" for k in merge_keys)
+    statements = [create_sql, f"DELETE FROM {out_quoted} WHERE EXISTS (SELECT 1 FROM {src} WHERE {act} = 'delete' AND {match})"]
+    if non_key:
+        if dialect == "mysql":
+            sets = ", ".join(f"{out_quoted}.{q(c)} = s.{q(c)}" for c in non_key)
+            statements.append(f"UPDATE {out_quoted} JOIN {src} ON {match} SET {sets} WHERE {act} IN ('update', 'upsert')")
+        else:
+            sets = ", ".join(f"{q(c)} = s.{q(c)}" for c in non_key)
+            statements.append(f"UPDATE {out_quoted} SET {sets} FROM {src} WHERE {match} AND {act} IN ('update', 'upsert')")
+    absent = " AND ".join(f"_t.{q(k)} = s.{q(k)}" for k in merge_keys)
+    statements.append(f"INSERT INTO {out_quoted} ({col_list}) SELECT {src_cols} FROM {src} "
+                      f"WHERE {act} IN ('insert', 'upsert') AND NOT EXISTS (SELECT 1 FROM {out_quoted} AS _t WHERE {absent})")
+    return ";\n".join(statements)
 
 
 def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
@@ -811,6 +1301,20 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
             f"SELECT *, {func_sql} OVER ({partition_clause}ORDER BY {order_clause}) "
             f"AS {_quote_alias(output_column, dialect)} FROM {prev}"
         )
+    if kind == "surrogate_key":
+        return _wh_surrogate_key_sql(prev, op, dialect)
+    if kind == "window":
+        return _wh_window_sql(prev, op, dialect)
+    if kind == "alter_row":
+        return _wh_alter_row_sql(prev, op, dialect)
+    if kind == "assert":
+        return _wh_assert_sql(prev, op, dialect, step_refs)
+    if kind == "flatten":
+        return _wh_flatten_sql(prev, op, dialect)
+    if kind == "parse":
+        return _wh_parse_sql(prev, op, dialect)
+    if kind == "stringify":
+        return _wh_stringify_sql(prev, op, dialect)
     raise ValueError(f"warehouse_pipeline: op={kind!r} not supported. Valid: {sorted(_VALID_OPS)}")
 
 
@@ -1098,6 +1602,8 @@ def _emit_sink_sql(sink: Dict[str, Any], step_refs: Dict[str, str],
             raise ValueError(f"sink {table!r} mode=merge requires `merge_keys: [<column>, ...]`")
         if not columns:
             raise ValueError(f"sink {table!r} mode=merge needs its output columns resolved first (internal: pass columns=)")
+        if sink.get("row_action_column"):
+            return _merge_row_actions_sql(out_quoted, select_sql, list(columns), merge_keys, sink["row_action_column"], dialect, table)
         non_key_cols = [c for c in columns if c not in merge_keys]
         create_sql = (
             f"CREATE TABLE IF NOT EXISTS {out_quoted} AS\n"
@@ -1165,6 +1671,7 @@ def _execute_sink(conn, sink: Dict[str, Any], step_refs: Dict[str, str], all_cte
                   dialect: str) -> Tuple[str, float]:
     """Run one sink's SQL on an open connection; return (sql, execution seconds)."""
     import time as _time
+    _run_assert_gates(conn, all_ctes, dialect)
     merge_columns = None
     if (sink.get("mode") or "").lower() == "merge":
         # No portable "UPDATE SET *" wildcard exists (Databricks-only; Snowflake explicitly
@@ -2735,7 +3242,8 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
 
     Supported ops (in any step): filter / with_columns / select / drop /
     group_by / sort / limit / sample / text_case / top_n / top_n_per_group / dedup / distinct /
-    union / join / sql / pivot / lookup / window_calculation.
+    union / join / sql / pivot / lookup / window_calculation / unpivot / rank /
+    surrogate_key / window / alter_row / assert / flatten / parse / stringify.
 
     The `op: sql` body may reference `<<self>>` (previous CTE in this
     step) or `<<step_id>>` (any earlier step's output).
@@ -2783,6 +3291,9 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
             "grants, indexes) and replaces its rows. 'merge' needs merge_keys: "
             "[<column>, ...] -- a true UPDATE-by-key upsert (INSERT...ON CONFLICT / "
             "ON DUPLICATE KEY UPDATE / a real MERGE INTO, chosen by dialect). "
+            "A merge sink with row_action_column (the column an alter_row op writes) applies each "
+            "row's insert/update/delete/upsert tag instead (MERGE with per-action WHEN clauses, or "
+            "DELETE / UPDATE / INSERT on postgres, sqlite, mysql and redshift); the tag column is not written. "
             "Required when using the multi-step form. Multiple sinks emit multiple CTAS statements."
         ),
     )

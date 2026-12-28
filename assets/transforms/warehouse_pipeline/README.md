@@ -149,6 +149,13 @@ attributes:
 | `window_calculation` | ADF's Rank/Window transforms, narrowed to `ntile`/`cume_dist` — see below |
 | `unpivot` | ADF's Unpivot transform — see below |
 | `rank` | ADF's Rank transform, real SQL window functions (`RANK`/`DENSE_RANK`/`ROW_NUMBER`/`NTILE`/`CUME_DIST`) — see below |
+| `surrogate_key` | ADF's Surrogate Key: `start + (ROW_NUMBER() - 1) * step` into `column`; `order_by` gives a stable numbering (Redshift needs it) |
+| `window` | ADF's Window: real window functions, the same `columns:` shape as `pandas_pipeline` — see below |
+| `alter_row` | ADF's Alter Row: a CASE writing `_row_action`; a `merge` sink with `row_action_column` applies it — see below |
+| `assert` | ADF's Assert: `record` adds flag columns, `fail` runs the checks before any sink writes — see below |
+| `flatten` | ADF's Flatten: `column`, `output_column?`, `keep_empty?` (default `true`), `fields?`. UNNEST (DuckDB, Postgres, BigQuery), LATERAL FLATTEN (Snowflake), LATERAL VIEW explode (Databricks). SQL Server, MySQL and Redshift keep arrays as JSON text: use `op: sql` with OPENJSON / JSON_TABLE |
+| `parse` | ADF's Parse: `column`, `fields: {out: path}` read with the dialect's JSON functions (values come back as text; `cast` them after). `output_column` keeps the parsed document on DuckDB, Postgres, Snowflake, BigQuery and MySQL. Text that is not JSON gives NULL, except on Postgres, which errors |
+| `stringify` | ADF's Stringify: `columns` + `output_column` builds a JSON object (json_object, json_build_object, OBJECT_CONSTRUCT_KEEP_NULL, TO_JSON_STRING(STRUCT), to_json(named_struct), JSON_OBJECT, FOR JSON PATH); `column` writes one value on DuckDB, Postgres, Snowflake, BigQuery and Databricks. Not on Redshift |
 
 `agg` values: `sum / mean / avg / min / max / count / nunique / median / stddev / variance`.
 
@@ -283,6 +290,61 @@ use the `pandas_pipeline`/`polars_pipeline` sibling for that tie-breaking style 
 `ntile`/`cume_dist` overlap with `window_calculation` (kept there too, unchanged, to avoid
 touching its already-tested behavior) — `rank` is the superset, adding `rank`/`dense_rank`/
 `row_number`.
+
+## ADF Mapping Data Flow ops in SQL
+
+`surrogate_key`, `window`, `alter_row`, `assert`, `flatten`, `parse` and `stringify` take the same fields as the
+`pandas_pipeline` / `polars_pipeline` ops of the same names and compile into the same single CTE plan. Conditions
+are SQL in your warehouse's dialect. A new column's name must not already exist in the step's input (SQL can't
+replace a column it doesn't know about); `flatten`/`parse`/`stringify` can replace their own column in place on
+DuckDB, Snowflake, BigQuery and Databricks.
+
+```yaml
+steps:
+  - id: customers
+    source: {kind: table, table: crm.customers}
+    operations: []
+  - id: changes
+    source: {kind: table, table: staging.customer_changes}
+    operations:
+      - op: with_columns
+        expressions: {email: "lower(trim(email))"}
+      - op: join
+        right: {ref: customers}
+        how: left
+        on_columns: [customer_id]
+      - op: group_by
+        group_by: [customer_id, email, status]
+        aggregations: {order_count: {col: order_id, agg: count}}
+      - op: window
+        order_by: [customer_id]
+        columns:
+          rn: row_number
+          running_orders: {function: sum, column: order_count, rows_between: [null, 0]}
+      - op: alter_row
+        policies:
+          - {action: delete, condition: "status = 'closed'"}
+          - {action: upsert, condition: "TRUE"}
+sinks:
+  - from: changes
+    table: mart.dim_customer
+    mode: merge
+    merge_keys: [customer_id]
+    row_action_column: _row_action
+```
+
+- **`window`** functions: `row_number`, `rank`, `dense_rank`, `lag`, `lead`, `first` (FIRST_VALUE), `last`
+  (LAST_VALUE), `sum`, `mean`, `min`, `max`, `count`. With `order_by`, an aggregate gets an explicit
+  `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` (the whole partition, as in ADF) unless
+  `rows_between` is `[null, 0]` (running) or `[-k, 0]`. On SQL Server `mean` casts to FLOAT first.
+- **`alter_row` + `merge`**: `MERGE ... WHEN MATCHED AND _row_action = 'delete' THEN DELETE WHEN MATCHED AND
+  _row_action IN ('update', 'upsert') THEN UPDATE ... WHEN NOT MATCHED AND _row_action IN ('insert', 'upsert') THEN
+  INSERT` on DuckDB, Snowflake, BigQuery, Databricks and SQL Server; DELETE, UPDATE ... FROM (UPDATE ... JOIN on
+  MySQL) and INSERT ... WHERE NOT EXISTS on Postgres, SQLite, MySQL and Redshift. The tag column is not written.
+- **`assert`** with `on_failure: record` adds a `_assert_<id>` flag per check and `_is_error`. With `fail` (the
+  default) the step passes rows through, and before a sink writes, one query counts each check's failures and the
+  run stops with `check '<id>' failed on N row(s)`. `expect: unique` uses ROW_NUMBER over the key, so which
+  duplicate is flagged is not defined.
 
 ## Generated SQL
 

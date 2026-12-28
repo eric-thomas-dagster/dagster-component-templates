@@ -81,7 +81,8 @@ from pydantic import Field, model_validator
 _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
               "group_by", "sort", "head", "tail", "head_per_group", "limit", "sample", "text_case",
               "unique", "join", "union", "drop_nulls", "fill_null", "cast", "sql",
-              "pivot", "lookup", "window_calculation", "unpivot", "rank"}
+              "pivot", "lookup", "window_calculation", "unpivot", "rank",
+              "surrogate_key", "window", "alter_row", "assert", "flatten", "parse", "stringify"}
 
 # Ops not needing a SQL/aggregation engine at all stay pure pandas. filter,
 # with_columns(expressions=), group_by, sql, and union(mode) route through a
@@ -551,6 +552,559 @@ def _sample_positions(height: int, op: dict) -> Tuple[int, Optional[List[int]]]:
     if not op.get("random", True):
         return count, None
     return count, sorted(_random.Random(op.get("seed")).sample(range(height), count))
+
+
+# ---- ADF Mapping Data Flow ops -------------------------------------------------------------------------------------
+# surrogate_key, window, alter_row, assert, flatten, parse, stringify. Same op names and fields in pandas_pipeline and
+# polars_pipeline, with a SQL form in warehouse_pipeline. Semantics follow the data flow reference (Microsoft's
+# documented examples): an alter_row row that matches no policy is inserted; a window aggregate covers the whole
+# partition unless `rows_between` narrows it; flatten keeps a row with a null item for a null or empty array; parse
+# turns text that is not JSON into null.
+
+_ROW_ACTIONS = ("insert", "update", "delete", "upsert")
+_WINDOW_FUNCS = ("row_number", "rank", "dense_rank", "lag", "lead", "first", "last", "sum", "mean", "min", "max", "count")
+_WINDOW_NEEDS_ORDER = ("row_number", "rank", "dense_rank", "lag", "lead", "first", "last")
+
+
+def _df_list(v) -> List[Any]:
+    if v is None:
+        return []
+    return list(v) if isinstance(v, (list, tuple)) else [v]
+
+
+def _df_order(op: Dict[str, Any], where: str) -> Tuple[List[str], List[bool], bool]:
+    """(order_by columns, ascending per column, nulls_first) for ops that take an ordering."""
+    order_by = _df_list(op.get("order_by"))
+    asc = op.get("ascending", True)
+    asc = [bool(a) for a in asc] if isinstance(asc, list) else [bool(asc)] * len(order_by)
+    if len(asc) != len(order_by):
+        raise ValueError(f"{where}: 'ascending' has {len(asc)} values for {len(order_by)} order_by columns")
+    return order_by, asc, bool(op.get("nulls_first", False))
+
+
+def _window_frame(rows_between) -> Optional[Tuple[str, Optional[int]]]:
+    """None = the whole partition; ('rows', None) = running (unbounded preceding to the current row);
+    ('rows', k) = the k rows before the current one plus the current row."""
+    if rows_between is None:
+        return None
+    if not isinstance(rows_between, (list, tuple)) or len(rows_between) != 2:
+        raise ValueError("window op: rows_between must be [start, end], e.g. [null, 0] (running) or [-2, 0] (the last 3 rows)")
+    start, end = rows_between
+    if start is None and end is None:
+        return None
+    if end is None or int(end) != 0:
+        raise ValueError("window op: rows_between must end at 0 (the current row), or be [null, null] (the whole partition)")
+    if start is None:
+        return ("rows", None)
+    if int(start) > 0:
+        raise ValueError("window op: rows_between start must be 0 or negative (rows before the current one)")
+    return ("rows", -int(start))
+
+
+def _window_spec(op: Dict[str, Any]):
+    """Validate a `window` op: (group_by, order_by, ascending, nulls_first, [(out, function, column, offset, default, frame)])."""
+    group_by = _df_list(op.get("group_by"))
+    order_by, asc, nulls_first = _df_order(op, "window op")
+    columns = op.get("columns") or {}
+    if not isinstance(columns, dict) or not columns:
+        raise ValueError("window op: 'columns' must map each output column to {function, column, ...}")
+    specs = []
+    for out, spec in columns.items():
+        if isinstance(spec, str):
+            spec = {"function": spec}
+        fn = str(spec.get("function") or "").lower()
+        fn = {"avg": "mean", "rownumber": "row_number", "denserank": "dense_rank"}.get(fn, fn)
+        if fn not in _WINDOW_FUNCS:
+            raise ValueError(f"window op: columns.{out}.function must be one of {list(_WINDOW_FUNCS)}, got {spec.get('function')!r}")
+        col = spec.get("column")
+        if not col and fn not in ("row_number", "rank", "dense_rank", "count"):
+            raise ValueError(f"window op: columns.{out} ({fn}) needs 'column'")
+        if fn in _WINDOW_NEEDS_ORDER and not order_by:
+            raise ValueError(f"window op: {fn} needs 'order_by'")
+        frame = _window_frame(spec.get("rows_between", op.get("rows_between")))
+        specs.append((out, fn, col, int(spec.get("offset", 1)), spec.get("default"), frame))
+    return group_by, order_by, asc, nulls_first, specs
+
+
+def _alter_row_spec(op: Dict[str, Any]) -> Tuple[List[Tuple[str, str]], str, str]:
+    """([(action, condition)], output column, default action) for an `alter_row` op."""
+    policies = op.get("policies")
+    if isinstance(policies, dict):
+        policies = [{"action": a, "condition": c} for a, c in policies.items()]
+    if not policies:
+        raise ValueError("alter_row op: 'policies' must list {action: insert|update|delete|upsert, condition: <predicate>}")
+    out = []
+    for p in policies:
+        action = str(p.get("action") or "").lower()
+        if action not in _ROW_ACTIONS:
+            raise ValueError(f"alter_row op: action must be one of {list(_ROW_ACTIONS)}, got {p.get('action')!r}")
+        cond = p.get("condition")
+        out.append((action, "TRUE" if cond in (None, "", True) else str(cond)))
+    default = str(op.get("default_action") or "insert").lower()
+    if default not in _ROW_ACTIONS:
+        raise ValueError(f"alter_row op: default_action must be one of {list(_ROW_ACTIONS)}, got {op.get('default_action')!r}")
+    return out, str(op.get("column") or "_row_action"), default
+
+
+def _alter_row_case_sql(policies: List[Tuple[str, str]], default: str) -> str:
+    whens = " ".join(f"WHEN ({cond}) THEN '{action}'" for action, cond in policies)
+    return f"CASE {whens} ELSE '{default}' END"
+
+
+def _assert_spec(op: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str, str, str]:
+    """(checks, on_failure, error column, per-check column prefix) for an `assert` op."""
+    checks = op.get("checks")
+    if not checks:
+        raise ValueError("assert op: 'checks' must list {id, expect: true|unique|exists, ...}")
+    out, seen = [], set()
+    for c in checks:
+        cid = str(c.get("id") or "")
+        if not cid or cid in seen:
+            raise ValueError(f"assert op: every check needs a unique 'id', got {c.get('id')!r}")
+        seen.add(cid)
+        expect = str(c.get("expect") or "true").lower()
+        if expect not in ("true", "unique", "exists"):
+            raise ValueError(f"assert op: check {cid!r} expect must be true, unique or exists, got {c.get('expect')!r}")
+        if expect == "true" and not c.get("condition"):
+            raise ValueError(f"assert op: check {cid!r} (expect: true) needs 'condition'")
+        if expect == "unique" and not _df_list(c.get("columns")):
+            raise ValueError(f"assert op: check {cid!r} (expect: unique) needs 'columns'")
+        if expect == "exists" and not (isinstance(c.get("right"), dict) and (c.get("on_columns") or (c.get("left_on") and c.get("right_on")))):
+            raise ValueError(f"assert op: check {cid!r} (expect: exists) needs right: {{ref: <step>}} and on_columns (or left_on + right_on)")
+        out.append(dict(c, id=cid, expect=expect))
+    on_failure = str(op.get("on_failure") or "fail").lower()
+    if on_failure not in ("fail", "record"):
+        raise ValueError(f"assert op: on_failure must be fail or record, got {op.get('on_failure')!r}")
+    return out, on_failure, str(op.get("error_column") or "_is_error"), str(op.get("check_column_prefix") or "_assert_")
+
+
+def _assert_true_fail_sql(c: Dict[str, Any]) -> str:
+    """A SQL expression that is TRUE when an `expect: true` check fails on a row. NOT (cond) is NULL for a NULL
+    condition, so the ELSE branch is where ignore_nulls decides."""
+    null_fails = "FALSE" if c.get("ignore_nulls") else "TRUE"
+    inner = f"CASE WHEN ({c['condition']}) THEN FALSE WHEN NOT ({c['condition']}) THEN TRUE ELSE {null_fails} END"
+    return f"CASE WHEN ({c['filter']}) THEN {inner} ELSE FALSE END" if c.get("filter") else inner
+
+
+def _assert_message(c: Dict[str, Any], failed: int, first_row: int) -> str:
+    desc = f": {c['description']}" if c.get("description") else ""
+    return f"assert op: check {c['id']!r} failed on {failed} row(s), first at row {first_row}{desc}"
+
+
+def _json_path(obj, path: str):
+    """Read a dotted path from parsed JSON; keys match case-insensitively when there is no exact match."""
+    for part in str(path).split("."):
+        if isinstance(obj, dict):
+            obj = obj[part] if part in obj else next((v for k, v in obj.items() if str(k).lower() == part.lower()), None)
+        else:
+            return None
+    return obj
+
+
+def _json_loads_or_none(v):
+    if v is None or (isinstance(v, float) and v != v):
+        return None
+    if isinstance(v, (dict, list)):
+        return v
+    try:
+        return _json.loads(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_spec(op: Dict[str, Any]) -> Tuple[str, Optional[str], Dict[str, str]]:
+    """(column, output column or None, {field column: path}) for a `parse` op."""
+    col = op.get("column")
+    if not col:
+        raise ValueError("parse op: 'column' (the JSON text column) is required")
+    fields = op.get("fields") or {}
+    if not isinstance(fields, dict):
+        raise ValueError("parse op: 'fields' must map output columns to JSON paths, e.g. {city: address.city}")
+    out = op.get("output_column") or (None if fields else col)
+    return col, out, {str(k): str(v) for k, v in fields.items()}
+
+
+def _stringify_spec(op: Dict[str, Any]) -> Tuple[Optional[List[str]], Optional[str], str]:
+    """(columns for a JSON object, or None; single column, or None; output column) for a `stringify` op."""
+    cols, col = _df_list(op.get("columns")), op.get("column")
+    if bool(cols) == bool(col):
+        raise ValueError("stringify op: set exactly one of 'columns' (a JSON object of those columns) or 'column' (one value)")
+    out = op.get("output_column") or col
+    if not out:
+        raise ValueError("stringify op: 'output_column' is required with 'columns'")
+    return (cols or None), col, str(out)
+
+
+def _flatten_spec(op: Dict[str, Any]) -> Tuple[str, str, bool, Dict[str, str]]:
+    col = op.get("column")
+    if not col:
+        raise ValueError("flatten op: 'column' (the array column to unroll) is required")
+    fields = op.get("fields") or {}
+    if not isinstance(fields, dict):
+        raise ValueError("flatten op: 'fields' must map output columns to paths inside each item, e.g. {sku: product.sku}")
+    return col, str(op.get("output_column") or col), bool(op.get("keep_empty", True)), {str(k): str(v) for k, v in fields.items()}
+
+
+def _surrogate_key_spec(op: Dict[str, Any]) -> Tuple[str, int, int]:
+    col = op.get("column")
+    if not col:
+        raise ValueError("surrogate_key op: 'column' is required")
+    step = int(op.get("step", 1))
+    if step == 0:
+        raise ValueError("surrogate_key op: step must not be 0")
+    return str(col), int(op.get("start", 1)), step
+
+
+def _pd_jsonable(v):
+    """A cell value as something json.dumps writes: numpy scalars to Python, NaN/NaT/NA to None."""
+    import numpy as _np
+    if isinstance(v, dict):
+        return {k: _pd_jsonable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, _np.ndarray)):
+        return [_pd_jsonable(x) for x in v]
+    if v is None or v is pd.NA or v is pd.NaT:
+        return None
+    if isinstance(v, float) and v != v:
+        return None
+    if isinstance(v, _np.generic):
+        return _pd_jsonable(v.item())
+    if isinstance(v, (pd.Timestamp,)):
+        return v.isoformat()
+    return v
+
+
+def _pd_bool_sql(df: pd.DataFrame, expr: str, step_outputs: Dict[str, pd.DataFrame]) -> List[Any]:
+    """Evaluate one SQL expression per row (DuckDB, the same dialect as filter/with_columns); row order is kept."""
+    conn = _duckdb_conn_with(df.reset_index(drop=True), step_outputs)
+    try:
+        return [r[0] for r in conn.execute(f"SELECT ({expr}) AS v FROM self").fetchall()]
+    finally:
+        conn.close()
+
+
+def _pd_ordered_positions(df: pd.DataFrame, order_by: List[str], asc: List[bool], nulls_first: bool) -> List[int]:
+    """Row positions in the requested order (stable)."""
+    base = df.reset_index(drop=True)
+    if not order_by:
+        return list(range(len(base)))
+    return list(base.sort_values(order_by, ascending=asc, kind="mergesort",
+                                 na_position="first" if nulls_first else "last").index)
+
+
+def _pd_frame_values(vals: List[Any], fn: str, frame) -> List[Any]:
+    """One window aggregate over a partition's values (already in window order)."""
+    s = pd.Series(vals, dtype="object")
+    num = pd.to_numeric(s, errors="coerce") if fn in ("sum", "mean") else s
+    n = len(s)
+    if frame is None:
+        nn = [v for v in vals if not (v is None or (isinstance(v, float) and v != v))]
+        if fn == "first":
+            whole = vals[0] if vals else None
+        elif fn == "last":
+            whole = vals[-1] if vals else None
+        elif fn == "count":
+            whole = len(nn)
+        elif not nn:
+            whole = None
+        elif fn == "sum":
+            whole = num.sum()
+        elif fn == "mean":
+            whole = num.mean()
+        else:
+            whole = min(nn) if fn == "min" else max(nn)
+        return [whole] * n
+    width = n if frame[1] is None else frame[1] + 1
+    out = []
+    for i in range(n):
+        lo = max(0, i - width + 1)
+        win = vals[lo:i + 1]
+        nn = [v for v in win if not (v is None or (isinstance(v, float) and v != v))]
+        if fn == "first":
+            out.append(win[0])
+        elif fn == "last":
+            out.append(win[-1])
+        elif fn == "count":
+            out.append(len(nn))
+        elif not nn:
+            out.append(None)
+        elif fn == "sum":
+            out.append(sum(nn))
+        elif fn == "mean":
+            out.append(sum(nn) / len(nn))
+        else:
+            out.append(min(nn) if fn == "min" else max(nn))
+    return out
+
+
+def _pd_window(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
+    group_by, order_by, asc, nulls_first, specs = _window_spec(op)
+    base = df.reset_index(drop=True)
+    order = _pd_ordered_positions(base, order_by, asc, nulls_first)
+    if group_by:
+        key_of = list(zip(*[base[g].tolist() for g in group_by]))
+        parts: Dict[Any, List[int]] = {}
+        for p in order:
+            k = tuple(None if (isinstance(x, float) and x != x) else x for x in key_of[p])
+            parts.setdefault(k, []).append(p)
+        partitions = list(parts.values())
+    else:
+        partitions = [order]
+    sort_keys = list(zip(*[base[c].tolist() for c in order_by])) if order_by else None
+    out = df.copy()
+    for name, fn, col, offset, default, frame in specs:
+        res: List[Any] = [None] * len(base)
+        for part in partitions:
+            if fn == "row_number":
+                vals = list(range(1, len(part) + 1))
+            elif fn in ("rank", "dense_rank"):
+                vals, prev, rank, dense = [], object(), 0, 0
+                for i, p in enumerate(part, 1):
+                    k = tuple(None if (isinstance(x, float) and x != x) else x for x in sort_keys[p])
+                    if k != prev:
+                        rank, dense, prev = i, dense + 1, k
+                    vals.append(dense if fn == "dense_rank" else rank)
+            elif fn in ("lag", "lead"):
+                src = base[col].tolist()
+                pv = [src[p] for p in part]
+                vals = []
+                for i in range(len(pv)):
+                    j = i - offset if fn == "lag" else i + offset
+                    vals.append(pv[j] if 0 <= j < len(pv) else default)
+            elif fn == "count" and not col:
+                width = len(part) if frame is None or frame[1] is None else frame[1] + 1
+                vals = [len(part)] * len(part) if frame is None else [min(i + 1, width) for i in range(len(part))]
+            else:
+                src = base[col].tolist()
+                vals = _pd_frame_values([src[p] for p in part], fn, frame)
+            for p, v in zip(part, vals):
+                res[p] = v
+        series = pd.Series(res, index=df.index)
+        if fn in ("row_number", "rank", "dense_rank") or (fn == "count"):
+            series = series.astype("Int64")
+        elif fn in ("sum", "mean", "min", "max", "lag", "lead", "first", "last"):
+            series = series.infer_objects()
+            try:
+                series = pd.to_numeric(series) if fn in ("sum", "mean") else series
+            except (TypeError, ValueError):
+                pass
+        out[name] = series
+    return out
+
+
+def _pd_surrogate_key(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
+    col, start, step = _surrogate_key_spec(op)
+    order_by, asc, nulls_first = _df_order(op, "surrogate_key op")
+    order = _pd_ordered_positions(df, order_by, asc, nulls_first)
+    keys = [0] * len(df)
+    for i, p in enumerate(order):
+        keys[p] = start + i * step
+    out = df.copy()
+    out[col] = pd.Series(keys, index=df.index, dtype="Int64")
+    return out
+
+
+def _pd_alter_row(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    policies, col, default = _alter_row_spec(op)
+    out = df.copy()
+    out[col] = _pd_bool_sql(df, _alter_row_case_sql(policies, default), step_outputs) if len(df) else []
+    return out
+
+
+def _pd_assert(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    checks, on_failure, error_col, prefix = _assert_spec(op)
+    base = df.reset_index(drop=True)
+    flags: Dict[str, List[bool]] = {}
+    for c in checks:
+        if not len(base):
+            flags[c["id"]] = []
+            continue
+        keep = [v is True for v in _pd_bool_sql(base, c["filter"], step_outputs)] if c.get("filter") else [True] * len(base)
+        if c["expect"] == "true":
+            failed = [bool(v) for v in _pd_bool_sql(base, _assert_true_fail_sql(c), step_outputs)]
+        elif c["expect"] == "unique":
+            cols = _df_list(c["columns"])
+            seen, failed = set(), []
+            for i, row in enumerate(zip(*[base[x].tolist() for x in cols])):
+                key = tuple(None if (v is None or (isinstance(v, float) and v != v) or v is pd.NA) else v for v in row)
+                if not keep[i] or (c.get("ignore_nulls") and any(v is None for v in key)):
+                    failed.append(False)
+                    continue
+                failed.append(key in seen)
+                seen.add(key)
+        else:
+            right_id = c["right"].get("ref")
+            if right_id not in step_outputs:
+                raise ValueError(f"assert op: check {c['id']!r} right.ref={right_id!r} doesn't match any earlier step id")
+            right = step_outputs[right_id]
+            lk = _df_list(c.get("on_columns") or c.get("left_on"))
+            rk = _df_list(c.get("on_columns") or c.get("right_on"))
+            right_keys = {tuple(r) for r in right[rk].itertuples(index=False, name=None)
+                          if not any(v is None or (isinstance(v, float) and v != v) for v in r)}
+            failed = [tuple(r) not in right_keys for r in base[lk].itertuples(index=False, name=None)]
+        flags[c["id"]] = [bool(f and k) for f, k in zip(failed, keep)]
+    if on_failure == "fail":
+        for c in checks:
+            f = flags[c["id"]]
+            if any(f):
+                raise ValueError(_assert_message(c, sum(f), f.index(True) + 1))
+        return df
+    out = df.copy()
+    any_failed = [False] * len(base)
+    for c in checks:
+        out[prefix + c["id"]] = pd.Series(flags[c["id"]], index=df.index, dtype="bool")
+        any_failed = [a or b for a, b in zip(any_failed, flags[c["id"]])]
+    out[error_col] = pd.Series(any_failed, index=df.index, dtype="bool")
+    return out
+
+
+def _pd_flatten(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
+    import numpy as _np
+    col, out_col, keep_empty, fields = _flatten_spec(op)
+    rows = []
+    records = df.reset_index(drop=True).to_dict("records")
+    for rec in records:
+        v = rec.get(col)
+        if isinstance(v, (list, tuple, _np.ndarray)):
+            items = list(v)
+        elif v is None or (isinstance(v, float) and v != v):
+            items = []
+        else:
+            items = [v]
+        if not items:
+            if not keep_empty:
+                continue
+            items = [None]
+        for it in items:
+            new = dict(rec)
+            new[out_col] = it
+            for name, path in fields.items():
+                new[name] = _json_path(it, path) if it is not None else None
+            rows.append(new)
+    columns = list(df.columns) + [c for c in [out_col, *fields] if c not in df.columns]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _pd_parse(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
+    col, out_col, fields = _parse_spec(op)
+    parsed = [_json_loads_or_none(v) for v in df[col].tolist()]
+    out = df.copy()
+    if out_col:
+        out[out_col] = pd.Series(parsed, index=df.index, dtype="object")
+    for name, path in fields.items():
+        out[name] = pd.Series([_json_path(p, path) if p is not None else None for p in parsed], index=df.index).infer_objects()
+    return out
+
+
+def _pd_stringify(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
+    cols, col, out_col = _stringify_spec(op)
+    def dumps(v):
+        return None if v is None else _json.dumps(v, separators=(",", ":"), ensure_ascii=False, default=str)
+    if cols:
+        recs = df[cols].to_dict("records")
+        vals = [dumps({k: _pd_jsonable(v) for k, v in r.items()}) for r in recs]
+    else:
+        vals = [dumps(_pd_jsonable(v)) for v in df[col].tolist()]
+    out = df.copy()
+    out[out_col] = pd.Series(vals, index=df.index, dtype="object")
+    return out
+
+
+def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col: str, match_cols: List[str],
+                       batch_name: str) -> Dict[str, int]:
+    """Write a frame tagged by an `alter_row` op to a keyed table: delete rows act on an existing key, update rows
+    replace an existing row, upsert rows replace or add, insert rows add a key the table lacks. A row whose action
+    cannot apply (update or delete of a missing key, insert of a key already there) is skipped, as a MERGE with
+    those WHEN clauses would. Works on a DuckDB-style connection (.register) or a SQLAlchemy connection/engine.
+    Returns the row counts per action written."""
+    import pandas as _pd
+    from contextlib import contextmanager
+    if action_col not in sdf.columns:
+        raise ValueError(f"row_action_column {action_col!r} is not a column of the frame; add an alter_row op first")
+    if not match_cols:
+        raise ValueError("a sink with row_action_column needs 'match: [key column, ...]'")
+    acts = sdf[action_col].astype("string").str.lower().fillna("insert")
+    bad = sorted(set(acts) - {"insert", "update", "delete", "upsert"})
+    if bad:
+        raise ValueError(f"row_action_column {action_col!r} has values {bad}; expected insert, update, delete or upsert")
+    data = sdf.drop(columns=[action_col]).reset_index(drop=True)
+    acts = acts.reset_index(drop=True)
+    keys = data[match_cols].drop_duplicates()
+    key_list = ", ".join(match_cols)
+    duck = hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister")
+
+    def _split(existing_keys: set):
+        exists = _pd.Series([tuple(k) in existing_keys for k in data[match_cols].itertuples(index=False, name=None)])
+        delete_mask = acts.isin(["delete", "update", "upsert"]) & exists
+        insert_mask = acts.eq("upsert") | (acts.eq("update") & exists) | (acts.eq("insert") & ~exists)
+        counts = {a: int(((acts == a) & (insert_mask if a != "delete" else delete_mask)).sum()) for a in ("insert", "update", "upsert", "delete")}
+        return data.loc[delete_mask, match_cols].drop_duplicates(), data.loc[insert_mask], counts
+
+    if duck:
+        conn.register(batch_name, data)
+        conn.register(batch_name + "_keys", keys)
+        try:
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {qualified} AS SELECT * FROM {batch_name} WHERE 1=0")
+            found = conn.execute(f"SELECT DISTINCT {key_list} FROM {qualified} WHERE ({key_list}) IN "
+                                 f"(SELECT {key_list} FROM {batch_name}_keys)").fetchall()
+            to_delete, to_insert, counts = _split({tuple(r) for r in found})
+            conn.register(batch_name + "_del", to_delete)
+            conn.register(batch_name + "_ins", to_insert)
+            conn.execute("BEGIN TRANSACTION")
+            try:
+                conn.execute(f"DELETE FROM {qualified} WHERE ({key_list}) IN (SELECT {key_list} FROM {batch_name}_del)")
+                conn.execute(f"INSERT INTO {qualified} SELECT * FROM {batch_name}_ins")
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        finally:
+            for suffix in ("", "_keys", "_del", "_ins"):
+                try:
+                    conn.unregister(batch_name + suffix)
+                except Exception:  # noqa: BLE001
+                    pass
+        return counts
+
+    from sqlalchemy import text as _sa_text
+
+    @contextmanager
+    def _tx():
+        if hasattr(conn, "connect") and not hasattr(conn, "in_transaction"):  # an Engine
+            with conn.begin() as c:
+                yield c
+        elif conn.in_transaction():
+            yield conn
+            conn.commit()
+        else:
+            with conn.begin():
+                yield conn
+
+    def _in_clause(frame, offset_name: str):
+        rows = list(frame.itertuples(index=False, name=None))
+        params, groups = {}, []
+        for i, row in enumerate(rows):
+            names = []
+            for j, v in enumerate(row):
+                params[f"{offset_name}{i}_{j}"] = v.item() if hasattr(v, "item") else v
+                names.append(f":{offset_name}{i}_{j}")
+            groups.append("(" + ", ".join(names) + ")")
+        return ", ".join(groups), params
+
+    with _tx() as c:
+        data.head(0).to_sql(table, c, schema=schema, if_exists="append", index=False)
+        found: set = set()
+        for start in range(0, len(keys), 500):
+            clause, params = _in_clause(keys.iloc[start:start + 500], "k")
+            if clause:
+                found |= {tuple(r) for r in c.execute(_sa_text(f"SELECT {key_list} FROM {qualified} WHERE ({key_list}) IN ({clause})"), params)}
+        to_delete, to_insert, counts = _split(found)
+        for start in range(0, len(to_delete), 500):
+            clause, params = _in_clause(to_delete.iloc[start:start + 500], "d")
+            if clause:
+                c.execute(_sa_text(f"DELETE FROM {qualified} WHERE ({key_list}) IN ({clause})"), params)
+        if len(to_insert):
+            to_insert.to_sql(table, c, schema=schema, if_exists="append", index=False)
+    return counts
 
 
 def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.DataFrame]) -> pd.DataFrame:
@@ -1046,6 +1600,20 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
                 df, cols, asc_list, method=method, pct=False, group_by=group_by
             )
         return df
+    if kind == "surrogate_key":
+        return _pd_surrogate_key(df, op)
+    if kind == "window":
+        return _pd_window(df, op)
+    if kind == "alter_row":
+        return _pd_alter_row(df, op, step_outputs)
+    if kind == "assert":
+        return _pd_assert(df, op, step_outputs)
+    if kind == "flatten":
+        return _pd_flatten(df, op)
+    if kind == "parse":
+        return _pd_parse(df, op)
+    if kind == "stringify":
+        return _pd_stringify(df, op)
     raise ValueError(f"pandas_pipeline op={kind!r} not supported. Valid: {sorted(_VALID_OPS)}")
 
 
@@ -1193,8 +1761,14 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
             raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
 
         qualified = f"{schema}.{table}" if schema else table
+        row_action_col = sink.get("row_action_column")
         with _acquire() as conn:
-            if hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister"):
+            if row_action_col:
+                # alter_row: delete / update / upsert / insert per row, keyed by `match`.
+                counts = _write_row_actions(conn, qualified, table, schema, sdf, row_action_col, match_cols, "_pandas_sink_batch")
+                sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text(f"row_actions({','.join(match_cols)})")
+                sink_metadata[f"pandas/sink/{from_id}/row_actions"] = MetadataValue.json(counts)
+            elif hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister"):
                 conn.register("_pandas_sink_batch", sdf)
                 try:
                     if mode == "upsert_on_match":
@@ -2671,7 +3245,8 @@ class PandasPipelineComponent(Component, Model, Resolvable):
 
     Supported ops: filter, with_columns, select, drop, rename, group_by,
     sort, head/limit, tail, head_per_group, sample, text_case, unique, join, union,
-    drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation.
+    drop_nulls, fill_null, cast, sql, pivot, lookup, window_calculation, unpivot, rank,
+    surrogate_key, window, alter_row, assert, flatten, parse, stringify.
 
     **Expression syntax is SQL, not Python** for `filter.predicate`,
     `with_columns.expressions.<col>`, and `op: sql` — evaluated via an
@@ -2764,6 +3339,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             "Optional side-output writes. Each: {from: <step_id>, kind: parquet|csv|ndjson|table|encrypted_file, "
             "path/table: '...'}. `kind: ndjson` additionally takes `mode: overwrite|append` (append "
             "reads-concats-rewrites; single-writer, not concurrent-safe). "
+            "`kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). "
             "These run after the chain finishes; the asset's return value comes from primary_step."
         ),
     )

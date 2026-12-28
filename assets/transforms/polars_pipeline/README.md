@@ -75,7 +75,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` (CSV only: has_heade… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
 | `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until… _(full docs in schema.json + component README)_ |
-| `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id> (leave out with top-level `operations:`), kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
+| `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
 | `primary_step` | `str` | — | Step id whose frame is returned as the asset's output (default: last step). |
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
@@ -149,6 +149,13 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `window_calculation` | `function: ntile\|cume_dist`, `order_by: [cols]`, `group_by?: [cols]`, `n?` (ntile only), `output_column` | ADF's **Window** transform's `ntile`/`cume_dist` statistical functions — see below. Rank-equivalent functions are already covered by the standalone `rank` component. |
 | `unpivot` | `id_columns: [cols]`, `value_columns?: [cols]` (default: all non-`id_columns`), `var_name?` (default `variable`), `value_name?` (default `value`), `drop_null_values?: bool` (default `false`) | ADF's **Unpivot** transform — see below. |
 | `rank` | `order_by: col\|[cols]`, `method?` (`average`\|`min`\|`max`\|`first`\|`dense`\|`ntile`\|`cume_dist`, default `average`), `ascending?: bool\|[bool, ...]` (default `true`), `group_by?: [cols]`, `ntile_buckets?: int` (required for `ntile`), `output_column?` (default `{order_by}_rank`) | ADF's **Rank** transform, full tie-breaking method set — see below. |
+| `surrogate_key` | `column`, `start` (default `1`), `step` (default `1`), `order_by?`, `ascending?`, `nulls_first?` | ADF's **Surrogate Key**: a running number per row, in row order or in `order_by` order (row order is kept either way). |
+| `window` | `columns: {out: {function, column?, offset?, default?, rows_between?}}`, `group_by?`, `order_by?`, `ascending?`, `nulls_first?` (default `false`) | ADF's **Window**. Functions: `row_number`, `rank`, `dense_rank`, `lag`/`lead` (`offset` default 1, `default` for rows past the edge), `first`, `last`, `sum`, `mean` (or `avg`), `min`, `max`, `count` (no `column` counts rows). An aggregate covers the whole partition unless `rows_between` is `[null, 0]` (running) or `[-k, 0]` (the k rows before plus the current one). See below. |
+| `alter_row` | `policies: [{action: insert\|update\|delete\|upsert, condition}]`, `column?` (default `_row_action`), `default_action?` (default `insert`) | ADF's **Alter Row**: tags each row with the first policy whose condition (SQL) is true; a row that matches none gets `default_action`. A `kind: table` sink with `row_action_column` + `match` applies the tags. See below. |
+| `assert` | `checks: [{id, expect: true\|unique\|exists, condition \| columns \| right + on_columns, ignore_nulls?, filter?, description?}]`, `on_failure?: fail\|record` (default `fail`), `error_column?` (default `_is_error`), `check_column_prefix?` (default `_assert_`) | ADF's **Assert**. `fail` raises, naming the check and its first failing row. `record` adds a boolean `_assert_<id>` per check plus `_is_error` (ADF's `hasError('<id>')` / `isError()`). `unique` flags the second and later rows of a key. See below. |
+| `flatten` | `column`, `output_column?` (default: replace `column`), `keep_empty?` (default `true`), `fields?: {out: path}` | ADF's **Flatten**: one row per array item. A null or empty array keeps one row with a null item unless `keep_empty: false`. `fields` reads dotted paths inside each item. |
+| `parse` | `column`, `fields?: {out: path}`, `output_column?` | ADF's **Parse** (JSON): `fields` pulls dotted paths out of a JSON text column (keys match case-insensitively when there is no exact match); `output_column` keeps the whole parsed document. Text that is not JSON gives null. The text column is read once to learn the result's type. |
+| `stringify` | `columns: [cols]` + `output_column`, or `column` (+ `output_column?`) | ADF's **Stringify**: a JSON object of several columns, or one value (a struct or list) as compact JSON text. |
 
 Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / median / std / var / first / last / nunique`.
 
@@ -265,6 +272,86 @@ vocabulary, `first` aliased to polars' `ordinal`), plus `ntile`/`cume_dist`. A s
 sort keys, like a SQL `ORDER BY` with several columns, each with its own `ascending`
 direction) is built from `sort()` + `shift()`/`cum_sum()`/`.over()` primitives, since polars'
 own `rank()` only ranks by a single expression.
+
+## ADF Mapping Data Flow ops
+
+`surrogate_key`, `window`, `alter_row`, `assert`, `flatten`, `parse` and `stringify` cover the Mapping Data Flow
+transformations of the same names. They have the same names and fields in `pandas_pipeline` and `polars_pipeline`,
+and a SQL form in `warehouse_pipeline`. A typical keyed-dimension flow:
+
+```yaml
+steps:
+  - id: customers
+    source: {kind: file, path: data/customers.csv}
+    operations: []
+  - id: changes
+    source: {kind: file, path: data/changes.parquet}
+    operations:
+      - op: with_columns                       # Derived Column
+        expressions: {email: "lower(trim(email))"}
+      - op: join                               # Join
+        right: {ref: customers}
+        how: left
+        on_columns: [customer_id]
+      - op: assert                             # Assert
+        checks:
+          - {id: has_email, expect: "true", condition: "email IS NOT NULL"}
+          - {id: one_row_per_customer, expect: unique, columns: [customer_id]}
+      - op: window                             # Window
+        group_by: [customer_id]
+        order_by: [changed_at]
+        columns:
+          previous_status: {function: lag, column: status}
+          changes_so_far: {function: count, rows_between: [null, 0]}
+      - op: alter_row                          # Alter Row
+        policies:
+          - {action: delete, condition: "status = 'closed'"}
+          - {action: upsert, condition: "true"}
+sinks:
+  - from: changes
+    kind: table
+    resource_key: warehouse
+    table: dim_customer
+    match: [customer_id]
+    row_action_column: _row_action           # applies delete / update / upsert / insert per row
+```
+
+### `window`
+
+```yaml
+- op: window
+  group_by: [region]
+  order_by: [month]
+  columns:
+    rn: row_number
+    prev_sales: {function: lag, column: sales}
+    next_sales: {function: lead, column: sales, offset: 1, default: 0}
+    region_total: {function: sum, column: sales}                          # whole partition
+    ytd: {function: sum, column: sales, rows_between: [null, 0]}          # running
+    moving_avg_3: {function: mean, column: sales, rows_between: [-2, 0]}  # this row and the 2 before
+```
+
+### `alter_row` and the row-action table sink
+
+The sink reads each row's tag: `delete` removes the existing row with that key, `update` replaces it, `upsert`
+replaces or adds it, and `insert` adds a key the table lacks. A row whose action can't apply (an update or delete
+of a missing key, an insert of a key already there) is skipped, as a MERGE with those clauses would do. The tag
+column itself is not written. Row counts per action go into the sink's metadata. Works on a DuckDB connection and
+on any SQLAlchemy connection or engine.
+
+### `assert`
+
+```yaml
+- op: assert
+  on_failure: record          # or fail (default): stop the run at the first failing check
+  checks:
+    - {id: positive_qty, expect: "true", condition: "qty > 0", ignore_nulls: true}
+    - {id: unique_order, expect: unique, columns: [order_id]}
+    - {id: known_customer, expect: exists, right: {ref: customers}, on_columns: [customer_id]}
+    - {id: eu_vat, expect: "true", condition: "vat_id IS NOT NULL", filter: "region = 'EU'"}
+```
+
+A null condition fails the check unless `ignore_nulls: true`. `filter` limits which rows a check looks at.
 
 ## `inline` and `sql` sources
 

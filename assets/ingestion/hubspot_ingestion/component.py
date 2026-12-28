@@ -31,12 +31,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -52,13 +53,84 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
         f"`uv add -r {module}/requirements.txt` (or pip install -r).",
         name=module,
     )
+
+
+# BEGIN built-in-source helper (inlined per component; keep copies identical, see tests/test_built_in_sources.py)
+def _get_page(service, url, **kwargs):
+    """One answer of the service, tried again when it is busy. A refused sign-in is said in words."""
+    from dlt.sources.helpers import requests
+
+    try:
+        return requests.get(url, timeout=60, **kwargs)
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else None
+        if code in (401, 403):
+            raise PermissionError(
+                f"{service} refused the request ({code}): the key or sign-in is wrong, or isn't allowed to read this."
+            ) from None
+        raise
+
+
+def _built_in_source(name, readers):
+    """A dlt source with one table for each reader: a function that yields lists of rows. Every run reads it all again."""
+    import dlt
+
+    tables = [dlt.resource(read, name=table, write_disposition="replace") for table, read in readers.items()]
+    return dlt.source(lambda: tables, name=name)()
+# END built-in-source helper
+
+
+_HUBSPOT_PROPERTIES = {
+    "contacts": "email firstname lastname phone company jobtitle website city country lifecyclestage hs_lead_status hubspot_owner_id createdate lastmodifieddate",
+    "companies": "name domain industry phone city country numberofemployees annualrevenue lifecyclestage hubspot_owner_id createdate hs_lastmodifieddate",
+    "deals": "dealname amount dealstage pipeline dealtype closedate createdate hubspot_owner_id hs_is_closed hs_is_closed_won hs_forecast_category notes_last_contacted hs_lastmodifieddate",
+    "tickets": "subject content hs_pipeline hs_pipeline_stage hs_ticket_priority hs_ticket_category source_type hubspot_owner_id createdate closed_date hs_lastmodifieddate",
+    "products": "name description price hs_sku hs_cost_of_goods_sold createdate hs_lastmodifieddate",
+    "quotes": "hs_title hs_status hs_quote_amount hs_expiration_date hs_createdate hs_lastmodifieddate",
+}
+
+
+def _read_hubspot(api_key, include_history=False, include_custom_props=True):
+    """What is used when dlt's own hubspot source isn't in the project. It can't read the history of a property."""
+    if include_history:
+        raise ValueError(
+            "include_history needs dlt's own hubspot source: run `dlt init hubspot duckdb` in the project, or turn it off."
+        )
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    def own_properties(table):
+        try:
+            found = _get_page("HubSpot", f"https://api.hubapi.com/crm/v3/properties/{table}", headers=headers).json()
+        except PermissionError:  # the key may read the records and not the list of properties
+            return []
+        return [p["name"] for p in found.get("results", []) if not p.get("hubspotDefined")][:150]
+
+    def reader(table):
+        def read():
+            wanted = _HUBSPOT_PROPERTIES[table].split() + (own_properties(table) if include_custom_props else [])
+            params = {"limit": 100, "properties": ",".join(wanted)}
+            while params:
+                page = _get_page("HubSpot", f"https://api.hubapi.com/crm/v3/objects/{table}", params=params, headers=headers).json()
+                yield [
+                    {**r.get("properties", {}), "id": r["id"], "created_at": r.get("createdAt"), "updated_at": r.get("updatedAt")}
+                    for r in page.get("results", [])
+                ]
+                after = ((page.get("paging") or {}).get("next") or {}).get("after")
+                params = {**params, "after": after} if after else None
+        return read
+
+    return _built_in_source("hubspot", {t: reader(t) for t in _HUBSPOT_PROPERTIES})
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -1005,7 +1077,7 @@ class HubSpotIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                hubspot = _import_dlt_verified_source("hubspot", "hubspot")
+                hubspot = _import_dlt_verified_source("hubspot", "hubspot", otherwise=_read_hubspot)
                 api_key = _resolve_credentials(component, context)
 
                 context.log.info(
@@ -1023,6 +1095,7 @@ class HubSpotIngestionComponent(Component, Model, Resolvable):
                 source = hubspot(
                     api_key=api_key,
                     include_history=include_history,
+                    include_custom_props=include_custom_props,
                 )
                 _apply_table_name_overrides(source, resources_list)
 
@@ -1162,7 +1235,7 @@ class HubSpotIngestionComponent(Component, Model, Resolvable):
                 context.log.info("hubspot_ingestion: no resources selected; skipping.")
                 return
 
-            hubspot = _import_dlt_verified_source("hubspot", "hubspot")
+            hubspot = _import_dlt_verified_source("hubspot", "hubspot", otherwise=_read_hubspot)
             api_key = _resolve_credentials(component, context)
 
             context.log.info(
@@ -1180,6 +1253,7 @@ class HubSpotIngestionComponent(Component, Model, Resolvable):
             source = hubspot(
                 api_key=api_key,
                 include_history=include_history,
+                include_custom_props=include_custom_props,
             )
             _apply_table_name_overrides(source, selected_resources_names)
             subset_source = source.with_resources(*selected_resources_names)

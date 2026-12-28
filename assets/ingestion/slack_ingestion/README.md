@@ -3,6 +3,7 @@
 
 Ingest [Slack](https://slack.com) workspace data using [dlt](https://dlthub.com)'s verified `slack` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Slack by itself. If you did run `dlt init slack`, that source is used. Messages come from the channels the Slack app is in.
 
 ## Purpose
 
@@ -16,6 +17,7 @@ dlt handles API authentication, pagination, rate limiting, and incremental loadi
 | `asset_name` | `str` | yes | Name of the output asset |
 | `api_token` | `str` | one of api_token OR resource_key | Slack Bot User OAuth Token (`xoxb-...`) |
 | `resource_key` | `str` | no | Resource key registered by a SlackResourceComponent. When set, credentials are read from that resource at run time instead of api_token |
+| `newer_than_days` | `int` | no | Only messages of the last so many days. Empty: all of them |
 | `resources` | `List[str]` | no | Defaults to `["messages", "channels", "users"]` |
 
 ## Standard fields

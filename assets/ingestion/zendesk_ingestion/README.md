@@ -3,6 +3,7 @@
 
 Ingest [Zendesk](https://www.zendesk.com) support data using [dlt](https://dlthub.com)'s verified `zendesk` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Zendesk by itself. If you did run `dlt init zendesk`, that source is used.
 
 ## Purpose
 

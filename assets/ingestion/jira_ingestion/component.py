@@ -31,12 +31,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -52,13 +53,81 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
         f"`uv add -r {module}/requirements.txt` (or pip install -r).",
         name=module,
     )
+
+
+# BEGIN built-in-source helper (inlined per component; keep copies identical, see tests/test_built_in_sources.py)
+def _get_page(service, url, **kwargs):
+    """One answer of the service, tried again when it is busy. A refused sign-in is said in words."""
+    from dlt.sources.helpers import requests
+
+    try:
+        return requests.get(url, timeout=60, **kwargs)
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else None
+        if code in (401, 403):
+            raise PermissionError(
+                f"{service} refused the request ({code}): the key or sign-in is wrong, or isn't allowed to read this."
+            ) from None
+        raise
+
+
+def _built_in_source(name, readers):
+    """A dlt source with one table for each reader: a function that yields lists of rows. Every run reads it all again."""
+    import dlt
+
+    tables = [dlt.resource(read, name=table, write_disposition="replace") for table, read in readers.items()]
+    return dlt.source(lambda: tables, name=name)()
+# END built-in-source helper
+
+
+def _read_jira(domain, email, api_token):
+    """What is used when dlt's own jira source isn't in the project."""
+    host = domain.split("://")[-1].strip("/")
+    host = host if "." in host else f"{host}.atlassian.net"
+
+    def ask(path, **params):
+        return _get_page("Jira", f"https://{host}/rest/{path}", params=params, auth=(email, api_token)).json()
+
+    def issues():
+        more = {}
+        while True:
+            # Jira wants a search that leaves something out, so this asks for everything since 1990.
+            page = ask("api/3/search/jql", jql="created >= '1990-01-01' ORDER BY created DESC", fields="*navigable", maxResults=100, **more)
+            yield page.get("issues") or []
+            if not page.get("nextPageToken"):
+                return
+            more = {"nextPageToken": page["nextPageToken"]}
+
+    def users():
+        start = 0
+        while rows := ask("api/3/users/search", startAt=start, maxResults=100):
+            yield rows
+            start += len(rows)
+
+    def reader(path):
+        def read():
+            start = 0
+            while True:
+                page = ask(path, startAt=start, maxResults=50)
+                rows = page.get("values") or []
+                yield rows
+                start += len(rows)
+                if page.get("isLast", True) or not rows:
+                    return
+        return read
+
+    return _built_in_source("jira", {"issues": issues, "users": users, "projects": reader("api/3/project/search"), "boards": reader("agile/1.0/board")})
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -1008,7 +1077,7 @@ class JiraIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                jira = _import_dlt_verified_source("jira", "jira")
+                jira = _import_dlt_verified_source("jira", "jira", otherwise=_read_jira)
                 domain, email, api_token = _resolve_credentials(component, context)
 
                 context.log.info(
@@ -1166,7 +1235,7 @@ class JiraIngestionComponent(Component, Model, Resolvable):
                 context.log.info("jira_ingestion: no resources selected; skipping.")
                 return
 
-            jira = _import_dlt_verified_source("jira", "jira")
+            jira = _import_dlt_verified_source("jira", "jira", otherwise=_read_jira)
             domain, email, api_token = _resolve_credentials(component, context)
 
             context.log.info(

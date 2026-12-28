@@ -65,6 +65,14 @@
       ],
       "ui:widget": "list"
     },
+    "newer_than_days": {
+      "type": "integer",
+      "minimum": 1,
+      "label": "Newer Than Days",
+      "description": "Only messages of the last so many days. Empty: all of them, which can take long in a busy workspace.",
+      "required": false,
+      "default": null
+    },
     "description": {
       "type": "string",
       "label": "Description",

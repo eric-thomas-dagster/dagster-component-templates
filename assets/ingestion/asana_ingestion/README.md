@@ -3,6 +3,7 @@
 
 Ingest [Asana](https://asana.com) project management data using [dlt](https://dlthub.com)'s verified `asana` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Asana by itself. If you did run `dlt init asana`, that source is used.
 
 ## Purpose
 

@@ -32,12 +32,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -53,7 +54,11 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "

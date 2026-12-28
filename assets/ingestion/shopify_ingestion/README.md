@@ -3,6 +3,7 @@
 
 Ingest [Shopify](https://www.shopify.com) e-commerce data using [dlt](https://dlthub.com)'s verified `shopify_dlt` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Shopify by itself. If you did run `dlt init shopify_dlt`, that source is used. Orders get a column `ordered_items` that says what was in them.
 
 ## Purpose
 

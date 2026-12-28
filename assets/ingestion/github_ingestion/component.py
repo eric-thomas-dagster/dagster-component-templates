@@ -32,12 +32,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -53,7 +54,11 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
@@ -121,6 +126,49 @@ def _fetch_table_with_children(client, dataset_name, table_name, context) -> pd.
         context.log.info(f"Merged child table {child_table} into column '{column_name}' ({len(child_df)} child rows)")
 
     return df
+
+
+# BEGIN built-in-source helper (inlined per component; keep copies identical, see tests/test_built_in_sources.py)
+def _get_page(service, url, **kwargs):
+    """One answer of the service, tried again when it is busy. A refused sign-in is said in words."""
+    from dlt.sources.helpers import requests
+
+    try:
+        return requests.get(url, timeout=60, **kwargs)
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else None
+        if code in (401, 403):
+            raise PermissionError(
+                f"{service} refused the request ({code}): the key or sign-in is wrong, or isn't allowed to read this."
+            ) from None
+        raise
+
+
+def _built_in_source(name, readers):
+    """A dlt source with one table for each reader: a function that yields lists of rows. Every run reads it all again."""
+    import dlt
+
+    tables = [dlt.resource(read, name=table, write_disposition="replace") for table, read in readers.items()]
+    return dlt.source(lambda: tables, name=name)()
+# END built-in-source helper
+
+
+def _read_github(owner, repositories, access_token):
+    """What is used when dlt's own github source isn't in the project. It doesn't read reactions."""
+    headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"}
+
+    def reader(path):
+        def read():
+            for repo in repositories:
+                url, params = f"https://api.github.com/repos/{owner}/{repo}/{path}", {"per_page": 100, "state": "all"}
+                while url:
+                    answer = _get_page("GitHub", url, params=params, headers=headers)
+                    # GitHub counts pull requests as issues too.
+                    yield [{**r, "repository": repo} for r in answer.json() if path != "issues" or "pull_request" not in r]
+                    url, params = answer.links.get("next", {}).get("url"), None
+        return read
+
+    return _built_in_source("github", {"issues": reader("issues"), "pull_requests": reader("pulls"), "comments": reader("issues/comments")})
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -1086,7 +1134,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                github_reactions = _import_dlt_verified_source("github", "github_reactions")
+                github_reactions = _import_dlt_verified_source("github", "github_reactions", otherwise=_read_github)
                 access_token = _resolve_access_token(component, context)
 
                 context.log.info(
@@ -1242,7 +1290,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                 context.log.info("github_ingestion: no resources selected; skipping.")
                 return
 
-            github_reactions = _import_dlt_verified_source("github", "github_reactions")
+            github_reactions = _import_dlt_verified_source("github", "github_reactions", otherwise=_read_github)
             access_token = _resolve_access_token(component, context)
 
             context.log.info(

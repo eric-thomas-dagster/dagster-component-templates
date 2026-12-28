@@ -31,12 +31,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -52,13 +53,93 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
         f"`uv add -r {module}/requirements.txt` (or pip install -r).",
         name=module,
     )
+
+
+# BEGIN built-in-source helper (inlined per component; keep copies identical, see tests/test_built_in_sources.py)
+def _get_page(service, url, **kwargs):
+    """One answer of the service, tried again when it is busy. A refused sign-in is said in words."""
+    from dlt.sources.helpers import requests
+
+    try:
+        return requests.get(url, timeout=60, **kwargs)
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else None
+        if code in (401, 403):
+            raise PermissionError(
+                f"{service} refused the request ({code}): the key or sign-in is wrong, or isn't allowed to read this."
+            ) from None
+        raise
+
+
+def _built_in_source(name, readers):
+    """A dlt source with one table for each reader: a function that yields lists of rows. Every run reads it all again."""
+    import dlt
+
+    tables = [dlt.resource(read, name=table, write_disposition="replace") for table, read in readers.items()]
+    return dlt.source(lambda: tables, name=name)()
+# END built-in-source helper
+
+
+def _read_slack(api_token, start_date=None):
+    """What is used when dlt's own slack source isn't in the project. Messages come from the channels the app is in."""
+    from datetime import datetime, timezone
+
+    headers = {"Authorization": f"Bearer {api_token}"}
+
+    def ask(method, key, **params):
+        params["limit"] = 200
+        while True:
+            page = _get_page("Slack", f"https://slack.com/api/{method}", params=params, headers=headers).json()
+            if not page.get("ok"):  # Slack says no with a normal answer
+                raise PermissionError(f"Slack refused {method}: {page.get('error')}. Needed: {page.get('needed') or 'a valid token'}.")
+            yield page.get(key) or []
+            cursor = (page.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+            params["cursor"] = cursor
+
+    def channels():
+        try:
+            yield from ask("conversations.list", "channels", types="public_channel,private_channel", exclude_archived="true")
+        except PermissionError:  # an app that may only see public channels
+            yield from ask("conversations.list", "channels", types="public_channel", exclude_archived="true")
+
+    def users():
+        yield from ask("users.list", "members")
+
+    def messages():
+        try:
+            names = {u["id"]: u.get("real_name") or u.get("name") for page in users() for u in page}
+        except PermissionError:
+            names = {}
+        since = {"oldest": str(start_date.timestamp())} if start_date else {}
+        for page in channels():
+            for channel in page:
+                if not channel.get("is_member"):
+                    continue
+                for rows in ask("conversations.history", "messages", channel=channel["id"], **since):
+                    yield [
+                        {
+                            **{k: m.get(k) for k in ("ts", "type", "subtype", "user", "text", "thread_ts", "reply_count")},
+                            "channel": channel["id"], "channel_name": channel.get("name"),
+                            "user_name": names.get(m.get("user")) or m.get("username"),
+                            "sent_at": datetime.fromtimestamp(float(m["ts"]), timezone.utc),
+                        }
+                        for m in rows
+                    ]
+
+    return _built_in_source("slack", {"channels": channels, "users": users, "messages": messages})
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -407,6 +488,11 @@ class SlackIngestionComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Name of the asset to create")
 
     api_token: Optional[str] = Field(default=None, description="Slack API token for authentication (Bot User OAuth Token). Required unless resource_key is set.")
+    newer_than_days: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Only messages of the last so many days. Empty: all of them, which can take long in a busy workspace.",
+    )
     api_token_env_var: Optional[str] = Field(
         default=None,
         description="Env var holding the Slack API token; read at run time. Alternative to api_token, so the secret never appears in YAML.",
@@ -874,6 +960,12 @@ class SlackIngestionComponent(Component, Model, Resolvable):
         exclude_columns = self.exclude_columns
         max_rows_per_resource = self.max_rows_per_resource
         component = self
+
+        def _since():
+            from datetime import datetime, timedelta, timezone
+
+            days = component.newer_than_days
+            return {"start_date": datetime.now(timezone.utc) - timedelta(days=days)} if days else {}
         output_names = {r: f"{asset_name}_{r}" for r in resources_list}
         _table_name_map = self.table_name_map or {}
         _unknown_overrides = set(_table_name_map) - set(resources_list)
@@ -993,7 +1085,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                slack_source = _import_dlt_verified_source("slack", "slack_source")
+                slack_source = _import_dlt_verified_source("slack", "slack_source", otherwise=_read_slack)
                 api_token = _resolve_credentials(component, context)
 
                 context.log.info(
@@ -1010,6 +1102,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
 
                 source = slack_source(
                     api_token=api_token,
+                    **_since(),
                 )
                 _apply_table_name_overrides(source, resources_list)
 
@@ -1147,7 +1240,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
                 context.log.info("slack_ingestion: no resources selected; skipping.")
                 return
 
-            slack_source = _import_dlt_verified_source("slack", "slack_source")
+            slack_source = _import_dlt_verified_source("slack", "slack_source", otherwise=_read_slack)
             api_token = _resolve_credentials(component, context)
 
             context.log.info(
@@ -1164,6 +1257,7 @@ class SlackIngestionComponent(Component, Model, Resolvable):
 
             source = slack_source(
                 api_token=api_token,
+                **_since(),
             )
             _apply_table_name_overrides(source, selected_resources_names)
             subset_source = source.with_resources(*selected_resources_names)

@@ -31,12 +31,13 @@ from dagster import (
 from pydantic import Field
 
 
-def _import_dlt_verified_source(module: str, *names: str):
+def _import_dlt_verified_source(module: str, *names: str, otherwise=None):
     """Load objects from one of dlt's verified sources.
 
     Verified sources are not part of the `dlt` package: `dlt init <source> <destination>`, run in the
     project root, copies the source into ./<source>/. Some setups expose it as dlt.sources.<source>.
-    Try both, and fail with the command to run when neither is there.
+    Try both. When neither is there, give `otherwise` (what this component reads the service with by
+    itself), or fail with the command to run.
     """
     import importlib
     import os
@@ -52,13 +53,70 @@ def _import_dlt_verified_source(module: str, *names: str):
             if e.name and not (path == e.name or path.startswith(e.name + ".")):
                 raise
             continue
+        if not all(hasattr(mod, n) for n in names):
+            continue  # another package with the same name, like slack or jira
         return tuple(getattr(mod, n) for n in names) if len(names) > 1 else getattr(mod, names[0])
+    if otherwise is not None:
+        return otherwise
     raise ModuleNotFoundError(
         f"dlt's verified '{module}' source is not installed. It is not part of the dlt package: in your "
         f"project root run `dlt init {module} duckdb` (it copies the source into ./{module}/), then "
         f"`uv add -r {module}/requirements.txt` (or pip install -r).",
         name=module,
     )
+
+
+# BEGIN built-in-source helper (inlined per component; keep copies identical, see tests/test_built_in_sources.py)
+def _get_page(service, url, **kwargs):
+    """One answer of the service, tried again when it is busy. A refused sign-in is said in words."""
+    from dlt.sources.helpers import requests
+
+    try:
+        return requests.get(url, timeout=60, **kwargs)
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else None
+        if code in (401, 403):
+            raise PermissionError(
+                f"{service} refused the request ({code}): the key or sign-in is wrong, or isn't allowed to read this."
+            ) from None
+        raise
+
+
+def _built_in_source(name, readers):
+    """A dlt source with one table for each reader: a function that yields lists of rows. Every run reads it all again."""
+    import dlt
+
+    tables = [dlt.resource(read, name=table, write_disposition="replace") for table, read in readers.items()]
+    return dlt.source(lambda: tables, name=name)()
+# END built-in-source helper
+
+
+def _read_shopify(shop_url, private_app_password, start_date=None, order_status="any"):
+    """What is used when dlt's own shopify_dlt source isn't in the project."""
+    host = shop_url.split("://")[-1].strip("/")
+    host = host if "." in host else f"{host}.myshopify.com"
+    headers = {"X-Shopify-Access-Token": private_app_password}
+
+    def with_items(row):
+        # The lines of an order become a table of their own; this keeps what was ordered next to the order.
+        lines = row.get("line_items") or []
+        return {**row, "ordered_items": ", ".join(f"{x.get('quantity')} x {x.get('name') or x.get('title')}" for x in lines)}
+
+    def reader(table):
+        def read():
+            url, params = f"https://{host}/admin/api/2026-10/{table}.json", {"limit": 250}
+            if start_date:
+                params["updated_at_min"] = str(start_date)
+            if table == "orders":
+                params["status"] = order_status or "any"
+            while url:
+                answer = _get_page("Shopify", url, params=params, headers=headers)
+                rows = answer.json().get(table) or []
+                yield [with_items(r) for r in rows] if table == "orders" else rows
+                url, params = answer.links.get("next", {}).get("url"), None
+        return read
+
+    return _built_in_source("shopify", {t: reader(t) for t in ("customers", "orders", "products")})
 
 
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
@@ -1014,7 +1072,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                     )
                 if _column_lineage_md:
                     context.add_output_metadata(_column_lineage_md)
-                shopify_source = _import_dlt_verified_source("shopify_dlt", "shopify_source")
+                shopify_source = _import_dlt_verified_source("shopify_dlt", "shopify_source", otherwise=_read_shopify)
                 shop_url, private_app_password = _resolve_credentials(component, context)
                 _start_date = _resolve_start_date(context)
 
@@ -1172,7 +1230,7 @@ class ShopifyIngestionComponent(Component, Model, Resolvable):
                 context.log.info("shopify_ingestion: no resources selected; skipping.")
                 return
 
-            shopify_source = _import_dlt_verified_source("shopify_dlt", "shopify_source")
+            shopify_source = _import_dlt_verified_source("shopify_dlt", "shopify_source", otherwise=_read_shopify)
             shop_url, private_app_password = _resolve_credentials(component, context)
             _start_date = _resolve_start_date(context)
 

@@ -195,6 +195,27 @@
     "notion": "Notion"
    }
   },
+  "done": {
+   "form": [],
+   "steps": [
+    {
+     "id": "moved",
+     "component": "object_store_copy_asset",
+     "last": true,
+     "when": {
+      "listen_to": "folder",
+      "when_done": "move"
+     },
+     "settings": {
+      "source_url": "{{folder:folder}}/{partition_key}",
+      "dest_url": "{{folder:folder}}/done/{partition_key}",
+      "after_transfer": "delete",
+      "template_vars": true,
+      "description": "Moves the file to the folder done, once everything before it worked."
+     }
+    }
+   ]
+  },
   "save": {
    "form": [
     {
@@ -2988,7 +3009,7 @@
        "when": {
         "listen_to": "folder"
        },
-       "help": "Each recording you put in it is done by itself, one at a time. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
+       "help": "Each recording you put in it gets a run of its own. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
       },
       {
        "id": "file",
@@ -3000,6 +3021,26 @@
         "listen_to": "file"
        },
        "help": "An MP3, M4A, WAV or MP4. Files over 25 MB may be refused by the speech service."
+      },
+      {
+       "id": "when_done",
+       "label": "When a file is done",
+       "type": "choice",
+       "default": "stay",
+       "when": {
+        "listen_to": "folder"
+       },
+       "help": "It is never done twice, wherever it is. One that didn't work always stays, so what is left in the folder still needs a look.",
+       "options": [
+        {
+         "value": "stay",
+         "label": "Leave it where it is"
+        },
+        {
+         "value": "move",
+         "label": "Move it to a folder named done, inside this one"
+        }
+       ]
       },
       {
        "id": "speech_key",
@@ -3104,6 +3145,9 @@
    "use": [
     {
      "part": "send"
+    },
+    {
+     "part": "done"
     }
    ],
    "watch": {
@@ -3158,7 +3202,7 @@
        "when": {
         "listen_to": "folder"
        },
-       "help": "Each episode you put in it is done by itself, one at a time. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
+       "help": "Each episode you put in it gets a run of its own. The ones already there are done first. MP3, M4A, WAV or MP4; files over 25 MB may be refused by the speech service."
       },
       {
        "id": "file",
@@ -3170,6 +3214,26 @@
         "listen_to": "file"
        },
        "help": "An MP3, M4A, WAV or MP4. Files over 25 MB may be refused by the speech service."
+      },
+      {
+       "id": "when_done",
+       "label": "When a file is done",
+       "type": "choice",
+       "default": "stay",
+       "when": {
+        "listen_to": "folder"
+       },
+       "help": "It is never done twice, wherever it is. One that didn't work always stays, so what is left in the folder still needs a look.",
+       "options": [
+        {
+         "value": "stay",
+         "label": "Leave it where it is"
+        },
+        {
+         "value": "move",
+         "label": "Move it to a folder named done, inside this one"
+        }
+       ]
       },
       {
        "id": "speech_key",
@@ -3274,6 +3338,9 @@
    "use": [
     {
      "part": "send"
+    },
+    {
+     "part": "done"
     }
    ],
    "watch": {
@@ -7011,6 +7078,39 @@
          "label": "PDFs"
         }
        ]
+      },
+      {
+       "id": "originals",
+       "label": "The files you copied",
+       "setting": "copied.after_transfer",
+       "type": "choice",
+       "default": "none",
+       "help": "",
+       "options": [
+        {
+         "value": "none",
+         "label": "Leave them where they are"
+        },
+        {
+         "value": "archive",
+         "label": "Move them to another folder"
+        },
+        {
+         "value": "delete",
+         "label": "Delete them"
+        }
+       ]
+      },
+      {
+       "id": "archive",
+       "label": "Move them to",
+       "setting": "copied.archive_url",
+       "type": "folder",
+       "required": true,
+       "when": {
+        "originals": "archive"
+       },
+       "help": "A folder outside the one you copy from."
       }
      ]
     }
@@ -7021,7 +7121,7 @@
      "component": "object_store_copy_asset",
      "settings": {
       "recursive": true,
-      "description": "The files that were copied. Nothing is deleted."
+      "description": "The files that were copied."
      }
     }
    ],

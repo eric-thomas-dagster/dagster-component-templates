@@ -110298,7 +110298,7 @@
   },
   "ContextSqlToolServerComponent": {
     "deps_missing": false,
-    "doc": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric\n    YAML definitions. Registers a resource (default key `context_sql_tool_server`); set\n    `mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path or warehouse\n    backend only -- sql_resource_key can't run standalone, see its own field description).",
+    "doc": "Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric\n    YAML definitions. Registers a resource (default key `context_sql_tool_server`); set\n    `mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path or warehouse\n    backend, or a sql_resource_key naming one of this project's own connections).",
     "module": "dagster_community_components.assets.ai.context_sql_tool_server.component",
     "schema": {
       "additionalProperties": false,
@@ -110532,6 +110532,25 @@
           ],
           "default": null,
           "title": "Mcp Server Resource Key"
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metrics"
         },
         "motherduck_database": {
           "anyOf": [
@@ -110804,6 +110823,25 @@
           "default": null,
           "title": "Sql Resource Key"
         },
+        "tables": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tables"
+        },
         "trino_catalog": {
           "anyOf": [
             {
@@ -110928,6 +110966,8 @@
         "context_path",
         "context_github_token_env_var",
         "context_local_dir",
+        "tables",
+        "metrics",
         "context_ttl_seconds",
         "warehouse_max_rows",
         "duckdb_path",

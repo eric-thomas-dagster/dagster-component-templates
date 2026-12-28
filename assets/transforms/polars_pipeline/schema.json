@@ -32,7 +32,7 @@
       "items": {
         "type": "object"
       },
-      "description": "Flat shape: ordered list of polars ops applied to upstream_asset_key. Supported: filter, with_columns, select, drop, rename, group_by, sort, head/limit, tail, head_per_group, sample, text_case, unique, drop_nulls, fill_null, cast, join, union, sql, explode, to_datetime, coalesce, route, pivot, lookup, window_calculation."
+      "description": "Flat shape: ordered list of polars ops applied to upstream_asset_key. Supported: filter, with_columns, select, drop, rename, group_by, sort, head/limit, tail, head_per_group, sample, text_case, unique, drop_nulls, fill_null, cast, join, union, sql, explode, to_datetime, coalesce, route, pivot, lookup, window_calculation, unpivot, rank, surrogate_key, window, alter_row, assert, flatten, parse, stringify."
     },
     "steps": {
       "label": "Steps",
@@ -48,7 +48,7 @@
       "items": {
         "type": "object"
       },
-      "description": "Optional side-output writes. Each: {from: <step_id>, kind: parquet|csv|avro|ndjson|encrypted_file|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?, key_id?, encryption_context?` \u2014 encrypts the serialized bytes via the real AWS Encryption SDK before writing (same mechanism as FieldEncryptionComponent, file-level instead of per-cell). `parquet`/`csv`/`avro`/`ndjson` additionally take `mode: overwrite|append` (append reads-concats-rewrites; single-writer, not concurrent-safe) and, for `kind: parquet` only, `partition_by: [col, ...]` to write a Hive-style directory of part-files instead of one file (polars' native `write_parquet(partition_by=...)`). These run after the chain finishes; the asset's return value comes from primary_step."
+      "description": "Optional side-output writes. Each: {from: <step_id>, kind: parquet|csv|avro|ndjson|encrypted_file|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?, key_id?, encryption_context?` \u2014 encrypts the serialized bytes via the real AWS Encryption SDK before writing (same mechanism as FieldEncryptionComponent, file-level instead of per-cell). `parquet`/`csv`/`avro`/`ndjson` additionally take `mode: overwrite|append` (append reads-concats-rewrites; single-writer, not concurrent-safe) and, for `kind: parquet` only, `partition_by: [col, ...]` to write a Hive-style directory of part-files instead of one file (polars' native `write_parquet(partition_by=...)`). These run after the chain finishes; the asset's return value comes from primary_step. A table sink with row_action_column + match: [keys] applies an alter_row op's insert/update/delete/upsert tag per row."
     },
     "primary_step": {
       "label": "Primary Step",

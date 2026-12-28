@@ -145,6 +145,7 @@ earlier file or raising an error.
 | `move_after_processing` | `bool` | `false` | After a matching file is successfully identified as new and its RunRequest/AssetMaterialization has been built for this tick, move it out of directory_path into archive_directory -- so it physically can't be rescanned or… _(full docs in schema.json + component README)_ |
 | `archive_directory` | `str` | — | Required when move_after_processing is true. Directory a matching file is moved into once it has triggered -- created automatically if it doesn't exist. The move happens BEFORE the RunRequest/AssetMaterialization is emit… _(full docs in schema.json + component README)_ |
 | `batch_into_one_run` | `bool` | `false` | Launch ONE run per check that found new files, instead of one per file -- for a job that processes the whole folder each time (e.g. an extractor listing a directory), where a run per file would repeat the same work. Whil… _(full docs in schema.json + component README)_ |
+| `track_each_file` | `bool` | `false` | Remember each file instead of the newest modification time. Use it for a folder people drop files into: a copied file keeps its old modification time, and would be missed otherwise. A file is new when it wasn't there at the last check, or was changed since. |
 
 [//]: # (FIELDS:END)
 

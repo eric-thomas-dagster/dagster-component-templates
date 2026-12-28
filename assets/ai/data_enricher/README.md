@@ -86,6 +86,7 @@ sentiment, classification, summarization, entity extraction.
 |---|---|---|---|
 | `model` | `str` | `"gpt-4o-mini"` | LLM model to use for enrichment |
 | `keep_columns` | `List[str]` | — | Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last. |
+| `remember_answers_in` | `str` | — | A JSON file to remember the answers in (a path, or an address like s3://bucket/answers.json). A row that was done before, with the same text, questions and model, gets its answer from there instead of asking the model again. |
 | `output_prefix` | `str` | — | Prefix to add to all new enrichment column names |
 
 ### Other

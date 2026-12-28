@@ -90,6 +90,13 @@
       "required": false,
       "default": false
     },
+    "track_each_file": {
+      "type": "boolean",
+      "label": "Remember Each File",
+      "description": "Remember each file instead of the newest modification time. Use it for a folder people drop files into: a copied file keeps its old modification time, and would be missed otherwise. A file is new when it wasn't there at the last check, or was changed since.",
+      "required": false,
+      "default": false
+    },
     "default_status": {
       "type": "string",
       "label": "Default Status",

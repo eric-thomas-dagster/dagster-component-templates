@@ -1,3 +1,5 @@
+import hashlib
+import json
 from dataclasses import field
 from typing import Any, Dict, List, Optional, Union
 from typing import Literal  # noqa: E402,F401
@@ -450,6 +452,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
         description="Mapping of new_column_name -> instruction e.g. {'sentiment': 'positive/negative/neutral'}"
     )
     keep_columns: Optional[List[str]] = Field(default=None, description="Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last.")
+    remember_answers_in: Optional[str] = Field(default=None, description="A JSON file to remember the answers in (a path, or an address like s3://bucket/answers.json). A row that was done before, with the same text, questions and model, gets its answer from there instead of asking the model again.")
     model: str = Field(default="gpt-4o-mini", description="LLM model to use for enrichment")
     output_prefix: str = Field(default="", description="Prefix to add to all new enrichment column names")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the JSON before parsing; when true it is also written to an extra '<output_prefix>_reasoning' column.")
@@ -528,6 +531,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
         model = self.model
         output_prefix = self.output_prefix
         keep_columns = self.keep_columns
+        remember_in = self.remember_answers_in
         max_workers = self.max_workers
         include_reasoning = self.include_reasoning
         api_key_env_var = self.api_key_env_var
@@ -698,8 +702,14 @@ group_name=group_name,
                 "Return ONLY valid JSON with no explanation or markdown."
             )
 
+            known, answered = _read_answers(remember_in, context.log), {}
+
             def enrich_row(row_data: dict) -> dict:
                 context_str = "\n".join(f"{k}: {str(v)[:longest] if longest else v}" for k, v in row_data.items())
+                answer_key = hashlib.sha256(json.dumps([model, system_prompt, context_str]).encode("utf-8")).hexdigest()
+                if answer_key in known:
+                    answered[answer_key] = known[answer_key]
+                    return dict(known[answer_key])
                 try:
                     response = litellm.completion(
                         model=model,
@@ -718,6 +728,7 @@ group_name=group_name,
                     parsed = json.loads(content[start:end + 1])
                     _out = {k: _as_cell(parsed.get(k)) for k in expected_keys}
                     _out["__reasoning__"] = _reasoning
+                    answered[answer_key] = _out
                     return _out
                 except Exception as e:
                     if on_error == "fail":
@@ -731,11 +742,16 @@ group_name=group_name,
             ]
 
             results = [None] * len(rows_data)
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                future_to_idx = {executor.submit(enrich_row, rd): i for i, rd in enumerate(rows_data)}
-                for future in as_completed(future_to_idx):
-                    idx = future_to_idx[future]
-                    results[idx] = future.result()
+            try:
+                with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                    future_to_idx = {executor.submit(enrich_row, rd): i for i, rd in enumerate(rows_data)}
+                    for future in as_completed(future_to_idx):
+                        idx = future_to_idx[future]
+                        results[idx] = future.result()
+            finally:  # what was answered is kept, also when a later row fails
+                reused = sum(1 for k in answered if k in known)
+                if remember_in and len(answered) > reused:
+                    _write_answers(remember_in, {**known, **answered}, context.log)
 
             failed = {n: r["__error__"] for n, r in enumerate(results, 1) if r.get("__error__")}
             for n, why in list(failed.items())[:10]:
@@ -767,6 +783,7 @@ group_name=group_name,
             _metadata = {
                 "dagster/row_count": MetadataValue.int(len(df)),
                 "rows_left_empty": MetadataValue.int(len(failed)),
+                **({"answers_reused": MetadataValue.int(reused)} if remember_in else {}),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
             }
             # Use explicit lineage, or auto-infer passthrough columns at runtime
@@ -824,3 +841,30 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+def _read_answers(path, log) -> dict:
+    """The answers of earlier runs. A file that can't be read costs new answers, not the run."""
+    if not path:
+        return {}
+    import fsspec
+    try:
+        fs, name = fsspec.core.url_to_fs(path)
+        if not fs.exists(name):
+            return {}
+        with fs.open(name, "r", encoding="utf-8") as f:
+            found = json.load(f)
+        return found if isinstance(found, dict) else {}
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Couldn't read the earlier answers in {path}, so every row is done again: {e}")
+        return {}
+
+
+def _write_answers(path, answers, log) -> None:
+    import fsspec
+    try:
+        fs, name = fsspec.core.url_to_fs(path, **({} if "://" in str(path) else {"auto_mkdir": True}))
+        with fs.open(name, "w", encoding="utf-8") as f:
+            json.dump(answers, f, ensure_ascii=False, default=str)
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Couldn't save the answers in {path}: {e}")

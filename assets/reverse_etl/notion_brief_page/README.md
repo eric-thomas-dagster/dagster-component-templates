@@ -103,5 +103,16 @@ attributes:
 | `markdown_body_field` | `str` | `"markdown_body"` | Key in the extracted dict holding free-form markdown to append as a final section, if present. Rendered via a crude paragraph-per-blank-line split -- not full markdown parsing. Set to null to disable. |
 | `icon_emoji` | `str` | — | Emoji to set as the new page's icon, e.g. '📄'. Passed as icon={type: emoji, emoji: ...}. |
 | `receipts` | `Dict[str, Any]` | — | Optional provenance recording: {resource_key: str, caller_id: str\|null, policy_version: str\|null}. When set, records a context_receipt_store retrieval receipt after page creation succeeds, and surfaces the resulting re… _(full docs in schema.json + component README)_ |
+| `backfill_policy` | `Literal['single_run', 'multi_run']` | — | Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in one run (the partition-bridge handling above produces one row group per partition in the range). 'multi_run' laun… _(full docs in schema.json + component README)_ |
+| `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'cron', 'static', 'multi', 'dynamic', or None for unpartitioned. Match the asset it reads. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it. |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC). |
+| `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
+| `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 
 [//]: # (FIELDS:END)

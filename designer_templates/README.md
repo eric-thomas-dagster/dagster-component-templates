@@ -30,6 +30,7 @@ Run every template with a real model before adding it: `tests/test_designer_temp
 A template in `pipelines.json` is a short form and the steps its answers go into. `id`, `title`, `description`, `category`,
 `words`, `needs` and `name` are as above. `shows` is the little picture on the card: the names of its steps, in order.
 `schedule` is what the form suggests for when to run it: `{"cadence": "weekdays", "time": "08:00"}`.
+`"tabs": "each"` lets people pick several tabs of a workbook, and each gets steps and a result of its own. Without it they pick one.
 
 **`form`** is a list of parts, `{"title": "What to follow", "fields": [...]}`. A field is one question:
 

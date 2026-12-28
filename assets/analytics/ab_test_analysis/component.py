@@ -336,8 +336,10 @@ def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_co
                        control_variant="control", treatment_variant="treatment"):
     """Two-proportion z-test of a treatment against its control, plus lift, a CI for the treatment rate and a recommendation.
 
-    Rates, lift and CI bounds are raw (rates as fractions, lift in percent); callers round for display. The p-value is a
-    closed-form normal-CDF approximation. Both arms need at least one observation."""
+    Rates, lift and CI bounds are raw (rates as fractions, lift in percent); callers round for display. The p-value is
+    two-sided. Both arms need at least one observation."""
+    import math
+
     import numpy as np  # noqa: F811 -- local on purpose: this block is inlined into components that do not import numpy
 
     control_rate = control_conversions / control_n if control_n > 0 else 0
@@ -355,7 +357,7 @@ def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_co
     if se_pooled > 0:
         z_score = (treatment_rate - control_rate) / se_pooled
         is_significant = abs(z_score) >= critical_z
-        p_value = 2 * (1 - (0.5 * (1 + np.sign(z_score) * np.sqrt(1 - np.exp(-z_score**2 * 2/np.pi)))))  # Approximation
+        p_value = math.erfc(abs(z_score) / math.sqrt(2))
     else:
         z_score = 0
         p_value = 1.0
@@ -400,6 +402,13 @@ def ab_proportion_test(control_n, control_conversions, treatment_n, treatment_co
         "ci_lower": ci_lower, "ci_upper": ci_upper, "recommendation": recommendation, "winner": winner,
     }
 # END ab-proportion-test
+
+
+def _said_yes(values: "pd.Series") -> "pd.Series":
+    """True where the value says yes. Blanks, 0 and words such as "no" or "false" don't: bool("no") would be True."""
+    if pd.api.types.is_bool_dtype(values) or pd.api.types.is_numeric_dtype(values):
+        return values.fillna(0).astype(float) != 0
+    return ~values.map(lambda v: "" if pd.isna(v) else str(v).strip().lower()).isin(["", "0", "0.0", "no", "n", "false", "f", "none", "null", "nan"])
 
 
 class ABTestAnalysisComponent(Component, Model, Resolvable):
@@ -825,8 +834,6 @@ group_name=group_name,
 
             # Validate required columns
             missing = []
-            if not experiment_col:
-                missing.append("experiment_id")
             if not variant_col:
                 missing.append("variant")
             if not user_col:
@@ -838,6 +845,11 @@ group_name=group_name,
                 context.log.error(f"Missing required columns: {', '.join(missing)}")
                 context.log.info(f"Available columns: {', '.join(df.columns)}")
                 return pd.DataFrame()
+
+            if not experiment_col:
+                context.log.info("No experiment column, so all rows are taken as one experiment")
+                experiment_col = "__experiment__"
+                df = df.assign(**{experiment_col: "experiment"})
 
             context.log.info(f"Using columns - Experiment: {experiment_col}, Variant: {variant_col}, User: {user_col}, Converted: {converted_col}")
 
@@ -853,7 +865,7 @@ group_name=group_name,
             exp_df.columns = col_names
 
             # Convert converted to boolean
-            exp_df['converted'] = exp_df['converted'].astype(bool)
+            exp_df['converted'] = _said_yes(exp_df['converted'])
 
             # Deduplicate users (keep first exposure)
             exp_df = exp_df.drop_duplicates(subset=['experiment_id', 'user_id'], keep='first')

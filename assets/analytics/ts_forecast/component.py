@@ -326,6 +326,45 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def _dates_after(dates: "pd.Series", how_many: int) -> List[Any]:
+    """The next dates, as far apart as the ones there are, written the way they are. Numbers count on."""
+    import pandas as pd
+
+    if pd.api.types.is_numeric_dtype(dates):
+        ordered = dates.sort_values()
+        step = ordered.diff().median() if len(ordered) > 1 else 1
+        return [ordered.iloc[-1] + step * (n + 1) for n in range(how_many)]
+    is_text = not pd.api.types.is_datetime64_any_dtype(dates)
+    known = pd.DatetimeIndex(pd.to_datetime(dates)).unique().sort_values()
+    last, gap = known[-1], known.to_series().diff().median()
+    days = gap / pd.Timedelta(days=1)
+    months = next((m for m in (1, 3, 6, 12) if 28 * m <= days <= 31 * m + 1), None)
+    if months and ((known.day == known[0].day).all() or known.is_month_end.all()):
+        at_end = known.is_month_end.all()
+        after = [last + pd.DateOffset(months=months * (n + 1)) for n in range(how_many)]
+        after = [d + pd.offsets.MonthEnd(0) for d in after] if at_end else after
+    else:
+        after = [last + gap * (n + 1) for n in range(how_many)]
+    if not is_text:
+        return after
+    whole_days = all(d == d.normalize() for d in [*known, *after])
+    return [d.strftime("%Y-%m-%d") if whole_days else d.isoformat(sep=" ") for d in after]
+
+
+def _fit_ets(series: "pd.Series", trend: Optional[str], seasonal: Optional[str], periods: int, log: Any) -> Any:
+    """Exponential smoothing. A pattern that repeats can only be learned from two rounds of it, so without them it is left out."""
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+    if seasonal and len(series) < 2 * periods:
+        log.info(f"{len(series)} values are too few for a pattern that repeats every {periods}, so none is assumed")
+        seasonal = None
+    season = {"seasonal": seasonal, "seasonal_periods": periods} if seasonal else {}
+    try:
+        return ExponentialSmoothing(series, trend=trend, **season).fit()
+    except ValueError:  # its way of finding a starting point needs 10 values or more
+        return ExponentialSmoothing(series, trend=trend, initialization_method="legacy-heuristic", **season).fit()
+
+
 class TsForecastComponent(Component, Model, Resolvable):
     """Component for generating time series forecasts using ARIMA or ETS models.
 
@@ -692,11 +731,15 @@ group_name=self.group_name,
                     upstream = upstream[upstream[partition_static_column].astype(str) == str(_pk)]
             try:
                 from statsmodels.tsa.arima.model import ARIMA
-                from statsmodels.tsa.holtwinters import ExponentialSmoothing
             except ImportError:
                 raise ImportError("statsmodels required: pip install statsmodels")
 
-            series = upstream.set_index(date_column)[value_column].sort_index()
+            history = upstream.dropna(subset=[date_column, value_column])
+            if len(history) < 4:
+                raise ValueError(f"A forecast needs at least 4 rows with a date and a value, and there are {len(history)}.")
+            _when = history[date_column]
+            _order = (_when if pd.api.types.is_numeric_dtype(_when) else pd.to_datetime(_when)).argsort()
+            series = pd.to_numeric(history[value_column].iloc[_order]).astype(float).reset_index(drop=True)
             context.log.info(
                 f"Fitting model='{model}' on {len(series)} observations, forecasting {forecast_periods} periods"
             )
@@ -712,12 +755,7 @@ group_name=self.group_name,
                 context.log.info(f"ARIMA AIC: {aic_arima:.4f}")
 
             if model in ("auto", "ets"):
-                ets_fit = ExponentialSmoothing(
-                    series,
-                    trend=ets_trend,
-                    seasonal=ets_seasonal,
-                    seasonal_periods=ets_seasonal_periods,
-                ).fit()
+                ets_fit = _fit_ets(series, ets_trend, ets_seasonal, ets_seasonal_periods, context.log)
                 aic_ets = ets_fit.aic
                 context.log.info(f"ETS AIC: {aic_ets:.4f}")
 
@@ -733,7 +771,7 @@ group_name=self.group_name,
             forecast_vals = best_fit.forecast(forecast_periods)
             forecast_df = pd.DataFrame(
                 {
-                    date_column: forecast_vals.index,
+                    date_column: _dates_after(_when, forecast_periods),
                     value_column: forecast_vals.values,
                     "is_forecast": True,
                 }

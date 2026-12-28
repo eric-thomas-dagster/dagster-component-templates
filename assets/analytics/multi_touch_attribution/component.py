@@ -330,6 +330,13 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def _said_yes(values: "pd.Series") -> "pd.Series":
+    """True where the value says yes. Blanks, 0 and words such as "no" or "false" don't: bool("no") would be True."""
+    if pd.api.types.is_bool_dtype(values) or pd.api.types.is_numeric_dtype(values):
+        return values.fillna(0).astype(float) != 0
+    return ~values.map(lambda v: "" if pd.isna(v) else str(v).strip().lower()).isin(["", "0", "0.0", "no", "n", "false", "f", "none", "null", "nan"])
+
+
 class MultiTouchAttributionComponent(Component, Model, Resolvable):
     """Component for multi-touch attribution analysis.
 
@@ -407,7 +414,7 @@ class MultiTouchAttributionComponent(Component, Model, Resolvable):
 
     conversion_date_field: Optional[str] = Field(
         default=None,
-        description="Conversion timestamp column (auto-detected if not specified)"
+        description="When each customer converted, on every one of their rows (blank if they didn't). Without it, a yes/no column named is_conversion, converted or conversion is used, or else each customer's last row."
     )
 
     conversion_value_field: Optional[str] = Field(
@@ -768,6 +775,10 @@ group_name=group_name,
                 conversion_value_field
             )
 
+            conversion_date_col = conversion_date_field if conversion_date_field in touchpoint_df.columns else None
+            if conversion_date_field and not conversion_date_col:
+                context.log.warning(f"conversion_date_field {conversion_date_field!r} isn't a column, so it is ignored")
+
             # Validate required columns
             missing = []
             if not customer_col:
@@ -797,12 +808,15 @@ group_name=group_name,
                                  (['is_conversion'] if conversion_col else []) + \
                                  (['conversion_value'] if conversion_value_col else [])
 
+            if conversion_date_col:
+                touchpoints['conversion_date'] = pd.to_datetime(touchpoint_df[conversion_date_col], errors='coerce')
+
             # Parse dates
             touchpoints['date'] = pd.to_datetime(touchpoints['date'], errors='coerce')
             touchpoints = touchpoints.dropna(subset=['date'])
 
             # If no conversion column, mark last touchpoint per customer as conversion
-            if 'is_conversion' not in touchpoints.columns:
+            if 'is_conversion' not in touchpoints.columns and not conversion_date_col:
                 context.log.info("No conversion column found, using last touchpoint per customer as conversion")
                 touchpoints = touchpoints.sort_values(['customer_id', 'date'])
                 touchpoints['is_conversion'] = False
@@ -814,12 +828,22 @@ group_name=group_name,
                 touchpoints['conversion_value'] = 1
 
             # Convert conversion flag to boolean
-            touchpoints['is_conversion'] = touchpoints['is_conversion'].fillna(False).astype(bool)
+            if 'is_conversion' in touchpoints.columns:
+                touchpoints['is_conversion'] = _said_yes(touchpoints['is_conversion'])
             touchpoints['conversion_value'] = pd.to_numeric(touchpoints['conversion_value'], errors='coerce').fillna(0)
 
-            context.log.info(f"Found {touchpoints['is_conversion'].sum()} conversions")
+            if conversion_date_col:
+                # The date each customer converted is on their rows: one conversion for each date, and none for a
+                # customer without one. The rows themselves are only touchpoints.
+                conversions = touchpoints.dropna(subset=['conversion_date']).drop_duplicates(['customer_id', 'conversion_date'])
+                conversions = conversions.assign(date=conversions['conversion_date']).drop(columns='conversion_date')
+                touchpoints = touchpoints.drop(columns='conversion_date')
+            else:
+                conversions = touchpoints[touchpoints['is_conversion']].copy()
 
-            if touchpoints['is_conversion'].sum() == 0:
+            context.log.info(f"Found {len(conversions)} conversions")
+
+            if len(conversions) == 0:
                 context.log.warning("No conversions found in data")
                 return pd.DataFrame()
 
@@ -827,7 +851,6 @@ group_name=group_name,
             touchpoints = touchpoints.sort_values(['customer_id', 'date'])
 
             # For each conversion, find touchpoints within lookback window
-            conversions = touchpoints[touchpoints['is_conversion']].copy()
             attribution_results = []
 
             context.log.info(f"Analyzing {len(conversions)} conversions with {attribution_model} model")

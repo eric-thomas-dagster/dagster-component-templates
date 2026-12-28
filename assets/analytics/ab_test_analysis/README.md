@@ -97,10 +97,10 @@ Statistical A/B test analysis including:
 
 | Column | Type | Required | Alternatives | Description |
 |--------|------|----------|--------------|-------------|
-| `experiment_id` | string | ✓ | test_id, experimentId | Experiment identifier |
+| `experiment_id` | string | | test_id, experimentId | Experiment identifier. Without one, all rows are one experiment |
 | `variant` | string | ✓ | group, variation, test_group | Variant name (control/treatment) |
 | `user_id` | string | ✓ | customer_id, userId | User identifier |
-| `converted` | boolean | ✓ | conversion, success | Whether user converted |
+| `converted` | boolean | ✓ | conversion, success | Whether user converted: true/false, 1/0 or words such as yes/no. Blank means no |
 | `timestamp` | datetime | | date, enrolled_at | Enrollment time (for runtime validation) |
 
 **Compatible Upstream Components:**

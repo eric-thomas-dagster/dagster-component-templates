@@ -381,15 +381,24 @@ class MarketBasketRulesComponent(Component, Model, Resolvable):
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             df = upstream
             from mlxtend.frequent_patterns import apriori, association_rules
-            baskets = df.groupby(_self.basket_column)[_self.item_column].apply(list).tolist()
+            # Plain text: mlxtend trips over the text type of some pandas and numpy versions.
+            _items = df.dropna(subset=[_self.basket_column, _self.item_column])
+            baskets = [[str(i) for i in b] for b in _items.groupby(_self.basket_column)[_self.item_column].apply(list)]
+            if not baskets:
+                raise ValueError(f"No row has both a {_self.basket_column!r} and a {_self.item_column!r}.")
             from mlxtend.preprocessing import TransactionEncoder
             te = TransactionEncoder()
             te_ary = te.fit_transform(baskets)
-            te_df = pd.DataFrame(te_ary, columns=te.columns_)
+            te_df = pd.DataFrame(te_ary, columns=[str(c) for c in te.columns_])
             freq = apriori(te_df, min_support=_self.min_support, use_colnames=True)
-            rules = association_rules(freq, metric=_self.metric, min_threshold=_self.min_confidence)
+            if len(freq):
+                freq["itemsets"] = [frozenset(str(i) for i in s) for s in freq["itemsets"]]
+                rules = association_rules(freq, metric="confidence", min_threshold=_self.min_confidence)
+            else:
+                context.log.info(f"No items are in {_self.min_support:.1%} of the baskets or more, so there are no rules. Lower min_support to see rarer ones.")
+                rules = pd.DataFrame(columns=["antecedents", "consequents", "support", "confidence", "lift"])
             for col in ("antecedents", "consequents"):
-                rules[col] = rules[col].apply(lambda s: ", ".join(sorted(s)))
+                rules[col] = [", ".join(sorted(s)) for s in rules[col]]
             out_df = rules.sort_values(_self.metric, ascending=False).reset_index(drop=True)
 
             if include_preview and len(out_df) > 0:

@@ -2,6 +2,12 @@
 
 Fires a Dagster `RunRequest` each time a Snowflake **PIPE** ingests one or more new files. Reads file-level events from `INFORMATION_SCHEMA.COPY_HISTORY` — the same source the Snowsight Pipe Activity UI uses.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 Snowpipe is Snowflake's continuous-ingestion model. There are two flavors:

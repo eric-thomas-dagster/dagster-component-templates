@@ -2,6 +2,12 @@
 
 Micro-batch change-data-capture source reading a PostgreSQL logical replication slot (the built-in `pgoutput` protocol, no server-side plugin install required): classifies every row change as insert/update/delete, batches a tick's changes into one run, and stops once the slot has nothing further to decode right now.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This is the ongoing-changes half of a CDC pipeline for PostgreSQL — not a long-running streaming process, a **poll-catch-up-stop sensor** like this registry's `s3_monitor`/`kafka_monitor`/`mysql_cdc_monitor`. Perfect for:
@@ -29,9 +35,6 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `host` | `str` | PostgreSQL host |
-| `username` | `str` | PostgreSQL username with the REPLICATION attribute and SELECT on tracked tables |
-| `database` | `str` | PostgreSQL database to connect to |
 | `slot_name` | `str` | Logical replication slot name. Created automatically (output plugin 'pgoutput') on first use if it doesn't already exist -- requires the connecting role to have the REPLICATION attribute. If a slot with this name already… _(full docs in schema.json + component README)_ |
 | `publication_name` | `str` | Logical replication publication name. Created automatically if missing (FOR TABLE <resolved table_patterns>), and kept in sync every tick -- tables newly matching table_patterns are ADDed, tables that no longer match are… _(full docs in schema.json + component README)_ |
 | `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `schema`. Resolved against pg_catalog.pg_tables at the start of every tick (not cached), so a new table matching a wild… _(full docs in schema.json + component README)_ |
@@ -41,9 +44,12 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | PostgreSQL host |
 | `port` | `int` | `5432` | PostgreSQL port |
+| `username` | `str` | — | PostgreSQL username with the REPLICATION attribute and SELECT on tracked tables |
 | `resource_key` | `str` | — | Name (resource_key) of a PostgreSQL connection in this project (a postgres_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var, database. |
 | `password_env_var` | `str` | — | Environment variable holding the PostgreSQL password |
+| `database` | `str` | — | PostgreSQL database to connect to |
 | `schema` | `str` | `"public"` | Postgres schema to track table_patterns against. Ignored when schema_names (a list) is also set -- that takes precedence. |
 
 ### Sensor configuration
@@ -65,7 +71,7 @@ The [`pgoutput`](https://pypi.org/project/pgoutput/) package (PyPI, MIT, zero re
 |---|---|---|---|
 | `schema_names` | `List[str]` | — | Postgres schemas to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per schema. table_patterns is resolved against pg_catalog.pg_tables independently per listed schema, and the union o… _(full docs in schema.json + component README)_ |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick. Checked by the server after each decoded transaction, so (without `streaming`, which this component never requests) a batch never ends inside an uncommit… _(full docs in schema.json + component README)_ |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

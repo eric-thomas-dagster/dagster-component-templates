@@ -17,6 +17,38 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _for_any_job(request):
+    """The run request, with settings any job can take.
+
+    Without an op_name, what happened was put on an op called "config". Dagster allows no op of that name, so every such
+    run failed before it started. The run gets the same values as JSON in its tag "sensor/event" instead. A tag has to be
+    short, so past 4,000 characters the longest values are left out and named in "left_out"."""
+    import json
+
+    settings = dict(request.run_config or {})
+    ops = dict(settings.get("ops") or {})
+    if "config" not in ops:
+        return request
+    event = ops.pop("config")
+    event = event.get("config", event) if isinstance(event, dict) else event
+    settings = {**settings, "ops": ops} if ops else {k: v for k, v in settings.items() if k != "ops"}
+    text, left_out = json.dumps(event, default=str), []
+    while len(text) > 4000 and isinstance(event, dict) and event:
+        longest = max(event, key=lambda name: len(json.dumps(event[name], default=str)))
+        event = {name: value for name, value in event.items() if name != longest}
+        left_out.append(longest)
+        text = json.dumps({**event, "left_out": left_out}, default=str)
+    return type(request)(
+        run_key=request.run_key,
+        run_config=settings,
+        tags={**request.tags, "sensor/event": text[:4000]},
+        job_name=request.job_name,
+        partition_key=request.partition_key,
+    )
+# END run settings helper
+
+
 def _prefect_run_url(api_url: str, ui_url: Optional[str], flow_run_id) -> str:
     """Build a link into the Prefect UI for a flow run. Same convention as
     the prefect_flow_run and prefect_resource components — duplicated here
@@ -309,7 +341,7 @@ class PrefectFlowRunSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         partition_key=key,
                     ))
                 else:
-                    run_requests.append(dg.RunRequest(
+                    run_requests.append(_for_any_job(dg.RunRequest(
                         run_key=str(fr.id),
                         run_config={"ops": {"config": {
                             "flow_run_id": str(fr.id),
@@ -319,7 +351,7 @@ class PrefectFlowRunSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                             "deployment_name": _self.deployment_name or "",
                             "end_time": fr.end_time.isoformat() if fr.end_time else "",
                         }}},
-                    ))
+                    )))
 
             dynamic_requests = []
             if new_partition_keys and _self.partition_mode == "dynamic_partition" and _self.dynamic_partitions_name:

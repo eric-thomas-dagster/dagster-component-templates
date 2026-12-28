@@ -102,7 +102,8 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """Trigger a run when PagerDuty incidents are created or change state."""
 
     sensor_name: str = Field(description="Unique sensor name.")
-    asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when an event matches.")
+    asset_keys: Optional[List[str]] = Field(default=None, description="Slash-separated asset keys to materialize when an event matches. Set this or job_name.")
+    job_name: Optional[str] = Field(default=None, description="Name of the job to run instead. Set this or asset_keys.")
     minimum_interval_seconds: int = Field(default=60, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="STOPPED", description="'RUNNING' or 'STOPPED'.")
     resource_key: Optional[str] = Field(
@@ -140,7 +141,9 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"api_key_env_var": "api_token_env_var"})
         _self = self
-        targets = [AssetKey.from_user_string(k) for k in self.asset_keys]
+        if bool(self.job_name) == bool(self.asset_keys):
+            raise ValueError(f"{type(self).__name__} {self.sensor_name!r}: set {'only one of' if self.job_name else 'either'} job_name or asset_keys.")
+        targets = [AssetKey.from_user_string(k) for k in self.asset_keys] if self.asset_keys else None
 
         def sensor_fn(context: SensorEvaluationContext, **_resources):
             import os
@@ -180,7 +183,7 @@ class PagerDutyIncidentSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             evaluation_fn=sensor_fn,
             minimum_interval_seconds=self.minimum_interval_seconds,
             default_status=DefaultSensorStatus.RUNNING if self.default_status.upper() == "RUNNING" else DefaultSensorStatus.STOPPED,
-            asset_selection=AssetSelection.assets(*targets),
+            **({"job_name": self.job_name} if self.job_name else {"asset_selection": AssetSelection.assets(*targets)}),
         )
         return dg.Definitions(sensors=[sensor_def])
 

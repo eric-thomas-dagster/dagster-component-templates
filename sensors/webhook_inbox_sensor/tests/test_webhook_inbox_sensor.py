@@ -135,7 +135,7 @@ def test_sensor_run_config_mode_yields_one_run_request_per_event(mod, tmp_path):
     assert isinstance(result, dg.SensorResult)
     assert len(result.run_requests) == 2
     assert result.run_requests[0].run_key == "job-1"
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["body"] == {"id": "job-1", "status": "done"}
     assert config["remote_addr"] == "1.2.3.4"
     assert ctx.cursor == "2"
@@ -214,10 +214,10 @@ def test_default_config_has_no_per_event_tags(mod, tmp_path):
     inbox = tmp_path / "inbox.jsonl"
     _two_events(inbox)
     result, _ctx = _run_sensor(_build_component(mod, inbox_path=str(inbox)))
-    assert all(rr.tags == {} and rr.partition_key is None for rr in result.run_requests)
-    assert result.run_requests[0].run_config == {"ops": {"config": {"config": {
+    assert all(set(rr.tags) == {"sensor/event"} and rr.partition_key is None for rr in result.run_requests)
+    assert json.loads(result.run_requests[0].tags["sensor/event"]) == {
         "event_id": "evt-1", "received_at": "t1", "remote_addr": "1.2.3.4", "path": "/hook",
-        "body": {"id": "evt-1", "type": "ocr.done", "data": {"pages": 3, "text": "a" * 50}}}}}}
+        "body": {"id": "evt-1", "type": "ocr.done", "data": {"pages": 3, "text": "a" * 50}}}
 
 
 def test_per_event_tag_target_carries_the_full_event_as_agentic_input(mod, tmp_path):

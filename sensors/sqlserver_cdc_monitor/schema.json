@@ -118,7 +118,7 @@
     "op_name": {
       "type": "string",
       "label": "Op Name",
-      "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'.",
+      "description": "Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job.",
       "required": false,
       "default": "config"
     },

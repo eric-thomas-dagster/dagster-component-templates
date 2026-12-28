@@ -6,6 +6,12 @@ Firebase Storage is Google Cloud Storage under the hood, so the deduplication
 model is the same: cursor-based on the object's `updated` timestamp, keyed
 per-run by `<bucket>/<name>-<etag>`.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Installation
 
 `pip install firebase-admin`

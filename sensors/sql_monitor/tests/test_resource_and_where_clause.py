@@ -13,6 +13,7 @@ query_condition/where equivalent. This file covers the two additions:
     (native SQLAlchemy path only -- the resource path delegates filtering to the resource's
     own .poll() implementation).
 """
+import json
 import sqlite3
 
 import dagster as dg
@@ -131,7 +132,7 @@ def test_connection_string_env_var_path_detects_new_rows(mod, instance, sqlite_d
     _insert(sqlite_db, [(2, "2024-01-02T00:00:00", "active")])
     second = sensor(dg.build_sensor_context(instance=instance, cursor=first.cursor))
     assert len(second.run_requests) == 1
-    config = second.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(second.run_requests[0].tags["sensor/event"])
     assert config["row_id"] == "2"
 
 
@@ -152,7 +153,7 @@ def test_resource_key_path_detects_new_rows(mod, instance, sqlite_db):
         instance=instance, resources={"db": resource}, cursor="2024-01-01T00:00:00",
     ))
     assert len(result.run_requests) == 1
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["row_id"] == "2"
 
 
@@ -179,7 +180,7 @@ def test_where_clause_excludes_non_matching_rows(mod, instance, sqlite_db):
     result = sensor(dg.build_sensor_context(instance=instance, cursor=baseline.cursor))
 
     assert len(result.run_requests) == 1
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["row_id"] == "3"
     assert result.cursor == "2024-01-03T00:00:00"
 
@@ -203,6 +204,6 @@ def test_no_where_clause_includes_all_rows(mod, instance, sqlite_db):
     result = sensor(dg.build_sensor_context(instance=instance, cursor=baseline.cursor))
 
     row_ids = {
-        rr.run_config["ops"]["config"]["config"]["row_id"] for rr in result.run_requests
+        json.loads(rr.tags["sensor/event"])["row_id"] for rr in result.run_requests
     }
     assert row_ids == {"2", "3"}

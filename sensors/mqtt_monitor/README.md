@@ -2,6 +2,12 @@
 
 Subscribe to an MQTT broker topic and trigger jobs when messages are received — ideal for IoT, telemetry, and device event pipelines.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor connects to an MQTT broker, subscribes to a topic, collects messages for a configurable window, then disconnects. One RunRequest is created per message. Supports wildcard topics, QoS levels, TLS, and username/password authentication.

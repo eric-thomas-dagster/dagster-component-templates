@@ -4,6 +4,12 @@ Polls a specific Coalesce run (by `runCounter`) via the Scheduler API and trigge
 
 Coalesce's Scheduler API has no endpoint to list or search runs by job/environment -- only `startRun`, `runStatus`, `rerun`, and `cancelRun` exist, and `runStatus` requires an exact `runCounter`. So there is no "trigger when any run of job X completes" mode: you poll one specific run, identified by the `runCounter` it was started with (e.g. by `CoalesceResource.start_run()`, Coalesce's own UI, or its native scheduler).
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Required packages
 
 ```

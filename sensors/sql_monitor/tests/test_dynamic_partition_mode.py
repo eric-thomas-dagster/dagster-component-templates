@@ -109,7 +109,7 @@ def test_both_mode_includes_run_config_and_partition_key(mod, instance):
 
     rr = result.run_requests[0]
     assert rr.partition_key == "7"
-    assert rr.run_config["ops"]["config"]["config"]["row_id"] == "7"
+    assert json.loads(rr.tags["sensor/event"])["row_id"] == "7"
 
 
 def test_run_config_mode_unaffected(mod, instance):
@@ -119,7 +119,7 @@ def test_run_config_mode_unaffected(mod, instance):
 
     rr = result.run_requests[0]
     assert rr.partition_key is None
-    assert rr.run_config["ops"]["config"]["config"]["row_id"] == "7"
+    assert json.loads(rr.tags["sensor/event"])["row_id"] == "7"
     assert result.dynamic_partitions_requests in (None, [])
 
 

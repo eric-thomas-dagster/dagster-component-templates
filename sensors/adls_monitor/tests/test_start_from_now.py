@@ -1,5 +1,6 @@
 """start_from: 'now' records a baseline on the first tick (no runs for existing files) and fires
 only for files after it; the default 'beginning' is unchanged. Faked azure.storage.filedatalake."""
+import json
 from datetime import datetime, timezone
 
 import dagster as dg
@@ -29,7 +30,7 @@ def test_now_skips_existing_files_then_fires_for_new_ones(mod, instance, listing
     # A new file after the baseline fires; a second file sharing the baseline's timestamp too.
     listing.paths = [_Item("in/a.csv", T0), _Item("in/b.csv", T1), _Item("in/c.csv", T1), _Item("in/d.csv", T2)]
     nxt = _tick(s, instance, cursor=first.cursor)
-    fired = sorted(r.run_config["ops"]["config"]["file_path"] for r in nxt.run_requests)
+    fired = sorted(json.loads(r.tags["sensor/event"])["file_path"] for r in nxt.run_requests)
     assert fired == ["in/c.csv", "in/d.csv"]
 
 

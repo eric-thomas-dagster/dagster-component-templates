@@ -11,7 +11,6 @@ Polls the GitHub Events API for a repo and triggers a RunRequest for each new ev
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 | `repo` | `str` | GitHub repo in 'owner/name' form. |
 
 ### Connection
@@ -25,6 +24,7 @@ Polls the GitHub Events API for a repo and triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -32,6 +32,7 @@ Polls the GitHub Events API for a repo and triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `event_types` | `List[str]` | `['PullRequestEvent', 'PushEvent', 'IssuesEvent']` | GitHub event_type names to listen for. |
 
 [//]: # (FIELDS:END)

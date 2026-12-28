@@ -32,6 +32,38 @@ from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _for_any_job(request):
+    """The run request, with settings any job can take.
+
+    Without an op_name, what happened was put on an op called "config". Dagster allows no op of that name, so every such
+    run failed before it started. The run gets the same values as JSON in its tag "sensor/event" instead. A tag has to be
+    short, so past 4,000 characters the longest values are left out and named in "left_out"."""
+    import json
+
+    settings = dict(request.run_config or {})
+    ops = dict(settings.get("ops") or {})
+    if "config" not in ops:
+        return request
+    event = ops.pop("config")
+    event = event.get("config", event) if isinstance(event, dict) else event
+    settings = {**settings, "ops": ops} if ops else {k: v for k, v in settings.items() if k != "ops"}
+    text, left_out = json.dumps(event, default=str), []
+    while len(text) > 4000 and isinstance(event, dict) and event:
+        longest = max(event, key=lambda name: len(json.dumps(event[name], default=str)))
+        event = {name: value for name, value in event.items() if name != longest}
+        left_out.append(longest)
+        text = json.dumps({**event, "left_out": left_out}, default=str)
+    return type(request)(
+        run_key=request.run_key,
+        run_config=settings,
+        tags={**request.tags, "sensor/event": text[:4000]},
+        job_name=request.job_name,
+        partition_key=request.partition_key,
+    )
+# END run settings helper
+
+
 def _parse_cursor(cursor_raw):
     """Parse the sensor cursor into (watermark: datetime, seen_at_watermark: set[str]).
 
@@ -511,18 +543,18 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                         )
                         new_partition_keys.append(partition_key)
                         run_requests.append(
-                            RunRequest(
+                            _for_any_job(RunRequest(
                                 run_key=f"{storage_account_name}/{container_name}/{file_path}-{last_modified.isoformat()}",
                                 partition_key=partition_key,
                                 run_config=rc if partition_mode == "both" else None,
-                            )
+                            ))
                         )
                     else:
                         run_requests.append(
-                            RunRequest(
+                            _for_any_job(RunRequest(
                                 run_key=f"{storage_account_name}/{container_name}/{file_path}-{last_modified.isoformat()}",
                                 run_config=rc,
-                            )
+                            ))
                         )
 
                     if last_modified > latest_time:
@@ -572,13 +604,13 @@ class ADLSMonitorSensorComponent(Component, Model, Resolvable):
                             "directory_path": directory_path,
                             "event": "deleted",
                         }}}
-                    run_requests.append(RunRequest(
+                    run_requests.append(_for_any_job(RunRequest(
                         run_key=(
                             f"deleted:{storage_account_name}/{container_name}/{file_path}"
                             f"-{values['last_modified']}"
                         ),
                         run_config=rc,
-                    ))
+                    )))
 
             if baseline_only and latest_time == last_processed_time:
                 # Nothing matched: the baseline is the current time.

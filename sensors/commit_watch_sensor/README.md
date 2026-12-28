@@ -11,7 +11,6 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when the HEAD SHA moves. |
 | `github_repo` | `str` | GitHub repo in 'owner/name' form. |
 
 ### Connection
@@ -24,6 +23,7 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -31,6 +31,7 @@ Trigger a run when a GitHub branch/ref's HEAD commit SHA moves. One cheap `GET /
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when the HEAD SHA moves. Set this or job_name. |
 | `github_ref` | `str` | `"main"` | Branch, tag, or commit SHA to watch. |
 | `github_token_env_var` | `str` | `"GITHUB_TOKEN"` | Env var with a GitHub PAT (or unset for public repos with rate-limited unauthed access). |
 | `path_filter` | `str` | — | Optional glob, or comma-separated globs (e.g. 'docs/**,*.md'), matched against the changed file paths between the previous and new HEAD SHA (via GitHub's Compare API). When set, a HEAD move whose changed files all miss e… _(full docs in schema.json + component README)_ |

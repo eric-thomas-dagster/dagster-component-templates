@@ -6,6 +6,12 @@ queue / topic subscription and this sensor drains it every tick, keeps the event
 match your type and subject filters, and starts one run per event with a run config built
 from the event.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `target_op_name` to give it to that op as its config.
+
 ## Purpose
 
 - Replace ADF storage-event triggers and other schedulers' Event Grid hooks.

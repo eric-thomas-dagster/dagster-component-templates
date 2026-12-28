@@ -2,6 +2,12 @@
 
 Monitor an AWS Kinesis Data Stream for new records and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor reads records from all shards of a Kinesis stream on each evaluation. Per-shard sequence numbers are stored in the sensor cursor to enable exactly-once processing across restarts. One RunRequest is created per record.

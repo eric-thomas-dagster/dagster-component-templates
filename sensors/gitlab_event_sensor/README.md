@@ -11,7 +11,6 @@ Polls the GitLab Events API for a project. Triggers a RunRequest for each new ev
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 | `project_id` | `str` | GitLab project ID or URL-encoded path (e.g. 'my-org%2Fmy-repo'). |
 
 ### Connection
@@ -26,6 +25,7 @@ Polls the GitLab Events API for a project. Triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -33,6 +33,7 @@ Polls the GitLab Events API for a project. Triggers a RunRequest for each new ev
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `actions` | `List[str]` | `['pushed', 'merged', 'opened', 'closed']` | Event 'action_name' values to filter on. |
 
 [//]: # (FIELDS:END)

@@ -2,6 +2,12 @@
 
 Fires a Dagster `RunRequest` when a [HuggingFace Space](https://huggingface.co/spaces) reaches a target stage. Best for triggering downstream Dagster work after a Space finishes rebuilding / restarting after a model push.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## How it works
 
 Polls `HfApi().space_info(space_id)` on `minimum_interval_seconds`. Reads `info.runtime.stage` and compares against `target_stages`. When the Space hits a target stage **and** the `(stage, last_modified)` pair has changed since the last fire, the sensor emits a `RunRequest` for `job_name` with the Space metadata in `run_config`.

@@ -223,7 +223,7 @@ def test_classifies_insert_update_delete_via_real_pgoutput(mod, instance, monkey
     result = _run(mod, instance, sensor_def)
 
     assert len(result.run_requests) == 1
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert cfg["event_count"] == 3
     events = cfg["events"]
     assert events[0]["_cdc_op"] == "insert" and events[0]["before"] is None and events[0]["after"] == {"id": 1, "status": "new"}
@@ -334,7 +334,7 @@ def test_multi_schema_mode_tags_events_by_real_relation_namespace_not_conflated(
     sensor_def = list(defs.sensors)[0]
     result = _run(mod, instance, sensor_def)
 
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert cfg["schemas"] == ["marketing", "sales"]
     assert "schema" not in cfg
     tables = {e["table"] for e in cfg["events"]}
@@ -360,6 +360,6 @@ def test_single_schema_mode_output_shape_is_completely_unchanged(mod, instance, 
     defs = comp.build_defs(context=mock.Mock())
     sensor_def = list(defs.sensors)[0]
     result = _run(mod, instance, sensor_def)
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert cfg["schema"] == "public"
     assert "schemas" not in cfg

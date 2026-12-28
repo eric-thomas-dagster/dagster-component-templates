@@ -2,6 +2,12 @@
 
 Monitor a Google Cloud Storage bucket prefix for new objects and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor continuously monitors a GCS bucket prefix for new objects matching a pattern. When objects are detected, it automatically triggers a job and passes object metadata via run_config to downstream assets.

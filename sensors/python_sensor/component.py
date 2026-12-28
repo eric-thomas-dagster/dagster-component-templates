@@ -24,6 +24,38 @@ import dagster as dg
 from pydantic import Field, model_validator
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _for_any_job(request):
+    """The run request, with settings any job can take.
+
+    Without an op_name, what happened was put on an op called "config". Dagster allows no op of that name, so every such
+    run failed before it started. The run gets the same values as JSON in its tag "sensor/event" instead. A tag has to be
+    short, so past 4,000 characters the longest values are left out and named in "left_out"."""
+    import json
+
+    settings = dict(request.run_config or {})
+    ops = dict(settings.get("ops") or {})
+    if "config" not in ops:
+        return request
+    event = ops.pop("config")
+    event = event.get("config", event) if isinstance(event, dict) else event
+    settings = {**settings, "ops": ops} if ops else {k: v for k, v in settings.items() if k != "ops"}
+    text, left_out = json.dumps(event, default=str), []
+    while len(text) > 4000 and isinstance(event, dict) and event:
+        longest = max(event, key=lambda name: len(json.dumps(event[name], default=str)))
+        event = {name: value for name, value in event.items() if name != longest}
+        left_out.append(longest)
+        text = json.dumps({**event, "left_out": left_out}, default=str)
+    return type(request)(
+        run_key=request.run_key,
+        run_config=settings,
+        tags={**request.tags, "sensor/event": text[:4000]},
+        job_name=request.job_name,
+        partition_key=request.partition_key,
+    )
+# END run settings helper
+
+
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
 def _read_prune_state(state_path):
     """{partition_key: first_seen_iso} from state_path: a local file, or (with '://') any
@@ -146,7 +178,7 @@ class PythonSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL.",
     )
 
-    op_name: Optional[str] = Field(default="config", description="Op name to key run_config under, as `{'ops': {op_name: {'config': {...}}}}`.")
+    op_name: Optional[str] = Field(default="config", description="Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job.")
     minimum_interval_seconds: int = Field(default=30, description="Minimum seconds between sensor evaluations.")
     default_status: str = Field(default="stopped", description="'running' or 'stopped'.")
 
@@ -226,7 +258,7 @@ def _handle_trigger(context: "dg.SensorEvaluationContext", result: Any, fire_mod
             return dg.SkipReason("callable returned falsy; not yet ready to fire.")
         run_key = f"fired-{int(time.time() * 1000)}"
         return dg.SensorResult(
-            run_requests=[_build_run_request(run_key, payload, op_name)],
+            run_requests=[_for_any_job(_build_run_request(run_key, payload, op_name))],
             cursor="fired",
         )
 
@@ -238,7 +270,7 @@ def _handle_trigger(context: "dg.SensorEvaluationContext", result: Any, fire_mod
             return dg.SkipReason("callable still truthy (no rising edge); already fired on the transition.")
         run_key = f"edge-{int(time.time() * 1000)}"
         return dg.SensorResult(
-            run_requests=[_build_run_request(run_key, payload, op_name)],
+            run_requests=[_for_any_job(_build_run_request(run_key, payload, op_name))],
             cursor="true",
         )
 
@@ -246,7 +278,7 @@ def _handle_trigger(context: "dg.SensorEvaluationContext", result: Any, fire_mod
     if not truthy:
         return dg.SkipReason("callable returned falsy; nothing to run this tick.")
     run_key = f"tick-{int(time.time() * 1000)}"
-    return dg.SensorResult(run_requests=[_build_run_request(run_key, payload, op_name)])
+    return dg.SensorResult(run_requests=[_for_any_job(_build_run_request(run_key, payload, op_name))])
 
 
 def _build_run_request(run_key: str, payload: Optional[dict], op_name: str) -> "dg.RunRequest":
@@ -277,11 +309,11 @@ def _handle_discover_partitions(
     all_keys = [k for k, _ in parsed]
 
     run_requests = [
-        dg.RunRequest(
+        _for_any_job(dg.RunRequest(
             run_key=f"{dynamic_partitions_name}-{key}",
             partition_key=key,
             run_config=({"ops": {op_name: {"config": payload}}} if payload else None),
-        )
+        ))
         for key, payload in new_items
     ]
 

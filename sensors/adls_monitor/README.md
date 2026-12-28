@@ -2,6 +2,12 @@
 
 Monitor an Azure Data Lake Storage Gen2 container for new files and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `target_op_name` to give it to that op as its config.
+
 ## Purpose
 
 This sensor continuously monitors an ADLS Gen2 container directory for new files matching a pattern. When files are detected, it automatically triggers a job and passes file metadata via run_config to downstream assets.
@@ -21,7 +27,6 @@ Perfect for:
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `storage_account_name` | `str` | Azure Storage account name (e.g., 'mydatalake'). Not needed with a connection in `resource_key`. |
 | `container_name` | `str` | Name of the ADLS Gen2 container (filesystem) to monitor |
 | `job_name` | `str` | Name of the job to trigger when files are detected |
 
@@ -57,6 +62,7 @@ Perfect for:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `storage_account_name` | `str` | — | Azure Storage account name (e.g., 'mydatalake') |
 | `file_pattern` | `str` | `".*"` | Regex pattern to match file names (e.g., '.*\.parquet$' for Parquet files) |
 | `recursive` | `bool` | `false` | Whether to recursively list files in subdirectories |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |

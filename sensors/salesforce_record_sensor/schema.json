@@ -18,13 +18,19 @@
       "required": true
     },
     "asset_keys": {
-      "description": "Slash-separated asset keys to materialize when a record matches.",
+      "description": "Slash-separated asset keys to materialize when a record matches. Set this or job_name.",
       "type": "array",
       "items": {
         "type": "string"
       },
       "label": "Asset Keys",
-      "required": true
+      "required": false
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Name of the job to run instead. Set this or asset_keys.",
+      "required": false
     },
     "minimum_interval_seconds": {
       "description": "Minimum seconds between sensor evaluations.",

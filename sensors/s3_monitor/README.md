@@ -2,6 +2,12 @@
 
 Monitor an Amazon S3 bucket prefix for new objects and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This sensor continuously monitors an S3 bucket prefix for new objects matching a key pattern. When objects are detected, it automatically triggers a job and passes object metadata via run_config to downstream assets.
@@ -58,14 +64,14 @@ Perfect for:
 | `key_pattern` | `str` | `".*"` | Regex pattern to match object keys (e.g., '.*\.parquet$' for Parquet files). |
 | `region_name` | `str` | — | AWS region name (e.g., 'us-east-1'). Uses default boto3 region if not set. |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition' or 'both'. Must match the asset's `dynamic_partition_name:` field. |
-| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small local JSON sta… _(full docs in schema.json + component README)_ |
-| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
+| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition' or 'both'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small JSON state fil… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an… _(full docs in schema.json + component README)_ |
 | `business_key_template` | `str` | `"{key_parts[0]}"` | Required when partition_mode='business_key_batch'. Template extracting a business-key value (e.g. a bank code) from each detected object's key -- same template fields as `partition_key_template` (`{bucket}`, `{key}`, `{p… _(full docs in schema.json + component README)_ |
 | `business_key_dimension_name` | `str` | `"business_key"` | Name of the business-key dimension in the downstream asset's `MultiPartitionsDefinition` (e.g. 'bank'). Only used when partition_mode='business_key_batch'. |
 | `business_keys` | `List[str]` | — | Required when partition_mode='business_key_batch'. The FIXED list of valid business-key values -- must match the downstream asset's `StaticPartitionsDefinition` values exactly. Unlike dynamic partitions, static partition… _(full docs in schema.json + component README)_ |
 | `batch_dimension_name` | `str` | `"batch_day"` | Name of the time-window dimension in the downstream asset's `MultiPartitionsDefinition` (e.g. 'batch_day'). Only used when partition_mode='business_key_batch'. |
 | `batch_window` | `str` | `"daily"` | Time-window granularity for the batch dimension when partition_mode='business_key_batch'. Only 'daily' is supported today (pair with a `DailyPartitionsDefinition(..., end_offset=1)` on the downstream asset). Hourly batch… _(full docs in schema.json + component README)_ |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat, but if the target job's op is not named 'config' (e.g. an @asset or @multi_asset with a c… _(full docs in schema.json + component README)_ |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

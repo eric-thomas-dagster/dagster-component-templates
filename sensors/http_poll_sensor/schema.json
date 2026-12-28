@@ -23,8 +23,14 @@
         "type": "string"
       },
       "label": "Asset Keys",
-      "description": "Asset keys to materialize when the response changes.",
-      "required": true
+      "description": "Asset keys to materialize when the response changes. Set this or job_name.",
+      "required": false
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Name of the job to run instead. Set this or asset_keys.",
+      "required": false
     },
     "url": {
       "type": "string",

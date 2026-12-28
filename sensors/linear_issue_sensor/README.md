@@ -11,7 +11,6 @@ Polls Linear's GraphQL API for issues updated since the cursor. Triggers a RunRe
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 
 ### Connection
 
@@ -24,6 +23,7 @@ Polls Linear's GraphQL API for issues updated since the cursor. Triggers a RunRe
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -31,6 +31,7 @@ Polls Linear's GraphQL API for issues updated since the cursor. Triggers a RunRe
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `team_id` | `str` | — | Optional Linear team UUID; omit for all teams. |
 | `state_types` | `List[str]` | `['unstarted', 'started']` | Workflow state types to listen for. |
 

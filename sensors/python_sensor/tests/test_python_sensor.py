@@ -90,13 +90,13 @@ def test_trigger_every_true_tick_fires_every_time(mod, instance):
 def test_trigger_tuple_payload_sets_run_config(mod, instance):
     sensor = _sensor_of(_comp(mod, callable_path=f"{FIXTURES}:true_with_payload"))
     result = _tick(sensor, instance)
-    assert result.run_requests[0].run_config["ops"]["config"]["config"]["amount"] == 42
+    assert json.loads(result.run_requests[0].tags["sensor/event"])["amount"] == 42
 
 
 def test_trigger_dict_payload_sets_run_config(mod, instance):
     sensor = _sensor_of(_comp(mod, callable_path=f"{FIXTURES}:dict_payload"))
     result = _tick(sensor, instance)
-    assert result.run_requests[0].run_config["ops"]["config"]["config"]["amount"] == 7
+    assert json.loads(result.run_requests[0].tags["sensor/event"])["amount"] == 7
 
 
 def test_callable_exception_returns_skip_not_crash(mod, instance):
@@ -196,7 +196,7 @@ def test_discover_partitions_tuple_payload_sets_run_config(mod, instance, tmp_pa
     result = _tick(sensor, instance)
     rr = result.run_requests[0]
     assert rr.partition_key == "x"
-    assert rr.run_config["ops"]["config"]["config"]["foo"] == "bar"
+    assert json.loads(rr.tags["sensor/event"])["foo"] == "bar"
 
 
 def test_discover_partitions_no_items_skips(mod, instance, tmp_path):

@@ -16,6 +16,7 @@ reproduced against a fake SFTP server before being fixed here:
 
 Mocks ONLY the paramiko SFTP client -- never the sensor's own logic.
 """
+import json
 import importlib.util
 import pathlib
 import sys
@@ -102,7 +103,7 @@ def test_out_of_order_file_arrival_is_not_skipped_forever(sensor_mod):
     t0 = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
     tick1 = _run_tick(component, [_FakeAttr("zebra.csv", t0)])
     assert len(tick1.run_requests) == 1
-    assert tick1.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "zebra.csv"
+    assert json.loads(tick1.run_requests[0].tags["sensor/event"])["filename"] == "zebra.csv"
 
     t1 = t0 + 100  # strictly later in time, but "apple" < "zebra" alphabetically
     tick2 = _run_tick(component, [
@@ -111,7 +112,7 @@ def test_out_of_order_file_arrival_is_not_skipped_forever(sensor_mod):
     ], cursor=tick1.cursor)
 
     assert len(tick2.run_requests) == 1, "apple.csv (newer mtime, lower name) must not be skipped"
-    assert tick2.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "apple.csv"
+    assert json.loads(tick2.run_requests[0].tags["sensor/event"])["filename"] == "apple.csv"
 
 
 def test_run_config_matches_target_jobs_actual_op_schema(sensor_mod, asset_mod, tmp_path, monkeypatch):
@@ -175,7 +176,7 @@ def test_directories_are_skipped(sensor_mod):
     ]
     tick = _run_tick(component, attrs)
     assert len(tick.run_requests) == 1
-    assert tick.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "real_file.csv"
+    assert json.loads(tick.run_requests[0].tags["sensor/event"])["filename"] == "real_file.csv"
 
 
 def test_same_mtime_file_on_a_later_tick_is_not_dropped(sensor_mod):
@@ -196,7 +197,7 @@ def test_same_mtime_file_on_a_later_tick_is_not_dropped(sensor_mod):
         cursor=tick1.cursor,
     )
     assert len(tick2.run_requests) == 1, "b.csv (new identity, same mtime as the watermark) must not be skipped"
-    assert tick2.run_requests[0].run_config["ops"]["config"]["config"]["filename"] == "b.csv"
+    assert json.loads(tick2.run_requests[0].tags["sensor/event"])["filename"] == "b.csv"
 
     tick3 = _run_tick(component, [_FakeAttr("a.csv", t0), _FakeAttr("b.csv", t0)], cursor=tick2.cursor)
     assert tick3.run_requests == []

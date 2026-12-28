@@ -2,6 +2,12 @@
 
 Poll a RabbitMQ queue for new messages and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor uses `basic_get` to poll a RabbitMQ queue on each evaluation without holding a persistent consumer connection. Messages are acknowledged after RunRequests are created. One RunRequest is created per message.

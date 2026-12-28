@@ -168,6 +168,21 @@ def test_a_constant_that_lost_its_quotes_gets_a_useful_error(component, tmp_path
     assert rows(out) == [(1, "no list price")]
 
 
+def test_lookup_never_matches_a_null_key(component, tmp_path):
+    left, right = tmp_path / "l.csv", tmp_path / "r.csv"
+    left.write_text("k,v\nx,1\n,2\nz,3\n", encoding="utf-8")
+    right.write_text("k,n\nx,first\nx,second\n,nullref\n", encoding="utf-8")
+
+    def src(p):
+        return {"kind": "file", "path": str(p), "read_as_text": True, "null_value": ""}
+
+    for mode, want in (({}, [("x", "1", "first"), (None, "2", None), ("z", "3", None)]),
+                       ({"output_mode": "is_match"}, [("x", "1", True), (None, "2", False), ("z", "3", False)])):
+        out = run(component, steps=[{"id": "r", "source": src(right), "operations": []},
+                                    {"id": "m", "source": src(left), "operations": [{"op": "lookup", "right": {"ref": "r"}, "on_columns": ["k"], **mode}]}])
+        assert rows(out) == want
+
+
 def test_same_file_in_both_components():
     texts = {(HERE.parents[2] / d / "tests" / HERE.name).read_text(encoding="utf-8") for d in ("pandas_pipeline", "polars_pipeline")}
     assert len(texts) == 1

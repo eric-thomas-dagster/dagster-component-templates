@@ -1497,6 +1497,9 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
             if _overlap:
                 raise ValueError(f"lookup op: `rename` must not rename join key column(s) {sorted(_overlap)}.")
 
+        # A null key matches nothing, as in SQL, polars_pipeline and SSIS / ADF lookups (pandas' merge pairs null with null).
+        right_df = right_df.dropna(subset=key_right)
+
         if on_no_match == "error":
             right_keys_probe = right_df[key_right].drop_duplicates()
             probe_merge = df.merge(right_keys_probe, left_on=key_left, right_on=key_right, how="left", indicator=True)

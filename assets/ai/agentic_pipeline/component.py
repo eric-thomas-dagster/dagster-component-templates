@@ -3162,6 +3162,8 @@ def _collect_mcp_server_resource_keys(steps: List[Dict[str, Any]]) -> "set[str]"
         for entry in (step.get("mcp_servers") or []):
             if isinstance(entry, dict) and entry.get("server_resource_key"):
                 keys.add(entry["server_resource_key"])
+        if step.get("github_resource_key"):
+            keys.add(step["github_resource_key"])
         executor = step.get("executor")
         if isinstance(executor, dict):
             for entry in (executor.get("mcp_servers") or []):
@@ -9304,6 +9306,193 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     return result
 
 
+# ── claude_cloud_task: start a task that runs in Claude's own cloud ─────
+
+_CLAUDE_ROUTINES = "https://api.anthropic.com/v1/claude_code/routines"
+
+
+class _GitHubFiles:
+    """What changed in a repository since this object was made. Branch heads are compared, so no clock is involved."""
+
+    def __init__(self, repo: str, branch: Optional[str], token: Optional[str], connection=None):
+        import requests
+
+        self.repo, self.own_session = repo, connection is None
+        self.base = str(getattr(connection, "api_base_url", None) or "https://api.github.com").rstrip("/")
+        self.session = requests.Session() if connection is None else connection.get_client()
+        self.session.headers["Accept"] = "application/vnd.github+json"
+        if connection is None and token:
+            self.session.headers["Authorization"] = f"Bearer {token}"
+        try:
+            default = self._get("").json()["default_branch"]
+            self.branch = branch or default
+            self.before = self.looked = self.heads()
+            if not self.before and not re.search(r"[*?\[]", self.branch):
+                raise ValueError(f"claude_cloud_task: {repo} has no branch {self.branch!r} (`result_branch`).")
+            self.start = self.before.get(default) or self._get(f"/commits/{_url_quote(default)}").json()["sha"]
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        self.session.close()
+
+    def _get(self, path: str, **kwargs):
+        url = f"{self.base}/repos/{self.repo}{path}"
+        _pol_url(url)
+        resp = self.session.get(url, timeout=30, **kwargs)
+        if resp.status_code in (401, 403, 404) and resp.headers.get("x-ratelimit-remaining") != "0":
+            raise PermissionError(f"claude_cloud_task: GitHub answered {resp.status_code} for {self.repo}. Check `result_repo`, and that the "
+                                  "GitHub token may read the contents of that repository.")
+        resp.raise_for_status()
+        return resp
+
+    def heads(self) -> Dict[str, str]:
+        """The newest commit of each branch that is watched."""
+        start, found, page = re.split(r"[*?\[]", self.branch)[0], {}, 1
+        while True:
+            rows = self._get(f"/git/matching-refs/heads/{_url_quote(start)}", params={"per_page": 100, "page": page}).json()
+            for row in rows:
+                name = row["ref"][len("refs/heads/"):]
+                if fnmatch.fnmatchcase(name, self.branch):
+                    found[name] = row["object"]["sha"]
+            if len(rows) < 100 or page >= 20:
+                return found
+            page += 1
+
+    def new(self, pattern: str) -> Optional[Dict[str, Any]]:
+        """The files that match and were added or changed since the start, from the first branch that has any."""
+        now = self.heads()
+        for branch, head in now.items():
+            if self.looked.get(branch) == head:
+                continue
+            changes = self._get(f"/compare/{self.before.get(branch) or self.start}...{head}").json()
+            names = [f["filename"] for f in changes.get("files") or [] if f.get("status") != "removed" and fnmatch.fnmatchcase(f["filename"], pattern)]
+            if names:
+                texts = {n: self._get(f"/contents/{_url_quote(n)}", params={"ref": head}, headers={"Accept": "application/vnd.github.raw+json"}).content.decode("utf-8", "replace") for n in sorted(names)[:20]}
+                return {"branch": branch, "commit": head, "commit_url": f"https://github.com/{self.repo}/commit/{head}" if self.base == "https://api.github.com" else None, "texts": texts}
+        self.looked = now
+        return None
+
+
+def _url_quote(text: str) -> str:
+    from urllib.parse import quote
+
+    return quote(text, safe="/")
+
+
+def _start_claude_task(task_id: str, token: str, text: str, context, label: str) -> Dict[str, Any]:
+    """Starts it once. Every accepted request is a run of its own, so only a request that was certainly refused is sent again."""
+    import requests
+
+    url = f"{_CLAUDE_ROUTINES}/{task_id}/fire"
+    _pol_url(url)
+    for tries_left in (2, 1, 0):
+        try:
+            resp = requests.post(url, json={"text": text} if text else {}, timeout=60, allow_redirects=False, headers={
+                "Authorization": f"Bearer {token}", "anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01"})
+        except requests.exceptions.RequestException as e:
+            raise dg.Failure(description=f"claude_cloud_task: no answer from Claude ({type(e).__name__}). The task may have started: look in Claude before you run this again.",
+                             allow_retries=False) from None
+        if resp.status_code != 429 or not tries_left:
+            break
+        try:
+            wait = float(resp.headers.get("retry-after") or 60)
+        except ValueError:
+            wait = 60.0
+        if wait > 300:
+            break
+        context.log.info(f"[{label}] Claude asks to wait {wait:g} seconds.")
+        time.sleep(wait)
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if resp.status_code == 200 and isinstance(body, dict):
+        return body
+    said = str(((body.get("error") or {}) if isinstance(body, dict) else {}).get("message") or resp.reason or "")[:400]
+    hint = {
+        400: " A task that is switched off in Claude can't be started: leave it on, and take only its schedule away.",
+        401: " The token belongs to one task: make a new one on that task's page in Claude (API trigger).",
+        403: " This Claude account may not start tasks from outside.",
+        404: " Check `task_id`: it starts with trig_ and is in the address of the task's page.",
+        429: " The limit is 30 starts an hour for a task.",
+    }.get(resp.status_code, "")
+    if resp.status_code >= 500:
+        raise dg.Failure(description=f"claude_cloud_task: Claude answered {resp.status_code}: {said}. The task may have started: look in Claude before you run this again.", allow_retries=False)
+    raise RuntimeError(f"claude_cloud_task: Claude didn't start it ({resp.status_code}): {said}.{hint}")
+
+
+def _do_claude_cloud_task(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """Starts a scheduled task that lives in Claude's cloud, and waits for the file it saves in GitHub. Claude tells the
+    outside world only that a task started, so that file is how this knows it finished, and what it found."""
+    import requests
+
+    materialized_at, t0 = _now_iso(), time.time()
+    label = f"claude_cloud_task:{step.get('id', '?')}"
+    found = re.search(r"trig_[A-Za-z0-9_-]+", str(step.get("task_id") or ""))
+    if not found:
+        raise ValueError("claude_cloud_task: `task_id` is the task's id, trig_..., or the address its API trigger shows.")
+    source_id = step.get("source", _ROOT_SOURCE_ID)
+    inputs = _resolve_inputs(step, state)
+    text = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", _get_source_text(state, source_id) if source_id else ""), inputs).strip()
+    if len(text) > 65536:
+        raise ValueError(f"claude_cloud_task: Claude takes at most 65,536 characters with a start; this is {len(text):,}.")
+    token = _require_env(step["token_env_var"], "the task's API trigger in Claude")
+    repo, pattern = step.get("result_repo"), step.get("result_path")
+    if bool(repo) != bool(pattern):
+        raise ValueError("claude_cloud_task: `result_repo` and `result_path` go together: where the task saves its result, and as what.")
+    if repo:
+        repo = re.sub(r"^(https?://)?github\.com/|\.git$|/$", "", repo.strip())
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError(f"claude_cloud_task: `result_repo` is owner/name; got {step['result_repo']!r}.")
+    if _pol() is not None:
+        _pol().before_llm_call()
+
+    files = None
+    if repo:  # looked at before the task starts, so nothing starts when the result couldn't be read anyway
+        key, var = step.get("github_resource_key"), step.get("github_token_env_var")
+        github_token = _require_env(var, "reading the result from GitHub") if var and not key else None
+        files = _GitHubFiles(repo, step.get("result_branch"), github_token, getattr(context.resources, key) if key else None)
+        # Without a token GitHub allows 60 requests an hour.
+        every = max(float(step.get("poll_seconds") or 60), 5.0 if key or github_token else 120.0)
+    try:
+        begun = _start_claude_task(found.group(0), token, text, context, label)
+        run_url = begun.get("claude_code_session_url")
+        context.log.info(f"[{label}] started in Claude: {run_url}")
+        result = {"op": "claude_cloud_task", "claude_run_url": run_url, "claude_run_id": begun.get("claude_code_session_id"), "n_llm_calls": 0,
+                  "cost_usd": None, "on_claude_plan": True, "materialized_at": materialized_at}
+        if files is None:
+            context.log.warning(f"[{label}] Claude doesn't tell when it finishes or what it found. Set `result_repo` and `result_path` to wait for the file it saves.")
+            return {**result, "text": f"Started in Claude: {run_url}", "finished": None, "latency_ms": int((time.time() - t0) * 1000)}
+        limit = float(step.get("timeout_seconds") or 3600)
+        # From here on a failure isn't tried again by itself: that would start the task a second time.
+        while True:
+            try:
+                got = files.new(pattern)
+            except PermissionError as e:
+                raise dg.Failure(description=f"{e} The task did start: {run_url}", allow_retries=False) from None
+            except requests.exceptions.RequestException as e:  # GitHub is away for a moment
+                got = None
+                context.log.warning(f"[{label}] GitHub couldn't be read, trying again: {type(e).__name__}")
+            if got:
+                break
+            if time.time() - t0 + every > limit:
+                missing = f"no new file {pattern!r} in {repo} ({files.branch}) after {limit / 60:g} minutes. See what it did: {run_url}"
+                if step.get("on_no_result") == "continue":
+                    context.log.warning(f"[{label}] {missing}")
+                    return {**result, "text": "", "finished": False, "result_files": [], "latency_ms": int((time.time() - t0) * 1000)}
+                raise dg.Failure(description=f"claude_cloud_task: {missing}", allow_retries=False)
+            time.sleep(every)
+    finally:
+        if files is not None:
+            files.close()
+    texts = got["texts"]
+    answer = next(iter(texts.values())) if len(texts) == 1 else "\n\n".join(f"# {name}\n\n{body}" for name, body in texts.items())
+    return {**result, "text": answer, "finished": True, "result_files": list(texts), "result_branch": got["branch"], "result_commit": got["commit"],
+            "result_url": got["commit_url"], "latency_ms": int((time.time() - t0) * 1000)}
+
+
 # ── opencode: the OpenCode installed on this machine does the step ─────
 
 _OPENCODE_AGENT = "dagster_step"
@@ -9619,6 +9808,7 @@ _OPS = {
     "mcp_call": _do_mcp_call,
     "tool_use_loop": _do_tool_use_loop,
     "claude_code": _do_claude_code,
+    "claude_cloud_task": _do_claude_cloud_task,
     "opencode": _do_opencode,
     "handoff": _do_handoff,
     "map": _do_map,
@@ -10993,6 +11183,22 @@ class ClaudeCodeStep(_StepBase):
     claude_command: Optional[str] = Field(default=None, description="Full path of the claude program, when it isn't found by itself.")
 
 
+class ClaudeCloudTaskStep(_StepBase):
+    """Starts a scheduled task that runs in Claude's own cloud, on that person's Claude plan and with that account's connectors. Works from anywhere, also Dagster+, and needs no Claude Code on the machine. Claude doesn't report back, so the step waits for the file the task saves in GitHub."""
+    op: Literal["claude_cloud_task"]
+    task_id: str = Field(description="The task to start: its id (trig_...), or the address its API trigger shows. On the task's page in Claude: Edit, add an API trigger. The task has to stay switched on; take only its schedule away, or it also runs by itself.")
+    token_env_var: str = Field(description="Name of the variable that holds the token of that API trigger. Claude shows it once, and it starts this one task only.", json_schema_extra={"ui:widget": "env_var"})
+    prompt_template: str = Field(default="{text}", description="Sent along with the start, at most 65,536 characters. {text} is the source. The task's own instructions stay as they are in Claude, and have to say what to do with what is sent.")
+    result_repo: Optional[str] = Field(default=None, description="GitHub repository the task saves its result in, owner/name. The step then waits for that file, and its content is the answer. Without it the step is done as soon as the task has started, and nobody here knows how it ended.")
+    result_path: Optional[str] = Field(default=None, description="The file it saves, such as briefs/*.md or briefs/{partition_key}.md. A file that was added or changed after the start counts.")
+    result_branch: Optional[str] = Field(default=None, description="Branch it saves on. Claude's cloud pushes to branches that start with claude/, unless the task may push anywhere: claude/* watches all of those. Default: the repository's main branch.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a GitHub token that may read that repository. Needed for a private one.", json_schema_extra={"ui:widget": "env_var"})
+    github_resource_key: Optional[str] = Field(default=None, description="Use a GitHub connection of this project (its resource_key) instead of a token.")
+    on_no_result: Literal["fail", "continue"] = Field(default="fail", description="When there is no new file in time. continue: go on with an empty answer, for a task that now and then has nothing to do.")
+    poll_seconds: int = Field(default=60, description="How often to look for the file. At least 5, and at least 120 without a GitHub token.")
+    timeout_seconds: int = Field(default=3600, description="How long to wait for the file.")
+
+
 class OpenCodeStep(_StepBase):
     """One step done by the OpenCode installed on the machine that runs it: an open source coding agent that works with the model you choose, also one on your own machine (Ollama, LM Studio, vLLM). It can read a folder, and change files or run commands only when you allow it."""
     op: Literal["opencode"]
@@ -11137,7 +11343,7 @@ class ApproveStep(_StepBase):
 _STEP_MODELS: Dict[str, type] = {
     "llm_call": LlmCallStep, "route": RouteStep, "conditional_route": ConditionalRouteStep,
     "debate": DebateStep, "critique_loop": CritiqueLoopStep, "synthesize": SynthesizeStep,
-    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "opencode": OpenCodeStep, "handoff": HandoffStep,
+    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "claude_cloud_task": ClaudeCloudTaskStep, "opencode": OpenCodeStep, "handoff": HandoffStep,
     "map": MapStep, "extract": ExtractStep, "classify": ClassifyStep, "reduce": ReduceStep,
     "self_reflect": SelfReflectStep, "sub_pipeline": SubPipelineStep, "agent_call": AgentCallStep,
     "delegate": DelegateStep, "invoke_component": InvokeComponentStep, "filter": FilterStep, "group": GroupStep,
@@ -11316,8 +11522,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). "
             "Any step can join from any number of prior steps by port name — the "
             "shape common in agentic-orchestration graphs (fan-out → typed-join).\n\n"
-            "29 ops: llm_call, route, conditional_route, debate, critique_loop, "
-            "synthesize, mcp_call, tool_use_loop, claude_code, opencode, handoff, map, extract, classify, "
+            "30 ops: llm_call, route, conditional_route, debate, critique_loop, "
+            "synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, handoff, map, extract, classify, "
             "reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, "
             "filter, group, verify, eval, best_of_n, cascade, plan, decide, approve."
         ),

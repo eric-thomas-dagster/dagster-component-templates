@@ -83,7 +83,7 @@ source_parameters:
 destination_options:
   table_lock: true          # SQL Server WITH (TABLOCK); Postgres LOCK TABLE
   check_constraints: false  # SQL Server NOCHECK CONSTRAINT ALL for the load; SQLite ignore_check_constraints
-  keep_identity: true       # SQL Server SET IDENTITY_INSERT ON
+  keep_identity: true       # SQL Server SET IDENTITY_INSERT ON, if the table has an identity column
   keep_nulls: false         # NULL columns left out of the INSERT so column defaults apply (append only)
   batch_size: 5000          # rows per INSERT batch
 ```
@@ -176,7 +176,7 @@ sqlalchemy>=2.0.0
 |---|---|---|---|
 | `destination_url_env_var` | `str` | — | Env var with destination SQLAlchemy database URL. Set this OR destination_resource_key. |
 | `destination_resource_key` | `str` | — | Key of a registered SQL resource to use for the destination connection instead of destination_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource, MongoDBResource); not all resource types do. |
-| `destination_options` | `Dict[str, Any]` | — | Fast-load options for the write (SSIS OLE DB destination). keep_identity: true (SQL Server: SET IDENTITY_INSERT ON around the insert); keep_nulls: false (write a NULL as the column default by leaving NULL columns out of… _(full docs in schema.json + component README)_ |
+| `destination_options` | `Dict[str, Any]` | — | Fast-load options for the write (SSIS OLE DB destination). keep_identity: true (SQL Server: SET IDENTITY_INSERT ON around the insert, when the table has an identity column); keep_nulls: false (write a NULL as the column… _(full docs in schema.json + component README)_ |
 | `destination_schema` | `str` | — | Destination schema name |
 | `upsert_key_columns` | `List[str]` | — | Key columns identifying a row for if_exists='upsert' (ADF's SQL sink writeBehavior='upsert' + upsertSettings.keys). Writes to a staging table, then upserts by these keys using syntax chosen by the destination's SQLAlchem… _(full docs in schema.json + component README)_ |
 | `delete_column` | `str` | — | Column whose truthy value (True, 1, 'true', 'yes', 'y', 'd', 'delete', 'deleted' -- case-insensitive) marks a row for DELETE by upsert_key_columns, instead of upsert -- true CDC apply (insert + update + delete), not just… _(full docs in schema.json + component README)_ |

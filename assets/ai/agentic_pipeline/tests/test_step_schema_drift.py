@@ -18,7 +18,7 @@ _COMMON_FIELDS = {"id", "op", "source", "inputs", "when", "policy", "persona", "
 # op name -> the exact README section heading text ("### `op: X`") to find its table under.
 _OP_HEADING = {op: f"`op: {op}`" for op in (
     "llm_call", "route", "conditional_route", "debate", "critique_loop", "synthesize",
-    "mcp_call", "tool_use_loop", "claude_code", "opencode", "handoff", "map", "extract", "classify", "reduce",
+    "mcp_call", "tool_use_loop", "claude_code", "claude_cloud_task", "opencode", "handoff", "map", "extract", "classify", "reduce",
     "self_reflect", "sub_pipeline", "agent_call", "delegate", "invoke_component", "filter",
     "group", "verify", "eval", "best_of_n", "cascade", "plan", "decide", "approve",
 )}
@@ -98,3 +98,11 @@ def test_every_op_in__OPS_has_a_step_model_and_a_readme_section(mod):
     text = _readme_text()
     missing = [op for op, heading in _OP_HEADING.items() if heading not in text]
     assert not missing, f"ops with no README '### op: X' section at all: {missing}"
+
+
+def test_dagster_can_read_every_step_from_yaml(mod):
+    """Dagster reads YAML through its own model of the component, and that takes no limits on a field (`ge=`, `max_length=`, ...).
+    One such field in one step stops every pipeline from loading. Check the limit when the step runs, and say it in the description."""
+    limited = [f"{op}.{name}: {field.metadata}" for op, model in mod._STEP_MODELS.items() for name, field in model.model_fields.items() if field.metadata]
+    assert not limited, limited
+    assert mod.AgenticPipelineComponent.get_model_cls().model_json_schema()["$defs"]

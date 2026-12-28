@@ -3145,7 +3145,7 @@
             }
           ],
           "default": null,
-          "description": "Small model is fine (gpt-4o-mini etc.). Optional if `persona:` on the step resolves it.",
+          "description": "Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
           "title": "Model"
         },
         "op": {
@@ -3744,8 +3744,7 @@
         },
         "poll_seconds": {
           "default": 60,
-          "description": "How often to look for the file. At least 120 without a GitHub token.",
-          "minimum": 5,
+          "description": "How often to look for the file. At least 5, and at least 120 without a GitHub token.",
           "title": "Poll Seconds",
           "type": "integer"
         },
@@ -4720,6 +4719,796 @@
       "type": "object"
     },
     "summary": "One step done by the Claude Code installed on the machine that runs it, with that person's Claude sign-in and connectors (Gmail, Google Calendar, Google Drive, ...). No API key. Only runs where Claude Code is installed and signed in."
+  },
+  "codex": {
+    "schema": {
+      "$defs": {
+        "_InputPort": {
+          "additionalProperties": true,
+          "description": "One typed named input port: `{port_name: {from: step_id} | {literal: value}}`.",
+          "properties": {
+            "from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read this port from.",
+              "title": "From"
+            },
+            "literal": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A fixed literal value instead of reading from a step.",
+              "title": "Literal"
+            }
+          },
+          "title": "_InputPort",
+          "type": "object"
+        },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
+        "_PolicyConfig": {
+          "additionalProperties": true,
+          "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
+          "properties": {
+            "budget": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cost/usage caps: max_cost_usd, max_tokens, max_llm_calls, max_seconds, per-day/month/partition caps (need 'ledger'), 'breaker', 'on_unknown_cost'.",
+              "title": "Budget"
+            },
+            "components": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [component type paths]} -- restricts invoke_component's allowed component_type values.",
+              "title": "Components"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [env var names]} -- restricts which env vars a step's MCP/tool calls may read.",
+              "title": "Env"
+            },
+            "filesystem": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'read'/'write': [path prefixes]} -- restricts filesystem access.",
+              "title": "Filesystem"
+            },
+            "network": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow_hosts': [hostnames]} -- restricts which hosts a step's network calls may reach.",
+              "title": "Network"
+            },
+            "on_violation": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fail",
+                    "warn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Hard-fail the step, or warn and continue, when a policy check fails.",
+              "title": "On Violation"
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow'/'deny': [tool names], 'max_calls_per_run': int, 'arg_rules': [{arg, ...}]} -- restricts tool-call names and argument shapes.",
+              "title": "Tools"
+            }
+          },
+          "title": "_PolicyConfig",
+          "type": "object"
+        },
+        "_WhenGuard": {
+          "additionalProperties": true,
+          "description": "Per-step skip condition: `{source: <step id>, field?: <result key>, <predicate>, not?: bool}`.",
+          "properties": {
+            "contains": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: substring match (case-insensitive).",
+              "title": "Contains"
+            },
+            "equals": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: exact match (case-insensitive, stripped).",
+              "title": "Equals"
+            },
+            "falsy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's falsiness equals this.",
+              "title": "Falsy"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Result key to inspect (default: the step's text).",
+              "title": "Field"
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than.",
+              "title": "Gt"
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than-or-equal.",
+              "title": "Gte"
+            },
+            "in": {
+              "anyOf": [
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value is one of this list.",
+              "title": "In"
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than.",
+              "title": "Lt"
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than-or-equal.",
+              "title": "Lte"
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Negate the predicate's result.",
+              "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
+            "regex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: `re.search`, case-insensitive.",
+              "title": "Regex"
+            },
+            "source": {
+              "description": "Prior step id whose result this predicate inspects.",
+              "title": "Source",
+              "type": "string"
+            },
+            "truthy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's truthiness equals this.",
+              "title": "Truthy"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "title": "_WhenGuard",
+          "type": "object"
+        }
+      },
+      "additionalProperties": true,
+      "description": "One step done by OpenAI's Codex on the machine that runs it: on a ChatGPT plan when Codex is signed in there, or with an API key. Also the way to run a scheduled task from ChatGPT here. By default it can read, and change nothing.",
+      "properties": {
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`).",
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "codex_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Full path of the codex program, when it isn't found by itself.",
+          "title": "Codex Command"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+          "title": "Description"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How long it thinks, such as low, medium or high. Default: the model's own.",
+          "title": "Effort"
+        },
+        "file_access": {
+          "default": "read",
+          "description": "read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).",
+          "enum": [
+            "read",
+            "change"
+          ],
+          "title": "File Access",
+          "type": "string"
+        },
+        "id": {
+          "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+          "title": "Id",
+          "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/_InputPort"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+          "title": "Inputs"
+        },
+        "mcp_servers": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/_MCPServerSpec"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed.",
+          "title": "Mcp Servers"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, by OpenAI's name. Default: the one Codex picks.",
+          "title": "Model"
+        },
+        "network_access": {
+          "default": false,
+          "description": "With file_access change: its commands may use the network, such as git push.",
+          "title": "Network Access",
+          "type": "boolean"
+        },
+        "op": {
+          "const": "codex",
+          "title": "Op",
+          "type": "string"
+        },
+        "persona": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+          "title": "Persona"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_PolicyConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+        },
+        "prompt_template": {
+          "default": "{text}",
+          "description": "What it works on this run. {text} is the source.",
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "required_tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.",
+          "title": "Required Tool Calls"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+          "title": "Source"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What it should do. Sent first, followed by prompt_template.",
+          "title": "System Prompt",
+          "ui:widget": "textarea"
+        },
+        "timeout_seconds": {
+          "default": 1800,
+          "description": "Stop, and fail, after this long.",
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "use_own_settings": {
+          "default": false,
+          "description": "Also load the Codex settings of the person who is signed in on this machine, such as their tool servers.",
+          "title": "Use Own Settings",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+          "title": "Version"
+        },
+        "web_search": {
+          "default": false,
+          "description": "It may search the web.",
+          "title": "Web Search",
+          "type": "boolean"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_WhenGuard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+        },
+        "working_directory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+          "title": "Working Directory"
+        }
+      },
+      "required": [
+        "id",
+        "op"
+      ],
+      "title": "CodexStep",
+      "type": "object"
+    },
+    "summary": "One step done by OpenAI's Codex on the machine that runs it: on a ChatGPT plan when Codex is signed in there, or with an API key. Also the way to run a scheduled task from ChatGPT here. By default it can read, and change nothing."
   },
   "conditional_route": {
     "schema": {
@@ -7305,7 +8094,7 @@
             }
           ],
           "default": null,
-          "description": "LLM making the decision. Optional if `persona:` on the step resolves it.",
+          "description": "LLM making the decision. typesafe/jev-latest decides for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
           "title": "Model"
         },
         "op": {
@@ -19411,7 +20200,7 @@
             }
           ],
           "default": null,
-          "description": "LLM making the verdict. Optional if `persona:` on the step resolves it.",
+          "description": "LLM making the verdict. typesafe/jev-latest checks each sentence by itself, for very little. Optional if `persona:` on the step resolves it.",
           "title": "Model"
         },
         "on_fail": {
@@ -19514,5 +20303,831 @@
       "type": "object"
     },
     "summary": "Checks an answer against evidence -- a grounding/hallucination check."
+  },
+  "vibe": {
+    "schema": {
+      "$defs": {
+        "_InputPort": {
+          "additionalProperties": true,
+          "description": "One typed named input port: `{port_name: {from: step_id} | {literal: value}}`.",
+          "properties": {
+            "from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read this port from.",
+              "title": "From"
+            },
+            "literal": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A fixed literal value instead of reading from a step.",
+              "title": "Literal"
+            }
+          },
+          "title": "_InputPort",
+          "type": "object"
+        },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
+        "_PolicyConfig": {
+          "additionalProperties": true,
+          "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
+          "properties": {
+            "budget": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cost/usage caps: max_cost_usd, max_tokens, max_llm_calls, max_seconds, per-day/month/partition caps (need 'ledger'), 'breaker', 'on_unknown_cost'.",
+              "title": "Budget"
+            },
+            "components": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [component type paths]} -- restricts invoke_component's allowed component_type values.",
+              "title": "Components"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [env var names]} -- restricts which env vars a step's MCP/tool calls may read.",
+              "title": "Env"
+            },
+            "filesystem": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'read'/'write': [path prefixes]} -- restricts filesystem access.",
+              "title": "Filesystem"
+            },
+            "network": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow_hosts': [hostnames]} -- restricts which hosts a step's network calls may reach.",
+              "title": "Network"
+            },
+            "on_violation": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fail",
+                    "warn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Hard-fail the step, or warn and continue, when a policy check fails.",
+              "title": "On Violation"
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow'/'deny': [tool names], 'max_calls_per_run': int, 'arg_rules': [{arg, ...}]} -- restricts tool-call names and argument shapes.",
+              "title": "Tools"
+            }
+          },
+          "title": "_PolicyConfig",
+          "type": "object"
+        },
+        "_WhenGuard": {
+          "additionalProperties": true,
+          "description": "Per-step skip condition: `{source: <step id>, field?: <result key>, <predicate>, not?: bool}`.",
+          "properties": {
+            "contains": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: substring match (case-insensitive).",
+              "title": "Contains"
+            },
+            "equals": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: exact match (case-insensitive, stripped).",
+              "title": "Equals"
+            },
+            "falsy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's falsiness equals this.",
+              "title": "Falsy"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Result key to inspect (default: the step's text).",
+              "title": "Field"
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than.",
+              "title": "Gt"
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than-or-equal.",
+              "title": "Gte"
+            },
+            "in": {
+              "anyOf": [
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value is one of this list.",
+              "title": "In"
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than.",
+              "title": "Lt"
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than-or-equal.",
+              "title": "Lte"
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Negate the predicate's result.",
+              "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
+            "regex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: `re.search`, case-insensitive.",
+              "title": "Regex"
+            },
+            "source": {
+              "description": "Prior step id whose result this predicate inspects.",
+              "title": "Source",
+              "type": "string"
+            },
+            "truthy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's truthiness equals this.",
+              "title": "Truthy"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "title": "_WhenGuard",
+          "type": "object"
+        }
+      },
+      "additionalProperties": true,
+      "description": "One step done by Mistral's Vibe on the machine that runs it: on the plan it is signed in to there, or with a Mistral API key. Also the way to run a scheduled task from Vibe here. By default it can only read files.",
+      "properties": {
+        "allowed_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The only tools it may use: read_file, write_file, edit, bash, web_search, web_fetch, or <server>_<tool> for one of a tool server. A * stands for anything. Default: read_file, so it changes nothing.",
+          "title": "Allowed Tools"
+        },
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine.",
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+          "title": "Description"
+        },
+        "disallowed_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Taken away again, such as shop_delete_order when shop_* is allowed.",
+          "title": "Disallowed Tools"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own.",
+          "title": "Effort"
+        },
+        "id": {
+          "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+          "title": "Id",
+          "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/_InputPort"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+          "title": "Inputs"
+        },
+        "max_budget_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of.",
+          "title": "Max Budget Usd"
+        },
+        "max_turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stop, and fail, after this many turns.",
+          "title": "Max Turns"
+        },
+        "mcp_servers": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/_MCPServerSpec"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them.",
+          "title": "Mcp Servers"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, by the name Vibe's settings have for it. Default: the one Vibe picks.",
+          "title": "Model"
+        },
+        "op": {
+          "const": "vibe",
+          "title": "Op",
+          "type": "string"
+        },
+        "persona": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+          "title": "Persona"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_PolicyConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+        },
+        "prompt_template": {
+          "default": "{text}",
+          "description": "What it works on this run. {text} is the source.",
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "required_tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
+          "title": "Required Tool Calls"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+          "title": "Source"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What it should do. Sent first, followed by prompt_template.",
+          "title": "System Prompt",
+          "ui:widget": "textarea"
+        },
+        "timeout_seconds": {
+          "default": 1800,
+          "description": "Stop, and fail, after this long.",
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "use_project_settings": {
+          "default": false,
+          "description": "Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.",
+          "title": "Use Project Settings",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+          "title": "Version"
+        },
+        "vibe_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Full path of the vibe program, when it isn't found by itself.",
+          "title": "Vibe Command"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_WhenGuard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+        },
+        "working_directory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+          "title": "Working Directory"
+        }
+      },
+      "required": [
+        "id",
+        "op"
+      ],
+      "title": "VibeStep",
+      "type": "object"
+    },
+    "summary": "One step done by Mistral's Vibe on the machine that runs it: on the plan it is signed in to there, or with a Mistral API key. Also the way to run a scheduled task from Vibe here. By default it can only read files."
   }
 }

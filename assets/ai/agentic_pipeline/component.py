@@ -1513,6 +1513,10 @@ def _completion(
         or m_lower.startswith(("anthropic/", "bedrock/anthropic."))
     )
 
+    if _is_decision_model(model):
+        raise ValueError(f"{model} answers fixed questions and can't write text, so it can't do this step. It works in `classify`, `decide` and `verify`; "
+                         "pick a chat model here.")
+
     system_prompt = _with_context_notes(system_prompt)
     messages: List[Dict[str, Any]] = []
     if system_prompt:
@@ -1696,6 +1700,59 @@ def _completion(
         "cache_creation_tokens": cache_creation_tokens,
         "finish_reason": finish_reason,
     }
+
+
+def _is_decision_model(model: Any) -> bool:
+    """Whether it is a model that answers fixed questions, with how sure it is, and can't write text: TypeSafe's Jev."""
+    return "typesafe/" in str(model or "").lower()
+
+
+def _decisions(cfg: Dict[str, Any], text: str, questions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Ask a decision model these questions about the text. Gives {"answers": {name: answer}} and what the call used, as `_completion` does."""
+    import litellm
+
+    if not hasattr(litellm, "decisions"):
+        raise ImportError(f"{cfg['model']} needs a newer LiteLLM: pip install 'litellm>=1.115.0'")
+    login: Dict[str, Any] = {}
+    if cfg.get("api_key_env_var"):
+        login["api_key"] = _require_env(cfg["api_key_env_var"])
+    if cfg.get("api_base_env_var"):
+        login["api_base"] = _require_env(cfg["api_base_env_var"])
+        _pol_url(login["api_base"])
+    login.update(_connection_login(cfg.get("api_key_env_var"), cfg.get("api_base_env_var")))
+    policy = _pol()
+    if policy is not None:
+        policy.before_llm_call()
+    began = time.time()
+    r = litellm.decisions(model=cfg["model"], input=text or "(empty)", questions=questions, timeout=120, **login)
+    tokens = int(getattr(r.usage, "input_tokens", 0) or 0) + int(getattr(r.usage, "output_tokens", 0) or 0)
+    cost = (getattr(r, "_hidden_params", None) or {}).get("response_cost")
+    _note_spend(cost, tokens)
+    if policy is not None:
+        policy.after_llm_call(cost, tokens, cfg["model"])
+    return {"answers": {a.name: a for a in r.answers}, "cost_usd": cost, "tokens_total": tokens, "latency_ms": int((time.time() - began) * 1000)}
+
+
+def _pick(cfg: Dict[str, Any], text: str, question: str, options: Dict[str, str]) -> Tuple[Optional[str], Optional[float], Dict[str, Any]]:
+    """(the option a decision model picks, how sure it is, what the call used). No option when it declined to answer."""
+    r = _decisions(cfg, text, [{"name": "pick", "type": "choice", "instructions": question,
+                                "choices": [{"value": k, **({"description": v} if v else {})} for k, v in options.items()]}])
+    a = r["answers"].get("pick")
+    if a is None or a.type != "choice":
+        return None, None, r
+    sure = a.confidence if a.confidence is not None else max((p.probability for p in a.probabilities or []), default=None)
+    return a.choice, sure, r
+
+
+def _statements(text: str) -> List[str]:
+    """What a text says, one sentence or list item at a time. Headings and scraps without a word are left out."""
+    out = []
+    for line in str(text or "").splitlines():
+        if re.match(r"\s*(#{1,6}\s|```|\|?[\s:|-]+\|?$)", line):
+            continue
+        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", line)
+        out += [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[^\s\d)])", line) if len(re.findall(r"\w+", p)) > 1]
+    return out
 
 
 _ROOT_SOURCE_ID = "source"
@@ -5364,6 +5421,14 @@ def _do_classify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
 
     include_rationale = bool(step.get("include_rationale", True))
 
+    if _is_decision_model(step.get("model")):
+        words = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
+        label, sure, result = _pick(step, words, _substitute_ports(step.get("system_prompt") or "Which label fits this text best?", inputs), {l: "" for l in labels})
+        if label not in labels:
+            raise RuntimeError(f"classify: {step['model']} gave no label.")
+        return {"text": label, "label": label, "rationale": None, "confidence": sure, "labels": labels, "model": step["model"],
+                "model_fingerprint": f"{step['model']}@classify", "materialized_at": materialized_at, "op": "classify", **_agg([result])}
+
     props: Dict[str, Any] = {
         "label": {"type": "string", "enum": labels, "description": "The chosen label."},
     }
@@ -7196,6 +7261,9 @@ def _do_verify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     if not evidence_parts:
         raise ValueError("verify needs evidence: set `evidence_source: <step id>` (or a list) or `inputs: {evidence: {from: …}}`")
     cfg = _base_llm_cfg(step)
+    if _is_decision_model(cfg.get("model")):
+        obj, results = _check_statements(cfg, chr(10).join(evidence_parts), answer, step.get("system_prompt"))
+        return _verified(step, state, context, answer, obj, cfg, results, materialized_at)
     system = _own_words(step,
         "You verify an ANSWER strictly against the EVIDENCE. A claim is supported only if the evidence states or clearly "
         "implies it; anything else is unsupported. ",
@@ -7204,7 +7272,30 @@ def _do_verify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         '"unsupported_claims": ["…"], "issues": ["…"]}'
     )
     r = _llm(cfg, system, f"EVIDENCE:\n{_clip(chr(10).join(evidence_parts), 12000)}\n\nANSWER:\n{_clip(answer, 6000)}", default_max_tokens=800)
-    obj = _parse_json_loose(r["content"]) or {}
+    return _verified(step, state, context, answer, _parse_json_loose(r["content"]) or {}, cfg, [r], materialized_at)
+
+
+def _check_statements(cfg: Dict[str, Any], evidence: str, answer: str, own_words: Optional[str]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """A decision model says of each statement in the answer whether the evidence supports it, so what isn't supported can be named."""
+    said, results, unsupported = _statements(answer), [], []
+    if not said:
+        return {"verdict": "unsupported", "score": 0.0, "issues": ["The answer says nothing that can be checked."]}, results
+    ask = own_words or "Does the text state or clearly imply this?"
+    for i in range(0, len(said), 20):
+        part = said[i:i + 20]
+        r = _decisions(cfg, _clip(evidence, 12000), [{"name": f"s{n}", "type": "predicate", "instructions": f"{ask}\n{_clip(claim, 600)}"} for n, claim in enumerate(part)])
+        results.append(r)
+        for n, claim in enumerate(part):
+            a = r["answers"].get(f"s{n}")
+            if a is None or a.type != "predicate" or a.probability < 0.5:  # not answered is not supported
+                unsupported.append(claim)
+    share = 1 - len(unsupported) / len(said)
+    return {"verdict": "supported" if not unsupported else "partially_supported" if share else "unsupported", "score": share, "unsupported_claims": unsupported}, results
+
+
+def _verified(step: dict, state: Dict[str, Any], context, answer: str, obj: Dict[str, Any], cfg: Dict[str, Any], results: List[Dict[str, Any]],
+              materialized_at: str) -> Dict[str, Any]:
+    """The result of `verify` from what the model found."""
     try:
         score = max(0.0, min(1.0, float(obj.get("score"))))
     except (TypeError, ValueError):
@@ -7220,7 +7311,7 @@ def _do_verify(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         "text": answer, "op": "verify", "verdict": verdict, "score": round(score, 3), "passed": passed,
         "unsupported_claims": obj.get("unsupported_claims") or [], "issues": obj.get("issues") or [],
         "model": cfg["model"], "model_fingerprint": f"{cfg['model']}@verify", "materialized_at": materialized_at,
-        "usage": r.get("usage"), **_agg([r]),
+        "usage": results[0].get("usage") if results else None, **_agg(results),
     }
 
 
@@ -8012,6 +8103,16 @@ def _do_decide(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     ev_ids = [ev_ids] if isinstance(ev_ids, str) else list(ev_ids)
     evidence_txt = "\n\n".join(f"[{i}]\n{_clip(_get_source_text(state, i), 4000)}" for i in ev_ids)
     cfg = _base_llm_cfg(step)
+    if _is_decision_model(cfg.get("model")):
+        shown = _clip(src_text, 6000) + (f"\n\nEVIDENCE:\n{evidence_txt}" if evidence_txt else "")
+        outcome, conf, r = _pick(cfg, shown, step.get("system_prompt") or "Which of these is the right decision?", {str(k): str(v or "") for k, v in outcomes.items()})
+        fell_back = outcome not in outcomes
+        if fell_back:
+            outcome = step.get("default_outcome")
+            if outcome not in outcomes:
+                raise RuntimeError(f"[decide:{step.get('id')}] {cfg['model']} gave no decision")
+        return {"text": outcome, "op": "decide", "outcome": outcome, "reason": "", "confidence": conf, "evidence": [], "used_default_outcome": fell_back,
+                "model": cfg["model"], "model_fingerprint": f"{cfg['model']}@decide", "materialized_at": materialized_at, **_agg([r])}
     menu = "\n".join(f"- {name}: {desc}" for name, desc in outcomes.items())
     system = _own_words(step,
         "You make a single decision. ", "Choose EXACTLY ONE outcome from the list and justify it from the evidence. Return ONLY JSON: "
@@ -9798,6 +9899,322 @@ def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     return result
 
 
+# ── codex and vibe: OpenAI's Codex or Mistral's Vibe on this machine does the step ─────
+
+# Settings of the person or of a session around it that would change what the step does.
+_VIBE_ENV = ("VIBE_ENABLED_TOOLS", "VIBE_DISABLED_TOOLS", "VIBE_DEFAULT_AGENT", "VIBE_DEFAULT_APPROVAL_POLICY", "VIBE_CWD", "VIBE_SESSION")
+_CODEX_SANDBOX = {"read": "read-only", "change": "workspace-write"}
+_CODEX_WORK = {"command_execution": "shell", "file_change": "edit", "web_search": "web_search"}
+
+
+def _find_codex(command: Optional[str]) -> List[str]:
+    """How Codex is started here: the program, or Node with its script. npm's codex.cmd garbles quotes on Windows, so it is passed over."""
+    import shutil
+
+    found = shutil.which(command or "codex")
+    if found and found.lower().endswith((".cmd", ".bat", ".ps1")):
+        script, node = os.path.join(os.path.dirname(found), "node_modules", "@openai", "codex", "bin", "codex.js"), shutil.which("node")
+        if node and os.path.isfile(script):
+            return [node, script]
+    if not found and not command:
+        try:
+            from codex_cli_bin import bundled_codex_path  # pip install openai-codex-cli-bin
+            found = str(bundled_codex_path())
+        except ImportError:
+            pass
+    if not found:
+        raise RuntimeError(f"codex: {command or 'codex'!r} was not found on this machine. Install Codex where this pipeline runs "
+                           "(`pip install openai-codex-cli-bin` or `npm install -g @openai/codex`), or set `codex_command` to its full path.")
+    return [found]
+
+
+def _find_vibe(command: Optional[str]) -> List[str]:
+    import shutil
+
+    found = shutil.which(command or "vibe") or (None if command else shutil.which("vibe", path=os.path.join(os.path.expanduser("~"), ".local", "bin")))
+    if not found:
+        raise RuntimeError(f"vibe: {command or 'vibe'!r} was not found on this machine. Install Mistral Vibe where this pipeline runs "
+                           "(`uv tool install mistral-vibe`), or set `vibe_command` to its full path.")
+    return [found]
+
+
+def _codex_servers(servers: Dict[str, Dict[str, Any]], env: Dict[str, str]) -> List[str]:
+    """This project's tool servers as Codex settings. Other programs can read a command line, so secrets go by the name of a variable."""
+    out: List[str] = []
+    text = lambda v: json.dumps(v, ensure_ascii=False)  # also how TOML writes strings and lists of them
+    given: Dict[str, str] = {}
+    for name, cfg in servers.items():
+        parts = {"required": "true", "default_tools_approval_mode": text("approve")}
+        if cfg["type"] == "stdio":
+            for k, v in cfg["env"].items():
+                if given.setdefault(k, v) != v:
+                    raise ValueError(f"codex: two tool servers want a different {k}. Codex can only give them the same one.")
+                env[k] = v
+            parts.update(command=text(cfg["command"]), args=text(cfg["args"]), env_vars=text(sorted(cfg["env"])))
+        elif cfg["type"] == "sse":
+            raise ValueError(f"codex: tool server {name!r} has an /sse address, which Codex can't use. Give its streamable HTTP address (often /mcp).")
+        else:
+            headers = []
+            for n, (header, value) in enumerate(cfg["headers"].items()):
+                variable = f"STEP_{re.sub(r'[^A-Za-z0-9]', '_', name).upper()}_TOKEN_{n}"
+                env[variable] = value
+                headers.append(f"{text(header)}={text(variable)}")
+            parts.update(url=text(cfg["url"]), env_http_headers="{" + ",".join(headers) + "}")
+        out += ["-c", f"mcp_servers.{name}={{" + ",".join(f"{k}={v}" for k, v in parts.items()) + "}"]
+    return out
+
+
+def _codex_event(event: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Take in one line of `codex exec --json`. Gives back the tool it tells about, if any."""
+    kind, item = event.get("type"), event.get("item") or {}
+    if kind == "turn.completed":
+        used = event.get("usage") or {}
+        seen["tokens_in"] += int(used.get("input_tokens") or 0)
+        seen["tokens_out"] += int(used.get("output_tokens") or 0)
+        seen["ended"] = True
+    elif kind == "turn.failed":
+        seen["problem"] = str((event.get("error") or {}).get("message") or event.get("error"))
+    elif kind == "error":  # also said of a hiccup it gets over by itself
+        seen["last_error"] = str(event.get("message"))
+    elif kind == "item.completed" and item.get("type") == "agent_message":
+        seen["text"] = str(item.get("text") or "")
+    elif kind == "item.completed" and item.get("type") == "mcp_tool_call":
+        result = "\n".join(str(c.get("text") or "") for c in (item.get("result") or {}).get("content") or [] if isinstance(c, dict))
+        error = (item.get("error") or {}).get("message") if item.get("error") else (result or "failed") if item.get("status") == "failed" else None
+        return {"tool_name": f"{item.get('server')}_{item.get('tool')}", "tool_args": item.get("arguments"), "result": result, "error": error}
+    elif kind == "item.completed" and item.get("type") in _CODEX_WORK:
+        failed = item.get("status") in ("failed", "declined") or item.get("exit_code") not in (None, 0)
+        said = str(item.get("aggregated_output") or "")
+        return {"tool_name": _CODEX_WORK[item["type"]], "tool_args": {k: item[k] for k in ("command", "changes", "query") if item.get(k)}, "result": said,
+                "error": (said or f"{item.get('status')}, exit code {item.get('exit_code')}") if failed else None}
+    return None
+
+
+def _vibe_event(event: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Take in one line of `vibe -p --output streaming`. Gives back the tool it tells about, if any."""
+    if event.get("type") == "message" and event.get("role") == "assistant" and (event.get("outcome") or {}).get("type") != "discarded":
+        text = "\n\n".join(str(c.get("text") or "") for c in event.get("content") or [] if isinstance(c, dict) and c.get("type") == "text")
+        if text.strip():
+            seen["text"] = text
+    elif event.get("type") == "effect":
+        detail, did = event.get("detail") or {}, event.get("state") or {}
+        name = str(detail.get("toolName") or event.get("title") or "")
+        if name == "run_typescript":
+            return None  # how it calls its other tools: those are told by themselves
+        # Named the way `allowed_tools` names them: read_file, shop_orders.
+        name = name[len("file_system."):] if name.startswith("file_system.") else re.sub(r"^mcp_", "", name).replace(".", "_")
+        error = (did.get("error") or {}).get("message") if did.get("status") != "completed" else None
+        return {"tool_name": name, "tool_args": detail.get("input"), "result": str(did.get("outputText") or ""), "refused": (did.get("error") or {}).get("code") == "tool_denied",
+                "error": error or (None if did.get("status") == "completed" else str(did.get("status")))}
+    return None
+
+
+def _do_codex(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """One step done by OpenAI's Codex on this machine: on a ChatGPT plan when it is signed in, or with an API key."""
+    policy = _pol()
+    if policy is not None:
+        p = policy
+        while p is not None:
+            if p._sec("tools").get("allow") is not None or p._sec("tools").get("deny"):
+                raise ValueError("codex: this pipeline's policy limits tools, and Codex can't be held to that. Use claude_code, opencode or vibe for this step.")
+            p = p.parent
+    access = step.get("file_access") or "read"
+    if os.name == "nt" and access == "change" and not step.get("use_own_settings"):
+        # Seen with Codex 0.180: its first command never ends, and the step would wait until its time is up.
+        raise ValueError("codex: `file_access: change` doesn't work on Windows without setup. Set up Codex's own protection there and set `use_own_settings: true`, "
+                         "run this pipeline on Linux or a Mac, or use claude_code, opencode or vibe for this step.")
+    env = _mcp_subprocess_env()
+    if step.get("api_key_env_var"):
+        env["CODEX_API_KEY"] = _require_env(step["api_key_env_var"])
+    servers = _claude_code_servers(step, context, "codex")
+    cmd = [*_find_codex(step.get("codex_command")), "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--color", "never", "--sandbox", _CODEX_SANDBOX[access],
+           "--web-search", "live" if step.get("web_search") else "disabled", "-c", 'approval_policy="never"']
+    if not step.get("use_own_settings"):
+        cmd += ["--ignore-user-config", "--ignore-rules"]
+    if os.name == "nt" and not step.get("use_own_settings"):
+        cmd += ["-c", 'windows.sandbox="unelevated"']  # the other kind waits for an administrator
+    if access == "change" and step.get("network_access"):
+        cmd += ["-c", "sandbox_workspace_write.network_access=true"]
+    if step.get("model"):
+        cmd += ["--model", str(step["model"])]
+    if step.get("effort"):
+        cmd += ["-c", f"model_reasoning_effort={json.dumps(step['effort'])}"]
+    cmd += _codex_servers(servers, env)
+    return _run_agent_program("codex", step, state, context, cmd=[*cmd, "-"], env=env, on_event=_codex_event, servers=servers, can_change=access != "read")
+
+
+def _do_vibe(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """One step done by Mistral's Vibe on this machine, on the plan it is signed in to or with an API key."""
+    import tempfile
+
+    allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["read_file"])]
+    servers = _claude_code_servers(step, context, "vibe")
+    allowed += [f"{n}_*" for n in servers if not any(t.startswith(f"{n}_") for t in allowed)]
+    denied = [str(t) for t in step.get("disallowed_tools") or []]
+    p = policy = _pol()
+    if policy is not None:
+        refused = [t for t in allowed if not policy.tool_visible(t)]
+        if refused:
+            context.log.warning(f"[vibe:{step.get('id', '?')}] not given, the policy doesn't allow them: {refused}")
+        allowed = [t for t in allowed if t not in refused]
+        while p is not None:  # a whole tool server may be allowed while one of its tools is denied
+            denied += [str(t) for t in p._sec("tools").get("deny") or []]
+            p = p.parent
+    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _VIBE_ENV}
+    if step.get("api_key_env_var"):
+        env["MISTRAL_API_KEY"] = _require_env(step["api_key_env_var"])
+    env["VIBE_MCP_SERVERS"] = json.dumps([
+        {"name": n, "transport": "stdio", "command": c["command"], "args": c["args"], "env": c["env"]} if c["type"] == "stdio"
+        else {"name": n, "transport": "streamable-http", "url": c["url"], "auth": {"type": "static", "headers": c["headers"]}} for n, c in servers.items()])
+    if any(c["type"] == "sse" for c in servers.values()):
+        raise ValueError("vibe: a tool server has an /sse address, which Vibe can't use. Give its streamable HTTP address (often /mcp).")
+    with tempfile.TemporaryDirectory(prefix="vibe_", ignore_cleanup_errors=True) as report:
+        # Everything that is allowed is allowed beforehand, as nobody is there to ask. The rest is refused all the same.
+        cmd = [*_find_vibe(step.get("vibe_command")), "-p", "--output", "streaming", "--output-dir", report, "--auto-approve"]
+        for tool in allowed or ["nothing_at_all"]:  # without a name every tool would be allowed
+            cmd += ["--enabled-tools", tool]
+        for tool in denied:
+            cmd += ["--disabled-tools", tool]
+        for flag, key in (("--model", "model"), ("--thinking", "effort"), ("--max-turns", "max_turns"), ("--max-price", "max_budget_usd")):
+            if step.get(key):
+                cmd += [flag, str(step[key])]
+        if step.get("use_project_settings"):
+            cmd.append("--trust")
+
+        def finish(seen):
+            try:
+                with open(os.path.join(report, "export.json"), encoding="utf-8") as f:
+                    said = json.load(f)
+            except (OSError, ValueError):
+                return
+            used = said.get("usage") or {}
+            seen.update(tokens_in=int(used.get("input_tokens") or 0), tokens_out=int(used.get("output_tokens") or 0), cost=said.get("cost_usd"), ended=True, stop_reason=said.get("outcome"))
+            if said.get("outcome") != "finished":
+                seen["problem"] = (said.get("error") or {}).get("message") or {
+                    "price_limit": "it reached `max_budget_usd`.", "turn_limit": "it reached `max_turns`."}.get(said.get("outcome"), f"it stopped early: {said.get('outcome')}.")
+
+        can_change = any(fnmatch.fnmatchcase(tool, t) or t.startswith("re:") for t in allowed for tool in ("write_file", "edit", "bash"))
+        return _run_agent_program("vibe", step, state, context, cmd=cmd, env=env, on_event=_vibe_event, servers=servers, can_change=can_change, finish=finish)
+
+
+def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, cmd: List[str], env: Dict[str, str], on_event, servers: Dict[str, Any],
+                       can_change: bool, finish=None) -> Dict[str, Any]:
+    """Start an agent's program with the step's work, follow what it prints, and make the step's result of it."""
+    import subprocess
+    import tempfile
+    import threading
+
+    materialized_at, label = _now_iso(), f"{op}:{step.get('id', '?')}"
+    source_id = step.get("source", _ROOT_SOURCE_ID)
+    src_text = _get_source_text(state, source_id) if source_id else ""
+    inputs = _resolve_inputs(step, state)
+    prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
+    message = "\n\n".join(p for p in (_substitute_ports(step.get("system_prompt") or "", inputs).strip(), prompt.strip()) if p)
+    if not message:
+        raise ValueError(f"{op} requires something to do: `system_prompt`, `prompt_template` or a source with text.")
+    policy = _pol()
+    if policy is not None:
+        policy.before_llm_call()
+    folder = step.get("working_directory")
+    if folder and not os.path.isdir(folder):
+        raise ValueError(f"{op}: working_directory {folder!r} doesn't exist on this machine.")
+    if folder:
+        _pol_path(folder, "read")
+        if can_change:
+            _pol_path(folder, "write")
+    before = _folder_files(folder) if folder and can_change else None
+    timeout = float(step.get("timeout_seconds") or 1800)
+    seen: Dict[str, Any] = {"text": "", "problem": None, "last_error": None, "tokens_in": 0, "tokens_out": 0, "cost": None, "ended": False, "stop_reason": None}
+    trajectory: List[Dict[str, Any]] = []
+    refused = set()
+    late = threading.Event()
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix=f"{op}_", ignore_cleanup_errors=True) as empty, tempfile.TemporaryFile() as errors:
+        proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+        def _stop():
+            late.set()
+            _stop_opencode(proc)
+
+        timer = threading.Timer(timeout, _stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            try:
+                proc.stdin.write(message.encode("utf-8"))
+                proc.stdin.close()
+            except OSError:  # it stopped early; its own error is reported below
+                pass
+            for raw in proc.stdout:
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    continue
+                did = on_event(event, seen) if isinstance(event, dict) else None
+                if not did:
+                    continue
+                entry = {"iteration": 1, "phase": "tool_call", "tool_name": did["tool_name"], "tool_args": did["tool_args"]}
+                if did["error"]:
+                    entry.update(phase="tool_call_error", error=str(did["error"])[:600])
+                else:
+                    entry.update(tool_result_preview=did["result"][:600], tool_result_chars=len(did["result"]))
+                if did.get("refused"):
+                    refused.add(did["tool_name"])
+                trajectory.append(entry)
+                _note_tool_call()
+                context.log.info(f"[{label}] {did['tool_name']}")
+            proc.wait()
+        finally:
+            timer.cancel()
+            _stop_opencode(proc)
+            proc.wait()
+            proc.stdout.close()
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", "replace").strip()
+    if finish:
+        finish(seen)
+
+    tokens = seen["tokens_in"] + seen["tokens_out"]
+    if seen["ended"]:
+        _note_spend(seen["cost"] or 0.0, tokens)
+        if policy is not None:
+            policy.after_llm_call(seen["cost"] or 0.0, tokens, step.get("model") or op)
+    if late.is_set():
+        raise RuntimeError(f"{op}: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
+    if seen["problem"] or proc.returncode:
+        why = seen["problem"] or seen["last_error"] or f"it stopped with exit code {proc.returncode}. {stderr[-600:]}".strip()
+        raise RuntimeError(f"{op}: {why}")
+    text = seen["text"].strip()
+    if not text:
+        raise RuntimeError(f"{op}: it finished without an answer. {seen['last_error'] or stderr[-600:]}".strip())
+    if refused:
+        context.log.warning(f"[{label}] it asked for something it wasn't given: {sorted(refused)}. Add it to `allowed_tools` if it needs it.")
+    for name in servers:
+        if not any(str(t["tool_name"]).startswith(f"{name}_") for t in trajectory):
+            context.log.warning(f"[{label}] it used no tool of the tool server {name!r}. If it should have, name the tool in `required_tool_calls` so that the step fails without it.")
+    result = {
+        "text": text, "op": op, "model": step.get("model"), "n_tool_calls": len(trajectory), "stop_reason": seen["stop_reason"], "cost_usd": seen["cost"],
+        "latency_ms": int((time.time() - t0) * 1000), "tokens_in": seen["tokens_in"] or None, "tokens_out": seen["tokens_out"] or None, "tokens_total": tokens or None,
+        "tool_call_trace": trajectory, "tools_refused": sorted(refused), "materialized_at": materialized_at,
+    }
+    if before is not None:
+        after = _folder_files(folder)
+        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        result["n_files_changed"] = len(changed)
+        result["files_changed"] = [{"file": f, "change": "added" if f not in before else "removed" if f not in after else "changed"} for f in changed[:200]]
+    if step.get("required_tool_calls"):
+        # A tool that failed or was refused didn't do its job.
+        called = [(str(t["tool_name"]), str(t["tool_name"])) for t in trajectory if t["phase"] == "tool_call"]
+        for name in servers:  # a server's tool also by its own name
+            called += [(c[len(name) + 1:], c) for c, _ in list(called) if c.startswith(f"{name}_")]
+        missing = _missing_required_tool_groups(called, step["required_tool_calls"])
+        result["required_tools_missing"] = missing
+        if missing:
+            raise RuntimeError(f"{op}: it finished without using {'; '.join(' or '.join(m) if isinstance(m, list) else m for m in missing)}. Its answer: {text[:400]}")
+    return result
+
+
 _OPS = {
     "llm_call": _do_llm_call,
     "route": _do_route,
@@ -9810,6 +10227,8 @@ _OPS = {
     "claude_code": _do_claude_code,
     "claude_cloud_task": _do_claude_cloud_task,
     "opencode": _do_opencode,
+    "codex": _do_codex,
+    "vibe": _do_vibe,
     "handoff": _do_handoff,
     "map": _do_map,
     "extract": _do_extract,
@@ -11074,7 +11493,7 @@ class ExtractStep(_StepBase):
 class ClassifyStep(_StepBase):
     """Text -> label from a fixed set, forced via tool_choice=required with a single-field enum parameter."""
     op: Literal["classify"]
-    model: Optional[str] = Field(default=None, description="Small model is fine (gpt-4o-mini etc.). Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     labels: List[str] = Field(description="Non-empty list of label strings -- the enum.")
@@ -11195,7 +11614,7 @@ class ClaudeCloudTaskStep(_StepBase):
     github_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a GitHub token that may read that repository. Needed for a private one.", json_schema_extra={"ui:widget": "env_var"})
     github_resource_key: Optional[str] = Field(default=None, description="Use a GitHub connection of this project (its resource_key) instead of a token.")
     on_no_result: Literal["fail", "continue"] = Field(default="fail", description="When there is no new file in time. continue: go on with an empty answer, for a task that now and then has nothing to do.")
-    poll_seconds: int = Field(default=60, ge=5, description="How often to look for the file. At least 120 without a GitHub token.")
+    poll_seconds: int = Field(default=60, description="How often to look for the file. At least 5, and at least 120 without a GitHub token.")
     timeout_seconds: int = Field(default=3600, description="How long to wait for the file.")
 
 
@@ -11220,6 +11639,45 @@ class OpenCodeStep(_StepBase):
     opencode_command: Optional[str] = Field(default=None, description="Full path of the opencode program, when it isn't found by itself. Version 2 or later.")
 
 
+class CodexStep(_StepBase):
+    """One step done by OpenAI's Codex on the machine that runs it: on a ChatGPT plan when Codex is signed in there, or with an API key. Also the way to run a scheduled task from ChatGPT here. By default it can read, and change nothing."""
+    op: Literal["codex"]
+    model: Optional[str] = Field(default=None, description="Model, by OpenAI's name. Default: the one Codex picks.")
+    effort: Optional[str] = Field(default=None, description="How long it thinks, such as low, medium or high. Default: the model's own.")
+    system_prompt: Optional[str] = Field(default=None, description="What it should do. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
+    prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
+    web_search: bool = Field(default=False, description="It may search the web.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.")
+    working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    file_access: Literal["read", "change"] = Field(default="read", description="read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).")
+    network_access: bool = Field(default=False, description="With file_access change: its commands may use the network, such as git push.")
+    use_own_settings: bool = Field(default=False, description="Also load the Codex settings of the person who is signed in on this machine, such as their tool servers.")
+    timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`).", json_schema_extra={"ui:widget": "env_var"})
+    codex_command: Optional[str] = Field(default=None, description="Full path of the codex program, when it isn't found by itself.")
+
+
+class VibeStep(_StepBase):
+    """One step done by Mistral's Vibe on the machine that runs it: on the plan it is signed in to there, or with a Mistral API key. Also the way to run a scheduled task from Vibe here. By default it can only read files."""
+    op: Literal["vibe"]
+    model: Optional[str] = Field(default=None, description="Model, by the name Vibe's settings have for it. Default: the one Vibe picks.")
+    effort: Optional[str] = Field(default=None, description="How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own.")
+    system_prompt: Optional[str] = Field(default=None, description="What it should do. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
+    prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it may use: read_file, write_file, edit, bash, web_search, web_fetch, or <server>_<tool> for one of a tool server. A * stands for anything. Default: read_file, so it changes nothing.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them.")
+    disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as shop_delete_order when shop_* is allowed.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
+    working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    use_project_settings: bool = Field(default=False, description="Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.")
+    max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
+    max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of.")
+    timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine.", json_schema_extra={"ui:widget": "env_var"})
+    vibe_command: Optional[str] = Field(default=None, description="Full path of the vibe program, when it isn't found by itself.")
+
+
 class FilterStep(_StepBase):
     """Deterministic row filter over the upstream step's list of records -- no LLM, no asset/lineage node. Same `condition` syntax as the standalone FilterComponent."""
     op: Literal["filter"]
@@ -11238,7 +11696,7 @@ class VerifyStep(_StepBase):
     """Checks an answer against evidence -- a grounding/hallucination check."""
     op: Literal["verify"]
     evidence_source: Optional[Union[str, List[str]]] = Field(default=None, description="Step id(s) holding the evidence. Required unless inputs: {evidence: ...} is given.")
-    model: Optional[str] = Field(default=None, description="LLM making the verdict. Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="LLM making the verdict. typesafe/jev-latest checks each sentence by itself, for very little. Optional if `persona:` on the step resolves it.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="Override.")
     min_score: float = Field(default=0.7, description="Pass threshold (0-1).")
@@ -11316,7 +11774,7 @@ class DecideStep(_StepBase):
     outcomes: Dict[str, str] = Field(description="{outcome_name: 'when to choose it'} -- 2+ entries.")
     evidence_source: Optional[Union[str, List[str]]] = Field(default=None, description="Step id(s) holding supporting evidence.")
     default_outcome: Optional[str] = Field(default=None, description="Used when the model's pick isn't a valid outcomes key. Omit to make an invalid pick a hard error.")
-    model: Optional[str] = Field(default=None, description="LLM making the decision. Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="LLM making the decision. typesafe/jev-latest decides for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.")
     system_prompt: Optional[str] = Field(default=None, description="Override.")
 
 
@@ -11343,7 +11801,7 @@ class ApproveStep(_StepBase):
 _STEP_MODELS: Dict[str, type] = {
     "llm_call": LlmCallStep, "route": RouteStep, "conditional_route": ConditionalRouteStep,
     "debate": DebateStep, "critique_loop": CritiqueLoopStep, "synthesize": SynthesizeStep,
-    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "claude_cloud_task": ClaudeCloudTaskStep, "opencode": OpenCodeStep, "handoff": HandoffStep,
+    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "claude_cloud_task": ClaudeCloudTaskStep, "opencode": OpenCodeStep, "codex": CodexStep, "vibe": VibeStep, "handoff": HandoffStep,
     "map": MapStep, "extract": ExtractStep, "classify": ClassifyStep, "reduce": ReduceStep,
     "self_reflect": SelfReflectStep, "sub_pipeline": SubPipelineStep, "agent_call": AgentCallStep,
     "delegate": DelegateStep, "invoke_component": InvokeComponentStep, "filter": FilterStep, "group": GroupStep,
@@ -11522,8 +11980,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). "
             "Any step can join from any number of prior steps by port name — the "
             "shape common in agentic-orchestration graphs (fan-out → typed-join).\n\n"
-            "30 ops: llm_call, route, conditional_route, debate, critique_loop, "
-            "synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, handoff, map, extract, classify, "
+            "32 ops: llm_call, route, conditional_route, debate, critique_loop, "
+            "synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, codex, vibe, handoff, map, extract, classify, "
             "reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, "
             "filter, group, verify, eval, best_of_n, cascade, plan, decide, approve."
         ),

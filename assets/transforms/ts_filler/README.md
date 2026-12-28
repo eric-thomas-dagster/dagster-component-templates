@@ -81,9 +81,10 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a time series DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `frequency` | `str` | `"D"` | Pandas offset alias: 'D' (daily), 'W' (weekly), 'ME' (month-end), 'h' (hourly), 'min' (minute) |
-| `fill_method` | `str` | `"forward_fill"` | Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean' |
-| `value_columns` | `List[str]` | — | Columns to fill (None = all numeric columns) |
-| `group_by` | `List[str]` | — | Fill within groups (e.g. per product_id) |
+| `fill_method` | `str` | `"forward_fill"` | Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean', or 'none' (insert the missing timestamps and leave their values Null, as Alteryx's TS Filler does). |
+| `flag_column` | `str` | — | Add this boolean column: True on the rows the filler inserted, False on the original rows (name it as the Alteryx workflow's saved output does). |
+| `value_columns` | `_StrList` | — | Columns to fill (None = all numeric columns) |
+| `group_by` | `_StrList` | — | Fill within groups (e.g. per product_id) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |
@@ -100,6 +101,10 @@ Common pandas offset aliases for `frequency`:
 - `"MS"` — month-start
 - `"h"` — hourly
 - `"min"` — minute
+
+## Alteryx TS Filler
+
+Alteryx's TS Filler inserts the missing timestamps and leaves their values Null. To do the same, set `fill_method: none`, and set `flag_column` if the workflow's saved output has a column marking the inserted rows.
 
 ## Example YAML
 

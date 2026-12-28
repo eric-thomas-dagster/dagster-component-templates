@@ -9150,6 +9150,14 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         if not os.environ.get(token_var):
             raise ValueError(f"claude_code: environment variable {token_var} is not set. Make a token with `claude setup-token` and save it there.")
         env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ[token_var]
+    account = step.get("claude_account_folder")
+    if account:
+        if key_var or token_var:
+            raise ValueError("claude_code: `claude_account_folder` is a sign-in of its own. Leave out `api_key_env_var` and `claude_token_env_var`.")
+        account = os.path.abspath(os.path.expanduser(account))
+        if not os.path.isdir(account):
+            raise ValueError(f"claude_code: no Claude account is kept in {account!r} on this machine. Sign in with CLAUDE_CONFIG_DIR set to that folder: `claude auth login`.")
+        env["CLAUDE_CONFIG_DIR"] = account
     # Without this it starts before its connectors are there, and answers that it has none.
     env["MCP_CONNECTION_NONBLOCKING"] = "0"
 
@@ -9260,7 +9268,8 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     text = str(answer.get("result") or "")
     if answer.get("is_error") or answer.get("subtype") != "success":
         why = {"error_max_turns": "it reached `max_turns`", "error_max_budget_usd": "it reached `max_budget_usd`"}.get(answer.get("subtype"))
-        hint = " Sign in on this machine with `claude auth login`." if "login" in text.lower() else ""
+        where = f", with CLAUDE_CONFIG_DIR set to {account}" if account else ""
+        hint = f" Sign in on this machine with `claude auth login`{where}." if "login" in text.lower() else ""
         raise RuntimeError(f"claude_code: {why or text or answer.get('subtype')}.{hint}")
     refused = sorted({str(d.get("tool_name")) for d in answer.get("permission_denials") or [] if isinstance(d, dict)})
     if refused:
@@ -10674,6 +10683,7 @@ class ClaudeCodeStep(_StepBase):
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
     claude_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
+    claude_account_folder: Optional[str] = Field(default=None, description="Use another Claude account than the one this machine is signed in to, such as the one from work, with the connectors of that account. The folder its sign-in is kept in: sign in once with CLAUDE_CONFIG_DIR set to it (`claude auth login`). ~ is the home folder. Default: the machine's own sign-in.")
     claude_command: Optional[str] = Field(default=None, description="Full path of the claude program, when it isn't found by itself.")
 
 

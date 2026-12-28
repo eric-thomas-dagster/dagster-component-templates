@@ -1285,6 +1285,7 @@ outputs: {assets: [brief]}
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then. |
 | `claude_token_env_var` |  | — | Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then. |
+| `claude_account_folder` |  | — | Another Claude account than the one this machine is signed in to, such as the one from work, with that account's connectors. The folder its sign-in is kept in: sign in once with `CLAUDE_CONFIG_DIR` set to it (`claude auth login`). |
 | `claude_command` |  | found by itself | Full path of the `claude` program. |
 
 Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.

@@ -9,7 +9,7 @@ FAKE = '''
 import json, os, sys, time
 plan = json.load(open(sys.argv[1], encoding="utf-8"))
 seen = {"argv": sys.argv[2:], "stdin": sys.stdin.buffer.read().decode("utf-8"), "cwd": os.getcwd(),
-        "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}}
+        "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}, "account": os.environ.get("CLAUDE_CONFIG_DIR")}
 again = os.path.exists(sys.argv[1] + ".seen")
 json.dump(seen, open(sys.argv[1] + ".seen", "w", encoding="utf-8"))
 for e in plan.get("first") if plan.get("first") and not again else plan["events"]:
@@ -91,6 +91,19 @@ def test_a_token_signs_in_where_nobody_does(claude, monkeypatch):
     assert _materializations(result)["cost_usd"] == 0
     monkeypatch.delenv("MY_TOKEN")
     assert "claude setup-token" in claude([], claude_token_env_var="MY_TOKEN")[1]
+
+
+def test_another_claude_account(claude, monkeypatch, tmp_path):
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    assert claude([INIT, DONE])[3]["account"] is None
+    work = tmp_path / "work"
+    assert "claude auth login" in claude([INIT, DONE], claude_account_folder=str(work))[1]
+    work.mkdir()
+    result, words, _, seen = claude([INIT, DONE], claude_account_folder=str(work))
+    assert result.success, words
+    assert seen["account"] == str(work)
+    monkeypatch.setenv("MY_TOKEN", "made-up")
+    assert "a sign-in of its own" in claude([INIT, DONE], claude_account_folder=str(work), claude_token_env_var="MY_TOKEN")[1]
 
 
 def test_the_projects_own_tool_servers(claude, mod, monkeypatch):

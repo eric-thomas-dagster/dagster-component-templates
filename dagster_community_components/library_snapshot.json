@@ -275009,6 +275009,18 @@
           "type": "string",
           "ui:widget": "env_var"
         },
+        "aspect_ratio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aspect Ratio"
+        },
         "asset_name": {
           "description": "Output asset name.",
           "title": "Asset Name",
@@ -275096,7 +275108,7 @@
           "title": "Group Name"
         },
         "image_model": {
-          "default": "gemini-2.5-flash-image",
+          "default": "gemini-nano-banana-2.1",
           "title": "Image Model",
           "type": "string"
         },
@@ -275405,6 +275417,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "skip_existing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Skip Existing"
+        },
         "tags": {
           "anyOf": [
             {
@@ -275470,6 +275494,8 @@
         "prompt_column",
         "prompt_template",
         "input_image_column",
+        "aspect_ratio",
+        "skip_existing",
         "output_dir",
         "output_path_column",
         "output_filename_template",
@@ -569214,6 +569240,23 @@
           "default": null,
           "title": "Max Rows Per Resource"
         },
+        "newer_than_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 1,
+          "title": "Newer Than Days"
+        },
         "on_schema_change": {
           "anyOf": [
             {
@@ -569549,6 +569592,7 @@
       "ui:order": [
         "asset_name",
         "api_token",
+        "newer_than_days",
         "api_token_env_var",
         "resource_key",
         "resources",
@@ -666411,7 +666455,7 @@
   },
   "VeoVideoGenerationComponent": {
     "deps_missing": false,
-    "doc": "Generate a short video (MP4) per DataFrame row with Google Veo: text-to-video, or image-to-video from a still.",
+    "doc": "Generate a short video (MP4) per DataFrame row with Google Gemini Omni or Veo: text-to-video, or image-to-video from a still.",
     "module": "dagster_community_components.assets.ai.veo_video_generation.component",
     "schema": {
       "additionalProperties": false,
@@ -666738,9 +666782,16 @@
           "title": "Upstream Asset Key"
         },
         "video_model": {
-          "default": "veo-3.1-generate-001",
-          "title": "Video Model",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Model"
         }
       },
       "required": [

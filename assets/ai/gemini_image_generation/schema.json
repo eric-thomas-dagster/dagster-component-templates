@@ -73,6 +73,16 @@
       "description": "Optional column with source-image file paths for image-to-image edits",
       "x-dagster-widget": "column"
     },
+    "more_image_columns": {
+      "type": "array",
+      "label": "More Image Columns",
+      "required": false,
+      "default": null,
+      "description": "More columns with picture files that go along with the first one, e.g. a person and a jacket, or a room and a logo. Say in the prompt what each is for: they come in this order, after input_image_column.",
+      "items": {
+        "type": "string"
+      }
+    },
     "aspect_ratio": {
       "type": "string",
       "label": "Aspect Ratio",
@@ -89,6 +99,18 @@
         "21:9"
       ],
       "description": "Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image."
+    },
+    "image_size": {
+      "type": "string",
+      "label": "Image Size",
+      "required": false,
+      "default": null,
+      "description": "How big the pictures are: 1K, 2K or 4K. Unset: the model's own size, usually 1K. Bigger costs more.",
+      "enum": [
+        "1K",
+        "2K",
+        "4K"
+      ]
     },
     "skip_existing": {
       "type": "boolean",

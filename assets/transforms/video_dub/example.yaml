@@ -1,0 +1,9 @@
+type: dagster_community_components.VideoDubComponent
+attributes:
+  asset_name: talk_in_spanish
+  upstream_asset_key: talk_lines_spoken
+  video_column: local_path
+  text_column: spanish
+  audio_column: audio_path
+  original_volume: 0.1
+  output_dir: dubbed

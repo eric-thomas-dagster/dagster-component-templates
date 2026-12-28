@@ -169,6 +169,10 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
         default=None,
         description="`[width, height]` center-crop dimensions. Applied AFTER resize if both set.",
     )
+    sizes: Optional[Dict[str, List[int]]] = Field(
+        default=None,
+        description="Make every picture in several exact sizes, e.g. {square: [1080, 1080], story: [1080, 1920]}: one row for each, with its name in a `size` column. The picture fills the size, and what sticks out is cut off.",
+    )
     convert_to: Optional[Literal["jpg", "jpeg", "png", "webp", "bmp", "tiff"]] = Field(
         default=None,
         description="Output format. Determines file extension AND encoding.",
@@ -346,6 +350,7 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
         resize_to = tuple(self.resize_to) if self.resize_to else None
         preserve_aspect = self.preserve_aspect_ratio
         crop_to = tuple(self.crop_to) if self.crop_to else None
+        sizes = self.sizes
         convert_to = self.convert_to
         quality = self.quality
         grayscale = self.grayscale
@@ -403,7 +408,7 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             try:
-                from PIL import Image
+                from PIL import Image, ImageOps
             except ImportError:
                 raise ImportError("pip install pillow")
 
@@ -421,6 +426,9 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
             sizes_before: List[Optional[Tuple[int, int]]] = []
             sizes_after:  List[Optional[Tuple[int, int]]] = []
 
+            if sizes:
+                df = pd.concat([df.assign(size=name) for name in sizes], ignore_index=True)
+
             for i, row in df.iterrows():
                 src = row[image_path_column]
                 if not isinstance(src, str) or not os.path.isfile(src):
@@ -436,6 +444,9 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
                         img = img.convert("L")
                     elif img.mode not in ("RGB", "RGBA"):
                         img = img.convert("RGB")
+
+                    if sizes:
+                        img = ImageOps.fit(ImageOps.exif_transpose(img), tuple(sizes[row["size"]]), Image.LANCZOS)
 
                     if resize_to:
                         if preserve_aspect:
@@ -464,7 +475,7 @@ class ImageTransformAssetComponent(Component, Model, Resolvable):
                         except (KeyError, IndexError):
                             fname = f"{base}_t.{out_ext}"
                     else:
-                        fname = f"{base}_t.{out_ext}"
+                        fname = f"{base}_{row['size'] if sizes else 't'}.{out_ext}"
                     out_path = os.path.join(output_dir, fname)
 
                     save_kwargs: Dict[str, Any] = {}

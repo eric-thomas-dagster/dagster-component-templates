@@ -95596,6 +95596,114 @@
       }
     },
     {
+      "id": "gemini_music_generation",
+      "name": "Gemini Music Generation (Lyria)",
+      "category": "ai",
+      "description": "Make a song or background music for every row with Google's Lyria: describe the style, mood, instruments and length in plain words. With or without singing, as MP3 or WAV. max_songs caps what a run can cost, and songs that were already made are kept.",
+      "path": "assets/ai/gemini_music_generation",
+      "tags": [
+        "audio",
+        "music",
+        "google",
+        "gemini",
+        "lyria"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_music_generation/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_music_generation/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_music_generation/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_music_generation/example.yaml",
+      "summary": "Make music from a description.",
+      "component_type": "dagster_community_components.GeminiMusicGenerationComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_music_generation/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster>=1.8.0",
+          "pandas>=1.5.0",
+          "google-genai>=1.55"
+        ]
+      },
+      "first_added": "2026-12-28T02:25:50+00:00",
+      "icon": "Music",
+      "type": "dagster_community_components.GeminiMusicGenerationComponent",
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "song",
+        "soundtrack",
+        "background music",
+        "jingle",
+        "suno",
+        "text to music"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "The rows, with music_path, music_status, music_error and lyrics. Files are on the machine that ran it."
+      },
+      "validation": {
+        "level": "code"
+      }
+    },
+    {
+      "id": "video_dub",
+      "name": "Put a New Voice on a Video",
+      "category": "transformation",
+      "description": "Put a new voice on a video line by line, e.g. in another language: every recorded line starts when the original did, is spoken a bit faster when it is too long, and the original sound stays softly underneath. Also returns the lines with their times for subtitles. Without recordings it only puts the translated lines together. Brings its own ffmpeg.",
+      "path": "assets/transforms/video_dub",
+      "tags": [
+        "video",
+        "audio",
+        "ffmpeg",
+        "dubbing",
+        "translation",
+        "subtitles"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_dub/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_dub/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_dub/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_dub/example.yaml",
+      "summary": "Dub a video: new spoken lines at the right moments.",
+      "component_type": "dagster_community_components.VideoDubComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/video_dub/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "pandas>=1.5.0",
+          "numpy",
+          "tabulate>=0.9.0",
+          "imageio-ffmpeg>=0.5"
+        ]
+      },
+      "first_added": "2026-12-28T02:25:50+00:00",
+      "icon": "Languages",
+      "type": "dagster_community_components.VideoDubComponent",
+      "produces": [
+        "asset"
+      ],
+      "consumes": [],
+      "keywords": [
+        "dub",
+        "voice-over",
+        "translate video",
+        "localize",
+        "language",
+        "heygen"
+      ],
+      "agent_hints": {
+        "input_type": "pd.DataFrame",
+        "output_type": "pd.DataFrame",
+        "outputs": "One row per video: video_path, segments (the lines with their times), lines, lines_without_voice and dub_error. Files are on the machine that ran it."
+      },
+      "validation": {
+        "level": "code"
+      }
+    },
+    {
       "id": "video_clip_maker",
       "name": "Cut and Caption Videos",
       "category": "transformation",

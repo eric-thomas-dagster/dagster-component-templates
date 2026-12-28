@@ -337,17 +337,22 @@ class GoogleCalendarIngestionComponent(Component, Model, Resolvable):
                 backoff=(None if (self.retry_policy_backoff or "fixed").lower() == "fixed" else Backoff[(self.retry_policy_backoff or "fixed").upper()]),
             )
 
-        creds_dict = self.credentials
-        if creds_dict is None:
-            cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-            if cred_path:
-                with open(cred_path, "r", encoding="utf-8") as fh:
-                    creds_dict = json.load(fh)
-        if creds_dict is None:
-            raise ValueError(
-                "GoogleCalendarIngestionComponent: provide one of `credentials`, "
-                "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
-            )
+        # Read when it runs: a missing key must not stop the whole project from loading.
+        def login() -> Dict[str, Any]:
+            creds_dict = self.credentials
+            if creds_dict is None:
+                cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+                if cred_path:
+                    if not os.path.isfile(cred_path):
+                        raise FileNotFoundError(f"There is no Google key file at {cred_path}")
+                    with open(cred_path, "r", encoding="utf-8") as fh:
+                        creds_dict = json.load(fh)
+            if creds_dict is None:
+                raise ValueError(
+                    "GoogleCalendarIngestionComponent: provide one of `credentials`, "
+                    "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
+                )
+            return creds_dict
 
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
@@ -389,6 +394,7 @@ class GoogleCalendarIngestionComponent(Component, Model, Resolvable):
                 )
 
             scopes = ["https://www.googleapis.com/auth/calendar.readonly"]
+            creds_dict = login()
             sa_creds = service_account.Credentials.from_service_account_info(
                 creds_dict, scopes=scopes,
             )

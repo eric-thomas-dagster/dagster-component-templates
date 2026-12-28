@@ -65,14 +65,14 @@ sample_videos               ← synthetic_video_generator
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_dir` | `str` | `"/tmp/extracted_audio"` | — |
-| `output_filename_template` | `str` | — | Filename template (no dir). Supports `{<column>}` + `{row_index}`. Default: <video_basename>_<row_index>.<target_format> -- row_index is included by default because video_basename alone isn't unique across a batch (two v… _(full docs in schema.json + component README)_ |
+| `output_filename_template` | `str` | — | Filename template (no dir). Supports `{<column>}` + `{row_index}` + `{video_name}` (the file name without .mp4). Default: <video_basename>_<row_index>.<target_format> -- row_index is included by default because video_bas… _(full docs in schema.json + component README)_ |
 | `output_path_column` | `Union[str, int]` | `"audio_path"` | — |
 | `target_format` | `Literal['wav', 'mp3', 'flac', 'ogg', 'aac', 'opus']` | `"wav"` | Output codec / extension. |
 

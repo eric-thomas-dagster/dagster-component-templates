@@ -62,6 +62,9 @@ and returns `{output_dir, files, video_path, duration_seconds, scenes}`: the sam
 | `caption_position` | `Literal['bottom', 'top', 'center']` | `"bottom"` | Where captions sit. |
 | `caption_font_size` | `int` | `44` | Caption size in pixels at the output resolution. |
 | `keep_clip_audio` | `bool` | `false` | Keep each clip's own sound: quietly under the voice-over, or as it is when there is none. |
+| `picture_seconds` | `float` | `4.0` | How long a still picture stays on screen, when a scene is a picture (jpg, png, webp) instead of a clip. It zooms in slowly. |
+| `music_file` | `str` | — | A music file to play under the whole video. It starts over when it is too short, and fades out at the end. |
+| `music_volume` | `float` | `0.3` | How loud the music is, from 0 to 1. |
 | `video_filename` | `str` | `"video.mp4"` | Name of the joined MP4 in output_dir. |
 | `title` | `str` | `"Video"` | Page title (also shown above the video). |
 | `subtitle` | `str` | — | Line under the title, e.g. the week covered. |

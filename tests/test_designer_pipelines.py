@@ -272,7 +272,7 @@ def test_a_new_file_starts_it(template, tmp_path):
     answers = {**ways(template)[0], **{k: v for k, v in watch.get("when", {}).items()}}
     folder = tmp_path / "in"
     folder.mkdir()
-    file = folder / ("one [1]." + ("mp3" if "each" in watch else next(k for k in ("csv", "pdf", "png") if k in watch.get("files", "csv") or watch.get("files") == ".*")))
+    file = folder / ("one [1]." + ("mp4" if "mp4" in watch.get("files", "") and "mp3" not in watch["files"] else "mp3" if "each" in watch else next(k for k in ("csv", "pdf", "png") if k in watch.get("files", "csv") or watch.get("files") == ".*")))
     asked = HOLE.fullmatch(watch.get("file") or watch["folder"])[1]
     answers[asked] = str(file if "file" in watch else folder)
     steps = build(template, answers, name="mine")
@@ -292,7 +292,7 @@ def test_a_new_file_starts_it(template, tmp_path):
         file.write_text("x", encoding="utf-8")
         os.utime(file, (1_600_000_000, 1_600_000_000))
         tick, found = check("{}")
-        assert found == ["one [1].mp3" if "each" in watch else None]
+        assert found == [file.name if "each" in watch else None]
         assert check(tick.cursor)[1] == []
         assert bool(job.partitions_def) == ("each" in watch)
 

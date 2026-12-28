@@ -382,6 +382,11 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
         default=None,
         description="Optional column of source-image file paths for image-to-image edits.",
     )
+    more_image_columns: Optional[List[str]] = Field(
+        default=None,
+        description="More columns with picture files that go along with the first one, e.g. a person and a jacket, or a room and a logo. Say in the prompt what each is for: they come in this order, after input_image_column.",
+    )
+    image_size: Optional[str] = Field(default=None, description="How big the pictures are: 1K, 2K or 4K. Unset: the model's own size, usually 1K. Bigger costs more.")
     aspect_ratio: Optional[str] = Field(
         default=None,
         description="Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image.",
@@ -553,11 +558,11 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
         api_key_env_var_local = self.api_key_env_var
         image_model_local = "gemini-nano-banana-2.1" if self.image_model in RETIRED_MODELS else self.image_model
         asked_model = self.image_model
-        aspect_ratio_local = self.aspect_ratio
+        image_columns_local = [c for c in (self.input_image_column, *(self.more_image_columns or [])) if c is not None]
+        image_config_local = {k: v for k, v in (("aspect_ratio", self.aspect_ratio), ("image_size", self.image_size)) if v}
         skip_existing_local = self.skip_existing
         prompt_column_local = self.prompt_column
         prompt_template_local = self.prompt_template
-        input_image_column_local = self.input_image_column
         output_dir_local = self.output_dir
         output_path_column_local = self.output_path_column
         output_filename_template_local = self.output_filename_template
@@ -675,15 +680,15 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
 
                 contents: List[Any] = [prompt]
 
-                if input_image_column_local:
-                    img_path = row.get(input_image_column_local)
-                    if not (isinstance(img_path, str) and os.path.isfile(img_path)):
-                        # Without its picture the model would make up a new one.
-                        paths.append(None)
-                        errors.append(f"source image not found: {img_path}")
-                        context.log.warning(f"row {idx}: source image not found: {img_path}")
-                        continue
-                    with open(img_path, "rb") as fh:
+                gone = [row.get(c) for c in image_columns_local if not (isinstance(row.get(c), str) and os.path.isfile(row.get(c)))]
+                if gone:
+                    # Without its picture the model would make up a new one.
+                    paths.append(None)
+                    errors.append(f"source image not found: {gone[0]}")
+                    context.log.warning(f"row {idx}: source image not found: {gone[0]}")
+                    continue
+                for image_column in image_columns_local:
+                    with open(row[image_column], "rb") as fh:
                         img_bytes = fh.read()
                     contents.append(genai_types.Part.from_bytes(data=img_bytes, mime_type=_image_type(img_bytes)))
 
@@ -698,7 +703,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                             config=genai_types.GenerateContentConfig(
                                 temperature=temperature_local,
                                 response_modalities=["IMAGE", "TEXT"],
-                                **({"image_config": genai_types.ImageConfig(aspect_ratio=aspect_ratio_local)} if aspect_ratio_local else {}),
+                                **({"image_config": genai_types.ImageConfig(**image_config_local)} if image_config_local else {}),
                             ),
                         )
                         last_err = None

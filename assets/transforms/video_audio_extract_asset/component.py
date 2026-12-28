@@ -141,7 +141,7 @@ class VideoAudioExtractAssetComponent(Component, Model, Resolvable):
     output_filename_template: Optional[str] = Field(
         default=None,
         description=(
-            "Filename template (no dir). Supports `{<column>}` + `{row_index}`. "
+            "Filename template (no dir). Supports `{<column>}` + `{row_index}` + `{video_name}` (the file name without .mp4). "
             "Default: <video_basename>_<row_index>.<target_format> -- row_index is "
             "included by default because video_basename alone isn't unique across a "
             "batch (two videos named the same from different source directories "
@@ -411,6 +411,7 @@ class VideoAudioExtractAssetComponent(Component, Model, Resolvable):
                 base = os.path.splitext(os.path.basename(src))[0]
                 row_dict = {c: row[c] for c in df.columns}
                 row_dict["row_index"] = i
+                row_dict["video_name"] = base
                 # {row_index} in the fallback disambiguates videos that
                 # share a basename (e.g. 'clip.mp4' from two different
                 # source directories in the same batch) -- without it, the

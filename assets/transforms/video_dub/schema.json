@@ -1,0 +1,140 @@
+{
+  "name": "Put a New Voice on a Video",
+  "component_type": "dagster_community_components.VideoDubComponent",
+  "description": "Put a new voice on a video line by line, e.g. in another language: every recorded line starts when the original did, is spoken a bit faster when it is too long, and the original sound stays softly underneath. Also returns the lines with their times for subtitles. Without recordings it only puts the translated lines together. Brings its own ffmpeg.",
+  "summary": "Dub a video: new spoken lines at the right moments.",
+  "category": "transformation",
+  "icon": "Languages",
+  "tags": [
+    "video",
+    "audio",
+    "ffmpeg",
+    "dubbing",
+    "translation",
+    "subtitles"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per spoken line: the video, start and end seconds, the new text and the path of its recording"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per video: video_path, segments (the lines with their times), lines, lines_without_voice and dub_error"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "One row per spoken line: the video, when it was said, the new text and the recording of it.",
+      "required": true
+    },
+    "video_column": {
+      "type": "string",
+      "label": "Video Column",
+      "description": "Column with the path of the video.",
+      "required": false,
+      "default": "local_path",
+      "x-dagster-widget": "column"
+    },
+    "start_column": {
+      "type": "string",
+      "label": "Start Column",
+      "description": "Column with when the line starts, in seconds.",
+      "required": false,
+      "default": "start_seconds",
+      "x-dagster-widget": "column"
+    },
+    "end_column": {
+      "type": "string",
+      "label": "End Column",
+      "description": "Column with when the line ends, in seconds.",
+      "required": false,
+      "default": "end_seconds",
+      "x-dagster-widget": "column"
+    },
+    "text_column": {
+      "type": "string",
+      "label": "Text Column",
+      "description": "Column with the new text of the line, for the subtitles.",
+      "required": false,
+      "default": "text",
+      "x-dagster-widget": "column"
+    },
+    "audio_column": {
+      "type": "string",
+      "label": "Audio Column",
+      "description": "Column with the recording of the line, e.g. audio_path from a text-to-speech step. Empty: the video keeps its own sound, and only the lines are put together for subtitles.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "column"
+    },
+    "original_volume": {
+      "type": "number",
+      "label": "Original Volume",
+      "description": "How loud the original sound stays under the new voice, from 0 (gone) to 1.",
+      "required": false,
+      "default": 0.1
+    },
+    "max_speed": {
+      "type": "number",
+      "label": "Max Speed",
+      "description": "How much faster a line may be spoken to fit in its place.",
+      "required": false,
+      "default": 1.4
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder to save the videos in.",
+      "required": false,
+      "default": "dubbed"
+    },
+    "ffmpeg_binary": {
+      "type": "string",
+      "label": "Ffmpeg Binary",
+      "description": "ffmpeg to use. Leave as it is to use this machine's, or the one that comes with this step.",
+      "required": false,
+      "default": "ffmpeg"
+    },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "'dynamic': one run for each video, from a sensor that adds a partition for every new file. Unset: all of them in every run.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "dynamic"
+      ]
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name of the dynamic partitions, the same as in the steps before this one.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

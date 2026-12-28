@@ -160,6 +160,23 @@
       "required": false,
       "default": "ffmpeg"
     },
+    "partition_type": {
+      "type": "string",
+      "label": "Partition Type",
+      "description": "'dynamic': one run for each video, from a sensor that adds a partition for every new file. Unset: all of them in every run.",
+      "required": false,
+      "default": null,
+      "enum": [
+        "dynamic"
+      ]
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name of the dynamic partitions, the same as in the steps before this one.",
+      "required": false,
+      "default": null
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

@@ -1245,6 +1245,48 @@ steps:
 
 Metadata: `component_type`, `asset_name`, `input_kwarg`, `n_input_rows`, `latency_ms`. Output `items`/`text` are in the same shape `map`/`classify` produce, so `invoke_component` composes freely with any other op before or after it — including `delegate`, for exactly the "deterministic filter/rank/dedupe mid-stream between two agent steps" pattern. Its `items` are coerced JSON-safe (numpy/pandas scalar types like `int64`/`Timestamp` converted to plain Python values) regardless of what the invoked component's own compute function returns, so an `invoke_component` step may freely precede an `approve: {mode: park}` gate — this was unconditionally rejected at load time before; it no longer is.
 
+### `op: claude_code`
+
+The Claude Code installed on the machine that runs the pipeline does the step, with the Claude account signed in there: no API key, and the connectors that account already has (Gmail, Google Calendar, Google Drive, Notion, ...). Made for bringing over a scheduled Claude task: Dagster keeps the schedule, the history, the checks and the alerts, and Claude keeps doing the work.
+
+```yaml
+partition_type: daily
+partition_start: "2026-12-28"
+partition_end_offset: 1            # today is a partition too
+source: {kind: literal, text: "Today is {partition_key}. Do the run for today."}
+steps:
+  - id: brief
+    op: claude_code
+    system_prompt: |
+      Look at my calendar for the next 14 days, pick one customer meeting and write a brief about them.
+    allowed_tools: [WebSearch, WebFetch, mcp__claude_ai_Google_Calendar__list_events]
+    required_tool_calls: [list_events]
+outputs: {assets: [brief]}
+```
+
+**Where it runs.** Only on a machine where Claude Code is installed and signed in (`claude auth login`): your own computer, or a server or a Dagster+ Hybrid agent you set up that way. Dagster+ Serverless has no signed-in Claude Code; use `tool_use_loop` with an API key there.
+
+**What it may do.** Only the tools in `allowed_tools` exist for it. It never asks, so a tool that isn't listed is refused and named in `tools_refused`. Your own Claude settings, hooks and plugins are not loaded. A connector that is listed but not connected fails the step before anything runs.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `system_prompt` |  | — | What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by `prompt_template`. |
+| `prompt_template` |  | `"{text}"` | What it works on this run. `{text}` is the source. |
+| `allowed_tools` |  | `[WebSearch, WebFetch]` | The only tools it has. Built-in: `WebSearch`, `WebFetch`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, or `Bash(git *)` for some commands. A connector: `mcp__claude_ai_Google_Calendar` for all of it, `mcp__claude_ai_Gmail__create_draft` for one tool. |
+| `disallowed_tools` |  | — | Taken away again, such as one tool of a connector that is otherwise allowed. |
+| `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
+| `working_directory` |  | an empty temporary folder | Folder it works in, such as a cloned repository. |
+| `use_project_settings` |  | `false` | Also load the folder's own `CLAUDE.md`, `.claude/settings.json` and `.mcp.json`. Those can give it more tools and run commands, so only for a folder you trust. |
+| `model` |  | Claude Code's own | `opus`, `sonnet`, `haiku` or a full model name. |
+| `effort` |  | — | `low`, `medium`, `high`, `xhigh` or `max`. |
+| `max_turns` |  | — | Stop, and fail, after this many turns. |
+| `max_budget_usd` |  | — | Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan. |
+| `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
+| `api_key_env_var` |  | — | Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then. |
+| `claude_command` |  | found by itself | Full path of the `claude` program. |
+
+Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.
+
 ### `op: filter`
 
 A deterministic row filter — no LLM, no asset/lineage node, and no `invoke_component` overhead (no instantiating/invoking another component's full build_defs() just to drop rows). Same `condition` syntax as the standalone `FilterComponent` (a pandas `.query()` expression). This is the "label the urgent ones, keep only those, ask a person" step without reaching for `invoke_component`.

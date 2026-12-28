@@ -3080,6 +3080,161 @@
               "additionalProperties": false
             },
             {
+              "title": "claude_code",
+              "type": "object",
+              "required": [
+                "id",
+                "op"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "op": {
+                  "const": "claude_code"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "system_prompt": {
+                  "type": "string",
+                  "description": "What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by prompt_template."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "What it works on this run. {text} is the source."
+                },
+                "allowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The only tools it has. Built-in: WebSearch, WebFetch, Read, Write, Edit, Glob, Grep, or Bash(git *) for some commands. A connector: mcp__claude_ai_Google_Calendar for all of it, mcp__claude_ai_Gmail__create_draft for one tool. Default: WebSearch and WebFetch."
+                },
+                "disallowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Taken away again, such as one tool of a connector that is otherwise allowed."
+                },
+                "required_tool_calls": {
+                  "type": "array",
+                  "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them."
+                },
+                "working_directory": {
+                  "type": "string",
+                  "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder."
+                },
+                "use_project_settings": {
+                  "type": "boolean",
+                  "description": "Also load the folder's own Claude settings: CLAUDE.md, .claude/settings.json and .mcp.json. Those can give it more tools and run commands, so only for a folder you trust."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "opus, sonnet, haiku or a full model name. Default: Claude Code's own."
+                },
+                "effort": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "description": "How long it thinks."
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this many turns."
+                },
+                "max_budget_usd": {
+                  "type": "number",
+                  "description": "Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this long."
+                },
+                "api_key_env_var": {
+                  "type": "string",
+                  "description": "Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then."
+                },
+                "claude_command": {
+                  "type": "string",
+                  "description": "Full path of the claude program, when it isn't found by itself."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
               "title": "filter",
               "type": "object",
               "required": [

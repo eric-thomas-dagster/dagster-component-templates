@@ -268,6 +268,7 @@ _CLASS_PATHS: dict[str, str] = {
     "CastordocExportJobComponent": "jobs/castordoc_export_job/component.py",
     "CatalogAgentComponent": "assets/ai/catalog_agent/component.py",
     "CdcEventsToDataframeComponent": "assets/ingestion/cdc_events_to_dataframe/component.py",
+    "CdnCachePurgeComponent": "assets/sinks/cdn_cache_purge/component.py",
     "CensusSyncAssetComponent": "integrations/census_sync_asset/component.py",
     "ChameleonIngestionComponent": "assets/ingestion/chameleon_ingestion/component.py",
     "ChargebeeCustomerUpsertComponent": "assets/reverse_etl/chargebee_customer_upsert/component.py",

@@ -26,6 +26,8 @@ has nothing to do with whichever specific test happened to be running when it wa
 observed; it is pure process-global leakage between tests that must never share this state.
 Resetting both to their default "unset" value after each test restores the single-test-in-
 isolation assumption the rest of this repo's tests already rely on."""
+import sys
+
 import pytest
 
 
@@ -42,3 +44,17 @@ def _reset_dagster_process_global_singletons():
         DefinitionsLoadContext._instance = None
     except ImportError:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _forget_fake_dlt_sources():
+    """The ingestion contract tests make up `dlt.sources.*` modules that aren't installed. Python keeps them in sys.modules,
+    where a later test that needs the real one, or needs it to be missing, would find the fake. An autouse fixture is set up
+    before a test's own, so this runs after monkeypatch has put back whatever a test removed."""
+    yield
+    for name, module in list(sys.modules.items()):
+        if name.startswith("dlt.sources.") and type(getattr(module, "__loader__", None)).__name__ == "_FakeSourcesFinder":
+            del sys.modules[name]
+            parent, _, child = name.rpartition(".")
+            if getattr(sys.modules.get(parent), "__dict__", {}).get(child) is module:
+                delattr(sys.modules[parent], child)

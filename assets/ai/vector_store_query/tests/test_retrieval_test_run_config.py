@@ -76,9 +76,9 @@ def test_embed_provider_used_instead_of_chromadb_silent_default(tmp_path, monkey
     calls = []
     real_embed = mod._embed_query_text
 
-    def _spy(text, provider, model, api_key_env_var):
+    def _spy(text, provider, model, api_key_env_var, login=None):
         calls.append((text, provider, model))
-        return real_embed(text, provider, model, api_key_env_var)
+        return real_embed(text, provider, model, api_key_env_var, login)
 
     monkeypatch.setattr(mod, "_embed_query_text", _spy)
     comp = _component(tmp_path, query_text="what is your return policy?", embed_provider="sentence_transformers", embed_model="all-MiniLM-L6-v2", top_k=1)
@@ -133,9 +133,9 @@ def test_knowledge_asset_key_infers_embed_model_from_another_assets_metadata(tmp
     calls = []
     real_embed = mod._embed_query_text
 
-    def _spy(text, provider, model, api_key_env_var):
+    def _spy(text, provider, model, api_key_env_var, login=None):
         calls.append(model)
-        return real_embed(text, provider, model, api_key_env_var)
+        return real_embed(text, provider, model, api_key_env_var, login)
 
     monkeypatch.setattr(mod, "_embed_query_text", _spy)
     monkeypatch.setattr(mod, "_infer_embed_model_from_asset", lambda instance, key: "all-MiniLM-L6-v2")

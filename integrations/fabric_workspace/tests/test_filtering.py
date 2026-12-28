@@ -119,8 +119,8 @@ def test_misspelled_include_names_entry_warns(tmp_path, monkeypatch, caplog):
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    assert any("typo_name" in r.message for r in caplog.records)
-    assert not any("nightly_ingest" in r.message and "matched no" in r.message for r in caplog.records)
+    assert any("typo_name" in r.getMessage() for r in caplog.records)
+    assert not any("nightly_ingest" in r.getMessage() and "matched no" in r.getMessage() for r in caplog.records)
 
 
 def test_filter_by_name_pattern_matching_nothing_warns(tmp_path, monkeypatch, caplog):
@@ -136,7 +136,7 @@ def test_filter_by_name_pattern_matching_nothing_warns(tmp_path, monkeypatch, ca
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    assert any("filter_by_name_pattern" in r.message and "matched no" in r.message for r in caplog.records)
+    assert any("filter_by_name_pattern" in r.getMessage() and "matched no" in r.getMessage() for r in caplog.records)
 
 
 def test_filter_matching_everything_out_warns_once_more_loudly(tmp_path, monkeypatch, caplog):
@@ -152,7 +152,7 @@ def test_filter_matching_everything_out_warns_once_more_loudly(tmp_path, monkeyp
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    assert any("excluded ALL" in r.message for r in caplog.records)
+    assert any("excluded ALL" in r.getMessage() for r in caplog.records)
 
 
 def test_no_filters_configured_never_warns(tmp_path, monkeypatch, caplog):
@@ -186,7 +186,7 @@ def test_misspelled_item_partitions_key_warns(tmp_path, monkeypatch, caplog):
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    assert any("item_partitions" in r.message and "typo_name" in r.message for r in caplog.records)
+    assert any("item_partitions" in r.getMessage() and "typo_name" in r.getMessage() for r in caplog.records)
 
 
 def test_correct_item_partitions_key_does_not_warn(tmp_path, monkeypatch, caplog):
@@ -222,7 +222,7 @@ def test_misspelled_item_pools_item_parameters_item_execution_data_keys_all_warn
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    messages = [r.message for r in caplog.records]
+    messages = [r.getMessage() for r in caplog.records]
     assert any("item_pools" in m and "typo_pools" in m for m in messages)
     assert any("item_parameters" in m and "typo_params" in m for m in messages)
     assert any("item_execution_data" in m and "typo_exec" in m for m in messages)
@@ -244,7 +244,7 @@ def test_item_setting_key_matching_a_non_runnable_item_still_warns(tmp_path, mon
     with caplog.at_level(logging.WARNING):
         asyncio.run(comp.write_state_to_path(tmp_path / "state.json"))
 
-    assert any("item_parameters" in r.message and "my_lakehouse" in r.message for r in caplog.records)
+    assert any("item_parameters" in r.getMessage() and "my_lakehouse" in r.getMessage() for r in caplog.records)
 
 
 def test_description_is_read_from_the_real_item_during_discovery(tmp_path, monkeypatch):

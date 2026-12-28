@@ -84,4 +84,4 @@ def test_tags_from_env_unset_variable_leaves_tag_off(monkeypatch, caplog):
     comp = AssetJobComponent(job_name="j", asset_keys=["orders"], tags_from_env={"warehouse": "NOT_SET_ANYWHERE_123"})
     (job,) = comp.build_defs(None).jobs
     assert "warehouse" not in (job.tags or {})
-    assert any("NOT_SET_ANYWHERE_123" in r.message for r in caplog.records)
+    assert any("NOT_SET_ANYWHERE_123" in r.getMessage() for r in caplog.records)

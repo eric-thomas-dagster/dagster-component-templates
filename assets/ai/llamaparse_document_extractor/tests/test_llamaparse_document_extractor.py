@@ -138,7 +138,7 @@ def test_document_mode_produces_one_row_per_file_with_concatenated_text(monkeypa
     assert row1["confidence"] == pytest.approx(0.85)
     assert row1["tier_used"] == "fast"
     assert row1["job_id"] == "job-1"
-    assert row1["parse_error"] is None
+    assert pd.isna(row1["parse_error"])
     assert len(client.parsing.calls) == 2
 
 
@@ -190,7 +190,7 @@ def test_job_level_failure_is_a_soft_per_row_failure_not_a_crash(monkeypatch, tm
     assert bad_row["text"] == ""
     assert bad_row["parse_error"] == "unsupported encoding"
     good_row = out[out["file_path"] == f1].iloc[0]
-    assert good_row["parse_error"] is None
+    assert pd.isna(good_row["parse_error"])  # NaN from pandas 3 on
 
 
 def test_page_level_failure_logs_warning_and_leaves_empty_text_by_default(monkeypatch, tmp_path):

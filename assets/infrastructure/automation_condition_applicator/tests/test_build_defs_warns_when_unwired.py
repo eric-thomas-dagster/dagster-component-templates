@@ -25,8 +25,8 @@ def test_warns_when_rules_are_configured(caplog):
     comp = AutomationConditionApplicatorComponent(rules=[{"selection": "*", "preset": "eager"}])
     with caplog.at_level(logging.WARNING):
         comp.build_defs(None)
-    assert any("does nothing by itself" in r.message for r in caplog.records)
-    assert any("defs_with_automation_rules" in r.message for r in caplog.records)
+    assert any("does nothing by itself" in r.getMessage() for r in caplog.records)
+    assert any("defs_with_automation_rules" in r.getMessage() for r in caplog.records)
 
 
 def test_no_warning_when_rules_is_empty(caplog):
@@ -70,7 +70,7 @@ def test_no_warning_while_defs_with_automation_rules_loads_the_project(caplog, m
     )
     with caplog.at_level(logging.WARNING):
         defs = _mod.defs_with_automation_rules(str(tmp_path / "definitions.py"))
-    assert not any("does nothing by itself" in r.message for r in caplog.records)
+    assert not any("does nothing by itself" in r.getMessage() for r in caplog.records)
     (spec,) = [s for s in defs.resolve_all_asset_specs() if s.key == dg.AssetKey("a")]
     assert spec.automation_condition is not None
 
@@ -84,4 +84,4 @@ def test_warning_comes_back_after_defs_with_automation_rules_returns(caplog, mon
     comp = AutomationConditionApplicatorComponent(rules=[{"selection": "*", "preset": "eager"}])
     with caplog.at_level(logging.WARNING):
         comp.build_defs(None)
-    assert any("does nothing by itself" in r.message for r in caplog.records)
+    assert any("does nothing by itself" in r.getMessage() for r in caplog.records)

@@ -18,6 +18,9 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
   # Belt and braces: Python 3.10-3.14 uses the locale encoding by default; force UTF-8 (the repo rule).
   PYTHONUTF8: "1"
+  # sling downloads its own DuckDB command, the newest by default, and duckdb 1.5.6 (pinned below) can't read a file
+  # written by DuckDB 2. This is sling's setting for which one to use.
+  DUCKDB_VERSION: "1.5.6"
 
 jobs:
   full-tests:
@@ -95,7 +98,8 @@ jobs:
                      google-cloud-logging google-cloud-monitoring "google-cloud-pubsub>=2.0.0" \
                      "google-cloud-run>=0.10.0" "google-cloud-storage>=2.0.0" google-cloud-spanner \
                      google-cloud-tasks google-cloud-texttospeech "google-cloud-translate>=3.12.0" \
-                     "google-cloud-vision>=3.4.0"; do
+                     "google-cloud-vision>=3.4.0" \
+                     "llama-cloud>=2.8" "lancedb>=0.41.0" neo4j fastavro dagster-hex; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
           # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner
@@ -108,6 +112,12 @@ jobs:
           # transitive dep was absent/stale; reinstalling WITH deps lets pip resolve a complete,
           # consistent set instead.)
           pip install --force-reinstall --upgrade "google-cloud-bigquery>=3.11.0" || echo "::warning::could not reinstall google-cloud-bigquery; its contract tests will skip"
+          # The loop above installs one package at a time, so a later one can move a pin: dagster-dbt brings sqlglot 30, whose
+          # changes break the fake warehouses (about 200 failures). Its compiled half, sqlglotc, puts files inside sqlglot.
+          pip uninstall -y sqlglotc
+          pip install --force-reinstall --no-deps "sqlglot==28.0.0" "duckdb==1.5.6"
+          pip install "pydantic==2.13.5"
+          pip list | grep -iE "^(sqlglot|sqlglotc|duckdb|pydantic|pandas|dagster) "
       - name: Discover this shard's tests/ directories
         # Sharded across 6 groups (x2 Python versions = 12 jobs): running all ~500 directories in ONE
         # pytest process segfaulted partway through (confirmed locally, reproducibly, around the same
@@ -131,4 +141,9 @@ jobs:
         # --continue-on-collection-errors: there will always be a long tail of rare optional deps not
         # worth chasing one at a time -- one component's missing/broken import should skip that file,
         # not abort collection of the rest of this shard's real tests.
-        run: python -m pytest $(cat shard_test_dirs.txt) -q -p no:cacheprovider -W ignore --import-mode=importlib --continue-on-collection-errors
+        # ulimit: each shard is one process, and the Dagster instances its tests make keep their SQLite files open until Python
+        # collects them. Past the limit, unrelated tests fail with "unable to open database file".
+        run: |
+          echo "open files: soft $(ulimit -Sn), hard $(ulimit -Hn)"
+          ulimit -n "$(ulimit -Hn)"
+          python -m pytest $(cat shard_test_dirs.txt) -q -p no:cacheprovider -W ignore --import-mode=importlib --continue-on-collection-errors

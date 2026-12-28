@@ -1,7 +1,9 @@
 from unittest.mock import MagicMock, patch
 
+from google.cloud import storage
 
-@patch("google.cloud.storage.Client")
+
+@patch.object(storage, "Client")
 def test_ensure_bucket_creates_when_missing(mock_client_cls, mod):
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client
@@ -16,7 +18,7 @@ def test_ensure_bucket_creates_when_missing(mock_client_cls, mod):
     assert bucket.storage_class == "STANDARD"
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_create_bucket_passes_project_through(mock_client_cls, mod):
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client
@@ -29,7 +31,7 @@ def test_create_bucket_passes_project_through(mock_client_cls, mod):
     mock_client.create_bucket.assert_called_once_with(bucket, location="US", project="my-billing-project")
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_ensure_bucket_passes_project_through(mock_client_cls, mod):
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client
@@ -42,7 +44,7 @@ def test_ensure_bucket_passes_project_through(mock_client_cls, mod):
     mock_client.create_bucket.assert_called_once_with(bucket, location="US", project="my-billing-project")
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_ensure_bucket_is_noop_when_already_owned(mock_client_cls, mod):
     from google.api_core.exceptions import Conflict
 
@@ -58,7 +60,7 @@ def test_ensure_bucket_is_noop_when_already_owned(mock_client_cls, mod):
     mock_client.get_bucket.assert_called_once_with("my-bucket")
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_create_bucket_raises_on_conflict(mock_client_cls, mod):
     from google.api_core.exceptions import Conflict
 
@@ -74,7 +76,7 @@ def test_create_bucket_raises_on_conflict(mock_client_cls, mod):
         pass
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_delete_bucket_absent_is_noop(mock_client_cls, mod):
     from google.api_core.exceptions import NotFound
 
@@ -88,7 +90,7 @@ def test_delete_bucket_absent_is_noop(mock_client_cls, mod):
     assert result == {"existed": False, "objects_deleted": 0}
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_delete_bucket_force_empties_first(mock_client_cls, mod):
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client
@@ -106,7 +108,7 @@ def test_delete_bucket_force_empties_first(mock_client_cls, mod):
     bucket.delete.assert_called_once_with(force=False)
 
 
-@patch("google.cloud.storage.Client")
+@patch.object(storage, "Client")
 def test_delete_bucket_without_force_does_not_list_blobs(mock_client_cls, mod):
     mock_client = MagicMock()
     mock_client_cls.return_value = mock_client

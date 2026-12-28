@@ -16,7 +16,7 @@ PARTS = dg.DailyPartitionsDefinition("2024-01-01")
 def _asset(monkeypatch, calls, backfill_policy=None, vars_=None):
     mod = load_component_module()
 
-    def fake_run(cmd, cwd, env, capture_output, text):
+    def fake_run(cmd, cwd, env, capture_output, text, encoding, errors):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
 

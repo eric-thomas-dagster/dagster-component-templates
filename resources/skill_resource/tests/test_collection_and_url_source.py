@@ -51,7 +51,7 @@ def test_collection_skips_the_second_of_two_folders_colliding_on_the_same_key_by
         defs = component.build_defs(None)
     assert set(defs.resources) == {"web_artifacts_builder"}
     assert defs.resources["web_artifacts_builder"].name == "a"  # the first one found wins
-    assert any("both sanitize to the same resource_key" in r.message for r in caplog.records)
+    assert any("both sanitize to the same resource_key" in r.getMessage() for r in caplog.records)
 
 
 def test_collection_strict_true_rejects_two_folders_colliding_on_the_same_sanitized_key(mod, tmp_path):
@@ -105,7 +105,7 @@ def test_collection_skill_with_no_description_is_skipped_with_a_warning_by_defau
     with caplog.at_level("WARNING", logger="skill_resource"):
         defs = component.build_defs(None)
     assert set(defs.resources) == {"pdf"}  # "broken" skipped, "pdf" still registered
-    assert any("broken" in r.message for r in caplog.records)
+    assert any("broken" in r.getMessage() for r in caplog.records)
 
 
 def test_collection_strict_true_skill_with_no_description_fails_naming_the_folder(mod, tmp_path):

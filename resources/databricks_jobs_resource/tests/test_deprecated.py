@@ -18,4 +18,4 @@ def test_build_defs_warns_and_still_registers_the_resource():
 def test_schema_marks_it_deprecated():
     schema = json.loads((pathlib.Path(__file__).resolve().parents[1] / "schema.json").read_text(encoding="utf-8"))
     assert schema["description"].startswith("Deprecated: use `databricks_resource`.")
-    assert schema["summary"].startswith("Deprecated: use `databricks_resource`.")
+    assert schema["summary"].startswith("Deprecated: use databricks_resource.")

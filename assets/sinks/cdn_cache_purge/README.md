@@ -4,6 +4,22 @@ A CDN keeps copies of your pages and files close to visitors. After you put out 
 
 Works with **Fastly**, **Akamai**, **Amazon CloudFront** and **Cloudflare**.
 
+## An asset or a job
+
+- **`asset_name`** makes it an asset. It can run right after the step that puts out the new pages (`deps`), clear only the rows that changed (`upstream_asset_key`), and use partitions.
+- **`job_name`** makes it a job, for clearing by hand or on a `schedule`. The schedule starts turned off, unless you set `default_status: RUNNING`.
+
+```yaml
+type: dagster_community_components.CdnCachePurgeComponent
+attributes:
+  job_name: clear_site_cache
+  schedule: "0 5 * * *"       # leave out to only start it by hand
+  provider: cloudflare
+  service_id: your-zone-id
+  api_token_env_var: CLOUDFLARE_API_TOKEN
+  everything: true
+```
+
 ## What to clear
 
 | Setting | Fastly | Akamai | CloudFront | Cloudflare |
@@ -33,7 +49,7 @@ Don't use `mark_stale` for something that must be gone, such as a page with a mi
 
 CloudFront says when it's done, and the step waits for that. Akamai gives an estimate, and the step waits that long. Fastly and Cloudflare clear right away. `wait: false` doesn't wait.
 
-With `check_urls`, those pages are opened afterwards. The check `pages_load` fails if one doesn't load.
+With `check_urls`, those pages are opened afterwards. If one doesn't load, the check `pages_load` fails, or the run itself for a job.
 
 ## Signing in
 
@@ -62,7 +78,6 @@ Or set up a shared login with `service_login_resource` (service `CDN`) and name 
 
 | Field | Type | Description |
 |---|---|---|
-| `asset_name` | `str` | Asset key, with / between its parts. |
 | `provider` | `str` | The CDN: 'fastly', 'akamai', 'cloudfront' or 'cloudflare'. |
 
 ### Connection
@@ -77,6 +92,7 @@ Or set up a shared login with `service_login_resource` (service `CDN`) and name 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_name` | `str` | — | Asset key, with / between its parts. Makes this an asset, which can run right after whatever puts out the new pages. Set this or job_name. |
 | `tags` | `List[str]` | — | Clear every page your site marked with one of these tags (Fastly calls them surrogate keys). {partition_key} is filled in. |
 | `group_name` | `str` | `"cdn"` | Asset group. |
 | `description` | `str` | — | Asset description. |
@@ -97,6 +113,13 @@ Or set up a shared login with `service_login_resource` (service `CDN`) and name 
 | `partition_end_offset` | `int` | `0` | Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it. |
 | `partition_timezone` | `str` | — | IANA timezone for the underlying time-based partitions definition (defaults to UTC). |
 
+### Sensor configuration
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `job_name` | `str` | — | Makes this a job instead of an asset, to start by hand or on a schedule. deps, upstream_asset_key and partitions are only for an asset. |
+| `default_status` | `str` | `"STOPPED"` | With schedule: STOPPED (turn it on in Dagster) or RUNNING. |
+
 ### Source / target
 
 | Field | Type | Default | Description |
@@ -107,6 +130,8 @@ Or set up a shared login with `service_login_resource` (service `CDN`) and name 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `schedule` | `str` | — | With job_name: when to run, as a cron expression such as '0 5 * * *'. Empty is only when started. |
+| `job_tags` | `Dict[str, str]` | — | With job_name: Dagster tags for the job. |
 | `service_id` | `str` | — | Which site or service to clear: the Fastly service ID, CloudFront distribution ID or Cloudflare zone ID. Akamai doesn't need one, and Fastly doesn't for urls alone. |
 | `aws_access_key_id_env_var` | `str` | — | CloudFront: env var with an AWS access key ID. Empty uses the machine's own AWS login. |
 | `aws_secret_access_key_env_var` | `str` | — | CloudFront: env var with the AWS secret access key. |
@@ -114,7 +139,7 @@ Or set up a shared login with `service_login_resource` (service `CDN`) and name 
 | `hosts` | `List[str]` | — | Cloudflare: clear everything on these host names. |
 | `cp_codes` | `List[int]` | — | Akamai: clear everything under these CP codes (content provider codes). |
 | `everything` | `bool` | `false` | Clear the whole service, distribution or zone. Not on Akamai: use cp_codes. Your own servers get all the traffic until the CDN has filled up again. |
-| `upstream_asset_key` | `str` | — | Asset that gives a table of what changed. Used with url_template or tag_template, to clear only those pages. |
+| `upstream_asset_key` | `Union[str, List[str]]` | — | Asset that gives a table of what changed. Used with url_template or tag_template, to clear only those pages. |
 | `tag_template` | `str` | — | Tag to clear for each row of the table, with column names in braces, such as product-{product_id}. |
 | `max_items` | `int` | `5000` | Stop when there is more than this to clear, before clearing anything. It's then better to use a tag or a prefix. |
 | `method` | `str` | `"usual"` | 'remove' drops the stored copy. 'mark_stale' keeps it, and has the CDN ask your server whether it changed; visitors may briefly see the old copy. 'usual' is remove, or mark_stale on Akamai, as Akamai advises. CloudFront only has remove. |

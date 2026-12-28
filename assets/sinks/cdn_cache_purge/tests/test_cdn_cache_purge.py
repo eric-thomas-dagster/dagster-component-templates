@@ -189,3 +189,44 @@ def test_settings_that_cannot_work_are_refused_at_load(more):
 def test_demo_mode_calls_nothing(cdn):
     assert metadata(run(tags=["a"], api_token_env_var=None, demo_mode=True, check_urls=["https://a.com/"]))["cdn/tags"] == "a"
     assert not cdn.sent
+
+
+def test_as_a_job(cdn, monkeypatch):
+    defs = make(asset_name=None, job_name="clear_site", schedule="0 5 * * *", job_tags={"team": "web"}, tags=["a"], check_urls=["https://a.com/"]).build_defs(SimpleNamespace(path="."))
+    (job,), (schedule,) = defs.jobs, defs.schedules
+    assert not defs.assets and job.tags["team"] == "web" and schedule.cron_schedule == "0 5 * * *" and schedule.default_status == dg.DefaultScheduleStatus.STOPPED
+    dg.Definitions.validate_loadable(defs)
+    answer = requests.Response()
+    answer.status_code = 200
+    monkeypatch.setattr(requests, "get", lambda url, timeout: answer)
+    result = job.execute_in_process()
+    (output,) = [e for e in result.all_node_events if e.event_type_value == "STEP_OUTPUT"]
+    assert cdn.sent[0][1] == {"surrogate_keys": ["a"]} and output.event_specific_data.metadata["cdn/cleared"].value == 1
+    answer.status_code = 500  # with no asset check to show it, the run fails
+    with pytest.raises(dg.Failure, match="not every page"):
+        job.execute_in_process()
+    assert not make(asset_name=None, job_name="clear_site", tags=["a"]).build_defs(SimpleNamespace(path=".")).schedules
+
+
+@pytest.mark.parametrize("more", [
+    {"job_name": "j"}, {"asset_name": None}, {"schedule": "0 5 * * *"}, {"asset_name": None, "job_name": "j", "deps": ["x"]}, {"asset_name": None, "job_name": "j", "partition_type": "daily"},
+    {"asset_name": None, "job_name": "j", "upstream_asset_key": "x", "tag_template": "p-{id}"}, {"asset_name": None, "job_name": "j", "default_status": "ON"},
+])
+def test_an_asset_or_a_job_and_what_goes_with_each(more):
+    with pytest.raises(ValueError, match="job|default_status"):
+        make(**{"tags": ["a"], **more}).build_defs(SimpleNamespace(path="."))
+
+
+@pytest.mark.parametrize("name", ["asset_name", "job_name"])
+def test_it_loads_from_yaml(name, monkeypatch):
+    import sys
+
+    from dagster.components.testing import create_defs_folder_sandbox
+
+    monkeypatch.setitem(sys.modules, mod.__name__, mod)
+    monkeypatch.setattr(mod.CdnCachePurgeComponent, "__module__", mod.__name__)
+    with create_defs_folder_sandbox() as sandbox:
+        path = sandbox.scaffold_component(component_cls=mod.CdnCachePurgeComponent, defs_yaml_contents={
+            "type": f"{mod.__name__}.CdnCachePurgeComponent", "attributes": {name: "cleared", "provider": "fastly", "service_id": "s", "api_token_env_var": "TOKEN", "tags": ["a"]}})
+        with sandbox.load_component_and_build_defs(defs_path=path) as (_, defs):
+            assert len(list(defs.assets or [])) == (name == "asset_name") and len(list(defs.jobs or [])) == (name == "job_name")

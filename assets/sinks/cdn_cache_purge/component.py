@@ -283,9 +283,15 @@ class CdnCachePurgeComponent(dg.Component, dg.Model, dg.Resolvable):
           deps: [product_pages]
           tags: [products]
         ```
+
+    With job_name instead of asset_name it's a job, to start by hand or on a schedule.
     """
 
-    asset_name: str = Field(description="Asset key, with / between its parts.")
+    asset_name: Optional[str] = Field(default=None, description="Asset key, with / between its parts. Makes this an asset, which can run right after whatever puts out the new pages. Set this or job_name.")
+    job_name: Optional[str] = Field(default=None, description="Makes this a job instead of an asset, to start by hand or on a schedule. deps, upstream_asset_key and partitions are only for an asset.")
+    schedule: Optional[str] = Field(default=None, description="With job_name: when to run, as a cron expression such as '0 5 * * *'. Empty is only when started.")
+    default_status: str = Field(default="STOPPED", description="With schedule: STOPPED (turn it on in Dagster) or RUNNING.")
+    job_tags: Optional[Dict[str, str]] = Field(default=None, description="With job_name: Dagster tags for the job.")
     provider: str = Field(description="The CDN: 'fastly', 'akamai', 'cloudfront' or 'cloudflare'.")
     service_id: Optional[str] = Field(default=None, description="Which site or service to clear: the Fastly service ID, CloudFront distribution ID or Cloudflare zone ID. Akamai doesn't need one, and Fastly doesn't for urls alone.")
     api_token_env_var: Optional[str] = Field(
@@ -333,7 +339,7 @@ class CdnCachePurgeComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=("owners", "kinds", "deps", "urls", "tags", "prefixes", "hosts", "check_urls"), csv=(), tags=("asset_tags",))
+        return coerce_field_shapes(data, lists=("owners", "kinds", "deps", "urls", "tags", "prefixes", "hosts", "check_urls"), csv=(), tags=("asset_tags", "job_tags"))
 
     @model_validator(mode="before")
     @classmethod
@@ -348,6 +354,8 @@ class CdnCachePurgeComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"service_id": "account", "api_token_env_var": "secret_env_var", "aws_access_key_id_env_var": "client_id_env_var", "aws_secret_access_key_env_var": "secret_env_var"}, service="CDN")
         self._refuse_what_cannot_work()
+        if self.job_name:
+            return self._job()
         partitions = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_cron_schedule, self.partition_cron_fmt or "%Y-%m-%d",
             end_offset=self.partition_end_offset, timezone=self.partition_timezone,
@@ -361,30 +369,64 @@ class CdnCachePurgeComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=self.group_name, description=self.description or f"Stored copies cleared from {self.provider}.", owners=self.owners, tags=self.asset_tags, kinds=set(self.kinds or [self.provider]), partitions_def=partitions,
         )
         def _clear(context: dg.AssetExecutionContext, **inputs) -> dg.MaterializeResult:
-            wanted = self._wanted(inputs.get("upstream"), context.partition_key if context.has_partition_key else None)
-            count = sum(len(v) for v in wanted.values())
-            if count > self.max_items:
-                raise dg.Failure(f"There are {count} things to clear, more than max_items ({self.max_items}). Nothing was cleared.")
-            shown = {what: ", ".join(map(str, items[:20])) + (f" and {len(items) - 20} more" if len(items) > 20 else "") for what, items in wanted.items() if items}
-            metadata = {"cdn/provider": self.provider, "cdn/cleared": count, **{f"cdn/{what}": text for what, text in shown.items()}}
-            if not count:
-                context.log.info("Nothing changed, so there is nothing to clear.")
-            elif self.demo_mode:
-                context.log.info(f"Demo mode: would clear {shown}")
-            else:
-                ids = getattr(self, f"_{self.provider}")(wanted, context)
-                metadata["cdn/requests"] = len(ids)
-                metadata["cdn/request_ids"] = ", ".join(i for i in ids[:20] if i)
+            metadata = self._clear_copies(context, inputs.get("upstream"), context.partition_key if context.has_partition_key else None)
             results = [self._open_pages()] if self.check_urls else []
             return dg.MaterializeResult(metadata=metadata, check_results=results)
 
         return dg.Definitions(assets=[_clear])
+
+    def _job(self) -> dg.Definitions:
+        about = self.description or f"Clears stored copies from {self.provider}."
+
+        @dg.op(name=f"{self.job_name}_op", description=about)
+        def _clear(context: dg.OpExecutionContext) -> None:
+            metadata = self._clear_copies(context)
+            if self.check_urls:
+                pages = self._open_pages()
+                metadata.update({f"cdn/{what}": value for what, value in pages.metadata.items()})
+                if not pages.passed:  # a job has no asset check to show this on
+                    raise dg.Failure("The cache was cleared, but not every page in check_urls loads.", metadata=metadata)
+            context.add_output_metadata(metadata)
+
+        @dg.job(name=self.job_name, description=about, tags=self.job_tags)
+        def _the_job():
+            _clear()
+
+        status = dg.DefaultScheduleStatus[self.default_status.upper()]
+        schedules = [dg.ScheduleDefinition(name=f"{self.job_name}_schedule", cron_schedule=self.schedule, job=_the_job, default_status=status)] if self.schedule else []
+        return dg.Definitions(jobs=[_the_job], schedules=schedules)
+
+    def _clear_copies(self, context, frame=None, partition=None) -> Dict[str, Any]:
+        """Clears what the settings ask for, and says what that was."""
+        wanted = self._wanted(frame, partition)
+        count = sum(len(v) for v in wanted.values())
+        if count > self.max_items:
+            raise dg.Failure(f"There are {count} things to clear, more than max_items ({self.max_items}). Nothing was cleared.")
+        shown = {what: ", ".join(map(str, items[:20])) + (f" and {len(items) - 20} more" if len(items) > 20 else "") for what, items in wanted.items() if items}
+        metadata = {"cdn/provider": self.provider, "cdn/cleared": count, **{f"cdn/{what}": text for what, text in shown.items()}}
+        if not count:
+            context.log.info("Nothing changed, so there is nothing to clear.")
+        elif self.demo_mode:
+            context.log.info(f"Demo mode: would clear {shown}")
+        else:
+            ids = getattr(self, f"_{self.provider}")(wanted, context)
+            metadata["cdn/requests"] = len(ids)
+            metadata["cdn/request_ids"] = ", ".join(i for i in ids[:20] if i)
+        return metadata
 
     def _mark_stale(self) -> bool:
         return self.method == "mark_stale" or (self.method == "usual" and self.provider == "akamai")
 
     def _refuse_what_cannot_work(self):
         """Problems with the settings, found while loading and not halfway through a run."""
+        if bool(self.asset_name) == bool(self.job_name):
+            raise ValueError("Set asset_name to make this an asset, or job_name to make it a job, not both.")
+        if self.job_name and (self.deps or self.upstream_asset_key or self.partition_type):
+            raise ValueError("A job can't use deps, upstream_asset_key or partition_type. Set asset_name instead of job_name for those.")
+        if self.asset_name and (self.schedule or self.job_tags):
+            raise ValueError("schedule and job_tags go with job_name. To run the asset on a schedule, use asset_job.")
+        if self.default_status.upper() not in ("STOPPED", "RUNNING"):
+            raise ValueError("default_status is STOPPED or RUNNING.")
         if self.provider not in _PROVIDERS:
             raise ValueError(f"provider is one of {', '.join(_PROVIDERS)}, not {self.provider!r}.")
         if self.method not in ("usual", "remove", "mark_stale") or self.environment not in ("production", "staging"):

@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.CdnCachePurgeComponent",
   "name": "Clear a CDN's Cache",
-  "description": "Clears the copies a CDN keeps of your pages and files after new ones are out, on Fastly, Akamai, Amazon CloudFront or Cloudflare. By address, tag, prefix or everything, or just the pages for the rows of a table that changed. Waits until the CDN is done and can check that pages still load.",
+  "description": "Clears the copies a CDN keeps of your pages and files after new ones are out, on Fastly, Akamai, Amazon CloudFront or Cloudflare. By address, tag, prefix or everything, or just the pages for the rows of a table that changed. Waits until the CDN is done and can check that pages still load. An asset, or a job to start by hand or on a schedule.",
   "summary": "Clear old copies from Fastly, Akamai, CloudFront or Cloudflare once new pages or data are out.",
   "category": "sink",
   "icon": "CloudLightning",
@@ -20,8 +20,39 @@
     "asset_name": {
       "type": "string",
       "label": "Asset Name",
-      "description": "Asset key, with / between its parts.",
-      "required": true
+      "description": "Asset key, with / between its parts. Makes this an asset, which can run right after whatever puts out the new pages. Set this or job_name.",
+      "required": false
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Job Name",
+      "description": "Makes this a job instead of an asset, to start by hand or on a schedule. deps, upstream_asset_key and partitions are only for an asset.",
+      "required": false
+    },
+    "schedule": {
+      "type": "string",
+      "label": "Schedule",
+      "description": "With job_name: when to run, as a cron expression such as '0 5 * * *'. Empty is only when started.",
+      "required": false
+    },
+    "default_status": {
+      "type": "string",
+      "label": "Default Status",
+      "description": "With schedule: STOPPED (turn it on in Dagster) or RUNNING.",
+      "required": false,
+      "default": "STOPPED",
+      "enum": [
+        "STOPPED",
+        "RUNNING"
+      ],
+      "ui:widget": "select"
+    },
+    "job_tags": {
+      "type": "object",
+      "label": "Job Tags",
+      "ui:widget": "key-value",
+      "description": "With job_name: Dagster tags for the job.",
+      "required": false
     },
     "provider": {
       "type": "string",

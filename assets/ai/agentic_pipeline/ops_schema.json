@@ -3835,6 +3835,19 @@
           "title": "Api Key Env Var",
           "ui:widget": "env_var"
         },
+        "claude_account_folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Use another Claude account than the one this machine is signed in to, such as the one from work, with the connectors of that account. The folder its sign-in is kept in: sign in once with CLAUDE_CONFIG_DIR set to it (`claude auth login`). ~ is the home folder. Default: the machine's own sign-in.",
+          "title": "Claude Account Folder"
+        },
         "claude_command": {
           "anyOf": [
             {

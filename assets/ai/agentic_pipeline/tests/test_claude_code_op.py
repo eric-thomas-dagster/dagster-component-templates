@@ -10,8 +10,9 @@ import json, os, sys, time
 plan = json.load(open(sys.argv[1], encoding="utf-8"))
 seen = {"argv": sys.argv[2:], "stdin": sys.stdin.buffer.read().decode("utf-8"), "cwd": os.getcwd(),
         "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}}
+again = os.path.exists(sys.argv[1] + ".seen")
 json.dump(seen, open(sys.argv[1] + ".seen", "w", encoding="utf-8"))
-for e in plan["events"]:
+for e in plan.get("first") if plan.get("first") and not again else plan["events"]:
     sys.stdout.buffer.write(json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\\n"); sys.stdout.flush()
 time.sleep(plan.get("sleep", 0))
 sys.stderr.write(plan.get("stderr", "")); sys.exit(plan.get("exit", 0))
@@ -135,6 +136,14 @@ def test_no_tools_means_none(claude):
 def test_it_says_why_it_failed(claude, events, settings, says):
     result, words, *_ = claude(events, **settings)
     assert not result.success and says in words, words
+
+
+def test_a_connector_that_was_not_ready_gets_another_chance(claude, tmp_path):
+    slow = [{**INIT, "mcp_servers": [{"name": "claude.ai Google Calendar", "status": "failed"}]}, DONE]
+    result, words, *_ = claude([INIT, CALL, GOT, DONE], _program={"first": slow})
+    assert result.success, words
+    result, words, *_ = claude(slow)  # three times, and then it says so
+    assert not result.success and "not connected: Google Calendar" in words, words
 
 
 def test_the_policy_takes_tools_away(claude):

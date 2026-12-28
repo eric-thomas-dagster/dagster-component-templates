@@ -9092,6 +9092,18 @@ def _connector_problem(servers: List[Any], allowed: List[str], own: Tuple[str, .
             "`claude mcp list` shows what it has. Connectors are not available with an API key or a token.")
 
 
+class _ConnectorsLate(RuntimeError):
+    """A connector that is signed in but wasn't there when Claude Code started."""
+
+
+def _may_come(servers: List[Any], allowed: List[str]) -> bool:
+    """Whether starting again can help: now and then a connector that is signed in isn't ready in time."""
+    slug = lambda name: re.sub(r"[^A-Za-z0-9_-]", "_", str(name))
+    needed = {r[len("mcp__"):].split("__", 1)[0] for r in allowed if r.startswith("mcp__")}
+    missing = [m for m in servers if isinstance(m, dict) and m.get("status") != "connected" and slug(m.get("name")) in needed]
+    return bool(missing) and all(m.get("status") != "needs-auth" for m in missing)
+
+
 def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by the Claude Code installed on this machine, with the person's own Claude sign-in and connectors."""
     import subprocess
@@ -9161,66 +9173,72 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
             with open(settings, "w", encoding="utf-8") as f:
                 json.dump({"mcpServers": own}, f)
             cmd += ["--mcp-config", settings]
-        proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for starts_left in (2, 1, 0):
+            proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
-        def _stop():
-            late.set()
-            proc.kill()
-
-        timer = threading.Timer(timeout, _stop)
-        timer.daemon = True
-        timer.start()
-        try:
-            try:
-                proc.stdin.write(message.encode("utf-8"))
-                proc.stdin.close()
-            except OSError:  # it stopped early; its own error is reported below
-                pass
-            for raw in proc.stdout:
-                try:
-                    event = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                kind = event.get("type")
-                if kind == "system" and event.get("subtype") == "init":
-                    model = event.get("model") or model
-                    on_plan = event.get("apiKeySource") in (None, "none")
-                    problem = _connector_problem(event.get("mcp_servers") or [], allowed, tuple(own))
-                    if problem:
-                        raise RuntimeError(problem)
-                elif kind in ("assistant", "user"):
-                    body = event.get("message") or {}
-                    if kind == "assistant" and body.get("id") not in message_ids:
-                        message_ids.add(body.get("id"))
-                        n_llm_calls += 1
-                    for block in body.get("content") if isinstance(body.get("content"), list) else []:
-                        if not isinstance(block, dict):
-                            continue
-                        if block.get("type") == "tool_use":
-                            entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
-                            waiting[block.get("id")] = entry
-                            trajectory.append(entry)
-                            _note_tool_call()
-                            context.log.info(f"[{label}] {block.get('name')}")
-                        elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
-                            entry, content = waiting.pop(block["tool_use_id"]), block.get("content")
-                            text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict))
-                            if block.get("is_error"):
-                                entry.update(phase="tool_call_error", error=text[:600])
-                            else:
-                                entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
-                elif kind == "result":
-                    answer = event
-            proc.wait()
-        finally:
-            timer.cancel()
-            if proc.poll() is None:
+            def _stop():
+                late.set()
                 proc.kill()
-            proc.wait()
-            proc.stdout.close()
+
+            timer = threading.Timer(timeout, _stop)
+            timer.daemon = True
+            timer.start()
+            try:
+                try:
+                    proc.stdin.write(message.encode("utf-8"))
+                    proc.stdin.close()
+                except OSError:  # it stopped early; its own error is reported below
+                    pass
+                for raw in proc.stdout:
+                    try:
+                        event = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    kind = event.get("type")
+                    if kind == "system" and event.get("subtype") == "init":
+                        model = event.get("model") or model
+                        on_plan = event.get("apiKeySource") in (None, "none")
+                        problem = _connector_problem(event.get("mcp_servers") or [], allowed, tuple(own))
+                        if problem:
+                            raise (_ConnectorsLate if _may_come(event.get("mcp_servers") or [], allowed) else RuntimeError)(problem)
+                    elif kind in ("assistant", "user"):
+                        body = event.get("message") or {}
+                        if kind == "assistant" and body.get("id") not in message_ids:
+                            message_ids.add(body.get("id"))
+                            n_llm_calls += 1
+                        for block in body.get("content") if isinstance(body.get("content"), list) else []:
+                            if not isinstance(block, dict):
+                                continue
+                            if block.get("type") == "tool_use":
+                                entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
+                                waiting[block.get("id")] = entry
+                                trajectory.append(entry)
+                                _note_tool_call()
+                                context.log.info(f"[{label}] {block.get('name')}")
+                            elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
+                                entry, content = waiting.pop(block["tool_use_id"]), block.get("content")
+                                text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict))
+                                if block.get("is_error"):
+                                    entry.update(phase="tool_call_error", error=text[:600])
+                                else:
+                                    entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
+                    elif kind == "result":
+                        answer = event
+                proc.wait()
+                break
+            except _ConnectorsLate as e:  # it has done nothing yet, so it can start again
+                if not starts_left:
+                    raise
+                context.log.info(f"[{label}] {str(e).split('.')[0]}. Starting it again.")
+            finally:
+                timer.cancel()
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                proc.stdout.close()
         errors.seek(0)
         stderr = errors.read().decode("utf-8", "replace").strip()
 

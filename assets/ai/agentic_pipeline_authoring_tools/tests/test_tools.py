@@ -1,6 +1,7 @@
 """Unit tests for each of the 6 authoring tools, driven directly against the real agentic_pipeline component.py
 (loaded by path -- no mocking of agentic_pipeline itself)."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -173,10 +174,10 @@ outputs: {assets: [draft, tools]}
 """
 
 
-def test_list_ops_covers_all_27_ops_with_real_summaries(tools):
+def test_list_ops_covers_every_op_with_real_summaries(tools):
     result = tools.call("list_ops")
     ops = result["ops"]
-    assert len(ops) == 27
+    assert {o["op"] for o in ops} == set(json.loads((Path(__file__).resolve().parents[2] / "agentic_pipeline" / "ops_schema.json").read_text(encoding="utf-8")))
     assert {o["op"] for o in ops} >= {"llm_call", "approve", "delegate", "tool_use_loop", "verify"}
     assert all(o["summary"] for o in ops), "every op must have a non-empty one-line summary (from its model's docstring)"
 

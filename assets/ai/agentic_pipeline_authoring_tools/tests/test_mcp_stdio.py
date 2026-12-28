@@ -3,6 +3,7 @@ explicitly passed), and call it through a real MCP client -- exactly how agentic
 spawns a stdio server in production, and exactly the scenario `mcp_extra_env_vars`/`live_env_passthrough` exist for
 elsewhere in this file's sibling tests."""
 import asyncio
+from pathlib import Path
 import json
 import sys
 
@@ -45,7 +46,7 @@ def test_stdio_server_with_zero_inherited_env_lists_and_serves_all_tools():
     assert names == sorted([
         "list_ops", "describe_op", "list_examples", "get_example", "validate_pipeline", "preview_pipeline",
     ])
-    assert len(ops["ops"]) == 27
+    assert {o["op"] for o in ops["ops"]} == set(json.loads((Path(__file__).resolve().parents[2] / "agentic_pipeline" / "ops_schema.json").read_text(encoding="utf-8")))
 
 
 def test_stdio_server_describe_op_and_validate_pipeline_with_zero_inherited_env():

@@ -199,6 +199,14 @@ def test_parse_then_stringify_round_trip(mod):
     assert out["j2"].iloc[0] == '{"a":1,"b":[1,2]}'
 
 
+# -- group_by keeps a null key as its own group (ADF Aggregate, SQL, polars) -----
+
+def test_group_by_keeps_null_group_key(mod):
+    df = pd.DataFrame({"region": ["east", None, "east", None], "amt": [1, 2, 3, 4]})
+    out = _op(mod, df, {"op": "group_by", "group_by": ["region"], "aggregations": {"total": {"col": "amt", "agg": "sum"}}})
+    assert sorted(zip(_vals(out["region"]), out["total"]), key=str) == [("east", 4), (None, 6)]
+
+
 # -- materialized flow: source -> derive -> window -> alter_row -> table sink ---
 
 class _DuckResource(dg.ConfigurableResource):

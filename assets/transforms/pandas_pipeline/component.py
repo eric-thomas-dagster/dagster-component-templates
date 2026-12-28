@@ -1192,7 +1192,9 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         # pipeline's own head/limit/sort steps can run right after a
         # group_by in the same config-driven chain, and an unsorted
         # head/limit right after group_by needs row order preserved.
-        return df.groupby(group_by, sort=False, as_index=False).agg(**agg_kwargs)
+        # dropna=False: a null group key is its own group, as in SQL, polars_pipeline and ADF's Aggregate (pandas'
+        # default silently drops those rows).
+        return df.groupby(group_by, sort=False, as_index=False, dropna=False).agg(**agg_kwargs)
     if kind == "sort":
         by = op["by"]
         ascending = not op.get("descending", False)

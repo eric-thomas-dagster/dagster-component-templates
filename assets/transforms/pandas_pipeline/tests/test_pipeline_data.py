@@ -36,7 +36,7 @@ def test_example_orders_pipeline(mod, orders_csv, tmp_path):
     result = run(comp, cfg)
     written = pd.read_parquet(out)
     expected = (ORDERS[(ORDERS.amount >= 100) & (ORDERS.status != "cancelled")]
-                .groupby("region", sort=False).agg(orders=("order_id", "count"), total_amount=("amount", "sum"), avg_amount=("amount", "mean"))
+                .groupby("region", sort=False, dropna=False).agg(orders=("order_id", "count"), total_amount=("amount", "sum"), avg_amount=("amount", "mean"))
                 .reset_index().sort_values("total_amount", ascending=False).reset_index(drop=True))
     pd.testing.assert_frame_equal(written.reset_index(drop=True), expected, check_dtype=False)
     md = metadata(result, "orders_by_region_pipeline")

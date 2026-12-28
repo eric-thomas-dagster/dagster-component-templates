@@ -624,7 +624,8 @@ class FileListerComponent(Component, Model, Resolvable):
                         continue
                     local_target = cache_dir / m["filename"]
                     try:
-                        fs.get(m["_fs_path"], str(local_target))
+                        # get() reads a path as a pattern, so "notes [1].pdf" would match nothing; get_file() takes it as it is.
+                        fs.get_file(m["_fs_path"], str(local_target))
                         m["local_path"] = str(local_target)
                     except Exception as e:
                         context.log.warning(f"Failed to download {m['path']}: {e}")

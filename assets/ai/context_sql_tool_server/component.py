@@ -319,7 +319,7 @@ def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, di
 
     for col in stmt.find_all(exp.Column):
         if col.name and col.name.lower() in hidden_set:
-            return {**empty, "error": f"column {col.name!r} is hidden and cannot be selected."}
+            return {**empty, "error": f"column {col.name!r} is hidden and cannot be selected. It is kept from you on purpose: tell the user so, and don't look for it elsewhere."}
 
     applied: List[str] = []
     referenced_masked = sorted({col.name.lower() for col in stmt.find_all(exp.Column) if col.name and col.name.lower() in masked_set})
@@ -768,6 +768,23 @@ class ContextSqlTools:
         """A column's name can have a dot in it, which is no schema."""
         from sqlglot import exp
         return self._name(name) if "." not in str(name) else exp.to_identifier(str(name), quoted=True).sql(dialect=self.sql_dialect)
+
+    def told_up_front(self, most: int = 6000) -> str:
+        """The tables written in the step's settings, with their columns, for run_query's own description: an agent that
+        knows them doesn't have to guess names or ask first. Hidden columns aren't in it."""
+        if not self.inline_tables:
+            return ""
+        self._ensure_fresh()
+        kinds = {"postgres": "PostgreSQL", "duckdb": "DuckDB", "redshift": "Redshift", "snowflake": "Snowflake", "databricks": "Databricks", "bigquery": "BigQuery"}
+        out = f" Write {kinds.get(self.sql_dialect, self.sql_dialect)} SQL. Use the names exactly as written here, quotes included. Tables:"
+        for d in self._tables.values():
+            hidden = {str(c).lower() for c in d["hidden_columns"]}
+            columns = [self._column(c) + (f" {m['type']}" if isinstance(m, dict) and m.get("type") else "") for c, m in d["columns"].items() if str(c).lower() not in hidden]
+            line = f"\n- {self._name(d['table'])}: {str(d['description'] or '').strip().rstrip('.')}".rstrip(": ") + (f". Columns: {', '.join(columns)}" if columns else "")
+            if len(out) + len(line) > most:
+                return out + "\n- and more: list_tables has them all."
+            out += line
+        return out
 
     # -- tools -------------------------------------------------------------------------------------------------
     def t_context_status(self) -> Dict[str, Any]:
@@ -1361,7 +1378,8 @@ def build_mcp_server(tools: ContextSqlTools):
 
     def _tool(fn):
         if fn.__name__ in allowed:
-            mcp.tool()(fn)
+            more = tools.told_up_front() if fn.__name__ == "run_query" else ""
+            mcp.tool(description=(fn.__doc__ or "") + more)(fn)
         return fn
 
     def _mcp_call(name: str, args: Dict[str, Any]) -> Dict[str, Any]:

@@ -135775,9 +135775,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Columns to include as context for each row",
+          "default": null,
           "title": "Context Columns"
         },
         "deps": {
@@ -135900,6 +135903,18 @@
           "default": false,
           "title": "Include Reasoning"
         },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -135918,6 +135933,34 @@
           "default": null,
           "title": "Kinds"
         },
+        "max_characters_per_column": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20000,
+          "ge": 0,
+          "title": "Max Characters Per Column"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 2000,
+          "ge": 1,
+          "title": "Max Tokens"
+        },
         "max_workers": {
           "anyOf": [
             {
@@ -135934,6 +135977,22 @@
           "default": "gpt-4o-mini",
           "title": "Model",
           "type": "string"
+        },
+        "on_error": {
+          "anyOf": [
+            {
+              "enum": [
+                "leave_empty",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "leave_empty",
+          "title": "On Error"
         },
         "output_prefix": {
           "default": "",
@@ -136191,7 +136250,6 @@
       "required": [
         "asset_name",
         "upstream_asset_key",
-        "context_columns",
         "enrichment_fields"
       ],
       "title": "Data Enricher",
@@ -136223,11 +136281,15 @@
         "include_preview_metadata",
         "preview_rows",
         "context_columns",
+        "instructions",
         "enrichment_fields",
         "model",
         "output_prefix",
         "include_reasoning",
         "max_workers",
+        "max_tokens",
+        "max_characters_per_column",
+        "on_error",
         "resource_key",
         "api_key_env_var",
         "retry_policy_max_retries",
@@ -245922,6 +245984,220 @@
       "tags": []
     }
   },
+  "FeedIngestionComponent": {
+    "deps_missing": false,
+    "doc": "Read the newest items of blogs, news sites, podcasts, YouTube channels and other feeds into one table.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.FeedIngestionComponent\n        attributes:\n          asset_name: news\n          feeds:\n            - https://dagster.io/rss.xml\n            - https://github.com/dagster-io/dagster/releases.atom\n          newer_than_days: 7\n        ```\n    ",
+    "module": "dagster_community_components.assets.ingestion.feed_ingestion.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "feeds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feeds"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "keywords": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keywords"
+        },
+        "max_items_per_feed": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20,
+          "ge": 1,
+          "le": 1000,
+          "title": "Max Items Per Feed"
+        },
+        "max_text_characters": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5000,
+          "ge": 0,
+          "title": "Max Text Characters"
+        },
+        "newer_than_days": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "gt": 0,
+          "title": "Newer Than Days"
+        },
+        "news_about": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "News About"
+        },
+        "news_language": {
+          "default": "en-US",
+          "title": "News Language",
+          "type": "string"
+        },
+        "on_error": {
+          "anyOf": [
+            {
+              "enum": [
+                "skip",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "skip",
+          "title": "On Error"
+        },
+        "read_articles": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Read Articles"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 30,
+          "gt": 0,
+          "title": "Timeout Seconds"
+        }
+      },
+      "required": [
+        "asset_name"
+      ],
+      "title": "Feed Ingestion Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "feeds",
+        "news_about",
+        "news_language",
+        "read_articles",
+        "max_items_per_feed",
+        "newer_than_days",
+        "keywords",
+        "max_text_characters",
+        "on_error",
+        "timeout_seconds",
+        "group_name",
+        "description"
+      ]
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "FhirResourceNormalizerComponent": {
     "deps_missing": false,
     "doc": "Flatten FHIR R4/R5 JSON resources into a flat DataFrame.",
@@ -250306,8 +250582,8 @@
           "anyOf": [
             {
               "enum": [
-                "fail",
-                "skip"
+                "skip",
+                "fail"
               ],
               "type": "string"
             },
@@ -273471,8 +273747,8 @@
           "anyOf": [
             {
               "enum": [
-                "fail",
-                "skip"
+                "skip",
+                "fail"
               ],
               "type": "string"
             },
@@ -293001,9 +293277,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Upstream column -> sheet column header, in the order they should appear in the sheet.",
+          "default": null,
           "title": "Fields Map"
         },
         "group_name": {
@@ -293019,7 +293298,7 @@
           "title": "Group Name"
         },
         "key_column": {
-          "description": "Upstream column used to match existing rows for update-in-place. MUST be present in fields_map keys.",
+          "description": "Upstream column used to match existing rows for update-in-place. Must be one of the columns written.",
           "title": "Key Column",
           "type": "string"
         },
@@ -293286,8 +293565,7 @@
         "asset_name",
         "spreadsheet_id",
         "worksheet_name",
-        "key_column",
-        "fields_map"
+        "key_column"
       ],
       "title": "Google Sheets Row Upsert",
       "type": "object",

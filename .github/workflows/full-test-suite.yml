@@ -3,15 +3,12 @@ name: full test suite
 # The per-push `tests` workflow only runs a small CURATED subset of this repo's ~500+ per-component
 # `tests/` directories (see TEST_DIRS in tests.yml), to keep every push/PR fast. This workflow runs
 # ALL of them -- real coverage of every component's own committed test suite, not just the curated
-# set -- on a schedule instead, so it never slows down a push or blocks a merge. Triggers:
-#   - nightly, 06:00 UTC
-#   - workflow_dispatch (run on demand from the Actions tab)
+# set. It only runs when someone starts it from the Actions tab (workflow_dispatch): 12 jobs is too much of the
+# shared runner queue for a nightly schedule.
 # A failure here means some component's own test suite is broken -- check which job/component in the
 # run summary, it does NOT mean a push should be blocked (this workflow never runs on push/PR).
 
 on:
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch: {}
 
 env:

@@ -12,6 +12,7 @@ on:
     - cron: "0 7 * * 1"   # Mondays 07:00 UTC
   workflow_dispatch: {}
   pull_request:
+    types: [opened, synchronize, reopened, closed]   # closed: only to cancel, see concurrency
     paths:
       - "assets/ai/agentic_pipeline/**"
       - "assets/ai/dagster_instance_tools/**"
@@ -111,8 +112,16 @@ env:
     assets/ai/sequential_thinking_server/tests
     assets/ai/alpaca_trading_tools/tests
 
+# One run at a time per PR, and per branch. A new push to a PR cancels its older run, and so does closing or merging it:
+# the `closed` event starts a run in the same group whose jobs are all skipped. On main the running one finishes, and of
+# those waiting only the newest is kept, so a busy stretch still gets results.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+
 jobs:
   mcp:
+    if: github.event.action != 'closed'
     name: "mcp ${{ matrix.label }} / py${{ matrix.python }}"
     runs-on: ubuntu-latest
     # the pre-release leg is an early warning, not a gate: red but does not fail the workflow

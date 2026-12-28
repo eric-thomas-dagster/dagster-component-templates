@@ -40007,6 +40007,18 @@
           "default": null,
           "title": "Source"
         },
+        "spread_fields": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Spread Fields"
+        },
         "upstream_asset_key": {
           "anyOf": [
             {
@@ -40062,6 +40074,7 @@
         "column",
         "ignore_index",
         "drop_nulls",
+        "spread_fields",
         "move_exploded_to_end",
         "description",
         "deps",
@@ -275112,6 +275125,18 @@
           "title": "Image Model",
           "type": "string"
         },
+        "image_size": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Size"
+        },
         "input_image_column": {
           "anyOf": [
             {
@@ -275138,6 +275163,24 @@
           ],
           "default": 3,
           "title": "Max Retries"
+        },
+        "more_image_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "More Image Columns"
         },
         "output_dir": {
           "default": "/tmp/gemini_image_generation",
@@ -275494,6 +275537,8 @@
         "prompt_column",
         "prompt_template",
         "input_image_column",
+        "more_image_columns",
+        "image_size",
         "aspect_ratio",
         "skip_existing",
         "output_dir",
@@ -276085,6 +276130,196 @@
         "freshness_cron"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "GeminiMusicGenerationComponent": {
+    "deps_missing": false,
+    "doc": "Make a song or background music (MP3 or WAV) per row with Google Lyria.",
+    "module": "dagster_community_components.assets.ai.gemini_music_generation.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env_var": {
+          "default": "GEMINI_API_KEY",
+          "title": "Api Key Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "filename_template": {
+          "default": "{index}.mp3",
+          "title": "Filename Template",
+          "type": "string"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "instrumental": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Instrumental"
+        },
+        "max_songs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "title": "Max Songs"
+        },
+        "music_model": {
+          "default": "lyria-4",
+          "title": "Music Model",
+          "type": "string"
+        },
+        "output_dir": {
+          "description": "Folder to save the music in.",
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "prompt_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Column"
+        },
+        "prompt_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Template"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "skip_existing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Skip Existing"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300.0,
+          "title": "Timeout Seconds"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "One row per song.",
+          "title": "Upstream Asset Key"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "output_dir"
+      ],
+      "title": "Gemini Music Generation Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "prompt_column",
+        "prompt_template",
+        "instrumental",
+        "music_model",
+        "resource_key",
+        "api_key_env_var",
+        "output_dir",
+        "filename_template",
+        "max_songs",
+        "skip_existing",
+        "timeout_seconds",
+        "group_name",
+        "description"
+      ]
     },
     "spec": {
       "description": null,
@@ -323717,6 +323952,27 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "sizes": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sizes"
+        },
         "tags": {
           "anyOf": [
             {
@@ -323771,6 +324027,7 @@
         "resize_to",
         "preserve_aspect_ratio",
         "crop_to",
+        "sizes",
         "convert_to",
         "quality",
         "grayscale",
@@ -666601,6 +666858,18 @@
           "default": null,
           "title": "Image Column"
         },
+        "last_image_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Image Column"
+        },
         "location": {
           "default": "us-central1",
           "title": "Location",
@@ -666781,6 +667050,18 @@
           "description": "Upstream DataFrame; each row (up to max_videos) becomes one video.",
           "title": "Upstream Asset Key"
         },
+        "video_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Video Column"
+        },
         "video_model": {
           "anyOf": [
             {
@@ -666807,6 +667088,8 @@
         "prompt_column",
         "prompt_template",
         "image_column",
+        "last_image_column",
+        "video_column",
         "video_model",
         "backend",
         "resource_key",
@@ -670398,6 +670681,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "end_column": {
           "anyOf": [
             {
@@ -670464,6 +670759,22 @@
           "description": "Folder to save the clips in.",
           "title": "Output Dir",
           "type": "string"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "const": "dynamic",
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
         },
         "segments_column": {
           "default": "segments",
@@ -670574,6 +670885,8 @@
         "title_seconds",
         "output_dir",
         "ffmpeg_binary",
+        "partition_type",
+        "dynamic_partition_name",
         "group_name",
         "description"
       ]
@@ -670764,6 +671077,30 @@
           "default": true,
           "title": "Keep History"
         },
+        "music_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Music File"
+        },
+        "music_volume": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.3,
+          "title": "Music Volume"
+        },
         "order_column": {
           "anyOf": [
             {
@@ -670780,6 +671117,18 @@
           "description": "Folder for the video, index.html and storyboard.json.",
           "title": "Output Dir",
           "type": "string"
+        },
+        "picture_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4.0,
+          "title": "Picture Seconds"
         },
         "subtitle": {
           "anyOf": [
@@ -670870,6 +671219,9 @@
         "caption_position",
         "caption_font_size",
         "keep_clip_audio",
+        "picture_seconds",
+        "music_file",
+        "music_volume",
         "output_dir",
         "video_filename",
         "title",
@@ -670881,6 +671233,184 @@
         "description"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "VideoDubComponent": {
+    "deps_missing": false,
+    "doc": "Put a new voice on a video, line by line, e.g. in another language.",
+    "module": "dagster_community_components.assets.transforms.video_dub.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Output asset name.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "audio_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio Column"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "end_column": {
+          "default": "end_seconds",
+          "title": "End Column",
+          "type": "string"
+        },
+        "ffmpeg_binary": {
+          "default": "ffmpeg",
+          "title": "Ffmpeg Binary",
+          "type": "string"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "max_speed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.4,
+          "title": "Max Speed"
+        },
+        "original_volume": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.1,
+          "title": "Original Volume"
+        },
+        "output_dir": {
+          "default": "dubbed",
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "const": "dynamic",
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "start_column": {
+          "default": "start_seconds",
+          "title": "Start Column",
+          "type": "string"
+        },
+        "text_column": {
+          "default": "text",
+          "title": "Text Column",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "One row per spoken line: the video, when it was said, the new text and the recording of it.",
+          "title": "Upstream Asset Key"
+        },
+        "video_column": {
+          "default": "local_path",
+          "title": "Video Column",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key"
+      ],
+      "title": "Video Dub Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "video_column",
+        "start_column",
+        "end_column",
+        "text_column",
+        "audio_column",
+        "original_volume",
+        "max_speed",
+        "output_dir",
+        "ffmpeg_binary",
+        "partition_type",
+        "dynamic_partition_name",
+        "group_name",
+        "description"
+      ]
     },
     "spec": {
       "description": null,

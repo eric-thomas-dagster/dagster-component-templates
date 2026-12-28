@@ -3030,7 +3030,7 @@
        "when": {
         "listen_to": "folder"
        },
-       "help": "It is never done twice, wherever it is. One that didn't work always stays, so what is left in the folder still needs a look.",
+       "help": "It is never done twice, wherever it is. A file is only moved when everything worked.",
        "options": [
         {
          "value": "stay",
@@ -3223,7 +3223,7 @@
        "when": {
         "listen_to": "folder"
        },
-       "help": "It is never done twice, wherever it is. One that didn't work always stays, so what is left in the folder still needs a look.",
+       "help": "It is never done twice, wherever it is. A file is only moved when everything worked.",
        "options": [
         {
          "value": "stay",

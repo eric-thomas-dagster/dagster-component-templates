@@ -136202,6 +136202,18 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "remember_answers_in": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remember Answers In"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -136302,6 +136314,7 @@
         "instructions",
         "enrichment_fields",
         "keep_columns",
+        "remember_answers_in",
         "model",
         "output_prefix",
         "include_reasoning",
@@ -251639,6 +251652,18 @@
           "description": "Unique name for this sensor",
           "title": "Sensor Name",
           "type": "string"
+        },
+        "track_each_file": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Track Each File"
         }
       },
       "required": [
@@ -251669,7 +251694,8 @@
         "file_stability_state_path",
         "move_after_processing",
         "archive_directory",
-        "batch_into_one_run"
+        "batch_into_one_run",
+        "track_each_file"
       ],
       "x-app-managed": true
     },
@@ -425121,6 +425147,40 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "backfill_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_run",
+                "multi_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy"
+        },
+        "backfill_policy_max_partitions_per_run": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backfill Policy Max Partitions Per Run"
+        },
         "description": {
           "anyOf": [
             {
@@ -425132,6 +425192,18 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
         },
         "extracted_field": {
           "default": "extracted",
@@ -425214,6 +425286,115 @@
           "description": "Notion page ID the new page is created under (UUID with or without dashes). Standalone-page target only -- no database/property-schema support.",
           "title": "Parent Page Id",
           "type": "string"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "receipts": {
           "anyOf": [
@@ -425321,7 +425502,18 @@
         "group_name",
         "owners",
         "tags",
-        "kinds"
+        "kinds",
+        "partition_type",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "backfill_policy",
+        "backfill_policy_max_partitions_per_run",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions"
       ],
       "x-app-managed": true
     },

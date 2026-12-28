@@ -8995,6 +8995,242 @@ def _when_ok(when: Dict[str, Any], state: Dict[str, Any]) -> "tuple[bool, str]":
     return hit, f"when {sid}{('.' + field) if field else ''} -> {sval[:80]!r}"
 
 
+# ── claude_code: the person's own Claude Code does the step ───────────
+
+_CLAUDE_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# What a session leaves in the environment of the programs it starts; a new one must not think it is inside it.
+_CLAUDE_SESSION_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID")
+
+
+def _find_claude(command: Optional[str]) -> str:
+    """Claude Code's program. A worker started by a desktop app or a service often lacks the folder it installs itself in."""
+    import shutil
+
+    found = shutil.which(command or "claude")
+    if found:
+        return found
+    if not command:
+        home = os.path.expanduser("~")
+        for folder in ((".local", "bin"), (".claude", "local"), (".npm-global", "bin"), (".bun", "bin")):
+            for name in ("claude", "claude.exe", "claude.cmd"):
+                path = os.path.join(home, *folder, name)
+                if os.path.isfile(path):
+                    return path
+    raise RuntimeError(
+        f"claude_code: {command or 'claude'!r} was not found on this machine. Install Claude Code (https://claude.com/claude-code) "
+        "where this pipeline runs and sign in with `claude auth login`, or set `claude_command` to its full path."
+    )
+
+
+def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: List[str]) -> List[str]:
+    """The command line. Only the tools in `allowed` exist for it: some built-in ones (such as the one that starts and deletes
+    scheduled tasks) never ask for permission, so leaving them out of --allowedTools would not be enough."""
+    built_in = []
+    for rule in allowed:
+        name = rule.split("(", 1)[0].strip()
+        if name and not name.startswith("mcp__") and name not in built_in:
+            built_in.append(name)
+    uses_connectors = any(r.startswith("mcp__") for r in allowed)
+    if uses_connectors:
+        built_in.append("ToolSearch")  # connectors' tools are looked up through it
+    cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+           "--setting-sources", "project" if step.get("use_project_settings") else "", "--tools", ",".join(built_in)]
+    if allowed:
+        cmd += ["--allowedTools", ",".join(allowed)]
+    if denied:
+        cmd += ["--disallowedTools", ",".join(denied)]
+    if not uses_connectors and not step.get("use_project_settings"):
+        cmd.append("--strict-mcp-config")
+    for flag, key in (("--model", "model"), ("--effort", "effort"), ("--max-turns", "max_turns"), ("--max-budget-usd", "max_budget_usd")):
+        if step.get(key):
+            cmd += [flag, str(step[key])]
+    return cmd
+
+
+def _connector_problem(servers: List[Any], allowed: List[str]) -> Optional[str]:
+    """Which connector it needs but doesn't have, from what Claude Code reports when it starts."""
+    slug = lambda name: re.sub(r"[^A-Za-z0-9_-]", "_", str(name))
+    ready = {slug(m.get("name")) for m in servers if isinstance(m, dict) and m.get("status") == "connected"}
+    needed = {r[len("mcp__"):].split("__", 1)[0] for r in allowed if r.startswith("mcp__")}
+    missing = sorted(n for n in needed if n not in ready and not any(c in n for c in "*?["))
+    if not missing:
+        return None
+    names = ", ".join(n[len("claude_ai_"):].replace("_", " ") if n.startswith("claude_ai_") else n for n in missing)
+    return (f"claude_code: not connected: {names}. Connect it in Claude (Settings, Connectors) with the account this machine is signed in to; "
+            "`claude mcp list` shows what it has. Connectors are not available with an API key.")
+
+
+def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """One step done by the Claude Code installed on this machine, with the person's own Claude sign-in and connectors."""
+    import subprocess
+    import tempfile
+    import threading
+
+    materialized_at = _now_iso()
+    label = f"claude_code:{step.get('id', '?')}"
+    source_id = step.get("source", _ROOT_SOURCE_ID)
+    src_text = _get_source_text(state, source_id) if source_id else ""
+    inputs = _resolve_inputs(step, state)
+    prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
+    instructions = _substitute_ports(step.get("system_prompt") or "", inputs)
+    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip()) if p)
+    if not message:
+        raise ValueError("claude_code requires something to do: `system_prompt`, `prompt_template` or a source with text.")
+
+    allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["WebSearch", "WebFetch"])]
+    denied = [str(t) for t in step.get("disallowed_tools") or []]
+    policy = _pol()
+    if policy is not None:
+        policy.before_llm_call()
+        refused = [t for t in allowed if not policy.tool_visible(t.split("(", 1)[0])]
+        if refused:
+            context.log.warning(f"[{label}] not given, the policy doesn't allow them: {refused}")
+        allowed = [t for t in allowed if t not in refused]
+        p = policy
+        while p is not None:  # a whole connector may be allowed while one of its tools is denied
+            denied += [t for t in p._sec("tools").get("deny") or [] if str(t).startswith("mcp__") or str(t).isalpha()]
+            p = p.parent
+
+    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _CLAUDE_KEYS + _CLAUDE_SESSION_ENV}
+    key_var = step.get("api_key_env_var")
+    if key_var:
+        if not os.environ.get(key_var):
+            raise ValueError(f"claude_code: environment variable {key_var} is not set.")
+        env["ANTHROPIC_API_KEY"] = os.environ[key_var]
+    # Without this it starts before its connectors are there, and answers that it has none.
+    env["MCP_CONNECTION_NONBLOCKING"] = "0"
+
+    folder = step.get("working_directory")
+    if folder and not os.path.isdir(folder):
+        raise ValueError(f"claude_code: working_directory {folder!r} doesn't exist on this machine.")
+    if folder:
+        _pol_path(folder, "read")
+    cmd = _claude_code_command(step, _find_claude(step.get("claude_command")), allowed, denied)
+    timeout = float(step.get("timeout_seconds") or 1800)
+
+    trajectory: List[Dict[str, Any]] = []
+    waiting: Dict[str, Dict[str, Any]] = {}
+    answer: Optional[Dict[str, Any]] = None
+    model, on_plan, n_llm_calls, message_ids = step.get("model"), not key_var, 0, set()
+    late = threading.Event()
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix="claude_code_") as empty, tempfile.TemporaryFile() as errors:
+        proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+        def _stop():
+            late.set()
+            proc.kill()
+
+        timer = threading.Timer(timeout, _stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            try:
+                proc.stdin.write(message.encode("utf-8"))
+                proc.stdin.close()
+            except OSError:  # it stopped early; its own error is reported below
+                pass
+            for raw in proc.stdout:
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("type")
+                if kind == "system" and event.get("subtype") == "init":
+                    model = event.get("model") or model
+                    on_plan = event.get("apiKeySource") in (None, "none")
+                    problem = _connector_problem(event.get("mcp_servers") or [], allowed)
+                    if problem:
+                        raise RuntimeError(problem)
+                elif kind in ("assistant", "user"):
+                    body = event.get("message") or {}
+                    if kind == "assistant" and body.get("id") not in message_ids:
+                        message_ids.add(body.get("id"))
+                        n_llm_calls += 1
+                    for block in body.get("content") if isinstance(body.get("content"), list) else []:
+                        if not isinstance(block, dict):
+                            continue
+                        if block.get("type") == "tool_use":
+                            entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
+                            waiting[block.get("id")] = entry
+                            trajectory.append(entry)
+                            _note_tool_call()
+                            context.log.info(f"[{label}] {block.get('name')}")
+                        elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
+                            entry, content = waiting.pop(block["tool_use_id"]), block.get("content")
+                            text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict))
+                            if block.get("is_error"):
+                                entry.update(phase="tool_call_error", error=text[:600])
+                            else:
+                                entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
+                elif kind == "result":
+                    answer = event
+            proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdout.close()
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", "replace").strip()
+
+    usage = (answer or {}).get("usage") or {}
+    tokens_in = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    tokens_out = int(usage.get("output_tokens") or 0)
+    list_price = float((answer or {}).get("total_cost_usd") or 0.0)
+    # On a Claude plan nothing is billed for this run; what it would have cost with a key is kept next to it.
+    cost = 0.0 if on_plan else list_price
+    if answer is not None:
+        _note_spend(cost, tokens_in + tokens_out)
+        if policy is not None:
+            policy.after_llm_call(cost, tokens_in + tokens_out, model)
+
+    if late.is_set() and answer is None:
+        raise RuntimeError(f"claude_code: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
+    if answer is None:
+        raise RuntimeError(f"claude_code: Claude Code stopped without an answer (exit code {proc.returncode}). {stderr[-600:]}".strip())
+    text = str(answer.get("result") or "")
+    if answer.get("is_error") or answer.get("subtype") != "success":
+        why = {"error_max_turns": "it reached `max_turns`", "error_max_budget_usd": "it reached `max_budget_usd`"}.get(answer.get("subtype"))
+        hint = " Sign in on this machine with `claude auth login`." if "login" in text.lower() else ""
+        raise RuntimeError(f"claude_code: {why or text or answer.get('subtype')}.{hint}")
+    refused = sorted({str(d.get("tool_name")) for d in answer.get("permission_denials") or [] if isinstance(d, dict)})
+    if refused:
+        context.log.warning(f"[{label}] it asked for tools it wasn't given: {refused}. Add them to `allowed_tools` if it needs them.")
+
+    result = {
+        "text": text,
+        "op": "claude_code",
+        "model": model,
+        "n_llm_calls": n_llm_calls,
+        "n_tool_calls": len(trajectory),
+        "stop_reason": answer.get("stop_reason") or "end_turn",
+        "cost_usd": round(cost, 6),
+        "on_claude_plan": on_plan,
+        "price_without_plan_usd": round(list_price, 6),
+        "latency_ms": int((time.time() - t0) * 1000),
+        "tokens_in": tokens_in or None,
+        "tokens_out": tokens_out or None,
+        "tokens_total": (tokens_in + tokens_out) or None,
+        "tool_call_trace": trajectory,
+        "tools_refused": refused,
+        "materialized_at": materialized_at,
+    }
+    required = step.get("required_tool_calls")
+    if required:
+        # A tool that failed or was refused didn't do its job.
+        called = [(str(t["tool_name"]).split("__")[-1], str(t["tool_name"])) for t in trajectory if t["phase"] == "tool_call"]
+        missing = _missing_required_tool_groups(called, required)
+        result["required_tools_missing"] = missing
+        if missing:
+            raise RuntimeError(f"claude_code: it finished without using {'; '.join(' or '.join(m) if isinstance(m, list) else m for m in missing)}. Its answer: {text[:400]}")
+    return result
+
+
 _OPS = {
     "llm_call": _do_llm_call,
     "route": _do_route,
@@ -9004,6 +9240,7 @@ _OPS = {
     "synthesize": _do_synthesize,
     "mcp_call": _do_mcp_call,
     "tool_use_loop": _do_tool_use_loop,
+    "claude_code": _do_claude_code,
     "handoff": _do_handoff,
     "map": _do_map,
     "extract": _do_extract,
@@ -10355,6 +10592,25 @@ class InvokeComponentStep(_StepBase):
     partition_key: Optional[str] = Field(default=None, description="Forwarded to build_asset_context(partition_key=...).")
 
 
+class ClaudeCodeStep(_StepBase):
+    """One step done by the Claude Code installed on the machine that runs it, with that person's Claude sign-in and connectors (Gmail, Google Calendar, Google Drive, ...). No API key. Only runs where Claude Code is installed and signed in."""
+    op: Literal["claude_code"]
+    system_prompt: Optional[str] = Field(default=None, description="What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
+    prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it has. Built-in: WebSearch, WebFetch, Read, Write, Edit, Glob, Grep, or Bash(git *) for some commands. A connector: mcp__claude_ai_Google_Calendar for all of it, mcp__claude_ai_Gmail__create_draft for one tool. Default: WebSearch and WebFetch.")
+    disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as one tool of a connector that is otherwise allowed.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
+    working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    use_project_settings: bool = Field(default=False, description="Also load the folder's own Claude settings: CLAUDE.md, .claude/settings.json and .mcp.json. Those can give it more tools and run commands, so only for a folder you trust.")
+    model: Optional[str] = Field(default=None, description="opus, sonnet, haiku or a full model name. Default: Claude Code's own.")
+    effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = Field(default=None, description="How long it thinks.")
+    max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
+    max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan.")
+    timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
+    claude_command: Optional[str] = Field(default=None, description="Full path of the claude program, when it isn't found by itself.")
+
+
 class FilterStep(_StepBase):
     """Deterministic row filter over the upstream step's list of records -- no LLM, no asset/lineage node. Same `condition` syntax as the standalone FilterComponent."""
     op: Literal["filter"]
@@ -10478,7 +10734,7 @@ class ApproveStep(_StepBase):
 _STEP_MODELS: Dict[str, type] = {
     "llm_call": LlmCallStep, "route": RouteStep, "conditional_route": ConditionalRouteStep,
     "debate": DebateStep, "critique_loop": CritiqueLoopStep, "synthesize": SynthesizeStep,
-    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "handoff": HandoffStep,
+    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "handoff": HandoffStep,
     "map": MapStep, "extract": ExtractStep, "classify": ClassifyStep, "reduce": ReduceStep,
     "self_reflect": SelfReflectStep, "sub_pipeline": SubPipelineStep, "agent_call": AgentCallStep,
     "delegate": DelegateStep, "invoke_component": InvokeComponentStep, "filter": FilterStep, "group": GroupStep,
@@ -10639,7 +10895,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     steps: List[StepUnion] = Field(
         description=(
             "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` "
-            "picks which of the 26 typed step shapes below applies (each with its own "
+            "picks which of the 28 typed step shapes below applies (each with its own "
             "required/optional fields, types, defaults, and descriptions -- see "
             "schema.json or `describe_op`/the op's own model for the full, authoritative "
             "field list per op; this field only covers what's common to every op).\n\n"
@@ -10657,10 +10913,10 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). "
             "Any step can join from any number of prior steps by port name — the "
             "shape common in agentic-orchestration graphs (fan-out → typed-join).\n\n"
-            "26 ops: llm_call, route, conditional_route, debate, critique_loop, "
-            "synthesize, mcp_call, tool_use_loop, handoff, map, extract, classify, "
+            "28 ops: llm_call, route, conditional_route, debate, critique_loop, "
+            "synthesize, mcp_call, tool_use_loop, claude_code, handoff, map, extract, classify, "
             "reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, "
-            "filter, verify, eval, best_of_n, cascade, plan, decide, approve."
+            "filter, group, verify, eval, best_of_n, cascade, plan, decide, approve."
         ),
     )
     outputs: Dict[str, Any] = Field(

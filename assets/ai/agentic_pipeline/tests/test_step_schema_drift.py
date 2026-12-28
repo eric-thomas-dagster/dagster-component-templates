@@ -18,7 +18,7 @@ _COMMON_FIELDS = {"id", "op", "source", "inputs", "when", "policy", "persona", "
 # op name -> the exact README section heading text ("### `op: X`") to find its table under.
 _OP_HEADING = {op: f"`op: {op}`" for op in (
     "llm_call", "route", "conditional_route", "debate", "critique_loop", "synthesize",
-    "mcp_call", "tool_use_loop", "handoff", "map", "extract", "classify", "reduce",
+    "mcp_call", "tool_use_loop", "claude_code", "handoff", "map", "extract", "classify", "reduce",
     "self_reflect", "sub_pipeline", "agent_call", "delegate", "invoke_component", "filter",
     "group", "verify", "eval", "best_of_n", "cascade", "plan", "decide", "approve",
 )}

@@ -1,0 +1,116 @@
+"""`op: claude_code` starts the installed Claude Code. A stand-in program plays its part here: it notes how it was started and
+prints the events Claude Code prints."""
+import json
+import sys
+
+import pytest
+
+FAKE = '''
+import json, os, sys, time
+plan = json.load(open(sys.argv[1], encoding="utf-8"))
+seen = {"argv": sys.argv[2:], "stdin": sys.stdin.buffer.read().decode("utf-8"), "cwd": os.getcwd(),
+        "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}}
+json.dump(seen, open(sys.argv[1] + ".seen", "w", encoding="utf-8"))
+for e in plan["events"]:
+    sys.stdout.buffer.write(json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\\n"); sys.stdout.flush()
+time.sleep(plan.get("sleep", 0))
+sys.stderr.write(plan.get("stderr", "")); sys.exit(plan.get("exit", 0))
+'''
+CALENDAR = "mcp__claude_ai_Google_Calendar__list_events"
+INIT = {"type": "system", "subtype": "init", "model": "claude-opus", "apiKeySource": "none", "mcp_servers": [{"name": "claude.ai Google Calendar", "status": "connected"}]}
+CALL = {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": CALENDAR, "input": {"days": 14}}]}}
+GOT = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "Café, 10:00"}]}]}}
+DONE = {"type": "result", "subtype": "success", "is_error": False, "result": "The brief: Café", "total_cost_usd": 0.42,
+        "usage": {"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 5}, "permission_denials": [{"tool_name": "Bash"}]}
+
+
+@pytest.fixture
+def claude(mod, tmp_path, monkeypatch):
+    fake, plan = tmp_path / "fake.py", tmp_path / "plan.json"
+    fake.write_text(FAKE, encoding="utf-8")
+    monkeypatch.setattr(mod, "_find_claude", lambda command: "claude")
+    real = mod._claude_code_command
+    monkeypatch.setattr(mod, "_claude_code_command", lambda *a: [sys.executable, str(fake), str(plan), *real(*a)[1:]])
+
+    def run(events, text="Today is 2026-12-28.", policy=None, **settings):
+        import dagster as dg
+        plan.write_text(json.dumps({"events": events, **settings.pop("_program", {})}), encoding="utf-8")
+        component = mod.AgenticPipelineComponent.model_validate({
+            "asset_name_prefix": "p", "source": {"kind": "literal", "text": text}, "policy": policy, "outputs": {"assets": ["brief"]},
+            "steps": [{"id": "brief", "op": "claude_code", "system_prompt": "Écris a brief about {this}.", "allowed_tools": ["WebSearch", CALENDAR], **settings}]})
+        defs = component.build_defs(None)
+        result = dg.materialize(list(defs.assets), resources=defs.resources or {}, raise_on_error=False)
+        failure = next((e.event_specific_data.error for e in result.all_events if e.is_step_failure), None)
+        words = " ".join(str(x.message) for x in (failure, failure.cause if failure else None) if x)
+        seen = tmp_path / "plan.json.seen"
+        return result, words, _materializations(result), json.loads(seen.read_text(encoding="utf-8")) if seen.exists() else None
+    return run
+
+
+def _materializations(result):
+    out = {}
+    for e in result.all_events:
+        if e.is_step_materialization:
+            for k, v in e.materialization.metadata.items():
+                out[k.split("__", 1)[-1]] = v.value
+    return out
+
+
+def test_it_does_the_step_with_the_persons_sign_in(claude, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    result, words, _, seen = claude([INIT, CALL, GOT, DONE])
+    assert result.success, words
+    assert seen["stdin"] == "Écris a brief about {this}.\n\nToday is 2026-12-28."
+    assert seen["env"] == {"ANTHROPIC_API_KEY": None, "CLAUDECODE": None, "MCP_CONNECTION_NONBLOCKING": "0"}
+    argv = seen["argv"]
+    assert argv[argv.index("--tools") + 1] == "WebSearch,ToolSearch"
+    assert argv[argv.index("--allowedTools") + 1] == f"WebSearch,{CALENDAR}"
+    assert argv[argv.index("--setting-sources") + 1] == "" and "--strict-mcp-config" not in argv
+    md = _materializations(result)
+    assert md["cost_usd"] == 0 and float(md["price_without_plan_usd"]) == 0.42 and md["tokens_total"] == 105
+    [call] = md["tool_call_trace"]
+    assert (call["tool_name"], call["tool_result_preview"]) == (CALENDAR, "Café, 10:00")
+
+
+def test_a_key_pays_when_it_is_asked_to(claude, monkeypatch):
+    monkeypatch.setenv("MY_KEY", "made-up")
+    result, words, _, seen = claude([{**INIT, "apiKeySource": "ANTHROPIC_API_KEY"}, DONE], api_key_env_var="MY_KEY", allowed_tools=["WebSearch"])
+    assert result.success, words
+    assert seen["env"]["ANTHROPIC_API_KEY"] == "made-up" and "--strict-mcp-config" in seen["argv"]
+    assert _materializations(result)["cost_usd"] == 0.42
+
+
+def test_no_tools_means_none(claude):
+    result, words, _, seen = claude([INIT, DONE], allowed_tools=[])
+    assert result.success, words
+    assert seen["argv"][seen["argv"].index("--tools") + 1] == "" and "--allowedTools" not in seen["argv"]
+
+
+@pytest.mark.parametrize("events, settings, says", [
+    ([{**INIT, "mcp_servers": [{"name": "claude.ai Google Calendar", "status": "needs-auth"}]}, DONE], {}, "not connected: Google Calendar"),
+    ([INIT, DONE], {"required_tool_calls": ["list_events"]}, "finished without using list_events"),
+    ([INIT, CALL, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "no"}]}}, DONE],
+     {"required_tool_calls": ["list_events"]}, "finished without using list_events"),
+    ([INIT, {**DONE, "is_error": True, "result": "Not logged in · Please run /login"}], {}, "claude auth login"),
+    ([INIT, {**DONE, "subtype": "error_max_turns", "result": ""}], {"max_turns": 3}, "it reached `max_turns`"),
+    ([], {"_program": {"exit": 1, "stderr": "unknown option"}}, "unknown option"),
+    ([INIT], {"_program": {"sleep": 30}, "timeout_seconds": 3}, "stopped after 3 seconds"),
+    ([], {"working_directory": "/not/here"}, "doesn't exist"),
+])
+def test_it_says_why_it_failed(claude, events, settings, says):
+    result, words, *_ = claude(events, **settings)
+    assert not result.success and says in words, words
+
+
+def test_the_policy_takes_tools_away(claude):
+    result, words, _, seen = claude([INIT, DONE], policy={"tools": {"deny": ["WebSearch"]}})
+    assert result.success, words
+    argv = seen["argv"]
+    assert argv[argv.index("--tools") + 1] == "ToolSearch" and "WebSearch" in argv[argv.index("--disallowedTools") + 1]
+
+
+def test_without_claude_code_it_says_how_to_get_it(mod, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    with pytest.raises(RuntimeError, match="auth login"):
+        mod._find_claude("/nowhere/claude")

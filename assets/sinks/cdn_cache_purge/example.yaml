@@ -1,0 +1,13 @@
+# Clear the pages of the products whose price changed, once the site has the new prices.
+type: dagster_community_components.CdnCachePurgeComponent
+attributes:
+  asset_name: product_pages_cleared
+  provider: fastly            # or akamai, cloudfront, cloudflare
+  service_id: your-service-id
+  api_token_env_var: FASTLY_API_TOKEN
+
+  upstream_asset_key: changed_prices     # a table with a product_id column
+  tag_template: "product-{product_id}"   # the tag your site puts on each product's page
+  urls: ["https://www.acme.com/prices.json"]
+
+  check_urls: ["https://www.acme.com/"]  # opened afterwards, to see that it still loads

@@ -96467,6 +96467,78 @@
       "vendor": "Cloudflare",
       "summary": "Send rows to a Cloudflare Basin stream, checked first so none are lost along the way.",
       "first_added": "2026-12-28T20:00:00+00:00"
+    },
+    {
+      "id": "cdn_cache_purge",
+      "name": "Clear a CDN's Cache",
+      "category": "sink",
+      "description": "Clears the copies a CDN keeps of your pages and files after new ones are out, on Fastly, Akamai, Amazon CloudFront or Cloudflare. By address, tag, prefix or everything, or just the pages for the rows of a table that changed. Waits until the CDN is done and can check that pages still load.",
+      "path": "assets/sinks/cdn_cache_purge",
+      "tags": [
+        "cdn",
+        "cache",
+        "purge",
+        "fastly",
+        "akamai",
+        "cloudfront",
+        "cloudflare"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cdn_cache_purge/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cdn_cache_purge/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cdn_cache_purge/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cdn_cache_purge/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/cdn_cache_purge/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "boto3"
+        ]
+      },
+      "component_type": "dagster_community_components.CdnCachePurgeComponent",
+      "icon": "CloudLightning",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/sinks/cdn_cache_purge/tests/test_cdn_cache_purge.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes each CDN documents. Akamai's request signature is checked against Akamai's own Python library. It hasn't been run against a real account of any of the four, so try it on one address first."
+      },
+      "agent_hints": {
+        "outputs": "None (sink)",
+        "requires_pip": [
+          "requests",
+          "boto3"
+        ],
+        "chains_with": [
+          "static_site",
+          "static_site_publish",
+          "html_dashboard"
+        ]
+      },
+      "produces": [
+        "asset",
+        "asset_check"
+      ],
+      "keywords": [
+        "cdn",
+        "cache",
+        "purge",
+        "invalidation",
+        "invalidate",
+        "fastly",
+        "akamai",
+        "cloudfront",
+        "cloudflare",
+        "surrogate key",
+        "cache tag",
+        "cp code",
+        "website"
+      ],
+      "vendor": null,
+      "summary": "Clear old copies from Fastly, Akamai, CloudFront or Cloudflare once new pages or data are out.",
+      "first_added": "2026-12-28T20:00:00+00:00"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

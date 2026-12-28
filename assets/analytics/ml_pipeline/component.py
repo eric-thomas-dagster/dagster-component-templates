@@ -2354,7 +2354,7 @@ def _resolve_source(src, run, scope):
     """Resolve a data source spec: SQL text in it ('query' / 'sql') gets SQL literals, everything else resolves as usual."""
     if not isinstance(src, dict):
         return _resolve(src, run, scope)
-    style = "safe" if src.get("resource_key") else None    # SQL for another database: its dialect is unknown here
+    style = "safe" if src.get("resource_key") or src.get("url_env_var") else None    # SQL for another database: its dialect is unknown here
     return {k: (_resolve_sql(v, run, scope, style) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
 
 

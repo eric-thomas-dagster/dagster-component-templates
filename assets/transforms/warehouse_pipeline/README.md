@@ -132,7 +132,7 @@ attributes:
 | `filter` | `predicate: <SQL>` |
 | `select` | `columns: [a, b]` |
 | `drop` | `columns: [a, b]` — needs a column-exclusion wildcard (DuckDB / BigQuery / Snowflake / Databricks): `SELECT * EXCLUDE()` on DuckDB/Snowflake, `SELECT * EXCEPT()` on BigQuery/Databricks (confirmed per-platform — DuckDB's and Snowflake's parsers reject `EXCEPT` for this; it's their set-operator keyword) |
-| `with_columns` | `expressions: {out_col: <SQL expr>}` |
+| `with_columns` | `expressions: {out_col: <SQL expr>}`. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` |
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first, matching ADF's own Sort transform default) |
 | `limit` | `n: int` |

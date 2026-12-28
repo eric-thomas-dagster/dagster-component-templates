@@ -70,6 +70,7 @@ import time
 import urllib.parse
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
@@ -254,6 +255,84 @@ def _is_uri(path: str) -> bool:
     return "://" in path
 
 
+def _csv_null_values(src: Dict[str, Any]) -> Optional[List[str]]:
+    """`null_value`: the text (one string or a list) read as null. None when unset, which keeps the reader's defaults."""
+    v = src.get("null_value")
+    if v is None:
+        return None
+    return [str(x) for x in v] if isinstance(v, (list, tuple)) else [str(v)]
+
+
+_LINE_ENDINGS = {"lf": "\n", "crlf": "\r\n"}
+
+
+def _line_ending(sink: Dict[str, Any], label: str) -> Optional[str]:
+    v = sink.get("line_ending")
+    if v is None:
+        return None
+    if str(v).lower() not in _LINE_ENDINGS:
+        raise ValueError(f"{label}: line_ending must be 'lf' or 'crlf', got {v!r}")
+    return _LINE_ENDINGS[str(v).lower()]
+
+
+def _scan_csv(pl_module, path: str, src: Dict[str, Any], delimiter: str, label: str):
+    """A CSV file as a LazyFrame, with a CSV source's options (see _read_file_source)."""
+    import codecs
+    import inspect
+    schema_overrides_raw = src.get("schema_overrides")
+    schema_overrides = None
+    if schema_overrides_raw:
+        # YAML can't express a polars DataType object directly -- values are plain dtype-name
+        # strings (e.g. "Utf8"/"String", "Int64", "Float64"), looked up as real attributes on the
+        # polars module itself (works across versions: every standard dtype -- old or renamed
+        # alias alike -- is always a direct pl.<Name> attribute, confirmed against the installed
+        # polars 2.0.0; no hardcoded name->dtype table to drift out of sync with a polars release).
+        schema_overrides = {}
+        for col, dtype_name in schema_overrides_raw.items():
+            if not hasattr(pl_module, dtype_name):
+                raise ValueError(
+                    f"{label}: schema_overrides[{col!r}] names an "
+                    f"unknown polars dtype {dtype_name!r} (not a pl.{dtype_name} attribute)"
+                )
+            schema_overrides[col] = getattr(pl_module, dtype_name)
+    kwargs: Dict[str, Any] = {"separator": delimiter, "has_header": src.get("has_header", True)}
+    if src.get("quote_char") is not None:
+        kwargs["quote_char"] = src["quote_char"]
+    if schema_overrides:
+        kwargs["schema_overrides"] = schema_overrides
+    nulls = _csv_null_values(src)
+    if src.get("read_as_text"):
+        kwargs["infer_schema"] = False
+        nulls = nulls or []                              # text as it is in the file: only null_value becomes null
+    if nulls is not None:
+        if "" not in nulls:                              # polars 1.43 renamed this argument and inverted it
+            renamed = "empty_string_is_null" in inspect.signature(pl_module.scan_csv).parameters
+            kwargs.update({"empty_string_is_null": False} if renamed else {"missing_utf8_is_empty_string": True})
+        if nulls:
+            kwargs["null_values"] = nulls
+    encoding = src.get("encoding")
+    if not encoding or codecs.lookup(encoding).name in ("utf-8", "utf-8-sig", "ascii"):
+        return pl_module.scan_csv(path, **kwargs)
+    with open(path, "rb") as f:                          # polars reads only UTF-8, so decode first
+        data = f.read().decode(encoding)
+    return pl_module.read_csv(data.encode("utf-8"), **kwargs).lazy()
+
+
+def _csv_write_kwargs(sink: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """DataFrame.write_csv arguments for a CSV sink's options."""
+    kwargs: Dict[str, Any] = {"separator": sink.get("delimiter", ","), "include_header": sink.get("has_header", True)}
+    if sink.get("quote_char") is not None:
+        kwargs["quote_char"] = sink["quote_char"]
+    if sink.get("quote_all"):
+        kwargs["quote_style"] = "always"
+    if sink.get("null_value") is not None:
+        kwargs["null_value"] = str(sink["null_value"])
+    ending = _line_ending(sink, label)
+    if ending:
+        kwargs["line_terminator"] = ending
+    return kwargs
+
+
 def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[str], partition_map: Optional[Dict[str, str]]):
     """Read `kind: file` or `kind: url` into a polars LazyFrame.
 
@@ -267,7 +346,10 @@ def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[st
     default true), `quote_char` (default polars' own '"'), `schema_overrides` ({column: polars
     dtype name as a string, e.g. "Utf8"/"String"/"Int64"/"Float64"} -- pins specific columns'
     types instead of letting inference guess; every standard polars dtype name is looked up
-    directly as a pl.<Name> attribute, so any dtype polars itself exposes works here).
+    directly as a pl.<Name> attribute, so any dtype polars itself exposes works here),
+    `encoding` (e.g. "cp1252"; default UTF-8), `read_as_text` (true: every column stays text, exactly as in the file,
+    except those in `schema_overrides`) and `null_value` (the text, or list of texts, read as null; use "" for empty
+    fields. Unset keeps the default; with `read_as_text` and no `null_value`, empty fields stay "").
 
     Cloud URLs (s3:// / gs:// / az:// / abfs:// / http(s)://): pre-fetched
     via fsspec into a temp file, then read locally. This is format-agnostic
@@ -300,25 +382,6 @@ def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[st
                 f"polars_pipeline: can't infer format from {path!r} — set `format:` explicitly."
             )
     delimiter = src.get("delimiter", "\t" if path.lower().endswith(".tsv") else ",")
-    has_header = src.get("has_header", True)
-    quote_char = src.get("quote_char")
-    schema_overrides_raw = src.get("schema_overrides")
-    schema_overrides = None
-    if schema_overrides_raw:
-        # YAML can't express a polars DataType object directly -- values are plain dtype-name
-        # strings (e.g. "Utf8"/"String", "Int64", "Float64"), looked up as real attributes on the
-        # polars module itself (works across versions: every standard dtype -- old or renamed
-        # alias alike -- is always a direct pl.<Name> attribute, confirmed against the installed
-        # polars 2.0.0; no hardcoded name->dtype table to drift out of sync with a polars release).
-        schema_overrides = {}
-        for col, dtype_name in schema_overrides_raw.items():
-            if not hasattr(pl_module, dtype_name):
-                raise ValueError(
-                    f"polars_pipeline source kind={kind!r}: schema_overrides[{col!r}] names an "
-                    f"unknown polars dtype {dtype_name!r} (not a pl.{dtype_name} attribute)"
-                )
-            schema_overrides[col] = getattr(pl_module, dtype_name)
-
     # Cloud URL pre-fetch — universal for any format. `storage_options:`
     # in the source spec is forwarded to fsspec.open (e.g. anon: true,
     # endpoint_url: '...', key/secret pairs). `_is_uri` catches any scheme
@@ -349,12 +412,7 @@ def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[st
 
     # scan_* returns LazyFrame (streaming-friendly); read_json is eager only.
     if fmt == "csv":
-        csv_kwargs: Dict[str, Any] = {"separator": delimiter, "has_header": has_header}
-        if quote_char is not None:
-            csv_kwargs["quote_char"] = quote_char
-        if schema_overrides:
-            csv_kwargs["schema_overrides"] = schema_overrides
-        return pl_module.scan_csv(local_path, **csv_kwargs)
+        return _scan_csv(pl_module, local_path, src, delimiter, f"polars_pipeline source kind={kind!r}")
     if fmt == "parquet":
         return pl_module.scan_parquet(local_path)
     if fmt == "ndjson":
@@ -398,31 +456,39 @@ def _read_inline_source(pl_module, src: Dict[str, Any]):
     raise ValueError("polars_pipeline source kind=inline requires 'rows' (list of records) or 'text' (+ format)")
 
 
-def _resolve_sql_engine(src: Dict[str, Any], context):
-    """Build a SQLAlchemy engine from `resource_key` (a Dagster resource
-    exposing .get_engine()/.get_connection(), same convention as every other
-    SQL-connecting component in this repo) or `url_env_var` (a raw SQLAlchemy
-    URL in an env var) -- mirrors sql_to_database_asset's own resolution
-    pattern, inlined fresh per this repo's house rule (no shared helpers)."""
-    from sqlalchemy import create_engine
+def _check_sql_source(where: str, src: Any) -> None:
+    """Fail when the project loads, not mid-run, if a `kind: sql` source cannot work."""
+    if not isinstance(src, dict) or src.get("kind") not in ("sql", "jdbc"):
+        return
+    if not (src.get("resource_key") or src.get("url_env_var")):
+        raise ValueError(f"{where}: source kind=sql requires 'resource_key' or 'url_env_var'")
+    if not (src.get("query") or src.get("table")):
+        raise ValueError(f"{where}: source kind=sql requires 'query' or 'table'")
 
-    resource_key = src.get("resource_key")
-    url_env_var = src.get("url_env_var")
+
+@contextmanager
+def _sql_source_connection(src: Dict[str, Any], context, component: str):
+    """What a `kind: sql` source reads through: the resource's connection or engine (`resource_key`), or an engine for
+    the SQLAlchemy URL in the environment variable `url_env_var`, disposed afterwards."""
+    resource_key, url_env_var = src.get("resource_key"), src.get("url_env_var")
     if resource_key:
         resource = getattr(context.resources, resource_key, None)
         if resource is None:
-            raise ValueError(f"polars_pipeline source kind=sql: resource {resource_key!r} is not registered in this project's Definitions.")
-        if hasattr(resource, "get_engine"):
-            return resource.get_engine()
-        if hasattr(resource, "get_connection"):
-            return resource.get_connection()
-        raise ValueError(f"polars_pipeline source kind=sql: resource {resource_key!r} ({type(resource).__name__}) does not expose get_engine()/get_connection().")
-    if url_env_var:
-        url = os.environ.get(url_env_var)
-        if not url:
-            raise ValueError(f"polars_pipeline source kind=sql: env var {url_env_var!r} is unset or empty")
-        return create_engine(url)
-    raise ValueError("polars_pipeline source kind=sql requires 'resource_key' or 'url_env_var'")
+            raise ValueError(f"{component} source kind=sql: resource {resource_key!r} is not registered in this project's Definitions.")
+        with _acquire_connection(resource, resource_key) as conn:
+            yield conn
+        return
+    if not url_env_var:
+        raise ValueError(f"{component} source kind=sql requires 'resource_key' or 'url_env_var'")
+    url = os.environ.get(url_env_var)
+    if not url:
+        raise ValueError(f"{component} source kind=sql: env var {url_env_var!r} is unset or empty")
+    from sqlalchemy import create_engine
+    engine = create_engine(url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def _read_sql_source(pl_module, src: Dict[str, Any], context, asset_name: str, step_id: str, offset_sink: Dict[str, Any]):
@@ -438,13 +504,10 @@ def _read_sql_source(pl_module, src: Dict[str, Any], context, asset_name: str, s
     mongodb_reader/elasticsearch_reader already use, no separate state file."""
     import sqlalchemy
 
-    engine_or_conn = _resolve_sql_engine(src, context)
-    incremental = bool(src.get("incremental"))
-    if not incremental:
-        query = src.get("query")
-        if not query:
-            raise ValueError("polars_pipeline source kind=sql requires 'query' (or incremental: true + 'table'/'offset_column')")
-        return pl_module.read_database(query, engine_or_conn).lazy()
+    if not src.get("incremental"):
+        query = src.get("query") or f"SELECT * FROM {src['table']}"
+        with _sql_source_connection(src, context, "polars_pipeline") as conn:
+            return pl_module.read_database(query, conn).lazy()
 
     offset_column = src.get("offset_column")
     if not offset_column:
@@ -468,12 +531,12 @@ def _read_sql_source(pl_module, src: Dict[str, Any], context, asset_name: str, s
     max_query = f"SELECT MAX({offset_column}) AS _max_offset FROM {source_expr} {predicate}"
     params = {"offset": current_offset} if current_offset is not None else {}
 
-    conn = engine_or_conn.connect() if hasattr(engine_or_conn, "connect") else engine_or_conn
-    max_row = conn.execute(sqlalchemy.text(max_query), params).fetchone()
-    new_offset = max_row[0] if max_row else None
-    offset_sink[step_id] = new_offset if new_offset is not None else current_offset
-
-    df = pl_module.read_database(sqlalchemy.text(full_query), engine_or_conn, execute_options={"parameters": params} if params else None)
+    with _sql_source_connection(src, context, "polars_pipeline") as engine_or_conn:
+        with (engine_or_conn.connect() if hasattr(engine_or_conn, "connect") else nullcontext(engine_or_conn)) as conn:
+            max_row = conn.execute(sqlalchemy.text(max_query), params).fetchone()
+        new_offset = max_row[0] if max_row else None
+        offset_sink[step_id] = new_offset if new_offset is not None else current_offset
+        df = pl_module.read_database(sqlalchemy.text(full_query), engine_or_conn, execute_options={"parameters": params} if params else None)
     return df.lazy()
 
 
@@ -626,7 +689,7 @@ def _read_encrypted_file_source(pl_module, src: Dict[str, Any], partition_key: O
 
     delimiter = src.get("delimiter", ",")
     if fmt == "csv":
-        return pl_module.scan_csv(_tmp.name, separator=delimiter)
+        return _scan_csv(pl_module, _tmp.name, src, delimiter, "polars_pipeline source kind=encrypted_file")
     if fmt == "parquet":
         return pl_module.scan_parquet(_tmp.name)
     if fmt == "ndjson":
@@ -675,7 +738,8 @@ def _write_encrypted_file_sink(df, sink: Dict[str, Any], partition_key: Optional
     import io as _io
     buf = _io.BytesIO()
     if fmt == "csv":
-        df.write_csv(buf)
+        text = df.write_csv(**_csv_write_kwargs(sink, "polars_pipeline sink kind=encrypted_file"))
+        buf.write(text.encode(sink.get("encoding") or "utf-8"))
     elif fmt == "parquet":
         df.write_parquet(buf)
     else:  # ndjson / json
@@ -1362,7 +1426,8 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
                 f"with_columns.expressions failed at SQL parse. Expressions "
                 f"are polars-SQL (NOT the Python pl.* API). Common gotchas: "
                 f"NOW() isn't in polars-SQL — use `python_expressions:` with "
-                f"pl.lit(datetime.utcnow()) instead. Original error: {e}"
+                f"pl.lit(datetime.utcnow()) instead. A constant on its own must be written 'text'::VARCHAR: YAML loading strips the quotes from a value that is only 'text'. "
+                f"Original error: {e}"
             )
         if py_exprs:
             # Restricted eval — namespace exposes polars + safe stdlib bits.
@@ -2145,7 +2210,10 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
             elif kind == "ndjson":
                 existing = pl.read_ndjson(path)
             else:  # csv
-                existing = pl.read_csv(path)
+                if not sink.get("has_header", True):
+                    raise ValueError(f"sink from={from_id!r}: mode: append needs a header line (has_header: true)")
+                old = {**sink, "read_as_text": True, "null_value": sink.get("null_value") or ""}
+                existing = _scan_csv(pl, path, old, sink.get("delimiter", ","), f"sink from={from_id!r}").collect()
             df = pl.concat([existing, df], how="diagonal_relaxed")
         if kind == "parquet":
             if partition_by:
@@ -2153,7 +2221,18 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
             else:
                 df.write_parquet(path)
         elif kind == "csv":
-            df.write_csv(path)
+            csv_kwargs = _csv_write_kwargs(sink, f"sink from={from_id!r}")
+            if sink.get("encoding"):                    # polars writes only UTF-8, so encode here
+                data = df.write_csv(**csv_kwargs).encode(sink["encoding"])
+                if _is_uri(path):
+                    import fsspec
+                    with fsspec.open(path, "wb", **(sink.get("storage_options") or {})) as f:
+                        f.write(data)
+                else:
+                    with open(path, "wb") as f:
+                        f.write(data)
+            else:
+                df.write_csv(path, **csv_kwargs)
         elif kind == "ndjson":
             df.write_ndjson(path)
         else:  # avro
@@ -2832,7 +2911,7 @@ def _resolve_source(src, run, scope):
     """Resolve a data source spec: SQL text in it ('query' / 'sql') gets SQL literals, everything else resolves as usual."""
     if not isinstance(src, dict):
         return _resolve(src, run, scope)
-    style = "safe" if src.get("resource_key") else None    # SQL for another database: its dialect is unknown here
+    style = "safe" if src.get("resource_key") or src.get("url_env_var") else None    # SQL for another database: its dialect is unknown here
     return {k: (_resolve_sql(v, run, scope, style) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
 
 
@@ -3924,6 +4003,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             "and `{partition.<name>}` templating. Format is inferred from extension (.json / "
             ".ndjson / .csv / .parquet / .ipc / avro — a trailing .enc/.encrypted is stripped "
             "first) when unset. Mutually exclusive with `upstream_asset_key`."
+            " CSV sources also take `encoding` (e.g. cp1252), `read_as_text: true` (every column stays text, as in the file) and `null_value` (the text, or list of texts, read as null; \"\" for empty fields)."
         ),
     )
     operations: Optional[List[Dict[str, Any]]] = Field(
@@ -3957,6 +4037,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             "write a Hive-style directory of part-files instead of one file (polars' native "
             "`write_parquet(partition_by=...)`). `kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). These run after the chain finishes; the "
             "asset's return value comes from primary_step."
+            " `kind: csv` also takes `delimiter`, `encoding`, `quote_all`, `quote_char`, `has_header`, `null_value` and `line_ending: lf|crlf`."
         ),
     )
     primary_step: Optional[str] = Field(
@@ -4240,6 +4321,10 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
         resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         resource_keys |= {s["resource_key"] for s in sinks if s.get("resource_key")}
+        for st in _collect(every, "source"):
+            _check_sql_source(f"step {st['name']!r}", st["source"])
+            if isinstance(st["source"], dict) and st["source"].get("resource_key"):
+                resource_keys.add(st["source"]["resource_key"])
 
         kinds = list(self.kinds or []) or ["polars"]
         all_tags = dict(self.asset_tags or {})
@@ -4414,6 +4499,11 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                 rk = sink.get("resource_key")
                 if rk:
                     required_resource_keys.add(rk)
+        for s in steps:
+            src = s.get("source") or {}
+            _check_sql_source(f"step {s.get('id')!r}", src)
+            if src.get("resource_key"):
+                required_resource_keys.add(src["resource_key"])
 
         @asset(
             key=dg.AssetKey.from_user_string(asset_name),

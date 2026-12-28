@@ -56,7 +56,9 @@ import threading
 import time
 import urllib.parse
 import uuid
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -164,23 +166,68 @@ def _validate_dtype_overrides(dtype_overrides: Optional[Dict[str, str]], label: 
     return dict(dtype_overrides)
 
 
-def _read_bytes_to_df(
-    data: bytes,
-    fmt: str,
-    delimiter: str,
-    has_header: bool = True,
-    quote_char: Optional[str] = None,
-    dtype_overrides: Optional[Dict[str, str]] = None,
-) -> pd.DataFrame:
+def _csv_null_values(src: Dict[str, Any]) -> Optional[List[str]]:
+    """`null_value`: the text (one string or a list) read as null. None when unset, which keeps the reader's defaults."""
+    v = src.get("null_value")
+    if v is None:
+        return None
+    return [str(x) for x in v] if isinstance(v, (list, tuple)) else [str(v)]
+
+
+_LINE_ENDINGS = {"lf": "\n", "crlf": "\r\n"}
+
+
+def _line_ending(sink: Dict[str, Any], label: str) -> Optional[str]:
+    v = sink.get("line_ending")
+    if v is None:
+        return None
+    if str(v).lower() not in _LINE_ENDINGS:
+        raise ValueError(f"{label}: line_ending must be 'lf' or 'crlf', got {v!r}")
+    return _LINE_ENDINGS[str(v).lower()]
+
+
+def _csv_read_kwargs(src: Dict[str, Any], delimiter: str, label: str) -> Dict[str, Any]:
+    """pd.read_csv arguments for a CSV source's options (see _read_file_source)."""
+    kwargs: Dict[str, Any] = {"sep": delimiter, "header": 0 if src.get("has_header", True) else None}
+    if src.get("quote_char") is not None:
+        kwargs["quotechar"] = src["quote_char"]
+    if src.get("encoding"):
+        kwargs["encoding"] = src["encoding"]
+    dtypes = _validate_dtype_overrides(src.get("dtype_overrides"), label)
+    nulls = _csv_null_values(src)
+    if src.get("read_as_text"):
+        kwargs["dtype"] = defaultdict(lambda: str, dtypes or {})
+        nulls = nulls or []                              # text as it is in the file: only null_value becomes null
+    elif dtypes:
+        kwargs["dtype"] = dtypes
+    if nulls is not None:
+        kwargs["keep_default_na"], kwargs["na_values"] = False, nulls
+    return kwargs
+
+
+def _csv_write_kwargs(sink: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """DataFrame.to_csv arguments for a CSV sink's options."""
+    import csv as _csv
+    kwargs: Dict[str, Any] = {"index": False, "sep": sink.get("delimiter", ","), "header": sink.get("has_header", True)}
+    if sink.get("quote_char") is not None:
+        kwargs["quotechar"] = sink["quote_char"]
+    if sink.get("quote_all"):
+        kwargs["quoting"] = _csv.QUOTE_ALL
+    if sink.get("null_value") is not None:
+        kwargs["na_rep"] = str(sink["null_value"])
+    if sink.get("encoding"):
+        kwargs["encoding"] = sink["encoding"]
+    ending = _line_ending(sink, label)
+    if ending:
+        kwargs["lineterminator"] = ending
+    return kwargs
+
+
+def _read_bytes_to_df(data: bytes, fmt: str, src: Dict[str, Any], label: str) -> pd.DataFrame:
     import io
     buf = io.BytesIO(data)
     if fmt == "csv":
-        csv_kwargs: Dict[str, Any] = {"sep": delimiter, "header": 0 if has_header else None}
-        if quote_char is not None:
-            csv_kwargs["quotechar"] = quote_char
-        if dtype_overrides:
-            csv_kwargs["dtype"] = dtype_overrides
-        return pd.read_csv(buf, **csv_kwargs)
+        return pd.read_csv(buf, **_csv_read_kwargs(src, src.get("delimiter", ","), label))
     if fmt == "parquet":
         return pd.read_parquet(buf)
     if fmt == "ndjson":
@@ -188,6 +235,52 @@ def _read_bytes_to_df(
     if fmt == "json":
         return pd.read_json(buf)
     raise ValueError(f"pandas_pipeline: format {fmt!r} not supported")
+
+
+def _check_sql_source(where: str, src: Any) -> None:
+    """Fail when the project loads, not mid-run, if a `kind: sql` source cannot work."""
+    if not isinstance(src, dict) or src.get("kind") not in ("sql", "jdbc"):
+        return
+    if not (src.get("resource_key") or src.get("url_env_var")):
+        raise ValueError(f"{where}: source kind=sql requires 'resource_key' or 'url_env_var'")
+    if not (src.get("query") or src.get("table")):
+        raise ValueError(f"{where}: source kind=sql requires 'query' or 'table'")
+    if src.get("incremental"):
+        raise ValueError(f"{where}: source kind=sql incremental: true is only in polars_pipeline")
+
+
+@contextmanager
+def _sql_source_connection(src: Dict[str, Any], context, component: str):
+    """What a `kind: sql` source reads through: the resource's connection or engine (`resource_key`), or an engine for
+    the SQLAlchemy URL in the environment variable `url_env_var`, disposed afterwards."""
+    resource_key, url_env_var = src.get("resource_key"), src.get("url_env_var")
+    if resource_key:
+        resource = getattr(context.resources, resource_key, None)
+        if resource is None:
+            raise ValueError(f"{component} source kind=sql: resource {resource_key!r} is not registered in this project's Definitions.")
+        with _acquire_connection(resource, resource_key) as conn:
+            yield conn
+        return
+    if not url_env_var:
+        raise ValueError(f"{component} source kind=sql requires 'resource_key' or 'url_env_var'")
+    url = os.environ.get(url_env_var)
+    if not url:
+        raise ValueError(f"{component} source kind=sql: env var {url_env_var!r} is unset or empty")
+    from sqlalchemy import create_engine
+    engine = create_engine(url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _read_sql_source(src: Dict[str, Any], context) -> pd.DataFrame:
+    """`kind: sql` (alias `jdbc`): run `query`, or read all of `table`, and return the rows."""
+    query = src.get("query") or f"SELECT * FROM {src['table']}"
+    with _sql_source_connection(src, context, "pandas_pipeline") as conn:
+        if hasattr(conn, "execute") and hasattr(conn, "register"):          # a DuckDB connection
+            return conn.execute(query).df()
+        return pd.read_sql(query, conn)
 
 
 def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partition_map: Optional[Dict[str, str]]) -> pd.DataFrame:
@@ -204,7 +297,10 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
     own `quotechar` kwarg), `dtype_overrides` ({column: pandas dtype name as a string, e.g.
     "object"/"string"/"Int64"/"float64"} -- pins specific columns' types instead of letting
     inference guess; validated via pandas' own `pd.api.types.pandas_dtype` resolver, so any
-    dtype the installed pandas version itself recognizes works here).
+    dtype the installed pandas version itself recognizes works here),
+    `encoding` (e.g. "cp1252"; default UTF-8), `read_as_text` (true: every column stays text, exactly as in the file,
+    except those in `dtype_overrides`) and `null_value` (the text, or list of texts, read as null; use "" for empty
+    fields. Unset keeps the default; with `read_as_text` and no `null_value`, empty fields stay "").
 
     Cloud URLs (s3:// / gs:// / az:// / abfs:// / http(s)://): pre-fetched via
     fsspec into a temp file, then read locally — same mechanism
@@ -218,12 +314,6 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
     path = _apply_partition_template(raw_path, partition_key, partition_map)
     fmt = (src.get("format") or "").lower() or _infer_format(path)
     delimiter = src.get("delimiter", "\t" if path.lower().endswith(".tsv") else ",")
-    has_header = src.get("has_header", True)
-    quote_char = src.get("quote_char")
-    dtype_overrides = _validate_dtype_overrides(
-        src.get("dtype_overrides"), f"pandas_pipeline source kind={kind!r}"
-    )
-
     local_path = path
     if _is_uri(path):
         try:
@@ -248,12 +338,7 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
         local_path = _tmp.name
 
     if fmt == "csv":
-        csv_kwargs: Dict[str, Any] = {"sep": delimiter, "header": 0 if has_header else None}
-        if quote_char is not None:
-            csv_kwargs["quotechar"] = quote_char
-        if dtype_overrides:
-            csv_kwargs["dtype"] = dtype_overrides
-        return pd.read_csv(local_path, **csv_kwargs)
+        return pd.read_csv(local_path, **_csv_read_kwargs(src, delimiter, f"pandas_pipeline source kind={kind!r}"))
     if fmt == "parquet":
         return pd.read_parquet(local_path)
     if fmt == "ndjson":
@@ -1147,7 +1232,8 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
             except Exception as e:  # noqa: BLE001
                 raise ValueError(
                     f"with_columns.expressions failed at SQL parse (DuckDB SQL, not "
-                    f"the Python pandas API). Original error: {e}"
+                    f"the Python pandas API). A constant on its own must be written 'text'::VARCHAR: YAML loading strips the quotes from a value that is only 'text'. "
+                    f"Original error: {e}"
                 )
             finally:
                 conn.close()
@@ -1651,26 +1737,21 @@ def _read_step_source(context, step: Dict[str, Any], step_outputs: Dict[str, pd.
         if not path:
             raise ValueError(f"step {sid!r}: source kind=encrypted_file requires 'path'")
         fmt = (src.get("format") or "").lower() or _infer_format(path)
-        delimiter = src.get("delimiter", ",")
         with open(path, "rb") as f:
             ciphertext = f.read()
         plaintext = _decrypt_file_bytes(ciphertext, key_source, raw_key_env_var, kms_key_ids, key_id, encryption_context)
-        df = _read_bytes_to_df(
-            plaintext, fmt, delimiter,
-            has_header=src.get("has_header", True),
-            quote_char=src.get("quote_char"),
-            dtype_overrides=_validate_dtype_overrides(
-                src.get("dtype_overrides"), f"step {sid!r} source kind=encrypted_file"
-            ),
-        )
+        df = _read_bytes_to_df(plaintext, fmt, src, f"step {sid!r} source kind=encrypted_file")
         context.log.info(f"step {sid} source: decrypted + read encrypted_file → {path!r}")
+    elif src_kind in ("sql", "jdbc"):
+        df = _read_sql_source(src, context)
+        context.log.info(f"step {sid} source: sql → {len(df)} row(s)")
     elif src_kind == "ref":
         ref = src.get("ref") or ""
         if ref not in step_outputs:
             raise ValueError(f"step {sid!r}: source ref={ref!r} not yet defined")
         df = step_outputs[ref]
     else:
-        raise ValueError(f"step {sid!r}: source.kind={src_kind!r} not supported.")
+        raise ValueError(f"step {sid!r}: source.kind={src_kind!r} not supported. Use 'upstream' | 'file' | 'url' | 'encrypted_file' | 'sql' | 'ref'.")
 
     return df
 
@@ -1705,10 +1786,25 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
             sdf.to_json(path, orient="records", lines=True)
             if mode == "append":
                 sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text("append")
-        elif kind == "parquet":
-            sdf.to_parquet(path, index=False)
         else:
-            sdf.to_csv(path, index=False)
+            mode = (sink.get("mode") or "overwrite").lower()
+            if mode not in ("overwrite", "append"):
+                raise ValueError(f"sink from={from_id!r}: mode must be 'overwrite' or 'append', got {mode!r}")
+            append = mode == "append" and os.path.exists(path)
+            if kind == "parquet":
+                if append:
+                    sdf = pd.concat([pd.read_parquet(path), sdf], ignore_index=True)
+                sdf.to_parquet(path, index=False)
+            else:
+                if append:                              # the rows already there go back exactly as they were (text)
+                    if not sink.get("has_header", True):
+                        raise ValueError(f"sink from={from_id!r}: mode: append needs a header line (has_header: true)")
+                    old = {**sink, "read_as_text": True, "null_value": sink.get("null_value") or ""}
+                    existing = pd.read_csv(path, **_csv_read_kwargs(old, sink.get("delimiter", ","), f"sink from={from_id!r}"))
+                    sdf = pd.concat([existing.astype(object), sdf.astype(object)], ignore_index=True)
+                sdf.to_csv(path, **_csv_write_kwargs(sink, f"sink from={from_id!r}"))
+            if mode == "append":
+                sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text("append")
         sink_metadata[f"pandas/sink/{from_id}/path"] = MetadataValue.path(path)
     elif kind == "encrypted_file":
         path = sink.get("path")
@@ -1719,7 +1815,7 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
         import io
         buf = io.BytesIO()
         if fmt == "csv":
-            sdf.to_csv(buf, index=False)
+            sdf.to_csv(buf, **_csv_write_kwargs(sink, f"sink from={from_id!r} kind=encrypted_file"))
         elif fmt == "parquet":
             sdf.to_parquet(buf, index=False)
         elif fmt in ("json", "ndjson"):
@@ -2315,7 +2411,7 @@ def _resolve_source(src, run, scope):
     """Resolve a data source spec: SQL text in it ('query' / 'sql') gets SQL literals, everything else resolves as usual."""
     if not isinstance(src, dict):
         return _resolve(src, run, scope)
-    style = "safe" if src.get("resource_key") else None    # SQL for another database: its dialect is unknown here
+    style = "safe" if src.get("resource_key") or src.get("url_env_var") else None    # SQL for another database: its dialect is unknown here
     return {k: (_resolve_sql(v, run, scope, style) if k in _SQL_SOURCE_KEYS else _resolve(v, run, scope)) for k, v in src.items()}
 
 
@@ -3317,6 +3413,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             "`{partition_key}` and `{partition.<name>}` templating. "
             "Format is inferred from extension (.json / .ndjson / .csv / .parquet) when unset. "
             "Mutually exclusive with `upstream_asset_key`."
+            " CSV sources also take `encoding` (e.g. cp1252), `read_as_text: true` (every column stays text, as in the file) and `null_value` (the text, or list of texts, read as null; \"\" for empty fields). `{kind: sql, query or table, resource_key or url_env_var}` reads from a SQL database."
         ),
     )
     operations: Optional[List[Dict[str, Any]]] = Field(
@@ -3328,7 +3425,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
     steps: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Named steps. Each: {id, source: {kind: upstream|ref|file|url|encrypted_file, ...}, "
+            "Named steps. Each: {id, source: {kind: upstream|ref|file|url|sql|encrypted_file, ...}, "
             "operations: [...]}. Pipeline mode (ADF-style control flow): a step may instead be {name, op} with op "
             "filter / foreach / if / switch / until / set_variable / append_variable / fail / wait / execute_pipeline / "
             "lookup / write / invoke_component / call_resource / call_python, and any step takes depends_on, retry, "
@@ -3343,6 +3440,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             "reads-concats-rewrites; single-writer, not concurrent-safe). "
             "`kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). "
             "These run after the chain finishes; the asset's return value comes from primary_step."
+            " `kind: csv` also takes `delimiter`, `encoding`, `quote_all`, `quote_char`, `has_header`, `null_value` and `line_ending: lf|crlf`. `csv` and `parquet` take `mode: overwrite|append` too."
         ),
     )
     primary_step: Optional[str] = Field(
@@ -3610,6 +3708,10 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
         resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         resource_keys |= {s["resource_key"] for s in sinks if s.get("resource_key")}
+        for st in _collect(every, "source"):
+            _check_sql_source(f"step {st['name']!r}", st["source"])
+            if isinstance(st["source"], dict) and st["source"].get("resource_key"):
+                resource_keys.add(st["source"]["resource_key"])
 
         kinds = list(self.kinds or []) or ["pandas"]
         all_tags = dict(self.asset_tags or {})
@@ -3771,6 +3873,11 @@ class PandasPipelineComponent(Component, Model, Resolvable):
                 rk = sink.get("resource_key")
                 if rk:
                     required_resource_keys.add(rk)
+        for s in steps:
+            src = s.get("source") or {}
+            _check_sql_source(f"step {s.get('id')!r}", src)
+            if src.get("resource_key"):
+                required_resource_keys.add(src["resource_key"])
 
         enc = (self.key_source, self.raw_key_env_var, self.kms_key_ids, self.key_id, self.encryption_context)
 

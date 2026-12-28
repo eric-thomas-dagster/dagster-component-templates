@@ -195,6 +195,18 @@ def _mssql_tablock_method(pd_table, conn, keys, data_iter):
         conn.execute(text(sql), rows)
 
 
+def _mssql_has_identity_column(conn, qualified_table):
+    """Whether a SQL Server table has an identity column. SET IDENTITY_INSERT on a table
+    without one is error 8106."""
+    from sqlalchemy import text
+
+    found = conn.execute(
+        text("SELECT COUNT(*) FROM sys.identity_columns WHERE object_id = OBJECT_ID(:qualified_table)"),
+        {"qualified_table": qualified_table},
+    ).scalar()
+    return bool(found)
+
+
 def write_with_destination_options(df, dest_table, dst_engine, schema, if_exists, chunksize, options, log=None):
     """Plain (non-upsert) write honouring destination_options -- the OLE DB destination's
     fast-load options. Options a dialect has no equivalent for are logged as not applicable
@@ -216,11 +228,7 @@ def write_with_destination_options(df, dest_table, dst_engine, schema, if_exists
     method = "multi"
 
     if opts.get("keep_identity"):
-        if dialect == "mssql":
-            pre.append(f"SET IDENTITY_INSERT {full} ON")
-            post.append(f"SET IDENTITY_INSERT {full} OFF")
-            applied.append("keep_identity")
-        else:
+        if dialect != "mssql":
             not_applicable.append(f"keep_identity ({dialect} inserts explicit identity values as given)")
     if opts.get("check_constraints") is False:
         if dialect == "mssql":
@@ -260,6 +268,15 @@ def write_with_destination_options(df, dest_table, dst_engine, schema, if_exists
             # Create (or replace / fail on) the table first, so lock / identity /
             # constraint statements have a table to act on; rows are then appended.
             df.head(0).to_sql(dest_table, con=conn, schema=schema, if_exists=if_exists, index=False)
+        if opts.get("keep_identity") and dialect == "mssql":
+            # Checked here, not earlier: the table may only just have been created, and
+            # if_exists=replace recreates it without its identity column.
+            if _mssql_has_identity_column(conn, full):
+                pre.append(f"SET IDENTITY_INSERT {full} ON")
+                post.append(f"SET IDENTITY_INSERT {full} OFF")
+                applied.append("keep_identity")
+            else:
+                not_applicable.append(f"keep_identity ({full} has no identity column; values are inserted as given)")
         for stmt in pre:
             conn.execute(sqlalchemy.text(stmt))
         if split_nulls:
@@ -569,7 +586,8 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "Fast-load options for the write (SSIS OLE DB destination). keep_identity: true "
-            "(SQL Server: SET IDENTITY_INSERT ON around the insert); keep_nulls: false (write a "
+            "(SQL Server: SET IDENTITY_INSERT ON around the insert, when the table has an identity "
+            "column); keep_nulls: false (write a "
             "NULL as the column default by leaving NULL columns out of the INSERT; append only) "
             "or true (NULL stays NULL, today's behaviour); batch_size: rows per INSERT batch "
             "(overrides chunksize for the write); table_lock: true (SQL Server WITH (TABLOCK), "

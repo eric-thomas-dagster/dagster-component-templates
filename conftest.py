@@ -5,7 +5,7 @@ shard or component collects it.
 Resets two of Dagster's own process-global singletons after every test. Both are real Dagster
 internals, not anything in this repo, and both hold a weakref back to whatever DagsterInstance
 last populated them:
-  - `dagster._core.storage.defs_state.base._current_storage` (a contextvars.ContextVar) is set
+  - `dagster._core.storage.defs_state.base._current_storage` (a contextvars.ContextVar; `_active_storages` in newer versions) is set
     for the duration of `with some_dagster_instance:` (DagsterInstance.__enter__/__exit__), and
     is supposed to reset itself on exit -- but many tests across this repo construct a
     DagsterInstance without using it as a context manager, or reach it via a reconstructable-job
@@ -35,10 +35,15 @@ import pytest
 def _reset_dagster_process_global_singletons():
     yield
     try:
-        from dagster._core.storage.defs_state.base import _current_storage
-        _current_storage.set(None)
-    except ImportError:
-        pass
+        from dagster._core.storage.defs_state import base
+    except ImportError:  # a Dagster from before defs state, or none at all
+        base = None
+    if hasattr(base, "_active_storages"):  # Dagster 1.13: a stack of what is active
+        base._active_storages.set(())
+    elif hasattr(base, "_current_storage"):
+        base._current_storage.set(None)
+    elif base is not None:
+        raise RuntimeError("Dagster keeps its current DefsStateStorage somewhere new: reset it here, or tests leak into each other.")
     try:
         from dagster._core.definitions.definitions_load_context import DefinitionsLoadContext
         DefinitionsLoadContext._instance = None

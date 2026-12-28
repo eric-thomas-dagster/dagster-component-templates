@@ -99,7 +99,7 @@ jobs:
                      "google-cloud-run>=0.10.0" "google-cloud-storage>=2.0.0" google-cloud-spanner \
                      google-cloud-tasks google-cloud-texttospeech "google-cloud-translate>=3.12.0" \
                      "google-cloud-vision>=3.4.0" \
-                     "llama-cloud>=2.8" "lancedb>=0.41.0" neo4j fastavro dagster-hex; do
+                     "llama-cloud>=2.8" "lancedb>=0.41.0" neo4j fastavro dagster-hex statsmodels; do
             pip install $pkg || echo "::warning::could not install $pkg; its contract tests will skip"
           done
           # Re-assert a known-good google-cloud-bigquery last: on some Python/Ubuntu runner
@@ -141,9 +141,4 @@ jobs:
         # --continue-on-collection-errors: there will always be a long tail of rare optional deps not
         # worth chasing one at a time -- one component's missing/broken import should skip that file,
         # not abort collection of the rest of this shard's real tests.
-        # ulimit: each shard is one process, and the Dagster instances its tests make keep their SQLite files open until Python
-        # collects them. Past the limit, unrelated tests fail with "unable to open database file".
-        run: |
-          echo "open files: soft $(ulimit -Sn), hard $(ulimit -Hn)"
-          ulimit -n "$(ulimit -Hn)"
-          python -m pytest $(cat shard_test_dirs.txt) -q -p no:cacheprovider -W ignore --import-mode=importlib --continue-on-collection-errors
+        run: python -m pytest $(cat shard_test_dirs.txt) -q -p no:cacheprovider -W ignore --import-mode=importlib --continue-on-collection-errors

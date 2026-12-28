@@ -6,7 +6,7 @@ Uses dlt's generic REST API source (`dlt.sources.rest_api.rest_api_source`).
 
 By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Set `destination` to persist directly to any dlt-supported destination. See `../DESTINATIONS.md`.
 
-> **Note:** PayPal's transactions endpoint REQUIRES start_date/end_date and caps the window at roughly 31 days -- if you use a partition_type wider than daily/weekly, PayPal will likely reject the request; this connector does not clamp the window automatically. The exact data_selector key (transaction_details) is medium confidence. PayPal's Orders and Payouts APIs have no list endpoints at all (get-by-id only), so they are not offered as resources here.
+> **Note:** PayPal's transactions endpoint REQUIRES start_date/end_date and caps the window at roughly 31 days. Without a partition this reads the last 30 days; if you use a partition_type wider than daily/weekly, PayPal will likely reject the request; this connector does not clamp the window automatically. The exact data_selector key (transaction_details) is medium confidence. PayPal's Orders and Payouts APIs have no list endpoints at all (get-by-id only), so they are not offered as resources here.
 
 
 > **Partition honesty note:** the `transactions` resource is genuinely bound to the partition window via `start_date`/`end_date` -- PayPal caps this window at roughly 31 days, so avoid `partition_type=monthly` or wider. `invoices` is snapshot-style and is **not** bound.

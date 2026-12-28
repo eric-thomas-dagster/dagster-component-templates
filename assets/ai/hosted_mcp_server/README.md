@@ -36,6 +36,22 @@ The CLI also tries to confirm **who** signed in, calling the first tool whose na
 identity-shaped (`whoami`, `get_self`, `current_user`, `viewer`, …) with no arguments — a
 best-effort courtesy; not every server has one.
 
+## Gmail, Google Calendar and Google Drive
+
+Google hosts servers for these: `https://gmailmcp.googleapis.com/mcp/v1`, `https://calendarmcp.googleapis.com/mcp/v1`
+and `https://drivemcp.googleapis.com/mcp/v1`. They need an OAuth client of your own (see Google's
+[guide](https://developers.google.com/workspace/guides/configure-mcp-servers)) with `http://localhost:8765/callback`
+as a redirect address:
+
+```
+python -m dagster_community_components.resources.mcp_oauth_login \
+  --url https://calendarmcp.googleapis.com/mcp/v1 --oauth-dir ~/.mcp_oauth/calendar_work \
+  --client-id <id>.apps.googleusercontent.com --client-secret-env GOOGLE_CLIENT_SECRET
+```
+
+It asks for reading only; add `--scope` for more. For a second account, sign in again with another `--oauth-dir`
+and add a second `HostedMcpServerComponent`.
+
 ## `token_store: state` — no local folder, for Hybrid/container deployments
 
 `oauth_dir` (the default, `token_store: folder`) needs persistent storage with exactly one

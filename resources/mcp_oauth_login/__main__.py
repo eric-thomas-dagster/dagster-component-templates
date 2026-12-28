@@ -32,6 +32,12 @@ metadata) -- Salesforce is the confirmed example: it requires an admin to create
 Client App with the `mcp_api` scope first -- pass `--client-id` (and `--client-secret-env`, the
 name of an env var holding the app's client secret, if it has one) instead of relying on DCR.
 
+Google's own servers (`https://gmailmcp.googleapis.com/mcp/v1`, and `calendarmcp` / `drivemcp`) have
+no dynamic client registration either: create an OAuth client in your Google Cloud project, with
+`http://localhost:<redirect port>/callback` as redirect address, and pass `--client-id` and
+`--client-secret-env`. Without `--scope` this CLI asks for reading only; pass `--scope` (more than
+once if needed) for more. It asks Google for a sign-in that can be renewed.
+
 This CLI tries to confirm WHO it signed in as by listing the server's tools and calling the
 first one whose name looks identity-shaped (whoami/get_self/current_user/viewer/me/...) with no
 arguments -- a best-effort convenience, not every server has one, and this prints a plain
@@ -475,7 +481,25 @@ def register_client(registration_endpoint: str, redirect_uri: str, mcp_url: str)
         return json.loads(resp.read().decode("utf-8"))
 
 
-def build_authorization_url(authorization_endpoint: str, client_id: str, redirect_uri: str, code_challenge: str, state: str, resource: str) -> str:
+_GOOGLE = "https://www.googleapis.com/auth/"
+# What Google's servers need for looking only, used when no scope is given.
+_GOOGLE_READING = {
+    "gmailmcp.googleapis.com": ["gmail.readonly"],
+    "calendarmcp.googleapis.com": ["calendar.calendarlist.readonly", "calendar.events.freebusy", "calendar.events.readonly"],
+    "drivemcp.googleapis.com": ["drive.readonly"],
+}
+
+
+def _is_google(endpoint: str) -> bool:
+    return urllib.parse.urlparse(endpoint).hostname in ("accounts.google.com", "oauth2.googleapis.com")
+
+
+def scopes_for(mcp_url: str, scopes: Optional[List[str]] = None) -> List[str]:
+    """The scopes to ask for: the given ones, else reading only for a server that needs to be told."""
+    return list(scopes) if scopes else [_GOOGLE + s for s in _GOOGLE_READING.get(urllib.parse.urlparse(mcp_url).hostname or "", [])]
+
+
+def build_authorization_url(authorization_endpoint: str, client_id: str, redirect_uri: str, code_challenge: str, state: str, resource: str, scopes: Optional[List[str]] = None) -> str:
     params = {
         "response_type": "code",
         "client_id": client_id,
@@ -485,6 +509,13 @@ def build_authorization_url(authorization_endpoint: str, client_id: str, redirec
         "state": state,
         "resource": resource,  # RFC 8707 -- scopes the issued token to this one MCP server
     }
+    if scopes:
+        params["scope"] = " ".join(scopes)
+    if _is_google(authorization_endpoint):
+        # Google names what a token is for by its scopes, not by RFC 8707, and hands out a refresh
+        # token only when asked this way. select_account lets somebody pick a second account.
+        del params["resource"]
+        params.update(access_type="offline", prompt="consent select_account")
     return f"{authorization_endpoint}?{urllib.parse.urlencode(params)}"
 
 
@@ -497,6 +528,8 @@ def exchange_code_for_tokens(token_endpoint: str, code: str, redirect_uri: str, 
         "code_verifier": code_verifier,
         "resource": resource,
     }
+    if _is_google(token_endpoint):
+        del body["resource"]
     if client_secret:
         body["client_secret"] = client_secret
     req = urllib.request.Request(
@@ -577,7 +610,7 @@ def run_interactive_authorization(authorization_url: str, redirect_port: int, ti
 def sign_in(
     mcp_url: str, oauth_dir: Optional[str] = None, *, state_key: Optional[str] = None,
     redirect_port: int = 8765, client_id: Optional[str] = None,
-    client_secret: Optional[str] = None, open_browser=run_interactive_authorization,
+    client_secret: Optional[str] = None, scopes: Optional[List[str]] = None, open_browser=run_interactive_authorization,
 ) -> Dict[str, Any]:
     """Full flow: discover metadata, register a client (or reuse --client-id, or one already
     saved under oauth_dir), PKCE + browser consent, exchange the code, persist the result to
@@ -613,7 +646,7 @@ def sign_in(
 
     verifier, challenge = generate_pkce_pair()
     state = secrets.token_urlsafe(24)
-    auth_url = build_authorization_url(metadata["authorization_endpoint"], client_info["client_id"], redirect_uri, challenge, state, mcp_url)
+    auth_url = build_authorization_url(metadata["authorization_endpoint"], client_info["client_id"], redirect_uri, challenge, state, mcp_url, scopes_for(mcp_url, scopes))
 
     result = open_browser(auth_url, redirect_port)
     if result.error:
@@ -623,6 +656,8 @@ def sign_in(
         metadata["token_endpoint"], result.code, redirect_uri, client_info["client_id"], verifier, mcp_url,
         client_secret=client_info.get("client_secret"),
     )
+    if _is_google(metadata["token_endpoint"]) and not token_data.get("refresh_token"):
+        raise RuntimeError("Google gave a sign-in that ends within the hour and can't be renewed. Sign in again and approve everything it asks for.")
     tokens = {
         "access_token": token_data["access_token"],
         "refresh_token": token_data.get("refresh_token"),
@@ -674,6 +709,7 @@ def main(argv=None) -> None:
     parser.add_argument("--redirect-port", type=int, default=8765, help="Local port for the OAuth redirect callback (default 8765).")
     parser.add_argument("--client-id", default=None, help="Use this client id instead of dynamic client registration -- required for a server with no registration_endpoint (e.g. Salesforce's External Client App).")
     parser.add_argument("--client-secret-env", default=None, help="Name of an env var holding --client-id's client secret, if it has one.")
+    parser.add_argument("--scope", action="append", default=None, help="A permission to ask for; repeat it for more than one. Default: what the server gives by itself, and reading only for Google's servers.")
     args = parser.parse_args(argv)
 
     if bool(args.oauth_dir) == bool(args.state_key):
@@ -687,7 +723,7 @@ def main(argv=None) -> None:
     try:
         info = sign_in(
             args.url, oauth_dir, state_key=args.state_key, redirect_port=args.redirect_port,
-            client_id=args.client_id, client_secret=client_secret,
+            client_id=args.client_id, client_secret=client_secret, scopes=args.scope,
         )
     except Exception as e:
         print(f"Sign-in failed: {e}", file=sys.stderr)

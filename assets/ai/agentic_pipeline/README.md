@@ -401,6 +401,7 @@ See [`SyntheticPromptGeneratorComponent`](../../source/synthetic_prompt_generato
 | `mcp_call` | 1 MCP tool invocation, no LLM | Direct call to an MCP server tool over stdio / http / sse / fastmcp. `tool_args` strings support `{text}` (source) + `{port_name}` (typed inputs) + `{partition_key}` + `{partition.<name>}` substitution. Turns "grounding-data fetch" into a first-class asset with lineage + metadata. |
 | `tool_use_loop` | LLM has MCP tools; iterates picks until `finalize` | Open-ended agent tool-use loop. LLM picks a tool, sees the result, picks the next tool, ... bounded by `max_iterations`. One Dagster asset materializes with the full tool-call trajectory in metadata. The shape people reach for LangGraph for, done as one first-class asset. |
 | `claude_code` | The Claude Code on this machine does the step | Uses the Claude sign-in and connectors of that machine; no API key. For scheduled Claude tasks and work in a folder. |
+| `claude_cloud_task` | Starts a scheduled task in Claude's own cloud | Works from anywhere, also Dagster+. Waits for the file the task saves in GitHub, because Claude doesn't report back. |
 | `opencode` | The OpenCode on this machine does the step | An open source coding agent with the model you choose, also a local one. Can only read unless you allow more. |
 | `handoff` | Invoke user-provided callable (LangGraph / AutoGen / CrewAI / DSPy) | Bring existing framework code as ONE step of the Dagster pipeline. Framework's internal per-node lineage lives in asset metadata; adjacent Dagster steps stay first-class. Composition over wrapping. |
 | `map` | Apply an LLM call to each item in a list source | Fan-out one LLM call per item in a JSON list. Aggregate per-item outputs into one asset (metadata carries the per-item results). `max_concurrent` opt-in threading. |
@@ -1255,7 +1256,7 @@ The Claude Code installed on the machine that runs the pipeline does the step, w
 partition_type: daily
 partition_start: "2026-12-28"
 partition_end_offset: 1            # today is a partition too
-source: {kind: literal, text: "Today is {partition_key}. Do the run for today."}
+source: {kind: literal, text: "Today is {partition_key}."}
 steps:
   - id: brief
     op: claude_code
@@ -1291,6 +1292,45 @@ outputs: {assets: [brief]}
 | `claude_command` |  | found by itself | Full path of the `claude` program. |
 
 Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.
+
+### `op: claude_cloud_task`
+
+Starts a scheduled task that lives in Claude's own cloud. Claude does the work there, on that person's plan and with that account's connectors; nothing has to be installed where the pipeline runs, so it also works on Dagster+ Serverless.
+
+```yaml
+source: {kind: literal, text: "Today is {partition_key}."}
+steps:
+  - id: brief
+    op: claude_cloud_task
+    task_id: trig_01ABCDEFGHJKLMNOP
+    token_env_var: BRIEF_TASK_TOKEN
+    result_repo: my-company/prospect-briefs
+    result_path: briefs/*.md
+    github_token_env_var: GITHUB_TOKEN
+outputs: {assets: [brief]}
+```
+
+**Set it up once, on the task's page in Claude.** Edit the task, add an API trigger, and save the token it shows as a secret. Take the task's schedule away, or it runs twice, but leave the task switched on: a task that is off can't be started.
+
+**How it knows the task finished.** Claude answers only that the task started, with a link to the run. There is no way to ask how it ended, what it said or what it cost. So let the task save its result in a GitHub repository: the step notes where the branches are, starts the task, and waits until a file that matches `result_path` is added or changed. That file is the answer. A change somebody else makes to a matching file in the meantime counts too. A task that reports success but saves nothing fails the step after `timeout_seconds`, with the link to look at.
+
+**It isn't started twice by accident.** Every accepted start is a run of its own. Once a task may have started, a failure isn't retried by a Dagster retry policy.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `task_id` | ✅ | — | The task to start: its id (`trig_...`), or the address its API trigger shows. |
+| `token_env_var` | ✅ | — | Name of the variable that holds the token of that API trigger. Claude shows it once, and it starts this one task only. |
+| `prompt_template` |  | `"{text}"` | Sent along with the start, at most 65,536 characters. `{text}` is the source. The task's own instructions stay as they are in Claude, and have to say what to do with what is sent. |
+| `result_repo` |  | — | GitHub repository the task saves its result in, `owner/name`. Without it the step is done as soon as the task has started. |
+| `result_path` |  | — | The file it saves, such as `briefs/*.md` or `briefs/{partition_key}.md`. Goes together with `result_repo`. |
+| `result_branch` |  | the main branch | Branch it saves on. Claude's cloud pushes to branches that start with `claude/`, unless the task may push anywhere: `claude/*` watches all of those. |
+| `github_token_env_var` |  | — | Name of the variable that holds a GitHub token that may read that repository. Needed for a private one. |
+| `github_resource_key` |  | — | Use a GitHub connection of this project (`github_resource`) instead of a token. |
+| `on_no_result` |  | `fail` | When there is no new file in time. `continue`: go on with an empty answer, for a task that now and then has nothing to do. |
+| `poll_seconds` |  | `60` | How often to look for the file. At least 120 without a GitHub token. |
+| `timeout_seconds` |  | `3600` | How long to wait for the file. |
+
+Metadata: `claude_run_url`, `finished` (empty when it can't be known), `result_files`, `result_branch`, `result_commit`, `result_url`, `latency_ms`. No cost: Claude doesn't say.
 
 ### `op: opencode`
 

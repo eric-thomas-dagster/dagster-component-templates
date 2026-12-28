@@ -2,6 +2,12 @@
 
 Monitor a Redis Stream for new entries and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor uses `XREAD` to poll a Redis Stream for entries newer than the last-seen entry ID. The entry ID is stored in the sensor cursor, enabling exactly-once processing across restarts. One RunRequest is created per stream entry.

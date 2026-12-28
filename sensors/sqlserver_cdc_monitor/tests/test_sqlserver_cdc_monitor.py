@@ -185,7 +185,7 @@ def test_insert_delete_classification(mod, instance, monkeypatch):
     _install_fake_pymssql(monkeypatch, scenario)
     sensor_def = _build_sensor(mod)
     result = _eval(sensor_def, instance)
-    events = result.run_requests[0].run_config["ops"]["config"]["config"]["events"]
+    events = json.loads(result.run_requests[0].tags["sensor/event"])["events"]
     assert len(events) == 2
     assert events[0]["_cdc_op"] == "insert" and events[0]["after"] == {"id": 1, "amount": 100} and events[0]["before"] is None
     assert events[1]["_cdc_op"] == "delete" and events[1]["before"] == {"id": 2, "amount": 200} and events[1]["after"] is None
@@ -207,7 +207,7 @@ def test_update_before_after_pairing(mod, instance, monkeypatch):
     _install_fake_pymssql(monkeypatch, scenario)
     sensor_def = _build_sensor(mod)
     result = _eval(sensor_def, instance)
-    events = result.run_requests[0].run_config["ops"]["config"]["config"]["events"]
+    events = json.loads(result.run_requests[0].tags["sensor/event"])["events"]
     assert len(events) == 1
     assert events[0]["_cdc_op"] == "update"
     assert events[0]["before"] == {"id": 1, "amount": 100}
@@ -269,7 +269,7 @@ def test_max_events_per_tick_resumes_from_last_processed_not_full_max_lsn(mod, i
     _install_fake_pymssql(monkeypatch, scenario)
     sensor_def = _build_sensor(mod, max_events_per_tick=1)
     result = _eval(sensor_def, instance)
-    events = result.run_requests[0].run_config["ops"]["config"]["config"]["events"]
+    events = json.loads(result.run_requests[0].tags["sensor/event"])["events"]
     assert len(events) == 1
 
     new_cursor = json.loads(result.cursor)
@@ -333,7 +333,7 @@ def test_multi_database_mode_connects_to_each_database_independently(mod, instan
     result = _eval(sensor_def, instance)
 
     assert sorted(c["database"] for c in connect_calls) == ["marketing", "sales"]
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert cfg["databases"] == ["marketing", "sales"]
     assert cfg["event_count"] == 2
     dbs_tagged = {e["database"] for e in cfg["events"]}
@@ -363,7 +363,7 @@ def test_multi_database_mode_one_databases_purge_failure_does_not_block_the_othe
     stored_cursor = json.dumps({"databases": {"sales": {"from_lsn": _lsn(10).hex()}, "marketing": {"from_lsn": None}}})
     result = _eval(sensor_def, instance, cursor=stored_cursor)
 
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert cfg["event_count"] == 1
     assert cfg["events"][0]["database"] == "marketing"
     # sales' cursor is left untouched (still lsn 10, NOT advanced) since it errored --

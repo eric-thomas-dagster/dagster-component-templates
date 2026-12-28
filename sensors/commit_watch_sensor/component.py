@@ -129,7 +129,8 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """Trigger a run when a GitHub branch/ref's HEAD commit SHA moves (not the laggier Events feed)."""
 
     sensor_name: str = Field(description="Unique sensor name.")
-    asset_keys: List[str] = Field(description="Slash-separated asset keys to materialize when the HEAD SHA moves.")
+    asset_keys: Optional[List[str]] = Field(default=None, description="Slash-separated asset keys to materialize when the HEAD SHA moves. Set this or job_name.")
+    job_name: Optional[str] = Field(default=None, description="Name of the job to run instead. Set this or asset_keys.")
     github_repo: str = Field(description="GitHub repo in 'owner/name' form.")
     github_ref: str = Field(default="main", description="Branch, tag, or commit SHA to watch.")
     resource_key: Optional[str] = Field(
@@ -171,7 +172,9 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"github_token_env_var": "token_env_var", "api_base_url": "api_base_url"})
         _self = self
-        targets = [AssetKey.from_user_string(k) for k in self.asset_keys]
+        if bool(self.job_name) == bool(self.asset_keys):
+            raise ValueError(f"{type(self).__name__} {self.sensor_name!r}: set {'only one of' if self.job_name else 'either'} job_name or asset_keys.")
+        targets = [AssetKey.from_user_string(k) for k in self.asset_keys] if self.asset_keys else None
 
         def _headers():
             headers = {"Accept": "application/vnd.github+json"}
@@ -282,6 +285,6 @@ class CommitWatchSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             evaluation_fn=sensor_fn,
             minimum_interval_seconds=self.minimum_interval_seconds,
             default_status=DefaultSensorStatus.RUNNING if self.default_status.upper() == "RUNNING" else DefaultSensorStatus.STOPPED,
-            asset_selection=AssetSelection.assets(*targets),
+            **({"job_name": self.job_name} if self.job_name else {"asset_selection": AssetSelection.assets(*targets)}),
         )
         return dg.Definitions(sensors=[sensor_def])

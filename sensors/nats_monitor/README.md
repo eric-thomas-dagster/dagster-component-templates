@@ -2,6 +2,12 @@
 
 Monitor a NATS JetStream consumer for new messages and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor fetches messages from a durable JetStream consumer on each evaluation. Messages are acknowledged after RunRequests are created. JetStream tracks consumer position server-side — no cursor management needed in Dagster.

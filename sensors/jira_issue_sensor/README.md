@@ -26,15 +26,13 @@ The run key is the issue key plus its `updated` time, so a ticket that is update
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
-| `base_url` | `str` | Jira base URL (e.g. https://mycompany.atlassian.net). |
-| `email` | `str` | Atlassian email. |
 | `jql` | `str` | Base JQL query (e.g. 'project = OPS AND status != Done'). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `base_url` | `str` | — | Jira base URL (e.g. https://mycompany.atlassian.net). |
 | `resource_key` | `str` | — | Name (resource_key) of a Jira connection in this project (a jira_resource component). It fills in whichever of these are left empty: base_url, email, api_token_env_var. |
 | `api_token_env_var` | `str` | `"JIRA_API_TOKEN"` | Env var with the Atlassian API token. |
 
@@ -42,6 +40,7 @@ The run key is the issue key plus its `updated` time, so a ticket that is update
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -49,15 +48,17 @@ The run key is the issue key plus its `updated` time, so a ticket that is update
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `fields` | `List[str]` | `['summary', 'status', 'priority', 'assignee']` | Fields to fetch per issue. |
-| `retrigger_on_update` | `bool` | — | Unset / `true` (the existing behavior): run_key = issue key + its `updated` time, so an updated issue launches again. `false`: run_key = issue key, one run per issue. |
-| `per_event_runs` | `bool` | `false` | Per-event mode: each run is tagged with the issue's identifiers and carries the issue as `event_payload_target` says. See **Per-event runs** below. |
-| `event_payload_target` | `List[str]` | `[]` | Any of `tag`, `run_config`, `dynamic_partition` -- where the issue goes on its run. Needs `per_event_runs`. |
-| `event_payload_tag` | `str` | `"agentic/input"` | Run tag for target `tag`; the default is what agentic_pipeline reads as `{input}`. |
-| `event_payload_op` | `str` | — | Op that gets `config: {event_id, event}` for target `run_config`. |
-| `dynamic_partition_name` | `str` | — | Dynamic partitions definition for target `dynamic_partition`; the issue id becomes the partition key. |
-| `payload_fields` | `List[str]` | — | Dotted paths of the issue to keep in the payload; unset = the whole issue. |
-| `max_payload_tag_chars` | `int` | `4000` | Longest tag value (min 256); a larger issue becomes a JSON envelope pointing at the whole one. |
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
+| `email` | `str` | — | Atlassian email. |
+| `fields` | `List[str]` | `['summary', 'status', 'priority', 'assignee']` | Fields to fetch per issue. These are also what an event payload contains -- add e.g. 'description' or 'comment' for the agent to see them. |
+| `retrigger_on_update` | `bool` | — | Whether an issue updated later launches again. true / unset (this sensor's existing behavior): run_key = issue key + its `updated` stamp. false: run_key = issue key only, one run per issue ever. |
+| `per_event_runs` | `bool` | `false` | Turn on per-event mode: one RunRequest per issue, run_key = its stable id, tagged with the issue's identifiers, and carrying the issue itself as event_payload_target says. Needed for event_payload_target. |
+| `event_payload_target` | `List[Literal['tag', 'run_config', 'dynamic_partition']]` | `list()` | Where the full issue goes on its run (any combination; needs per_event_runs): 'tag' -- as JSON in the event_payload_tag run tag (default 'agentic/input', which agentic_pipeline reads as {input}); 'run_config' -- as {'ops… _(full docs in schema.json + component README)_ |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag that holds the issue JSON for target 'tag'. The default is agentic_pipeline's run_input_tag default, so `{input}` in that pipeline's prompts becomes the issue. |
+| `event_payload_op` | `str` | — | Op name (an asset's op name) that receives the issue as config for target 'run_config'. That op must declare config fields event_id and event, or the run is rejected. |
+| `dynamic_partition_name` | `str` | — | DynamicPartitionsDefinition name for target 'dynamic_partition' -- the same name as the target asset's (agentic_pipeline: partition_type dynamic + dynamic_partition_name). |
+| `payload_fields` | `List[str]` | — | Dotted paths of the issue to keep in the payload (e.g. ['key', 'fields.summary', 'fields.description']); others are dropped. Unset = the whole issue. Use it to stay under max_payload_tag_chars. |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A larger issue is replaced by a valid JSON envelope {event_id, truncated: true, original_chars, full_event_at, preview} pointing at the whole issue (the issue's REST URL). Minimum 256. ru… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

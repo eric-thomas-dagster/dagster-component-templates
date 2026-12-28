@@ -8,6 +8,7 @@ while objects strictly older than the watermark are still skipped as before.
 Mocks google.cloud.storage only -- never the sensor's own cursor logic. This component
 had no committed tests before this fix.
 """
+import json
 from datetime import datetime, timezone
 
 import dagster as dg
@@ -85,7 +86,7 @@ def test_same_timestamp_object_on_a_later_tick_is_not_dropped(mod, instance, mon
     ]
     tick2 = _tick(_sensor(mod, monkeypatch, blobs), instance, cursor=tick1.cursor)
     assert len(tick2.run_requests) == 1, "b.csv (new identity, same timestamp as the watermark) must not be skipped"
-    assert tick2.run_requests[0].run_config["ops"]["config"]["name"] == "incoming/b.csv"
+    assert json.loads(tick2.run_requests[0].tags["sensor/event"])["name"] == "incoming/b.csv"
 
     tick3 = _tick(_sensor(mod, monkeypatch, blobs), instance, cursor=tick2.cursor)
     assert tick3.run_requests == []

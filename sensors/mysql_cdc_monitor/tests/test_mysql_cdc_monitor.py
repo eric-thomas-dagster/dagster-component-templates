@@ -198,7 +198,7 @@ def test_insert_update_delete_classification(mod, instance, monkeypatch):
     _patch_mysql(monkeypatch, mod, events=events)
     result = _tick(_component(mod), instance)
 
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     ops = [e["_cdc_op"] for e in config["events"]]
     assert ops == ["insert", "update", "delete"]
     assert config["events"][0]["before"] is None
@@ -219,7 +219,7 @@ def test_partial_update_event_classified_as_update_and_included_in_only_events(m
     _patch_mysql(monkeypatch, mod, events=events)
     result = _tick(_component(mod), instance)
 
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["events"][0]["_cdc_op"] == "update"
     assert config["events"][0]["after"] == {"id": 1, "meta": {"a": 2}}
     assert PartialUpdateRowsEvent in _FakeBinLogStreamReader.last_kwargs["only_events"]
@@ -307,7 +307,7 @@ def test_max_events_per_tick_caps_and_persists_partial_progress(mod, instance, m
     _patch_mysql(monkeypatch, mod, events=events)
     result = _tick(_component(mod, max_events_per_tick=2), instance)
 
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["event_count"] == 2
     cursor_data = json.loads(result.cursor)
     assert cursor_data["log_pos"] == 101  # position through the 2nd event only, not all 5
@@ -388,7 +388,7 @@ def test_multi_schema_mode_tags_each_event_with_its_real_schema_not_the_filter(m
     _patch_mysql(monkeypatch, mod, tables=("orders",), events=events)
     result = _tick(_component(mod, database=None, databases=["sales", "marketing"]), instance)
 
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["databases"] == ["marketing", "sales"]
     tables = {e["table"] for e in config["events"]}
     assert tables == {"sales.orders", "marketing.orders"}  # qualified -- never conflated
@@ -405,7 +405,7 @@ def test_single_schema_mode_output_shape_is_completely_unchanged(mod, instance, 
     _patch_mysql(monkeypatch, mod, tables=("orders",), events=events)
     result = _tick(_component(mod), instance)  # default: database="sales"
 
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert config["database"] == "sales"
     assert "databases" not in config
     assert config["tables"] == ["orders"]
@@ -477,14 +477,14 @@ def test_schema_qualified_patterns_in_multi_schema_mode(mod, instance, monkeypat
     _patch_mysql(monkeypatch, mod, tables=("orders", "leads"), events=events)
     result = _tick(_component(mod, database=None, databases=["sales", "marketing"],
                               table_patterns=["sales.orders", "marketing.leads"]), instance)
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert [e["table"] for e in config["events"]] == ["sales.orders", "marketing.leads"]
     assert json.loads(result.cursor)["log_pos"] == 300  # skipped events still advance the position
 
     _patch_mysql(monkeypatch, mod, tables=("orders", "leads"), events=events)
     result = _tick(_component(mod, database=None, databases=["sales", "marketing"],
                               table_patterns=["*"], ignore_table_patterns=["sales.orders"]), instance)
-    config = result.run_requests[0].run_config["ops"]["config"]["config"]
+    config = json.loads(result.run_requests[0].tags["sensor/event"])
     assert [e["table"] for e in config["events"]] == ["marketing.orders", "marketing.leads"]
 
 
@@ -507,7 +507,7 @@ def test_parquet_transport_writes_typed_batch_and_passes_only_its_location(mod, 
     ]
     _patch_mysql(monkeypatch, mod, events=events)
     result = _tick(_component(mod, batch_transport="parquet", batch_path=str(tmp_path)), instance)
-    cfg = result.run_requests[0].run_config["ops"]["config"]["config"]
+    cfg = json.loads(result.run_requests[0].tags["sensor/event"])
     assert "events" not in cfg and cfg["event_count"] == 2
     json.dumps(result.run_requests[0].run_config)
     table = pq.read_table(cfg["batch_files"][0])

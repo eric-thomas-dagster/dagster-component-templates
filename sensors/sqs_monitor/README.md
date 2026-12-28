@@ -2,6 +2,12 @@
 
 Poll an AWS SQS queue for new messages and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor polls an SQS queue for messages on each evaluation. When messages are received, it creates one RunRequest per message, passes the message content via run_config, and deletes the messages from the queue. This follows the standard SQS consume-and-delete pattern.

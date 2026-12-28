@@ -61,6 +61,38 @@ from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field, model_validator
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _for_any_job(request):
+    """The run request, with settings any job can take.
+
+    Without an op_name, what happened was put on an op called "config". Dagster allows no op of that name, so every such
+    run failed before it started. The run gets the same values as JSON in its tag "sensor/event" instead. A tag has to be
+    short, so past 4,000 characters the longest values are left out and named in "left_out"."""
+    import json
+
+    settings = dict(request.run_config or {})
+    ops = dict(settings.get("ops") or {})
+    if "config" not in ops:
+        return request
+    event = ops.pop("config")
+    event = event.get("config", event) if isinstance(event, dict) else event
+    settings = {**settings, "ops": ops} if ops else {k: v for k, v in settings.items() if k != "ops"}
+    text, left_out = json.dumps(event, default=str), []
+    while len(text) > 4000 and isinstance(event, dict) and event:
+        longest = max(event, key=lambda name: len(json.dumps(event[name], default=str)))
+        event = {name: value for name, value in event.items() if name != longest}
+        left_out.append(longest)
+        text = json.dumps({**event, "left_out": left_out}, default=str)
+    return type(request)(
+        run_key=request.run_key,
+        run_config=settings,
+        tags={**request.tags, "sensor/event": text[:4000]},
+        job_name=request.job_name,
+        partition_key=request.partition_key,
+    )
+# END run settings helper
+
+
 def _parse_cursor(cursor_raw):
     """Parse the sensor cursor into (watermark: datetime, seen_at_watermark: set[str]).
 
@@ -142,19 +174,7 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     op_name: Optional[str] = Field(
         default="config",
         description=(
-            "IMPORTANT -- you almost certainly need to set this. Op name to key the "
-            "run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. "
-            "Defaults to 'config' only for backward compat with a bare `@op` literally "
-            "named `config`; a job targeting an `@asset`/`@multi_asset` (the common "
-            "case) is named after the asset, never 'config'. Leaving this unset against "
-            "such a job makes Dagster reject the run config with 'Received unexpected "
-            "config entry \"config\" at path root:ops'. This can't be auto-detected: "
-            "`job_name` is resolved by Dagster's own repository loader AFTER every "
-            "component's `build_defs()` has already run, so this sensor has no way to "
-            "look up the target job's real op name(s) at the point it needs to decide "
-            "what to emit -- there's no reliable inference to fall back to, only an "
-            "explicit, documented default. Same field, same default, same fix as "
-            "s3_monitor/gcs_monitor."
+            "Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job."
         ),
     )
     minimum_interval_seconds: int = Field(default=300, description="Seconds between polls")
@@ -311,7 +331,7 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
 
                     full_path = f"{_self.remote_path.rstrip('/')}/{name}"
-                    run_requests.append(RunRequest(
+                    run_requests.append(_for_any_job(RunRequest(
                         run_key=identity,
                         run_config={"ops": {op_name: {"config": {
                             "remote_path": full_path,
@@ -319,7 +339,7 @@ class SftpMonitorSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                             "file_size": size,
                             "modified_time": int(mtime),
                         }}}},
-                    ))
+                    )))
                     if modified_dt > latest_time:
                         latest_time = modified_dt
                         new_seen_at_watermark = {identity}

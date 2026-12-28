@@ -192,8 +192,8 @@ def test_insert_update_delete_classification(monkeypatch, instance):
     result, _ = _run_sensor(mod, instance, _base_attrs(), cursor=json.dumps({"scn": 1000}))
 
     assert scenario["end_logmnr_called"] is True
-    run_config = result.run_requests[0].run_config
-    events = run_config["ops"]["config"]["config"]["events"]
+    event = json.loads(result.run_requests[0].tags["sensor/event"])
+    events = event["events"]
     assert len(events) == 3
     assert events[0]["_cdc_op"] == "insert" and events[0]["after"] == {"ID": "1", "STATUS": "NEW", "AMOUNT": "9.99"} and events[0]["before"] is None
     assert events[1]["_cdc_op"] == "update" and events[1]["before"] == {"STATUS": "NEW"} and events[1]["after"] == {"STATUS": "SHIPPED"}
@@ -246,8 +246,8 @@ def test_max_events_per_tick_caps_and_advances_cursor_partially(monkeypatch, ins
     _install_fake_oracledb(monkeypatch, scenario)
     result, _ = _run_sensor(mod, instance, _base_attrs(max_events_per_tick=2), cursor=json.dumps({"scn": 1000}))
 
-    run_config = result.run_requests[0].run_config
-    events = run_config["ops"]["config"]["config"]["events"]
+    event = json.loads(result.run_requests[0].tags["sensor/event"])
+    events = event["events"]
     assert len(events) == 2
     # Cursor only advances to the SCN of the last event actually processed (1002), not the full end_scn (2000).
     assert json.loads(result.cursor)["scn"] == 1002

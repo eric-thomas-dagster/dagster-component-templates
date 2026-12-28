@@ -2,6 +2,12 @@
 
 Poll a local JSONL "inbox" file for new inbound webhook callbacks and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Why this is two components, not one
 
 Dagster sensors are **poll loops** -- a `SensorEvaluationContext` is evaluated on an interval
@@ -71,12 +77,19 @@ you -- see **Alternative: already on AWS** below.
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `inbox_path` | `str` | Path to the JSONL inbox file written by webhook_inbox_receiver. Must be the same path/filesystem the receiver's `--inbox-path` points at. |
+| `inbox_path` | `str` | Path to the JSONL inbox file written by webhook_inbox_receiver. Must be the same path/filesystem the receiver's --inbox-path points at. |
+
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_mode` | `str` | `"run_config"` | How a new webhook event is surfaced to downstream assets: 'run_config' (default) -- yields RunRequest with the event (received_at, remote_addr, path, body) in run_config. 'dynamic_partition' -- registers event_id_field's… _(full docs in schema.json + component README)_ |
 
 ### Sensor configuration
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run for each webhook. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
 
@@ -84,20 +97,18 @@ you -- see **Alternative: already on AWS** below.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `job_name` | `str` | — | Name of the job to run for each webhook. Set this or asset_keys. |
 | `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each webhook, such as an agent's. Set this or job_name. Turns on per_event_runs. Unless per_event_runs or event_payload_target is set, the event goes in the event_payload_tag run tag. |
-| `op_name` | `str` | — | Op name the webhook payload is delivered to via run_config: `{'ops': {op_name: {'config': {...}}}}`. Defaults to `'config'` -- but see the note below, you almost always want to set this explicitly. |
-| `max_events_per_tick` | `int` | `100` | Caps how many new inbox lines become RunRequests in one evaluation; the remainder is picked up next tick. |
-| `partition_mode` | `str` | `"run_config"` | `'run_config'` or `'dynamic_partition'` |
-| `dynamic_partitions_name` | `str` | — | Required when `partition_mode='dynamic_partition'` |
-| `event_id_field` | `str` | `"id"` | Dotted-path key into each payload used as a dedupe/partition key |
-| `per_event_runs` | `bool` | `false` | Per-event mode: each run is tagged with the webhook event's identifiers and carries the webhook event as `event_payload_target` says. See **Per-event runs** below. |
-| `event_payload_target` | `List[str]` | `[]` | Any of `tag`, `run_config`, `dynamic_partition` -- where the webhook event goes on its run. Needs `per_event_runs`. |
-| `event_payload_tag` | `str` | `"agentic/input"` | Run tag for target `tag`; the default is what agentic_pipeline reads as `{input}`. |
-| `event_payload_op` | `str` | — | Op that gets `config: {event_id, event}` for target `run_config`. |
-| `dynamic_partition_name` | `str` | — | Dynamic partitions definition for target `dynamic_partition`; the webhook event id becomes the partition key. |
-| `payload_fields` | `List[str]` | — | Dotted paths of the webhook event to keep in the payload; unset = the whole webhook event. |
-| `max_payload_tag_chars` | `int` | `4000` | Longest tag value (min 256); a larger webhook event becomes a JSON envelope pointing at the whole one. |
+| `op_name` | `str` | — | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
+| `max_events_per_tick` | `int` | `100` | Maximum number of new inbox lines to turn into RunRequests in a single evaluation. Caps how much work one tick does after a large backlog; the remainder is picked up on the next tick. |
+| `dynamic_partitions_name` | `str` | — | Required when partition_mode is 'dynamic_partition'. Must match the downstream asset's dynamic partition definition name. |
+| `event_id_field` | `str` | `"id"` | Dotted-path key (e.g. 'job.id') looked up in each webhook payload to use as a dedupe/partition key. Webhooks have no universal id convention, so when this field is absent from a given payload, a stable hash of the full p… _(full docs in schema.json + component README)_ |
+| `per_event_runs` | `bool` | `false` | Turn on per-event mode: one RunRequest per webhook event, run_key = its stable id, tagged with the webhook event's identifiers, and carrying the webhook event itself as event_payload_target says. Needed for event_payload_target. |
+| `event_payload_target` | `List[Literal['tag', 'run_config', 'dynamic_partition']]` | `list()` | Where the full webhook event goes on its run (any combination; needs per_event_runs): 'tag' -- as JSON in the event_payload_tag run tag (default 'agentic/input', which agentic_pipeline reads as {input}); 'run_config' --… _(full docs in schema.json + component README)_ |
+| `event_payload_tag` | `str` | `"agentic/input"` | Run tag that holds the webhook event JSON for target 'tag'. The default is agentic_pipeline's run_input_tag default, so `{input}` in that pipeline's prompts becomes the webhook event. |
+| `event_payload_op` | `str` | — | Op name (an asset's op name) that receives the webhook event as config for target 'run_config'. That op must declare config fields event_id and event, or the run is rejected. |
+| `dynamic_partition_name` | `str` | — | DynamicPartitionsDefinition name for target 'dynamic_partition' -- the same name as the target asset's (agentic_pipeline: partition_type dynamic + dynamic_partition_name). |
+| `payload_fields` | `List[str]` | — | Dotted paths of the webhook event to keep in the payload (e.g. ['event_id', 'body.type', 'body.data.id']; the event is {event_id, received_at, remote_addr, path, body}); others are dropped. Unset = the whole webhook even… _(full docs in schema.json + component README)_ |
+| `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A larger webhook event is replaced by a valid JSON envelope {event_id, truncated: true, original_chars, full_event_at, preview} pointing at the whole webhook event (inbox_path + 1-based i… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

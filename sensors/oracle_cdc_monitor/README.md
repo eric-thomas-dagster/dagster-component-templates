@@ -2,6 +2,12 @@
 
 Micro-batch change-data-capture source reading Oracle's redo/archive logs via LogMiner: resumes from a stored SCN (System Change Number), classifies every row change as insert/update/delete with structured column-level before/after values, batches a tick's changes into one run, and stops once it has caught up to the database's current SCN.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This is the ongoing-changes half of a CDC pipeline for Oracle — not a long-running streaming process, a **poll-catch-up-stop sensor** like this registry's `mysql_cdc_monitor`/`s3_monitor`/`kafka_monitor`. Perfect for:
@@ -35,8 +41,6 @@ This is the ongoing-changes half of a CDC pipeline for Oracle — not a long-run
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `host` | `str` | Oracle host |
-| `username` | `str` | Oracle username. Needs SELECT_CATALOG_ROLE (or explicit SELECT on V$LOGMNR_CONTENTS/V$ARCHIVED_LOG/V$DATABASE) and EXECUTE on DBMS_LOGMNR, plus LogMiner access to the tracked schema's supplementally-logged columns. |
 | `schema_name` | `str` | Which Oracle schema (SEG_OWNER) to track. This sensor tracks exactly ONE schema -- declare one sensor per schema if you need more than one. |
 | `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'ORDERS', 'ORDER_ITEMS_*') matched against table names within `schema_name`. Resolved against ALL_TABLES at the start of every tick (not cached). |
 | `job_name` | `str` | Name of the job to trigger when changes are detected |
@@ -45,7 +49,9 @@ This is the ongoing-changes half of a CDC pipeline for Oracle — not a long-run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | Oracle host |
 | `port` | `int` | `1521` | Oracle listener port |
+| `username` | `str` | — | Oracle username. Needs SELECT_CATALOG_ROLE (or explicit SELECT on V$LOGMNR_CONTENTS/V$ARCHIVED_LOG/V$DATABASE) and EXECUTE on DBMS_LOGMNR, plus LogMiner access to the tracked schema's supplementally-logged columns. |
 | `resource_key` | `str` | — | Name (resource_key) of a Oracle connection in this project (a oracle_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
 | `password_env_var` | `str` | — | Environment variable holding the Oracle password |
 
@@ -70,7 +76,7 @@ This is the ongoing-changes half of a CDC pipeline for Oracle — not a long-run
 | `sid` | `str` | — | Oracle SID. Set this OR service_name. |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick. Unset (default): no cap. When the cap is hit, the stored SCN only advances to the last event actually processed. |
 | `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- start capturing changes from the database's CURRENT SCN on the very first tick; pair with a separate one-time snapshot/full-load of existing rows. 'from_beginning' -- start from the EARLIEST SCN… _(full docs in schema.json + component README)_ |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. When False, emit AssetObservation instead -- free of Dagster+ credit charges, but downstream conditions gating on ~any_deps_missing() (including eager()) will not fire. |
 
 [//]: # (FIELDS:END)

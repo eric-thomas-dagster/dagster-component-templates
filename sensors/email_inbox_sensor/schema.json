@@ -160,7 +160,7 @@
       "minimum": 256
     },
     "op_name": {
-      "description": "Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward-compat parity with S3MonitorSensorComponent -- set this to the target job's actual op name if it isn't 'config'.",
+      "description": "Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job.",
       "type": "string",
       "label": "Op Name",
       "default": "config",

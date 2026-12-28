@@ -6,6 +6,7 @@ into required_resource_keys, but never actually consulted. These tests confirm t
 when resource_key is set, the registered resource's get_client() is used instead of the
 inline host/port/password_env_var fields; when unset, the inline path is unchanged.
 """
+import json
 import dagster as dg
 import pytest
 
@@ -40,7 +41,7 @@ def test_inline_path_unchanged_when_resource_key_unset(mod, fake):
     (client,) = fake.constructed
     assert client.cfg["host"] == "inline.example"
     (rr,) = result.run_requests
-    assert rr.run_config["ops"]["config"]["entry_id"] == "1-0"
+    assert json.loads(rr.tags["sensor/event"])["entry_id"] == "1-0"
 
 
 def test_resource_path_uses_get_client_not_inline_config(mod, fake):
@@ -52,4 +53,4 @@ def test_resource_path_uses_get_client_not_inline_config(mod, fake):
     result = sensor_def(dg.build_sensor_context(resources={"redis_shared": FakeRedisResource(shared)}))
     assert fake.constructed == []  # redis.Redis(...) (inline path) never called
     (rr,) = result.run_requests
-    assert rr.run_config["ops"]["config"]["entry_id"] == "1-0"
+    assert json.loads(rr.tags["sensor/event"])["entry_id"] == "1-0"

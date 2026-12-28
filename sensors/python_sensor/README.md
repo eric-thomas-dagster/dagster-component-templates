@@ -34,7 +34,7 @@ what to run) differing only in cardinality.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `mode` | `str` | `"trigger"` | 'trigger' (default): the callable returns a bool (fire or skip), a non-empty dict (fire, used as run_config), or a (bool, dict) 2-tuple (fire if the bool is truthy, with that run_config)… _(full docs in schema.json + component README)_ |
+| `mode` | `str` | `"trigger"` | 'trigger' (default): the callable returns a bool (fire or skip), a non-empty dict (fire, used as run_config), or a (bool, dict) 2-tuple (fire if the bool is truthy, with that run_config). 'discover_partitions': the calla… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -45,10 +45,16 @@ what to run) differing only in cardinality.
 | `kwargs` | `Dict[str, Any]` | — | Static keyword args passed to the callable. |
 | `dynamic_partitions_name` | `str` | — | Required when mode='discover_partitions'. Must match the downstream asset's `dynamic_partition_name:` field. |
 | `dynamic_partition_keep_days` | `int` | — | Only used in mode='discover_partitions'. When set, partitions older than this many days are deleted. Unset: no pruning (the dedup state file is still kept regardless, to avoid re-firing on already-seen items). |
-| `dynamic_partition_state_path` | `str` | — | Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
-| `op_name` | `str` | `"config"` | Op name to key run_config under, as `{'ops': {op_name: {'config': {...}}}}`. |
+| `dynamic_partition_state_path` | `str` | — | Only used in mode='discover_partitions'. Where {partition_key: first_seen} state (dedup + optional pruning) is persisted. Defaults to './{sensor_name}_dynamic_partition_state.json'. Accepts a local path or an fsspec URL… _(full docs in schema.json + component README)_ |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 
 [//]: # (FIELDS:END)
+
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
 
 ## `mode: trigger` — fire a run when the callable says so
 

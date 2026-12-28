@@ -150,13 +150,13 @@ def test_each_message_starts_the_assets_with_its_text(component_id, shared, queu
 
 
 @pytest.mark.parametrize("component_id", QUEUES)
-def test_a_job_gets_its_run_config_and_a_tag_only_when_asked(component_id, queue):
+def test_a_job_gets_the_message_and_its_text_only_when_asked(component_id, queue):
     queue(b"hello")
     (run,) = _tick(_sensor(component_id, job_name="j")).run_requests
-    assert "hello" in json.dumps(run.run_config) and not run.tags and run.asset_selection is None
+    assert "hello" in run.tags["sensor/event"] and set(run.tags) == {"sensor/event"} and not run.run_config and run.asset_selection is None
     queue(b"hello")
     (run,) = _tick(_sensor(component_id, job_name="j", event_payload_tag="my/message")).run_requests
-    assert "hello" in json.dumps(run.run_config) and run.tags == {"my/message": "hello"}
+    assert "hello" in run.tags["sensor/event"] and run.tags["my/message"] == "hello"
 
 
 def test_a_kafka_resource_that_is_polled_works_too():
@@ -272,7 +272,7 @@ def test_mark_as_read_and_only_wanted_mails_are_read_whole(mailbox):
 def test_a_job_reads_only_the_headers(mailbox):
     box = mailbox({1: _mail(text="a")})
     (run,) = _tick(_sensor("email_inbox_sensor", job_name="j")).run_requests
-    assert run.run_config["ops"]["config"]["config"]["subject"] == "Héllo" and set(run.tags) == {"email_subject"}
+    assert json.loads(run.tags["sensor/event"])["subject"] == "Héllo" and set(run.tags) == {"email_subject", "sensor/event"}
     assert box.fetched == [(1, "(BODY.PEEK[HEADER])")]
 
 

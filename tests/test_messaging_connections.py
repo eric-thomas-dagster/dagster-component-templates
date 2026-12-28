@@ -271,7 +271,7 @@ def test_nats(kind, keys, nats_server):
     pytest.importorskip("nats")
     result = _tick("nats", kind, {"servers": nats_server.url, "username_env_var": "K1", "password_env_var": "K2"})
     if kind == "monitor":
-        assert result.run_requests[0].run_config["ops"]["config"]["data"] == "hello"
+        assert json.loads(result.run_requests[0].tags["sensor/event"])["data"] == "hello"
         assert len(nats_server.acknowledged) == 1
     else:
         assert result.asset_events[0].metadata["messages"].value == 1

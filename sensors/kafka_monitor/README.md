@@ -2,6 +2,12 @@
 
 Monitor a Kafka topic for new messages and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This sensor polls a Kafka topic for new messages on each evaluation. When messages are detected, it triggers a job and passes message content and metadata via run_config to downstream assets. Partition offsets are tracked in the sensor cursor to ensure exactly-once processing across evaluations.
@@ -58,7 +64,7 @@ Perfect for:
 | `sasl_mechanism` | `str` | — | SASL mechanism when using SASL_PLAINTEXT or SASL_SSL (e.g., PLAIN, SCRAM-SHA-256) |
 | `sasl_username_env_var` | `str` | — | Name of the environment variable containing the SASL username |
 | `sasl_password_env_var` | `str` | — | Name of the environment variable containing the SASL password |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat, but if the target job's op is not named 'config' (e.g. an @asset or @multi_asset with a c… _(full docs in schema.json + component README)_ |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

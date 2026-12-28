@@ -1,5 +1,6 @@
 """First-tick behaviour: process_existing_on_start, and an empty table on the first tick
 (its first rows must be processed, not swallowed by a re-initialized watermark)."""
+import json
 import sqlite3
 
 import dagster as dg
@@ -46,7 +47,7 @@ def _sensor(mod, **kw):
 
 
 def _ids(result):
-    return [r.run_config["ops"]["config"]["config"]["row_id"] for r in (result.run_requests or [])]
+    return [json.loads(r.tags["sensor/event"])["row_id"] for r in (result.run_requests or [])]
 
 
 def test_default_first_tick_skips_existing_rows(mod, instance, db):

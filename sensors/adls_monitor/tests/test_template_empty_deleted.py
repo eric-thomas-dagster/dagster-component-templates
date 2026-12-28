@@ -1,5 +1,6 @@
 """run_config_template, ignore_empty_files and event_mode (deleted / both), against a
 faked azure.storage.filedatalake module (no live Azure)."""
+import json
 import sys
 import types
 from datetime import datetime, timezone
@@ -94,10 +95,10 @@ def test_run_config_template_placeholders(mod, instance, listing):
     }
 
 
-def test_default_run_config_unchanged_without_template(mod, instance, listing):
+def test_what_the_run_gets_without_template(mod, instance, listing):
     listing.paths = [_Item("a.csv")]
-    rc = _tick(_sensor(mod), instance).run_requests[0].run_config
-    assert set(rc["ops"]["config"]) == {
+    event = json.loads(_tick(_sensor(mod), instance).run_requests[0].tags["sensor/event"])
+    assert set(event) == {
         "storage_account", "container", "file_path", "file_name", "size",
         "last_modified", "directory_path",
     }
@@ -105,7 +106,7 @@ def test_default_run_config_unchanged_without_template(mod, instance, listing):
 
 def test_ignore_empty_files(mod, instance, listing):
     listing.paths = [_Item("empty.csv", size=0), _Item("full.csv", size=5)]
-    names = [r.run_config["ops"]["config"]["file_name"]
+    names = [json.loads(r.tags["sensor/event"])["file_name"]
              for r in _tick(_sensor(mod, ignore_empty_files=True), instance).run_requests]
     assert names == ["full.csv"]
     # Default keeps today's behaviour: both fire.
@@ -144,7 +145,7 @@ def test_both_mode_fires_created_and_deleted(mod, instance, listing):
     listing.paths = [_Item("b.csv", T1)]
     t2 = _tick(s, instance, cursor=t1.cursor)
     events = sorted(
-        (r.run_config["ops"]["config"]["file_name"], r.run_config["ops"]["config"].get("event", "created"))
+        (json.loads(r.tags["sensor/event"])["file_name"], json.loads(r.tags["sensor/event"]).get("event", "created"))
         for r in t2.run_requests
     )
     assert events == [("a.csv", "deleted"), ("b.csv", "created")]

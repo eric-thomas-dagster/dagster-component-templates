@@ -6,6 +6,12 @@ OpenFlow owns the schedule and the runtime; Dagster surfaces flow activity in th
 
 By default the sensor opens its own `snowflake.connector` connection from the inline `account_env_var`/`user_env_var`/`password_env_var`/etc. fields (and that path stays overridable via `_connect()` for demos/tests). Set `resource_key` instead to read credentials from a registered `SnowflakeResourceComponent` (`resources/snowflake_resource`) at run time, so one credential can serve this sensor and other Snowflake components without configuring it twice.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Three operating modes
 
 | `asset_key` | `job_name` | Behavior |

@@ -222,7 +222,7 @@ def test_service_bus_subscription_completes_matches(mod, instance, fake_azure):
         subject_ends_with=".csv", delete_unmatched=False,
     )
     assert [r.run_key for r in res.run_requests] == ["evt-1"]
-    assert res.run_requests[0].run_config["ops"]["config"]["subject"].endswith("a.csv")
+    assert json.loads(res.run_requests[0].tags["sensor/event"])["subject"].endswith("a.csv")
     assert _FakeSbClient.calls == [("sub", "t", "s")]
     assert _FakeSbClient.receiver.completed == [m1]
     assert _FakeSbClient.receiver.abandoned == [m2]

@@ -2,6 +2,12 @@
 
 Micro-batch change-data-capture source reading MySQL's binary log (binlog): resumes from a stored position, classifies every row change as insert/update/delete, batches a tick's changes into one run, and stops once it has caught up to the server's current position.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a long-running streaming process, a **poll-catch-up-stop sensor** like this registry's `s3_monitor`/`kafka_monitor`. Perfect for:
@@ -21,8 +27,6 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `host` | `str` | MySQL host |
-| `username` | `str` | MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges |
 | `server_id` | `int` | Unique integer (1 to 2^32-1) this sensor presents to the MySQL server as a replication client id. Must not collide with any other replica or binlog consumer connected to this server -- including another instance of this… _(full docs in schema.json + component README)_ |
 | `table_patterns` | `List[str]` | fnmatch-style glob patterns (e.g. 'orders', 'order_items_*') matched against bare table names within `database`. Resolved against INFORMATION_SCHEMA.TABLES at the start of every tick (not cached), so a new table matching… _(full docs in schema.json + component README)_ |
 | `job_name` | `str` | Name of the job to trigger when changes are detected |
@@ -31,7 +35,9 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | MySQL host |
 | `port` | `int` | `3306` | MySQL port |
+| `username` | `str` | — | MySQL username with REPLICATION SLAVE and REPLICATION CLIENT privileges |
 | `resource_key` | `str` | — | Name (resource_key) of a MySQL connection in this project (a mysql_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
 | `password_env_var` | `str` | — | Environment variable holding the MySQL password |
 | `database` | `str` | — | Which MySQL schema/database to track. Deprecated in favor of `databases` (which accepts a list) -- exactly one of the two must be set. Kept for back-compat: an existing single-schema YAML config and its persisted binlog/… _(full docs in schema.json + component README)_ |
@@ -62,7 +68,7 @@ This is the ongoing-changes half of a CDC pipeline for MySQL/MariaDB — not a l
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Protects a single run from an enormous backlog (e.g. first run against a server with da… _(full docs in schema.json + component README)_ |
 | `position_mode` | `str` | `"binlog"` | 'binlog' (default) -- resume from a stored binlog file+position. 'gtid' -- resume from a stored GTID set via the server's auto-position mechanism. Requires gtid_mode=ON and enforce_gtid_consistency=ON on the MySQL server… _(full docs in schema.json + component README)_ |
 | `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical binlog and start capturing changes from the server's CURRENT position on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows (e.g. this regi… _(full docs in schema.json + component README)_ |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

@@ -11,7 +11,6 @@ Polls PagerDuty's REST API for incidents. Triggers a RunRequest per new incident
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 
 ### Connection
 
@@ -24,6 +23,7 @@ Polls PagerDuty's REST API for incidents. Triggers a RunRequest per new incident
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -31,6 +31,7 @@ Polls PagerDuty's REST API for incidents. Triggers a RunRequest per new incident
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `statuses` | `List[str]` | `['triggered', 'acknowledged']` | Incident statuses to listen for. |
 | `urgencies` | `List[str]` | `['high']` | Incident urgencies to listen for. |
 | `dynamic_partitions_name` | `str` | — | Opt-in. Name of a dynamic partitions definition. When set, each new incident ID is added as a partition and its run targets that partition, so every incident gets its own partition (and an audit or triage asset can be re… _(full docs in schema.json + component README)_ |

@@ -11,7 +11,6 @@ Polls Stripe's Events API and triggers a RunRequest for each new event of the sp
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 
 ### Connection
 
@@ -24,6 +23,7 @@ Polls Stripe's Events API and triggers a RunRequest for each new event of the sp
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -31,6 +31,7 @@ Polls Stripe's Events API and triggers a RunRequest for each new event of the sp
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `event_types` | `List[str]` | `['charge.succeeded', 'invoice.payment_succeeded', 'customer.subscription.created']` | Stripe event types to listen for. |
 | `limit_per_tick` | `int` | `100` | Max events per evaluation. |
 

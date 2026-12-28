@@ -11,13 +11,13 @@ Polls a public RSS or Atom feed and triggers a RunRequest for each new entry see
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when an event matches. |
 | `feed_url` | `str` | RSS or Atom feed URL. |
 
 ### Sensor configuration
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -25,6 +25,7 @@ Polls a public RSS or Atom feed and triggers a RunRequest for each new entry see
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when an event matches. Set this or job_name. |
 | `max_entries_per_tick` | `int` | `20` | Cap entries emitted per evaluation. |
 
 [//]: # (FIELDS:END)

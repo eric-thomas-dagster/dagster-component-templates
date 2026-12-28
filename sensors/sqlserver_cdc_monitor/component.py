@@ -69,6 +69,38 @@ from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field, model_validator
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _for_any_job(request):
+    """The run request, with settings any job can take.
+
+    Without an op_name, what happened was put on an op called "config". Dagster allows no op of that name, so every such
+    run failed before it started. The run gets the same values as JSON in its tag "sensor/event" instead. A tag has to be
+    short, so past 4,000 characters the longest values are left out and named in "left_out"."""
+    import json
+
+    settings = dict(request.run_config or {})
+    ops = dict(settings.get("ops") or {})
+    if "config" not in ops:
+        return request
+    event = ops.pop("config")
+    event = event.get("config", event) if isinstance(event, dict) else event
+    settings = {**settings, "ops": ops} if ops else {k: v for k, v in settings.items() if k != "ops"}
+    text, left_out = json.dumps(event, default=str), []
+    while len(text) > 4000 and isinstance(event, dict) and event:
+        longest = max(event, key=lambda name: len(json.dumps(event[name], default=str)))
+        event = {name: value for name, value in event.items() if name != longest}
+        left_out.append(longest)
+        text = json.dumps({**event, "left_out": left_out}, default=str)
+    return type(request)(
+        run_key=request.run_key,
+        run_config=settings,
+        tags={**request.tags, "sensor/event": text[:4000]},
+        job_name=request.job_name,
+        partition_key=request.partition_key,
+    )
+# END run settings helper
+
+
 def _jsonable(value):
     """SQL Server column values can be datetime/date/Decimal/bytes/memoryview
     -- none of those round-trip through Dagster's run_config JSON
@@ -253,10 +285,7 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
     op_name: Optional[str] = Field(
         default="config",
         description=(
-            "Op name to key the run_config under. Emitted as "
-            "`{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' "
-            "for backward compat with other sensors in this registry; set "
-            "to the real op/asset name if it's not literally 'config'."
+            "Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job."
         ),
     )
 
@@ -632,10 +661,10 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
 
             return SensorResult(
                 run_requests=[
-                    RunRequest(
+                    _for_any_job(RunRequest(
                         run_key=run_key,
                         run_config=run_config,
-                    )
+                    ))
                 ],
                 cursor=json.dumps(new_cursor_data),
                 asset_events=asset_events,

@@ -52,9 +52,15 @@ Cursor: tracks the mailbox's UID (stable for the life of the mailbox per RFC 350
 | `asset_keys` | `List[str]` | — | Slash-separated asset keys to run for each message, such as an agent's. Set this or job_name. |
 | `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
 | `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward-compat parity with S3MonitorSensorComponent -- set this to the target job's actual op name if it isn't 'config'. |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 
 [//]: # (FIELDS:END)
+
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
 
 ## Start an agent with each message
 

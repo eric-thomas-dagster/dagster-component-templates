@@ -2,6 +2,12 @@
 
 Micro-batch change-data-capture source using SQL Server's full **Change Data Capture** feature (`cdc.<capture_instance>_CT` + `cdc.fn_cdc_get_all_changes_<capture_instance>`): resumes from a stored LSN, classifies every row change as insert/update/delete with real before/after values, batches a tick's changes into one run, and stops once it has caught up to the server's current LSN.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`. Set `op_name` to give it to that op as its config.
+
 ## Purpose
 
 This is the ongoing-changes half of a CDC pipeline for SQL Server — not a long-running streaming process, a **poll-catch-up-stop sensor** like this registry's `mysql_cdc_monitor`/`s3_monitor`/`kafka_monitor`. Perfect for:
@@ -59,7 +65,7 @@ This is the ongoing-changes half of a CDC pipeline for SQL Server — not a long
 | `databases` | `List[str]` | — | SQL Server databases to track from one sensor instance (e.g. ['sales', 'marketing']), instead of one sensor per database. Unlike mysql_cdc_monitor/postgres_cdc_monitor (one global position for the whole server), SQL Serv… _(full docs in schema.json + component README)_ |
 | `max_events_per_tick` | `int` | — | Caps how many row-change events this sensor processes in one tick, even if more remain before it would otherwise report 'caught up'. Unset (default): no cap. When the cap is hit, position is persisted only through the la… _(full docs in schema.json + component README)_ |
 | `on_first_run` | `str` | `"start_now"` | 'start_now' (default) -- skip all historical CDC data and start capturing changes from the server's CURRENT max LSN on the very first tick. Pair with a separate one-time snapshot/full-load of existing rows -- this sensor… _(full docs in schema.json + component README)_ |
-| `op_name` | `str` | `"config"` | Op name to key the run_config under. Emitted as `{'ops': {op_name: {'config': {...}}}}`. Defaults to 'config' for backward compat with other sensors in this registry; set to the real op/asset name if it's not literally 'config'. |
+| `op_name` | `str` | `"config"` | Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job. |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

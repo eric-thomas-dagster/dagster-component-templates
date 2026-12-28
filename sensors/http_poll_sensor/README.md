@@ -34,7 +34,6 @@ Pick one (or combine `strip_patterns` with anything):
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Asset keys to materialize when the response changes. |
 | `url` | `str` | URL to poll. |
 
 ### Connection
@@ -53,6 +52,7 @@ Pick one (or combine `strip_patterns` with anything):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -60,6 +60,7 @@ Pick one (or combine `strip_patterns` with anything):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Asset keys to materialize when the response changes. Set this or job_name. |
 | `method` | `str` | `"GET"` | HTTP method. |
 | `headers` | `Dict[str, str]` | — | Optional headers. |
 | `expected_status` | `int` | `200` | Expected HTTP status; non-match skips the tick. |

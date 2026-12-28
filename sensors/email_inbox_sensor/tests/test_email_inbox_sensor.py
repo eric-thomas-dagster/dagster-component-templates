@@ -8,6 +8,7 @@ or pattern-matching logic. The fake connection's response shapes (UID SEARCH / U
 UID STORE / UIDVALIDITY via untagged_responses) were confirmed live against a throwaway
 IMAP4 socket server using the real stdlib imaplib client before writing this component.
 """
+import json
 import dagster as dg
 import pytest
 
@@ -132,9 +133,8 @@ def test_new_matching_message_fires_run_request_and_advances_cursor(mod, instanc
 
     assert len(result.run_requests) == 1
     rr = result.run_requests[0]
-    assert rr.run_config["ops"]["config"]["config"]["uid"] == 101
-    assert rr.run_config["ops"]["config"]["config"]["subject"] == "Invoice #42"
-    import json
+    assert json.loads(rr.tags["sensor/event"])["uid"] == 101
+    assert json.loads(rr.tags["sensor/event"])["subject"] == "Invoice #42"
     cursor = json.loads(result.cursor)
     assert cursor["last_uid"] == 101
     assert cursor["uidvalidity"] == "1111"
@@ -150,7 +150,6 @@ def test_message_not_matching_subject_pattern_does_not_fire(mod, instance, monke
     assert result.run_requests == []
     assert "No messages matched" in result.skip_reason.skip_message
     # the cursor still advances past uid 102 so it is never re-evaluated
-    import json
     assert json.loads(result.cursor)["last_uid"] == 102
 
 
@@ -182,7 +181,7 @@ def test_cursor_persists_across_ticks_same_message_is_not_refired(mod, instance,
     messages[103] = _raw_message("Invoice #43", "billing@vendor.example.com", 103)
     second = _tick(sensor, instance, cursor=first.cursor)
     assert len(second.run_requests) == 1
-    assert second.run_requests[0].run_config["ops"]["config"]["config"]["uid"] == 103
+    assert json.loads(second.run_requests[0].tags["sensor/event"])["uid"] == 103
 
 
 def test_mark_as_read_issues_store_seen_only_for_fired_messages(mod, instance, monkeypatch):
@@ -217,14 +216,13 @@ def test_uidvalidity_change_resets_cursor_instead_of_misreading_stale_uids(mod, 
     # Cursor from a PRIOR mailbox incarnation claims uid 101 was already seen under a
     # different UIDVALIDITY -- the new mailbox's uid 5 must still fire since the old
     # last_uid no longer applies.
-    import json
     stale_cursor = json.dumps({"uidvalidity": "1111", "last_uid": 101})
 
     sensor = _sensor(mod, monkeypatch, {}, messages=messages, uidvalidity="2222")
     result = _tick(sensor, instance, cursor=stale_cursor)
 
     assert len(result.run_requests) == 1
-    assert result.run_requests[0].run_config["ops"]["config"]["config"]["uid"] == 5
+    assert json.loads(result.run_requests[0].tags["sensor/event"])["uid"] == 5
 
 
 def test_credentials_missing_skips_without_connecting(mod, instance, monkeypatch):

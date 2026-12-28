@@ -2,6 +2,12 @@
 
 Monitor an Apache Pulsar topic for new messages and trigger jobs automatically.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Purpose
 
 This sensor creates a durable subscription on a Pulsar topic and receives messages up to a configured limit per evaluation. Messages are acknowledged after RunRequests are created. Pulsar tracks consumer position server-side per subscription name.

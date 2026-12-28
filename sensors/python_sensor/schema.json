@@ -68,7 +68,7 @@
     "op_name": {
       "type": "string",
       "label": "Op Name",
-      "description": "Op name to key run_config under, as `{'ops': {op_name: {'config': {...}}}}`.",
+      "description": "Name of the op to give what happened to, as `{'ops': {op_name: {'config': {...}}}}`. Leave it as 'config' and the run gets it as JSON in its tag sensor/event instead, which works for any job.",
       "required": false
     },
     "minimum_interval_seconds": {

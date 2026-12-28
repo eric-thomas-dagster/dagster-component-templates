@@ -2,6 +2,12 @@
 
 Monitor the MLflow Model Registry and automatically trigger Dagster jobs whenever a registered model version transitions to a specified stage (typically "Production").  This bridges the gap between model development workflows and production data pipelines: when a data scientist promotes a model, downstream scoring or inference jobs run immediately — no manual hand-off required.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Features
 
 - Watches any registered model in any MLflow-compatible registry (open-source, Databricks, Azure ML MLflow-compatible)

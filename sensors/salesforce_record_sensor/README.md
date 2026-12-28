@@ -11,7 +11,6 @@ Polls a Salesforce object (SOQL) for records created or updated since the cursor
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name. |
-| `asset_keys` | `List[str]` | Slash-separated asset keys to materialize when a record matches. |
 | `sobject` | `str` | Salesforce object to poll (e.g. 'Opportunity', 'Lead', 'Case', 'Account'). |
 
 ### Connection
@@ -32,6 +31,7 @@ Polls a Salesforce object (SOQL) for records created or updated since the cursor
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `job_name` | `str` | — | Name of the job to run instead. Set this or asset_keys. |
 | `minimum_interval_seconds` | `int` | `60` | Minimum seconds between sensor evaluations. |
 | `default_status` | `str` | `"STOPPED"` | 'RUNNING' or 'STOPPED'. |
 
@@ -39,6 +39,7 @@ Polls a Salesforce object (SOQL) for records created or updated since the cursor
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `asset_keys` | `List[str]` | — | Slash-separated asset keys to materialize when a record matches. Set this or job_name. |
 | `fields` | `List[str]` | `['Id', 'Name', 'LastModifiedDate']` | SOQL fields to select. 'Id' and 'LastModifiedDate' are used internally -- include them even if you add more. |
 | `soql_filter` | `str` | — | Additional WHERE clause, ANDed with the LastModifiedDate cursor filter (e.g. "StageName = 'Closed Won'"). |
 | `domain` | `str` | `"login"` | 'login' (production) or 'test' (sandbox). Ignored when resource_key is set. |

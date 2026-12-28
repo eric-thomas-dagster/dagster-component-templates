@@ -4,6 +4,12 @@ Triggers a Dagster job when an Ab Initio EME (Enterprise Meta Environment) graph
 
 Polls the Ab Initio EME REST API for the latest run of a specified job path. When a new successful run is detected (`status: ok`), triggers the configured Dagster job.
 
+## What the run gets
+
+What happened (the message, file or row) is on the run as JSON, in its tag `sensor/event`. A step reads it with
+`json.loads(context.run.tags["sensor/event"])`. Past 4,000 characters the longest values are left out and named in
+`left_out`.
+
 ## Configuration
 
 Supports two auth modes — env vars (simpler) or a shared `AbInitioResource` (recommended for multiple sensors).

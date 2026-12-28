@@ -403,6 +403,8 @@ See [`SyntheticPromptGeneratorComponent`](../../source/synthetic_prompt_generato
 | `claude_code` | The Claude Code on this machine does the step | Uses the Claude sign-in and connectors of that machine; no API key. For scheduled Claude tasks and work in a folder. |
 | `claude_cloud_task` | Starts a scheduled task in Claude's own cloud | Works from anywhere, also Dagster+. Waits for the file the task saves in GitHub, because Claude doesn't report back. |
 | `opencode` | The OpenCode on this machine does the step | An open source coding agent with the model you choose, also a local one. Can only read unless you allow more. |
+| `codex` | OpenAI's Codex on this machine does the step | Runs on a ChatGPT plan or an API key. The way to run a scheduled task from ChatGPT here. Can only read unless you allow more. |
+| `vibe` | Mistral's Vibe on this machine does the step | Runs on the plan it is signed in to or an API key. The way to run a scheduled task from Vibe here. Can only read unless you allow more. |
 | `handoff` | Invoke user-provided callable (LangGraph / AutoGen / CrewAI / DSPy) | Bring existing framework code as ONE step of the Dagster pipeline. Framework's internal per-node lineage lives in asset metadata; adjacent Dagster steps stay first-class. Composition over wrapping. |
 | `map` | Apply an LLM call to each item in a list source | Fan-out one LLM call per item in a JSON list. Aggregate per-item outputs into one asset (metadata carries the per-item results). `max_concurrent` opt-in threading. |
 | `extract` | Text → structured JSON via schema | Reliable structured extraction using tool_choice-forced JSON. Supply `output_schema` (JSON Schema object); the returned dict lands in metadata (`extracted:`) and its JSON serialization becomes `text` for downstream steps. |
@@ -1378,6 +1380,100 @@ outputs: {assets: [docs_check]}
 | `opencode_command` |  | — | Full path of the opencode program, when it isn't found by itself. Version 2 or later. |
 
 Metadata: `model`, `cost_usd` (from OpenCode's price list; 0 for a local model or one it has no price for), `tokens_*`, `n_llm_calls`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`.
+
+### Decision models (TypeSafe)
+
+A decision model answers fixed questions, with how sure it is, and can't write text. That makes it a cheap second opinion on what another model wrote. Set `model: typesafe/jev-latest` on `verify`, `decide` or `classify`, with the key in `TYPESAFE_API_KEY` or the variable named in `api_key_env_var`; other steps refuse it. Needs `litellm>=1.115.0`.
+
+```yaml
+  - id: checked
+    op: verify
+    source: summary                 # what Claude, GPT or another model wrote
+    evidence_source: source         # what it should be based on
+    model: typesafe/jev-latest
+    on_fail: fail
+```
+
+- `verify` asks about each sentence by itself: `score` is the share that is supported, and `unsupported_claims` names the rest.
+- `decide` and `classify` give `confidence` and no reason. Send the unsure ones to a person: `when: {source: triage, field: confidence, lt: 0.8}`.
+- It is weak at counting, sums and dates.
+
+### `op: codex`
+
+OpenAI's [Codex](https://learn.chatgpt.com/docs/non-interactive-mode) on the machine that runs the pipeline does the step. ChatGPT has no way for other programs to list or start its scheduled tasks, so this is how such a task moves here: paste what it says into `system_prompt` and give the pipeline a schedule.
+
+```yaml
+source: {kind: literal, text: "Today is {partition_key}."}
+steps:
+  - id: morning_news
+    op: codex
+    system_prompt: Find what is new about Dagster today and write five lines about it, each with its link.
+    web_search: true
+    required_tool_calls: [web_search]
+outputs: {assets: [morning_news]}
+```
+
+**Where it runs.** Where Codex is installed: `pip install openai-codex-cli-bin` or `npm install -g @openai/codex`. It uses the ChatGPT account signed in there (`codex login`), or an OpenAI API key through `api_key_env_var`. On a server, use a key. Apps connected in ChatGPT, such as Gmail, are not available here: give it a tool server in `mcp_servers`.
+
+**What it may do.** By default it runs commands that can read files on the machine, and changes nothing. `file_access: change` lets it change files in `working_directory`; on Windows that needs the protection set up in Codex itself, with `use_own_settings: true`. It never asks: what isn't allowed is refused. Codex can't be limited to a list of tools, so the step refuses to run under a policy that has one. Commands run as the user the pipeline runs as.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `model` |  | — | Model, by OpenAI's name. Default: the one Codex picks. |
+| `effort` |  | — | How long it thinks, such as low, medium or high. Default: the model's own. |
+| `system_prompt` |  | — | What it should do. Sent first, followed by prompt_template. |
+| `prompt_template` |  | `"{text}"` | What it works on this run. {text} is the source. |
+| `web_search` |  | `false` | It may search the web. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed. |
+| `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them. |
+| `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
+| `file_access` |  | `"read"` | read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings). |
+| `network_access` |  | `false` | With file_access change: its commands may use the network, such as git push. |
+| `use_own_settings` |  | `false` | Also load the Codex settings of the person who is signed in on this machine, such as their tool servers. |
+| `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
+| `api_key_env_var` |  | — | Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`). |
+| `codex_command` |  | — | Full path of the codex program, when it isn't found by itself. |
+
+Metadata: `model`, `tokens_*`, `n_tool_calls`, `tool_call_trace`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`. Codex doesn't report what a run cost.
+
+### `op: vibe`
+
+[Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli) on the machine that runs the pipeline does the step. Vibe has no way for other programs to list or start its scheduled tasks, so this is how such a task moves here: paste what it says into `system_prompt` and give the pipeline a schedule.
+
+```yaml
+source: {kind: literal, text: "Today is {partition_key}."}
+steps:
+  - id: morning_news
+    op: vibe
+    system_prompt: Find what is new about Dagster today and write five lines about it, each with its link.
+    allowed_tools: [web_search, web_fetch]
+    required_tool_calls: [web_search]
+outputs: {assets: [morning_news]}
+```
+
+**Where it runs.** Where Vibe is installed: `uv tool install mistral-vibe` (in an environment of its own: it pins many packages). It uses `MISTRAL_API_KEY`, the variable named in `api_key_env_var`, or the account signed in there.
+
+**What it may do.** Only what is in `allowed_tools`; by default it can read files and change nothing. It never asks: what isn't allowed is refused and named in `tools_refused`. With `bash` it runs commands as the user the pipeline runs as.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `model` |  | — | Model, by the name Vibe's settings have for it. Default: the one Vibe picks. |
+| `effort` |  | — | How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own. |
+| `system_prompt` |  | — | What it should do. Sent first, followed by prompt_template. |
+| `prompt_template` |  | `"{text}"` | What it works on this run. {text} is the source. |
+| `allowed_tools` |  | — | The only tools it may use: read_file, write_file, edit, bash, web_search, web_fetch, or <server>_<tool> for one of a tool server. A * stands for anything. Default: read_file, so it changes nothing. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. |
+| `disallowed_tools` |  | — | Taken away again, such as shop_delete_order when shop_* is allowed. |
+| `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
+| `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
+| `use_project_settings` |  | `false` | Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust. |
+| `max_turns` |  | — | Stop, and fail, after this many turns. |
+| `max_budget_usd` |  | — | Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of. |
+| `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
+| `api_key_env_var` |  | — | Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine. |
+| `vibe_command` |  | — | Full path of the vibe program, when it isn't found by itself. |
+
+Metadata: `model`, `cost_usd` (as Vibe reports it), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`.
 
 ### `op: filter`
 

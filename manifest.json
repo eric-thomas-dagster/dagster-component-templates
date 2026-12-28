@@ -3418,6 +3418,461 @@
               "additionalProperties": false
             },
             {
+              "title": "claude_cloud_task",
+              "type": "object",
+              "required": [
+                "id",
+                "op",
+                "task_id",
+                "token_env_var"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s)."
+                },
+                "op": {
+                  "const": "claude_cloud_task"
+                },
+                "task_id": {
+                  "type": "string",
+                  "description": "The task to start: its id (trig_...), or the address its API trigger shows. On the task's page in Claude: Edit, add an API trigger. The task has to stay switched on; take only its schedule away, or it also runs by itself."
+                },
+                "token_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds the token of that API trigger. Claude shows it once, and it starts this one task only."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "Sent along with the start, at most 65,536 characters. {text} is the source. The task's own instructions stay as they are in Claude, and have to say what to do with what is sent."
+                },
+                "result_repo": {
+                  "type": "string",
+                  "description": "GitHub repository the task saves its result in, owner/name. The step then waits for that file, and its content is the answer. Without it the step is done as soon as the task has started, and nobody here knows how it ended."
+                },
+                "result_path": {
+                  "type": "string",
+                  "description": "The file it saves, such as briefs/*.md or briefs/{partition_key}.md. A file that was added or changed after the start counts."
+                },
+                "result_branch": {
+                  "type": "string",
+                  "description": "Branch it saves on. Claude's cloud pushes to branches that start with claude/, unless the task may push anywhere: claude/* watches all of those. Default: the repository's main branch."
+                },
+                "github_token_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds a GitHub token that may read that repository. Needed for a private one."
+                },
+                "github_resource_key": {
+                  "type": "string",
+                  "description": "Use a GitHub connection of this project (its resource_key) instead of a token."
+                },
+                "on_no_result": {
+                  "type": "string",
+                  "enum": [
+                    "fail",
+                    "continue"
+                  ],
+                  "description": "When there is no new file in time. continue: go on with an empty answer, for a task that now and then has nothing to do."
+                },
+                "poll_seconds": {
+                  "type": "integer",
+                  "description": "How often to look for the file. At least 5, and at least 120 without a GitHub token."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "How long to wait for the file."
+                }
+              }
+            },
+            {
+              "title": "codex",
+              "type": "object",
+              "required": [
+                "id",
+                "op"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s)."
+                },
+                "op": {
+                  "const": "codex"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Model, by OpenAI's name. Default: the one Codex picks."
+                },
+                "effort": {
+                  "type": "string",
+                  "description": "How long it thinks, such as low, medium or high. Default: the model's own."
+                },
+                "system_prompt": {
+                  "type": "string",
+                  "description": "What it should do. Sent first, followed by prompt_template."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "What it works on this run. {text} is the source."
+                },
+                "web_search": {
+                  "type": "boolean",
+                  "description": "It may search the web."
+                },
+                "mcp_servers": {
+                  "type": "array",
+                  "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed."
+                },
+                "required_tool_calls": {
+                  "type": "array",
+                  "description": "Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them."
+                },
+                "working_directory": {
+                  "type": "string",
+                  "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder."
+                },
+                "file_access": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "change"
+                  ],
+                  "description": "read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings)."
+                },
+                "network_access": {
+                  "type": "boolean",
+                  "description": "With file_access change: its commands may use the network, such as git push."
+                },
+                "use_own_settings": {
+                  "type": "boolean",
+                  "description": "Also load the Codex settings of the person who is signed in on this machine, such as their tool servers."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this long."
+                },
+                "api_key_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`)."
+                },
+                "codex_command": {
+                  "type": "string",
+                  "description": "Full path of the codex program, when it isn't found by itself."
+                }
+              }
+            },
+            {
+              "title": "vibe",
+              "type": "object",
+              "required": [
+                "id",
+                "op"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s)."
+                },
+                "op": {
+                  "const": "vibe"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Model, by the name Vibe's settings have for it. Default: the one Vibe picks."
+                },
+                "effort": {
+                  "type": "string",
+                  "description": "How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own."
+                },
+                "system_prompt": {
+                  "type": "string",
+                  "description": "What it should do. Sent first, followed by prompt_template."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "What it works on this run. {text} is the source."
+                },
+                "allowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The only tools it may use: read_file, write_file, edit, bash, web_search, web_fetch, or <server>_<tool> for one of a tool server. A * stands for anything. Default: read_file, so it changes nothing."
+                },
+                "mcp_servers": {
+                  "type": "array",
+                  "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them."
+                },
+                "disallowed_tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Taken away again, such as shop_delete_order when shop_* is allowed."
+                },
+                "required_tool_calls": {
+                  "type": "array",
+                  "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them."
+                },
+                "working_directory": {
+                  "type": "string",
+                  "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder."
+                },
+                "use_project_settings": {
+                  "type": "boolean",
+                  "description": "Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust."
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this many turns."
+                },
+                "max_budget_usd": {
+                  "type": "number",
+                  "description": "Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this long."
+                },
+                "api_key_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine."
+                },
+                "vibe_command": {
+                  "type": "string",
+                  "description": "Full path of the vibe program, when it isn't found by itself."
+                }
+              }
+            },
+            {
               "title": "filter",
               "type": "object",
               "required": [

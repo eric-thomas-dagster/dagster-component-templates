@@ -135915,6 +135915,24 @@
           "default": null,
           "title": "Instructions"
         },
+        "keep_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keep Columns"
+        },
         "kinds": {
           "anyOf": [
             {
@@ -136283,6 +136301,7 @@
         "context_columns",
         "instructions",
         "enrichment_fields",
+        "keep_columns",
         "model",
         "output_prefix",
         "include_reasoning",

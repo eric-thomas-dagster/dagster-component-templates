@@ -710,16 +710,20 @@ group_name=group_name,
                 if col not in df.columns:
                     context.log.warning(f"Column '{col}' not found in DataFrame, skipping.")
                     continue
-                if trim_whitespace:
-                    df[col] = df[col].astype(str).str.strip()
-                if normalize_case == "upper":
-                    df[col] = df[col].str.upper()
-                elif normalize_case == "lower":
-                    df[col] = df[col].str.lower()
-                elif normalize_case == "title":
-                    df[col] = df[col].str.title()
-                if remove_punctuation:
-                    df[col] = df[col].str.translate(str.maketrans("", "", string.punctuation))
+                # Only text is touched: str() on the whole column would write "nan" or "None" into blank
+                # cells and turn the numbers of a mixed column into text.
+                def _clean(value):
+                    if not isinstance(value, str):
+                        return value
+                    if trim_whitespace:
+                        value = value.strip()
+                    if normalize_case in ("upper", "lower", "title"):
+                        value = getattr(value, normalize_case)()
+                    if remove_punctuation:
+                        value = value.translate(str.maketrans("", "", string.punctuation))
+                    return value
+
+                df[col] = df[col].map(_clean)
 
             context.log.info(
                 f"Data cleansing complete. Rows: {len(df)}, Columns processed: {len(str_cols)}"

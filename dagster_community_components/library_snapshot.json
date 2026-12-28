@@ -16024,6 +16024,227 @@
           "title": "ClassifyStep",
           "type": "object"
         },
+        "ClaudeCloudTaskStep": {
+          "additionalProperties": true,
+          "description": "Starts a scheduled task that runs in Claude's own cloud, on that person's Claude plan and with that account's connectors. Works from anywhere, also Dagster+, and needs no Claude Code on the machine. Claude doesn't report back, so the step waits for the file the task saves in GitHub.",
+          "properties": {
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+              "title": "Description"
+            },
+            "github_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Use a GitHub connection of this project (its resource_key) instead of a token.",
+              "title": "Github Resource Key"
+            },
+            "github_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name of the variable that holds a GitHub token that may read that repository. Needed for a private one.",
+              "title": "Github Token Env Var",
+              "ui:widget": "env_var"
+            },
+            "id": {
+              "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+              "title": "Id",
+              "type": "string"
+            },
+            "inputs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/_InputPort"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+              "title": "Inputs"
+            },
+            "on_no_result": {
+              "default": "fail",
+              "description": "When there is no new file in time. continue: go on with an empty answer, for a task that now and then has nothing to do.",
+              "enum": [
+                "fail",
+                "continue"
+              ],
+              "title": "On No Result",
+              "type": "string"
+            },
+            "op": {
+              "const": "claude_cloud_task",
+              "title": "Op",
+              "type": "string"
+            },
+            "persona": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+              "title": "Persona"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_PolicyConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+            },
+            "poll_seconds": {
+              "default": 60,
+              "description": "How often to look for the file. At least 5, and at least 120 without a GitHub token.",
+              "title": "Poll Seconds",
+              "type": "integer"
+            },
+            "prompt_template": {
+              "default": "{text}",
+              "description": "Sent along with the start, at most 65,536 characters. {text} is the source. The task's own instructions stay as they are in Claude, and have to say what to do with what is sent.",
+              "title": "Prompt Template",
+              "type": "string"
+            },
+            "result_branch": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Branch it saves on. Claude's cloud pushes to branches that start with claude/, unless the task may push anywhere: claude/* watches all of those. Default: the repository's main branch.",
+              "title": "Result Branch"
+            },
+            "result_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The file it saves, such as briefs/*.md or briefs/{partition_key}.md. A file that was added or changed after the start counts.",
+              "title": "Result Path"
+            },
+            "result_repo": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub repository the task saves its result in, owner/name. The step then waits for that file, and its content is the answer. Without it the step is done as soon as the task has started, and nobody here knows how it ended.",
+              "title": "Result Repo"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+              "title": "Source"
+            },
+            "task_id": {
+              "description": "The task to start: its id (trig_...), or the address its API trigger shows. On the task's page in Claude: Edit, add an API trigger. The task has to stay switched on; take only its schedule away, or it also runs by itself.",
+              "title": "Task Id",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "default": 3600,
+              "description": "How long to wait for the file.",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "token_env_var": {
+              "description": "Name of the variable that holds the token of that API trigger. Claude shows it once, and it starts this one task only.",
+              "title": "Token Env Var",
+              "type": "string",
+              "ui:widget": "env_var"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+              "title": "Version"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_WhenGuard"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+            }
+          },
+          "required": [
+            "id",
+            "op",
+            "task_id",
+            "token_env_var"
+          ],
+          "title": "ClaudeCloudTaskStep",
+          "type": "object"
+        },
         "ClaudeCodeStep": {
           "additionalProperties": true,
           "description": "One step done by the Claude Code installed on the machine that runs it, with that person's Claude sign-in and connectors (Gmail, Google Calendar, Google Drive, ...). No API key. Only runs where Claude Code is installed and signed in.",
@@ -22529,6 +22750,7 @@
                     "best_of_n": "#/$defs/BestOfNStep",
                     "cascade": "#/$defs/CascadeStep",
                     "classify": "#/$defs/ClassifyStep",
+                    "claude_cloud_task": "#/$defs/ClaudeCloudTaskStep",
                     "claude_code": "#/$defs/ClaudeCodeStep",
                     "conditional_route": "#/$defs/ConditionalRouteStep",
                     "critique_loop": "#/$defs/CritiqueLoopStep",
@@ -22583,6 +22805,9 @@
                   },
                   {
                     "$ref": "#/$defs/ClaudeCodeStep"
+                  },
+                  {
+                    "$ref": "#/$defs/ClaudeCloudTaskStep"
                   },
                   {
                     "$ref": "#/$defs/OpenCodeStep"
@@ -22652,7 +22877,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 28 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n29 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, claude_code, opencode, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, group, verify, eval, best_of_n, cascade, plan, decide, approve.",
+          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 28 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n30 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, group, verify, eval, best_of_n, cascade, plan, decide, approve.",
           "title": "Steps"
         },
         "tags": {

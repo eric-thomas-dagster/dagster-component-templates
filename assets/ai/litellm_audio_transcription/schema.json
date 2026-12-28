@@ -304,7 +304,7 @@
     "segments_column": {
       "type": "string",
       "label": "Segments Column",
-      "description": "Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1.",
+      "description": "Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1, groq/whisper-large-v3-turbo or mistral/voxtral-mini-latest (sentences only, so `words` stays empty).",
       "required": false
     }
   },

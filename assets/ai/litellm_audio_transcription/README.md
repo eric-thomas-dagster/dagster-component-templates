@@ -24,7 +24,7 @@ Video files work too: their sound is taken out first. Recordings over 24 MB are 
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
-| `audio_path_column` | `Union[str, int]` | Column containing local audio file paths |
+| `audio_path_column` | `Union[str, int]` | Column with the paths of the audio or video files on this machine. A video's sound is taken out first. |
 
 ### Connection
 
@@ -88,6 +88,7 @@ Video files work too: their sound is taken out first. Recordings over 24 MB are 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `segments_column` | `str` | — | Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1, groq/whisper-large-v3-turbo or mistral/voxtral-mini-… _(full docs in schema.json + component README)_ |
 | `language` | `str` | — | ISO 639-1 language code hint (e.g. en, es, fr) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

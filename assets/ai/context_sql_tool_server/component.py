@@ -6,12 +6,12 @@ branch `context-analyst-checkpoints`) into a real, reusable component -- same du
 `github_pr_tools`/`agentic_pipeline_authoring_tools`/`dagster_instance_tools`/`dagster_workflow_tools`:
   1. An importable toolset (`ContextSqlTools`, plus the component that registers it as a Dagster resource)
      under `resource_key`.
-  2. A self-contained stdio MCP server: `python -m <dotted.path.to.this.module>` (duckdb_path mode only --
-     see "MCP server mode" below for why sql_resource_key can't run standalone).
+  2. A self-contained stdio MCP server: `python -m <dotted.path.to.this.module>` (any backend; a
+     `sql_resource_key` has to name one of the project's own connections).
 `mcp_server_resource_key`, if set, ALSO registers a stdio MCP-server-shaped resource so any mcp_servers-aware
 component can reference this server via `server_resource_key`.
 
-Context source: a GitHub repo (`context_repo`/`context_ref`/`context_path`), or a local directory in dev mode
+Context source: the step's own settings (`tables`/`metrics`), a GitHub repo (`context_repo`/`context_ref`/`context_path`), or a local directory in dev mode
 (`context_local_dir`, bypasses GitHub entirely). Files under `<context_path>/tables/*.yaml` define tables
 (hidden/masked columns, a required_filter every query against that table gets rewritten to apply, grain,
 columns, known issues); files under `<context_path>/metrics/*.yaml` define metrics (a `sql` query, or a
@@ -20,17 +20,17 @@ table+expression pair). Re-fetched only when the branch head SHA changes, checke
 
 Warehouse: a DuckDB file (`duckdb_path`, opened read-only with external access disabled), an existing
 SQL resource (`sql_resource_key`, any resource in this repo exposing `.get_connection()`/`.get_engine()`,
-Dagster-run-only -- see "MCP server mode" below), OR a direct connection (`warehouse` + its per-warehouse
+and from the MCP server too when it names a DuckDB, Postgres, Redshift, Snowflake or Databricks SQL connection), OR a direct connection (`warehouse` + its per-warehouse
 fields: `snowflake`, `bigquery`, `athena`, `redshift`, `databricks`, `postgresql`, `trino`, `motherduck`) --
-set exactly one of the three. `warehouse` needs no Dagster resource system, so unlike `sql_resource_key` it
-DOES work from the standalone MCP server subprocess -- same env-var-indirected-credential pattern
+set exactly one of the three. `warehouse` needs no Dagster resource system, so it
+works from the standalone MCP server subprocess -- same env-var-indirected-credential pattern
 `knowledge_graph_search_server`'s own `sql_tables` provider already established for Snowflake/BigQuery/
 Databricks, extended here to Athena/Redshift/PostgreSQL/Trino/MotherDuck too.
 
 Guardrail core (`sqlglot`, dialect matches the configured `warehouse` when one is set -- snowflake/
 bigquery/databricks/redshift/postgres/trino natively, duckdb for `duckdb_path`/`motherduck`, trino for
-athena (Presto/Trino-compatible SQL); still hardcoded "duckdb" for `sql_resource_key`, see README's
-"SQL dialect" note for that remaining limitation): exactly one statement, SELECT/CTE/UNION only (no
+athena (Presto/Trino-compatible SQL), the connection's own for the five kinds above, and "duckdb" for any
+other `sql_resource_key`, see README's "SQL dialect" note): exactly one statement, SELECT/CTE/UNION only (no
 Insert/Update/Delete/Create/Drop/Alter/Command), every real table qualified `{schema or 'main'}.{name}`
 must be a key in the context's own table definitions (no separate static allowlist), `select *` is banned
 only when an involved table has hidden/masked columns (`count(*)` is exempt), a hidden column can't even
@@ -266,17 +266,25 @@ def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, di
     if not (isinstance(stmt, (exp.Select, exp.Union, exp.With)) or stmt.find(exp.Select) is not None):
         return {**empty, "error": "only SELECT/CTE/UNION statements are allowed."}
 
+    def _defined(t) -> str:
+        """The definition a table goes by. Postgres and Redshift call the default schema public, so there `orders` and
+        `public.orders` are one table."""
+        key = f"{(t.db or 'main').lower()}.{t.name.lower()}"
+        if key not in tables and dialect in ("postgres", "redshift"):
+            other = f"public.{t.name.lower()}" if not t.db else f"main.{t.name.lower()}" if t.db.lower() == "public" else key
+            return other if other in tables else key
+        return key
+
     cte_names = {c.alias.lower() for c in stmt.find_all(exp.CTE) if c.alias}
     real_tables: List[Any] = []  # (table_node, qualified_key)
     for t in stmt.find_all(exp.Table):
         if t.name and t.name.lower() in cte_names:
             continue  # a FROM reference to a CTE's own alias, not a real table
-        key = f"{(t.db or 'main').lower()}.{t.name.lower()}"
-        real_tables.append((t, key))
+        real_tables.append((t, _defined(t)))
 
     unknown = sorted({key for _, key in real_tables if key not in tables})
     if unknown:
-        return {**empty, "error": f"table(s) not defined in context: {', '.join(unknown)}"}
+        return {**empty, "error": f"table(s) not defined in context: {', '.join(unknown)}. Defined: {', '.join(sorted(str(d['table']) for d in tables.values())[:50]) or 'none'}"}
 
     involved_defs = [tables[key] for _, key in real_tables]
     hidden_set = {c.lower() for d in involved_defs for c in (d.get("hidden_columns") or [])}
@@ -299,7 +307,7 @@ def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, di
             if not direct_stars:
                 continue
             local_keys = {
-                f"{(src.db or 'main').lower()}.{src.name.lower()}"
+                _defined(src)
                 for src in scope.sources.values() if isinstance(src, exp.Table)
             }
             if any((tables.get(k) or {}).get("hidden_columns") or (tables.get(k) or {}).get("masked_columns") for k in local_keys):
@@ -325,7 +333,9 @@ def _sql_validate_and_rewrite(sql: str, tables: Dict[str, Dict[str, Any]], *, di
         alias_name = t.alias or t.name
         per_caller = CALLER_TOKEN in required_filter
         bound = _bind_caller(required_filter, caller, dialect) if per_caller else required_filter
-        inner = sqlglot.parse_one(f"SELECT * FROM {t.name} WHERE ({bound})", dialect=dialect)
+        bare = t.copy()
+        bare.set("alias", None)
+        inner = sqlglot.parse_one(f"SELECT * FROM {bare.sql(dialect=dialect)} WHERE ({bound})", dialect=dialect)
         subq = exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier(alias_name)))
         t.replace(subq)
         note = ""
@@ -354,12 +364,33 @@ def _sql_connection_cm(resource: Any):
 #: `warehouse` -> the matching real sqlglot dialect name (confirmed against the installed sqlglot: all
 #: seven parse successfully). Athena is Presto/Trino-compatible SQL with no dedicated sqlglot dialect of
 #: its own, so "trino" is the closer match. MotherDuck IS DuckDB (same wire protocol/SQL surface), so it
-#: keeps "duckdb". `sql_resource_key` isn't in this map at all -- it still always parses as "duckdb"
-#: regardless of the real backend, the one limitation this build does not close (see module docstring).
+#: keeps "duckdb". A `sql_resource_key` naming one of _CONNECTION_KINDS gets that database's dialect; any
+#: other resource is still parsed as "duckdb" (see module docstring).
 _WAREHOUSE_SQLGLOT_DIALECT = {
     "snowflake": "snowflake", "bigquery": "bigquery", "athena": "trino", "redshift": "redshift",
     "databricks": "databricks", "postgresql": "postgres", "trino": "trino", "motherduck": "duckdb",
 }
+
+
+#: What a saved connection says, by its component: (the warehouse it is, {this server's setting: the connection's}).
+_CONNECTION_KINDS = {
+    "DuckDBResourceComponent": ("duckdb", {"database": "database"}),
+    "PostgresResourceComponent": ("postgresql", {"host": "host", "port": "port", "database": "database", "user": "username",
+                                                 "password_env_var": "password_env_var", "sslmode": "sslmode"}),
+    "RedshiftResourceComponent": ("redshift", {k: k for k in ("host", "port", "database", "user", "password_env_var")}),
+    "SnowflakeResourceComponent": ("snowflake", {
+        "account": "account", "account_env_var": "account_env_var", "user": "user", "user_env_var": "user_env_var",
+        "password_env_var": "password_env_var", "pat_env_var": "pat_env_var", "private_key_path_env_var": "private_key_path_env_var",
+        "private_key_passphrase_env_var": "private_key_passphrase_env_var",
+        "database": "database", "schema_name": "schema_name", "warehouse": "warehouse", "role": "role"}),
+    "DatabricksSqlResourceComponent": ("databricks", {"host": "server_hostname", "token_env_var": "access_token_env_var", "http_path": "http_path",
+                                                      "catalog": "catalog", "schema_name": "schema_name"}),
+}
+
+
+def _setting(cfg: dict, name: str, default_env_var: str) -> Optional[str]:
+    """What a saved connection says outright, else what the environment variable holds."""
+    return cfg.get(name) or os.environ.get(cfg.get(f"{name}_env_var") or default_env_var)
 
 
 def _build_warehouse_connection(cfg: dict):
@@ -372,15 +403,22 @@ def _build_warehouse_connection(cfg: dict):
     warehouse = cfg["warehouse"]
     if warehouse == "snowflake":
         import snowflake.connector
-        account = os.environ.get(cfg.get("snowflake_account_env_var") or "SNOWFLAKE_ACCOUNT")
-        user = os.environ.get(cfg.get("snowflake_user_env_var") or "SNOWFLAKE_USER")
-        password = os.environ.get(cfg.get("snowflake_password_env_var") or "SNOWFLAKE_PASSWORD")
+        account = _setting(cfg, "snowflake_account", "SNOWFLAKE_ACCOUNT")
+        user = _setting(cfg, "snowflake_user", "SNOWFLAKE_USER")
+        key_file = os.environ.get(cfg.get("snowflake_private_key_path_env_var") or "") or None
+        # A programmatic access token goes where the password goes.
+        password = None if key_file else os.environ.get(cfg.get("snowflake_pat_env_var") or cfg.get("snowflake_password_env_var") or "SNOWFLAKE_PASSWORD")
         if not account or not user:
             raise ContextSqlToolError("warehouse='snowflake' requires snowflake_account_env_var and snowflake_user_env_var to resolve to set environment variables.")
         kwargs: Dict[str, Any] = {"account": account, "user": user}
         if password:
             kwargs["password"] = password
-        for field, kw in (("snowflake_database", "database"), ("snowflake_schema", "schema"), ("snowflake_warehouse", "warehouse")):
+        if key_file:
+            kwargs["private_key_file"] = key_file
+            phrase = os.environ.get(cfg.get("snowflake_private_key_passphrase_env_var") or "")
+            if phrase:
+                kwargs["private_key_file_pwd"] = phrase
+        for field, kw in (("snowflake_database", "database"), ("snowflake_schema", "schema"), ("snowflake_warehouse", "warehouse"), ("snowflake_role", "role")):
             if cfg.get(field):
                 kwargs[kw] = cfg[field]
         return snowflake.connector.connect(**kwargs)
@@ -389,26 +427,30 @@ def _build_warehouse_connection(cfg: dict):
         from google.cloud.bigquery.dbapi import connect as bq_connect
         return bq_connect(client=bigquery.Client(project=cfg.get("bigquery_project_id")))
     if warehouse == "databricks":
-        host = os.environ.get(cfg.get("databricks_host_env_var") or "DATABRICKS_HOST")
+        host = re.sub(r"^https?://|/+$", "", _setting(cfg, "databricks_host", "DATABRICKS_HOST") or "")
         token = os.environ.get(cfg.get("databricks_token_env_var") or "DATABRICKS_TOKEN")
         http_path = cfg.get("databricks_http_path")
         if not host or not token or not http_path:
             raise ContextSqlToolError("warehouse='databricks' requires databricks_host_env_var/databricks_token_env_var (resolving to set environment variables) and databricks_http_path.")
         from databricks import sql as databricks_sql
-        return databricks_sql.connect(server_hostname=host, http_path=http_path, access_token=token)
+        return databricks_sql.connect(server_hostname=host, http_path=http_path, access_token=token,
+                                      **{kw: cfg[f"databricks_{kw}"] for kw in ("catalog", "schema") if cfg.get(f"databricks_{kw}")})
     if warehouse in ("postgresql", "redshift"):
         # Redshift is Postgres-wire-compatible -- same driver this repo's own dataframe_to_redshift
         # already uses (psycopg2), not a second driver for what's the same wire protocol.
         import psycopg2
-        host = os.environ.get(cfg.get(f"{warehouse}_host_env_var") or f"{warehouse.upper()}_HOST")
-        user = os.environ.get(cfg.get(f"{warehouse}_user_env_var") or f"{warehouse.upper()}_USER")
+        host = _setting(cfg, f"{warehouse}_host", f"{warehouse.upper()}_HOST")
+        user = _setting(cfg, f"{warehouse}_user", f"{warehouse.upper()}_USER")
         password = os.environ.get(cfg.get(f"{warehouse}_password_env_var") or f"{warehouse.upper()}_PASSWORD")
         database = cfg.get(f"{warehouse}_database")
         if not host or not user or not database:
             raise ContextSqlToolError(f"warehouse={warehouse!r} requires {warehouse}_host_env_var/{warehouse}_user_env_var (resolving to set environment variables) and {warehouse}_database.")
         default_port = 5439 if warehouse == "redshift" else 5432
+        ssl = {"sslmode": cfg[f"{warehouse}_sslmode"]} if cfg.get(f"{warehouse}_sslmode") else {}
+        if warehouse == "postgresql":  # a SELECT can call a function that writes: the database itself has to refuse
+            ssl["options"] = "-c default_transaction_read_only=on"
         return psycopg2.connect(host=host, port=int(cfg.get(f"{warehouse}_port") or default_port),
-                                 dbname=database, user=user, password=password)
+                                 dbname=database, user=user, password=password, **ssl)
     if warehouse == "trino":
         import trino.dbapi
         host = os.environ.get(cfg.get("trino_host_env_var") or "TRINO_HOST")
@@ -529,9 +571,10 @@ class ContextSqlTools:
         context_repo: Optional[str] = None, context_ref: str = "main", context_path: str = "context",
         context_github_token: Optional[str] = None, context_local_dir: Optional[str] = None,
         context_ttl_seconds: float = 15.0,
+        tables: Optional[List[Dict[str, Any]]] = None, metrics: Optional[List[Dict[str, Any]]] = None,
         warehouse_max_rows: int = 200,
         duckdb_path: Optional[str] = None, sql_resource_getter: Optional[Callable[[], Any]] = None,
-        warehouse_cfg: Optional[dict] = None,
+        warehouse_cfg: Optional[dict] = None, sql_dialect: Optional[str] = None,
         allow: Optional[List[str]] = None, max_result_chars: int = 20000,
         audit: Optional[Callable[[str], None]] = None,
         caller: Optional[str] = None,
@@ -546,12 +589,14 @@ class ContextSqlTools:
         self.context_path = context_path.strip("/")
         self.context_github_token = context_github_token
         self.context_local_dir = context_local_dir
+        self.inline_tables = list(tables or [])
+        self.inline_metrics = list(metrics or [])
         self.context_ttl_seconds = max(0.0, float(context_ttl_seconds))
         self.warehouse_max_rows = max(1, int(warehouse_max_rows))
         self.duckdb_path = duckdb_path
         self.sql_resource_getter = sql_resource_getter
         self.warehouse_cfg = warehouse_cfg
-        self.sql_dialect = _WAREHOUSE_SQLGLOT_DIALECT.get((warehouse_cfg or {}).get("warehouse"), "duckdb")
+        self.sql_dialect = sql_dialect or _WAREHOUSE_SQLGLOT_DIALECT.get((warehouse_cfg or {}).get("warehouse"), "duckdb")
 
         if allow is None:
             allow = list(ALL_TOOLS)
@@ -615,6 +660,13 @@ class ContextSqlTools:
         now = time.time()
         if not force and self._loaded and (now - self._last_check) < self.context_ttl_seconds:
             return
+        if self.inline_tables or self.inline_metrics:
+            if not self._loaded:
+                self._load_inline()
+            self._commit = "inline"
+            self._last_check = now
+            self._loaded = True
+            return
         if self.context_local_dir:
             self._load_local()
             self._commit = "local"
@@ -622,7 +674,7 @@ class ContextSqlTools:
             self._loaded = True
             return
         if not self.context_repo:
-            raise ContextSqlToolError("no context source configured (set context_repo or context_local_dir).")
+            raise ContextSqlToolError("no context source configured (set tables, context_repo or context_local_dir).")
         sha = _ctx_branch_head_sha(self.context_repo, self.context_ref, token=self.context_github_token)
         self._last_check = now
         if force or sha != self._commit or not self._loaded:
@@ -649,6 +701,18 @@ class ContextSqlTools:
             _ctx_classify_doc(rel, text, tables, metrics, problems)
         self._tables, self._metrics, self._problems = tables, metrics, problems
 
+    def _load_inline(self) -> None:
+        """The definitions in the step's own settings, held to the same rules as the files."""
+        import json
+        tables: Dict[str, Dict[str, Any]] = {}
+        metrics: Dict[str, Dict[str, Any]] = {}
+        problems: List[Dict[str, Any]] = []
+        for kind, name, docs in (("tables", "table", self.inline_tables), ("metrics", "name", self.inline_metrics)):
+            for n, doc in enumerate(docs, start=1):
+                called = str((doc.get(name) if isinstance(doc, dict) else None) or n).replace("/", "_")
+                _ctx_classify_doc(f"{kind}/{called}", json.dumps(doc, default=str), tables, metrics, problems)
+        self._tables, self._metrics, self._problems = tables, metrics, problems
+
     def _load_local(self) -> None:
         tables: Dict[str, Dict[str, Any]] = {}
         metrics: Dict[str, Dict[str, Any]] = {}
@@ -672,7 +736,7 @@ class ContextSqlTools:
     def _short_sha(self) -> Optional[str]:
         # 7-char short SHA (matches the hand-rolled reference) -- short enough to show in a tool result or a
         # log line without it dominating, and git's own `--short` default is also 7 chars for a repo this size.
-        return (self._commit or None) if self._commit == "local" else ((self._commit or "")[:7] or None)
+        return (self._commit or None) if self._commit in ("local", "inline") else ((self._commit or "")[:7] or None)
 
     # -- query execution -------------------------------------------------------------------------------------
     def _execute_guarded(self, sql: str, params: Optional[List[Any]] = None) -> Dict[str, Any]:
@@ -689,6 +753,21 @@ class ContextSqlTools:
             "columns": columns, "rows": rows, "truncated": truncated, "sql": guard["sql"],
             "context_applied": guard["applied"], "context_sha": self._short_sha(),
         }
+
+    def _name(self, name: str) -> str:
+        """A column or table as this database has to be asked for it: quoted when it has a space, or capitals that
+        Postgres would otherwise lowercase."""
+        parts = str(name).split(".")
+        folds = self.sql_dialect in ("postgres", "redshift")
+        if all(_SQL_IDENT_RE.match(p) and not (folds and p != p.lower()) for p in parts):
+            return str(name)
+        from sqlglot import exp
+        return ".".join(exp.to_identifier(p, quoted=True).sql(dialect=self.sql_dialect) for p in parts)
+
+    def _column(self, name: str) -> str:
+        """A column's name can have a dot in it, which is no schema."""
+        from sqlglot import exp
+        return self._name(name) if "." not in str(name) else exp.to_identifier(str(name), quoted=True).sql(dialect=self.sql_dialect)
 
     # -- tools -------------------------------------------------------------------------------------------------
     def t_context_status(self) -> Dict[str, Any]:
@@ -736,12 +815,12 @@ class ContextSqlTools:
         visible_cols = [c for c in (d["columns"] or {}) if c.lower() not in hidden]
         sample: Any
         try:
-            select_list = ", ".join(visible_cols) if visible_cols else "*"
-            sample_sql = f"SELECT {select_list} FROM {d['table']} LIMIT 5"
+            select_list = ", ".join(self._column(c) for c in visible_cols) if visible_cols else "*"
+            sample_sql = f"SELECT {select_list} FROM {self._name(d['table'])} LIMIT 5"
             sample_result = self._execute_guarded(sample_sql)
             sample = {"columns": sample_result["columns"], "rows": sample_result["rows"]}
-        except ContextSqlToolError as e:
-            sample = {"error": str(e)}
+        except Exception as e:  # noqa: BLE001 -- what the table holds is still worth telling when it can't be read
+            sample = {"error": (str(e).splitlines() or [type(e).__name__])[0][:300]}
 
         return {
             "table": d["table"], "description": d["description"], "grain": d["grain"],
@@ -759,6 +838,10 @@ class ContextSqlTools:
             if not _SQL_IDENT_RE.match(str(g)):
                 raise ContextSqlToolError(f"invalid group_by column name: {g!r}")
         where_sql, params = _sql_build_filter_where(filters)
+        if params and self.sql_dialect != "duckdb":  # only DuckDB's driver takes "?": elsewhere a value goes in as an escaped literal
+            from sqlglot import exp
+            parts = where_sql.split("?")
+            where_sql, params = "".join(p + v for p, v in zip(parts, [*(exp.convert(v).sql(dialect=self.sql_dialect) for v in params), ""])), []
 
         if m["kind"] == "query":
             base = m["sql"].rstrip().rstrip(";")
@@ -830,16 +913,164 @@ class _McpServerShapeResource(dg.ConfigurableResource):
         return dumped
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+class _ConnectionSettings(dg.Model):
+    """What a database connection says, under this server's names for it."""
+
+    chosen: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = None
+    database: Optional[str] = None
+    user: Optional[str] = None
+    user_env_var: Optional[str] = None
+    password_env_var: Optional[str] = None
+    sslmode: Optional[str] = None
+    account: Optional[str] = None
+    account_env_var: Optional[str] = None
+    pat_env_var: Optional[str] = None
+    private_key_path_env_var: Optional[str] = None
+    private_key_passphrase_env_var: Optional[str] = None
+    warehouse: Optional[str] = None
+    role: Optional[str] = None
+    catalog: Optional[str] = None
+    schema_name: Optional[str] = None
+    http_path: Optional[str] = None
+    token_env_var: Optional[str] = None
+
+
+def _connection_type(context, chosen: str) -> Optional[str]:
+    """Which component the connection named `chosen` is, e.g. PostgresResourceComponent. None when this project's defs have none by that name."""
+    import importlib
+    from pathlib import Path
+
+    import yaml
+
+    here = Path(context.path)
+    root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+    for path in sorted(root.rglob("*.yaml")):
+        if path.name not in ("defs.yaml", "component.yaml"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "ResourceComponent" not in text:
+            continue
+        for doc in yaml.safe_load_all(text):
+            if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                continue
+            module, _, cls = doc["type"].rpartition(".")
+            name = (doc.get("attributes") or {}).get("resource_key")
+            if not name:  # left out: it goes by its component's default name
+                try:
+                    name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                except (ImportError, AttributeError, KeyError, ValueError):
+                    continue
+            if name == chosen:
+                return cls
+    return None
+
+
+def _pack(value: Dict[str, Any]) -> str:
+    """Definitions as one environment variable. Squeezed: Windows holds 32,767 characters in one, and many tables are more."""
+    import base64
+    import json
+    import zlib
+    return base64.b64encode(zlib.compress(json.dumps(value, default=str).encode("utf-8"), 9)).decode("ascii")
+
+
+def _unpack(text: str) -> Dict[str, Any]:
+    import base64
+    import json
+    import zlib
+    return json.loads(zlib.decompress(base64.b64decode(text)).decode("utf-8"))
+
+
 class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Governed, read-only SQL access to a warehouse for an AI agent, gated by a context repo of table/metric
     YAML definitions. Registers a resource (default key `context_sql_tool_server`); set
     `mcp_server_resource_key` to also register a stdio MCP-server resource (duckdb_path or warehouse
-    backend only -- sql_resource_key can't run standalone, see its own field description)."""
+    backend, or a sql_resource_key naming one of this project's own connections)."""
 
     resource_key: str = Field(default="context_sql_tool_server", description="Resource key the toolset is registered under.")
 
     # -- context source ------------------------------------------------------------------------------------
-    context_repo: Optional[str] = Field(default=None, description="GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir.")
+    context_repo: Optional[str] = Field(default=None, description="GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of tables / context_repo / context_local_dir.")
     context_ref: str = Field(default="main", description="Branch (or tag/SHA) context_repo's definitions are read from.")
     context_path: str = Field(default="context", description="Path, within context_repo, to the directory containing tables/*.yaml and metrics/*.yaml.")
     context_github_token_env_var: Optional[str] = Field(default=None, description="Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited).", json_schema_extra={"ui:widget": "env_var"})
@@ -848,8 +1079,20 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Dev-mode escape hatch: a local directory (already at the context root -- containing tables/ and "
             "metrics/ subdirectories directly, not context_repo's own context_path prefix) read instead of "
-            "GitHub, bypassing it entirely. Set exactly one of context_repo / context_local_dir."
+            "GitHub, bypassing it entirely. Set exactly one of tables / context_repo / context_local_dir."
         ),
+    )
+    tables: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "The tables an agent may read, written here instead of in files: each is what a tables/*.yaml file holds "
+            "(table, description, grain, columns, hidden_columns, masked_columns, required_filter). Needs no GitHub "
+            "repository or folder. Set this, context_repo or context_local_dir."
+        ),
+    )
+    metrics: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Goes with `tables`: numbers with a fixed definition, each what a metrics/*.yaml file holds (name, sql, or table and expression).",
     )
     context_ttl_seconds: float = Field(default=15.0, description="Seconds between re-checking the context repo's branch head SHA. The full tree + file contents are only re-fetched if that SHA actually changed since the last check.")
 
@@ -882,19 +1125,18 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
             "SQLAlchemy engine, e.g. sql_url_resource). Set exactly one of duckdb_path / sql_resource_key / "
             "warehouse. NOTE: this asset's required_resource_keys names it, Dagster's own hard requirement "
             "for reading a resource dynamically by name -- a project that hasn't registered this resource yet "
-            "can't load (dg check defs / dg dev fail) until it is. Also NOTE: mcp_server_resource_key (a "
-            "standalone stdio subprocess with no Dagster resource system of its own) is incompatible with "
-            "sql_resource_key -- use duckdb_path or warehouse if you need the standalone MCP server form."
+            "can't load (dg check defs / dg dev fail) until it is. With mcp_server_resource_key, a standalone process "
+            "that has no Dagster resources, the connection's settings are read from this project instead: that works for "
+            "DuckDB, Postgres, Redshift, Snowflake and Databricks SQL connections."
         ),
     )
     warehouse: Optional[Literal["snowflake", "bigquery", "athena", "redshift", "databricks", "postgresql", "trino", "motherduck"]] = Field(
         default=None,
         description=(
             "Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, "
-            "this DOES work from the standalone MCP server subprocess. Set exactly one of duckdb_path / "
+            "this works from the standalone MCP server subprocess with nothing else set up. Set exactly one of duckdb_path / "
             "sql_resource_key / warehouse, plus that warehouse's own fields below. The guardrail parses SQL "
-            "with the matching real sqlglot dialect for this warehouse (not the hardcoded 'duckdb' "
-            "sql_resource_key still uses)."
+            "with the matching real sqlglot dialect for this warehouse."
         ),
     )
     snowflake_account_env_var: Optional[str] = Field(default="SNOWFLAKE_ACCOUNT", description="warehouse='snowflake': env var holding the account identifier.", json_schema_extra={"ui:widget": "env_var"})
@@ -936,9 +1178,9 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description=(
             "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). "
-            "Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no "
-            "Dagster resource system to resolve sql_resource_key against. Any mcp_servers-aware component can "
-            "then reference it via server_resource_key."
+            "Works with duckdb_path, warehouse, or a sql_resource_key naming a DuckDB, Postgres, Redshift, Snowflake or "
+            "Databricks SQL connection in this project. Any mcp_servers-aware component can then reference it via "
+            "server_resource_key."
         ),
     )
     caller_template: Optional[str] = Field(
@@ -961,8 +1203,8 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _validate_context_source(self):
-        if bool(self.context_repo) == bool(self.context_local_dir):
-            raise ValueError("ContextSqlToolServerComponent: set exactly one of `context_repo` or `context_local_dir` -- not both, not neither.")
+        if sum(bool(x) for x in (self.tables or self.metrics, self.context_repo, self.context_local_dir)) != 1:
+            raise ValueError("ContextSqlToolServerComponent: set exactly one of `tables` (with `metrics`), `context_repo` or `context_local_dir` -- not more than one, not none.")
         return self
 
     @model_validator(mode="after")
@@ -971,15 +1213,15 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("ContextSqlToolServerComponent: set exactly one of `duckdb_path`, `sql_resource_key`, or `warehouse` -- not more than one, not none.")
         return self
 
-    @model_validator(mode="after")
-    def _validate_mcp_server_backend(self):
-        if self.mcp_server_resource_key and self.sql_resource_key:
-            raise ValueError(
-                "ContextSqlToolServerComponent: mcp_server_resource_key requires duckdb_path or warehouse -- a "
-                "standalone stdio MCP server subprocess has no Dagster resource system to resolve "
-                "sql_resource_key against."
-            )
-        return self
+    def _connected(self, context) -> Optional[dict]:
+        """The connection `sql_resource_key` names, as this server's own settings. Only settings: a password stays in the
+        environment variable the connection names."""
+        kind, fields = next(((k, f) for t, (k, f) in _CONNECTION_KINDS.items() if t == _connection_type(context, self.sql_resource_key)), (None, {}))
+        if kind is None:
+            return None
+        found = _use_connection(_ConnectionSettings(chosen=self.sql_resource_key), context, fields, key="chosen")
+        said = {k: v for k, v in found.model_dump().items() if k != "chosen" and v not in (None, "")}
+        return {"warehouse": kind, **{f"{kind}_{k.removesuffix('_name')}": v for k, v in said.items()}}
 
     def _warehouse_cfg(self) -> Optional[dict]:
         if not self.warehouse:
@@ -1015,6 +1257,24 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         seed_on_missing = self.seed_on_missing
         sql_resource_key = self.sql_resource_key
         warehouse_cfg = self._warehouse_cfg()
+        tables, metrics = self.tables, self.metrics
+        # An agent's server is a process of its own, without Dagster's resources: it is told the connection's settings.
+        server_duckdb, server_cfg, dialect = duckdb_path, warehouse_cfg, None
+        if sql_resource_key:
+            connected = self._connected(context) if getattr(context, "path", None) else None
+            if connected is None and self.mcp_server_resource_key:
+                raise ValueError(
+                    f"ContextSqlToolServerComponent: sql_resource_key={sql_resource_key!r} has to name a DuckDB, Postgres, Redshift, Snowflake or "
+                    "Databricks SQL connection in this project for mcp_server_resource_key. Otherwise use duckdb_path or warehouse."
+                )
+            if connected:
+                dialect = _WAREHOUSE_SQLGLOT_DIALECT.get(connected["warehouse"], "duckdb")
+                if connected["warehouse"] == "duckdb":
+                    server_duckdb = connected.get("duckdb_database")
+                    if self.mcp_server_resource_key and (not server_duckdb or server_duckdb.startswith(("md:", ":memory:"))):
+                        raise ValueError(f"ContextSqlToolServerComponent: the connection {sql_resource_key!r} isn't a DuckDB file, so another process can't open it.")
+                else:
+                    server_cfg = connected
         allow = list(self.allow) if self.allow else None
         if allow is not None:
             bad = sorted(set(allow) - set(ALL_TOOLS))
@@ -1030,6 +1290,7 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 context_repo=context_repo, context_ref=context_ref, context_path=context_path,
                 context_github_token=(os.environ.get(context_github_token_env_var) if context_github_token_env_var else None),
                 context_local_dir=context_local_dir, context_ttl_seconds=context_ttl_seconds,
+                tables=tables, metrics=metrics, sql_dialect=dialect,
                 warehouse_max_rows=warehouse_max_rows, duckdb_path=duckdb_path, sql_resource_getter=sql_resource_getter,
                 warehouse_cfg=warehouse_cfg, allow=allow, max_result_chars=max_chars,
             )
@@ -1047,9 +1308,11 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 "CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH": context_path,
                 "CONTEXT_SQL_TOOL_SERVER_CONTEXT_TTL_SECONDS": str(context_ttl_seconds),
                 "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS": str(warehouse_max_rows),
-                "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": duckdb_path or "",
+                "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": server_duckdb or "",
                 "CONTEXT_SQL_TOOL_SERVER_MAX_CHARS": str(max_chars),
             }
+            if tables or metrics:
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_INLINE"] = _pack({"tables": tables or [], "metrics": metrics or []})
             if context_repo:
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
             if context_local_dir:
@@ -1064,11 +1327,11 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 import json as _json
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_SEED_ON_MISSING_JSON"] = _json.dumps(seed_on_missing)
             warehouse_env_vars: List[str] = []
-            if warehouse_cfg:
+            if server_cfg:
                 import json as _json
-                mcp_env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE"] = self.warehouse
-                mcp_env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON"] = _json.dumps(warehouse_cfg)
-                for k, v in warehouse_cfg.items():
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE"] = server_cfg["warehouse"]
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON"] = _json.dumps(server_cfg)
+                for k, v in server_cfg.items():
                     if k.endswith("_env_var") and v:
                         warehouse_env_vars.append(v)
             passthrough = ([context_github_token_env_var] if context_github_token_env_var else []) + warehouse_env_vars + list(self.mcp_extra_env_vars or [])
@@ -1145,9 +1408,8 @@ def build_mcp_server(tools: ContextSqlTools):
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    """Env (duckdb_path or warehouse backend only -- see mcp_server_resource_key's own docstring for why
-    sql_resource_key can't run standalone): CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR
-    (exactly one), _CONTEXT_REF (default main), _CONTEXT_PATH (default context),
+    """Env (a sql_resource_key arrives here as one of these backends): CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO,
+    _CONTEXT_LOCAL_DIR or _CONTEXT_INLINE (exactly one; the last is _pack()'s form of `tables` and `metrics`), _CONTEXT_REF (default main), _CONTEXT_PATH (default context),
     _CONTEXT_GITHUB_TOKEN_ENV_VAR, _CONTEXT_TTL_SECONDS (default 15), _WAREHOUSE_MAX_ROWS (default 200),
     _ALLOW (csv), _MAX_CHARS (default 20000), _CALLER (optional -- who is asking, for required_filter's {caller}), _SEED_ON_MISSING_JSON (optional, duckdb_path only, {table_name:
     [row dicts]} JSON -- see seed_on_missing's own field docstring). Warehouse backend: set exactly one of
@@ -1166,8 +1428,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         raise RuntimeError("Set exactly one of CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH or _WAREHOUSE_CFG_JSON (via _WAREHOUSE) for the standalone MCP server.")
     context_repo = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO") or None
     context_local_dir = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR") or None
-    if bool(context_repo) == bool(context_local_dir):
-        raise RuntimeError("Set exactly one of CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO or _CONTEXT_LOCAL_DIR.")
+    packed = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_INLINE")
+    inline = _unpack(packed) if packed else {}
+    if sum(bool(x) for x in (context_repo, context_local_dir, inline)) != 1:
+        raise RuntimeError("Set exactly one of CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO, _CONTEXT_LOCAL_DIR or _CONTEXT_INLINE.")
     token_env_var = os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR")
     allow_env = os.environ.get("CONTEXT_SQL_TOOL_SERVER_ALLOW")
     allow = [t.strip() for t in allow_env.split(",") if t.strip()] if allow_env else None
@@ -1179,7 +1443,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         context_repo=context_repo, context_ref=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF", "main"),
         context_path=os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH", "context"),
         context_github_token=(os.environ.get(token_env_var) if token_env_var else None),
-        context_local_dir=context_local_dir,
+        context_local_dir=context_local_dir, tables=inline.get("tables"), metrics=inline.get("metrics"),
         context_ttl_seconds=float(os.environ.get("CONTEXT_SQL_TOOL_SERVER_CONTEXT_TTL_SECONDS", "15")),
         warehouse_max_rows=int(os.environ.get("CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS", "200")),
         duckdb_path=duckdb_path, sql_resource_getter=None, warehouse_cfg=warehouse_cfg,

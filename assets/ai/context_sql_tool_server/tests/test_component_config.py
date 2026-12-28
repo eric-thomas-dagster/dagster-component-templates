@@ -45,9 +45,10 @@ class TestWarehouseBackendValidation:
 
 
 class TestMcpServerBackendValidation:
-    def test_mcp_server_requires_duckdb_path_not_sql_resource_key(self, mod):
-        with pytest.raises(ValidationError):
-            mod.ContextSqlToolServerComponent(context_repo="a/b", sql_resource_key="y", mcp_server_resource_key="mcp")
+    def test_mcp_server_needs_a_connection_it_can_read(self, mod):
+        c = mod.ContextSqlToolServerComponent(context_repo="a/b", sql_resource_key="y", mcp_server_resource_key="mcp")
+        with pytest.raises(ValueError, match="has to name a DuckDB, Postgres"):
+            c.build_defs(None)
 
     def test_mcp_server_with_duckdb_path_is_valid(self, mod):
         mod.ContextSqlToolServerComponent(context_repo="a/b", duckdb_path="x.db", mcp_server_resource_key="mcp")
@@ -57,7 +58,7 @@ class TestMcpServerBackendValidation:
         # sql_resource_key it CAN run in the standalone MCP server subprocess.
         mod.ContextSqlToolServerComponent(context_repo="a/b", warehouse="snowflake", mcp_server_resource_key="mcp")
 
-    def test_mcp_server_still_rejects_sql_resource_key(self, mod):
+    def test_two_backends_are_still_rejected(self, mod):
         with pytest.raises(ValidationError):
             mod.ContextSqlToolServerComponent(context_repo="a/b", warehouse="snowflake", sql_resource_key="y", mcp_server_resource_key="mcp")
 

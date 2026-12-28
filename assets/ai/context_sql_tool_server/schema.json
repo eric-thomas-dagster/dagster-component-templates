@@ -22,7 +22,7 @@
     "context_repo": {
       "type": "string",
       "label": "Context Repo",
-      "description": "GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir.",
+      "description": "GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of tables / context_repo / context_local_dir.",
       "required": false
     },
     "context_ref": {
@@ -49,7 +49,21 @@
     "context_local_dir": {
       "type": "string",
       "label": "Context Local Dir",
-      "description": "Dev-mode escape hatch: a local directory (already at the context root -- containing tables/ and metrics/ subdirectories directly, not context_repo's own context_path prefix) read instead of GitHub, bypassing it entirely. Set exactly one of context_repo / context_local_dir.",
+      "description": "Dev-mode escape hatch: a local directory (already at the context root -- containing tables/ and metrics/ subdirectories directly, not context_repo's own context_path prefix) read instead of GitHub, bypassing it entirely. Set exactly one of tables / context_repo / context_local_dir.",
+      "required": false
+    },
+    "tables": {
+      "type": "array",
+      "items": { "type": "object" },
+      "label": "Tables",
+      "description": "The tables an agent may read, written here instead of in files: each is what a tables/*.yaml file holds (table, description, grain, columns, hidden_columns, masked_columns, required_filter). Needs no GitHub repository or folder. Set this, context_repo or context_local_dir.",
+      "required": false
+    },
+    "metrics": {
+      "type": "array",
+      "items": { "type": "object" },
+      "label": "Metrics",
+      "description": "Goes with `tables`: numbers with a fixed definition, each what a metrics/*.yaml file holds (name, sql, or table and expression).",
       "required": false
     },
     "context_ttl_seconds": {
@@ -83,7 +97,7 @@
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Sql Resource Key",
-      "description": "Key of an existing registered resource exposing .get_connection() (a DBAPI connection, directly or via its own @contextmanager -- same contract as sql_asset's resource_key) or .get_engine() (a SQLAlchemy engine, e.g. sql_url_resource). Set exactly one of duckdb_path / sql_resource_key / warehouse. NOTE: this asset's required_resource_keys names it, Dagster's own hard requirement for reading a resource dynamically by name -- a project that hasn't registered this resource yet can't load (dg check defs / dg dev fail) until it is. Also NOTE: mcp_server_resource_key (a standalone stdio subprocess with no Dagster resource system of its own) is incompatible with sql_resource_key -- use duckdb_path or warehouse if you need the standalone MCP server form.",
+      "description": "Key of an existing registered resource exposing .get_connection() (a DBAPI connection, directly or via its own @contextmanager -- same contract as sql_asset's resource_key) or .get_engine() (a SQLAlchemy engine, e.g. sql_url_resource). Set exactly one of duckdb_path / sql_resource_key / warehouse. NOTE: this asset's required_resource_keys names it, Dagster's own hard requirement for reading a resource dynamically by name -- a project that hasn't registered this resource yet can't load (dg check defs / dg dev fail) until it is. With mcp_server_resource_key, a standalone process that has no Dagster resources, the connection's settings are read from this project instead: that works for DuckDB, Postgres, Redshift, Snowflake and Databricks SQL connections.",
       "required": false
     },
     "warehouse": {
@@ -99,7 +113,7 @@
         "motherduck"
       ],
       "label": "Warehouse",
-      "description": "Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, this DOES work from the standalone MCP server subprocess. Set exactly one of duckdb_path / sql_resource_key / warehouse, plus that warehouse's own fields below. The guardrail parses SQL with the matching real sqlglot dialect for this warehouse (not the hardcoded 'duckdb' sql_resource_key still uses).",
+      "description": "Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, this works from the standalone MCP server subprocess with nothing else set up. Set exactly one of duckdb_path / sql_resource_key / warehouse, plus that warehouse's own fields below. The guardrail parses SQL with the matching real sqlglot dialect for this warehouse.",
       "required": false
     },
     "allow": {
@@ -122,7 +136,7 @@
       "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",
-      "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to resolve sql_resource_key against. Any mcp_servers-aware component can then reference it via server_resource_key.",
+      "description": "If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Works with duckdb_path, warehouse, or a sql_resource_key naming a DuckDB, Postgres, Redshift, Snowflake or Databricks SQL connection in this project. Any mcp_servers-aware component can then reference it via server_resource_key.",
       "required": false
     },
     "caller_template": {

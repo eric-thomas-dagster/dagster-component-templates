@@ -319,7 +319,7 @@ class LitellmAudioTranscriptionComponent(Component, Model, Resolvable):
     model_id: str = Field(
         alias="model",
         default="whisper-1", description="Transcription model (e.g. whisper-1)")
-    segments_column: Optional[str] = Field(default=None, description="Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1.")
+    segments_column: Optional[str] = Field(default=None, description="Also write when each part was said, to a column with this name: a list of {start_seconds, end_seconds, text, words}. Needs a model that gives times, such as whisper-1, groq/whisper-large-v3-turbo or mistral/voxtral-mini-latest (sentences only, so `words` stays empty).")
     language: Optional[str] = Field(default=None, description="ISO 639-1 language code hint (e.g. en, es, fr)")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
@@ -663,7 +663,9 @@ group_name=group_name,
                 kwargs["api_key"] = _require_env(api_key_env_var)
 
             if segments_column:
-                kwargs.update(response_format="verbose_json", timestamp_granularities=["word", "segment"])
+                # Mistral times whole sentences and refuses a request for single words.
+                kwargs.update({"timestamp_granularities": ["segment"]} if model.startswith("mistral/")
+                              else {"response_format": "verbose_json", "timestamp_granularities": ["word", "segment"]})
             transcriptions, timed = [], []
             for n, audio_path in enumerate(df[audio_path_column].astype(str), 1):
                 texts, segments = [], []

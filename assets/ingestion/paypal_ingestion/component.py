@@ -898,12 +898,19 @@ class PayPalIngestionComponent(Component, Model, Resolvable):
             return _token_resp.json()["access_token"]
 
         def _build_resource_map(context):
-            _tx_params = {}
+            # PayPal wants a period of at most 31 days, written like 2026-01-31T00:00:00Z: the last 30 days, or the partition.
+            from datetime import datetime, timedelta, timezone
+
+            def _utc(moment):
+                return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            _now = datetime.now(timezone.utc)
+            _tx_params = {"start_date": _utc(_now - timedelta(days=30)), "end_date": _utc(_now), "page_size": 500}
             if context.has_partition_key or context.has_partition_key_range:
                 try:
                     _window = context.partition_time_window
-                    _tx_params["start_date"] = _window.start.isoformat() + "Z"
-                    _tx_params["end_date"] = _window.end.isoformat() + "Z"
+                    _tx_params["start_date"] = _utc(_window.start)
+                    _tx_params["end_date"] = _utc(_window.end)
                 except Exception:
                     pass
             return {

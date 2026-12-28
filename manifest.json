@@ -38926,7 +38926,7 @@
       "id": "gemini_image_generation",
       "name": "Gemini Image Generation (Nano Banana)",
       "category": "ai",
-      "description": "Native (no-LiteLLM) image generation / edit per DataFrame row using Google's Gemini 2.5 Flash Image \u2014 the model the community nicknames 'Nano Banana'. Default model: gemini-2.5-flash-image-preview. Supports text-to-image and image-to-image editing. For multi-vendor workflows, use litellm_image_generation instead.",
+      "description": "Make or edit one picture per row with Google's Gemini image models (nicknamed Nano Banana), through Google's own SDK. The prompt comes from a column or a template filled from each row; give a source image to edit it, put it in a new scene or redraw its style. Set the shape, and keep pictures that were already made. For other vendors, use litellm_image_generation.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/gemini_image_generation",
@@ -38944,7 +38944,7 @@
         "pip": [
           "dagster>=1.8.0",
           "pandas>=1.5.0",
-          "google-genai>=0.3.0"
+          "google-genai>=1.55"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/gemini_image_generation/README.md",
@@ -90884,7 +90884,7 @@
       "component_type": "dagster_community_components.VeoVideoGenerationComponent",
       "name": "Veo Video Generation",
       "category": "ai",
-      "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
+      "description": "Generate one short video (MP4) per row with Google: Gemini Omni with a Gemini API key, or Veo on Vertex AI. Text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Saves the file and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (video is billed per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/veo_video_generation",
@@ -90903,7 +90903,7 @@
         "pip": [
           "dagster>=1.8.0",
           "pandas>=1.5.0",
-          "google-genai>=1.0"
+          "google-genai>=1.55"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/veo_video_generation/README.md",

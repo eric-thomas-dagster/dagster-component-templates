@@ -76,6 +76,8 @@ Get a key at https://aistudio.google.com/app/apikey.
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream rows to the current date partition (time partitions). |
@@ -89,7 +91,7 @@ Get a key at https://aistudio.google.com/app/apikey.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -104,9 +106,11 @@ Get a key at https://aistudio.google.com/app/apikey.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `image_model` | `str` | `"gemini-2.5-flash-image"` | Gemini image model id. Default is the GA 'Nano Banana' model (gemini-2.5-flash-image). For preview models use 'nano-banana-pro-preview', 'gemini-3-pro-image-preview', or 'gemini-3.1-flash-image-preview'. |
+| `image_model` | `str` | `"gemini-nano-banana-2.1"` | Gemini image model id, e.g. 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image' or 'gemini-3-pro-image'. A preview id that Google has switched off is replaced by the default, with a warning. |
 | `prompt_column` | `Union[str, int]` | — | Column with per-row prompt text. Mutually exclusive with prompt_template. |
 | `prompt_template` | `str` | — | Static prompt template; supports {column_name} placeholders. Mutually exclusive with prompt_column. |
+| `aspect_ratio` | `str` | — | Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image. |
+| `skip_existing` | `bool` | `false` | Keep a picture whose file is already in output_dir instead of paying for it again. Use a filename that names its row, not {idx}. |
 | `temperature` | `float` | `1.0` | Temperature (0.0–2.0). |
 | `rate_limit_delay` | `float` | `0.5` | Seconds between API calls. |
 | `dynamic_partition_name` | `str` | — | — |
@@ -152,7 +156,7 @@ attributes:
 
 ## Why "Nano Banana"?
 
-Google launched `gemini-2.5-flash-image` (preview) under the codename *Nano Banana*. The nickname stuck because of how strong it was at fine-grained image edits at launch. The model id is configurable, so when Google ships GA / next-gen models you just change `image_model:`.
+Google's image models carry the nickname *Nano Banana*. Google switches preview ids off after a while. When `image_model` is one of those, the run uses the default model and says so in its log.
 ## ⚠️ Deployment note (Dagster+ / Kubernetes)
 
 This component reads or writes local filesystem paths. Behavior across deployments:

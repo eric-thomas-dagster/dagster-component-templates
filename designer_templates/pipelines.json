@@ -14,6 +14,8 @@
   "paypal_ingestion": "0.10.303",
   "woocommerce_ingestion": "0.10.303",
   "magento_ingestion": "0.10.303",
+  "gemini_image_generation": "0.10.303",
+  "veo_video_generation": "0.10.303",
   "feed_ingestion": "0.10.302",
   "data_enricher": "0.10.302",
   "google_sheets_row_upsert": "0.10.302",
@@ -10449,6 +10451,1030 @@
     "files": ".*",
     "recursive": true
    }
+  },
+  {
+   "id": "product_scenes",
+   "title": "Show your product in new places",
+   "description": "Takes your product photos and puts each one in the scenes you describe, like a kitchen table or a beach.",
+   "category": "Pictures",
+   "words": "product photography background scene lifestyle shop catalog ecommerce image edit marketing comfyui",
+   "needs": "A Google AI key",
+   "name": "scenes",
+   "shows": [
+    "Photos",
+    "Scenes",
+    "New pictures"
+   ],
+   "form": [
+    {
+     "title": "Your photos",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with product photos",
+       "type": "folder",
+       "required": true,
+       "help": "JPG, PNG and WebP files. Nothing in it is changed."
+      },
+      {
+       "id": "limit",
+       "label": "How many photos, at most",
+       "setting": "photos.max_files",
+       "type": "number",
+       "default": 10,
+       "help": "So a full folder doesn't cost more than you expect."
+      }
+     ]
+    },
+    {
+     "title": "The new pictures",
+     "fields": [
+      {
+       "id": "scenes",
+       "label": "Scenes",
+       "type": "list",
+       "required": true,
+       "default": [
+        "On a wooden kitchen table in morning light",
+        "On a beach towel, seen from above"
+       ],
+       "help": "One on each line. Every photo gets every scene."
+      },
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "pictures.aspect_ratio",
+       "type": "choice",
+       "default": "",
+       "help": "",
+       "options": [
+        {
+         "value": "",
+         "label": "Same as the photo"
+        },
+        {
+         "value": "1:1",
+         "label": "Square"
+        },
+        {
+         "value": "3:4",
+         "label": "Tall, 3:4"
+        },
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put them in",
+       "setting": "pictures.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_pictures",
+       "help": "A name on its own is a folder in this project. What is already in it isn't made or paid for again."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "pictures.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photos",
+     "component": "file_lister",
+     "settings": {
+      "path": "{{folder:folder}}/*.[jpwJPW][pneNPE][gebGEB]*",
+      "description": "The photos."
+     }
+    },
+    {
+     "id": "scenes",
+     "component": "inline_dataframe",
+     "settings": {
+      "columns": [
+       "scene"
+      ],
+      "rows": {
+       "$each": "{{scenes}}",
+       "make": [
+        "{{item}}"
+       ]
+      },
+      "description": "The scenes you asked for."
+     }
+    },
+    {
+     "id": "plan",
+     "component": "append_fields",
+     "settings": {
+      "upstream_asset_key": "{{name}}_photos",
+      "source_asset_key": "{{name}}_scenes",
+      "mode": "cartesian",
+      "description": "Every photo with every scene."
+     }
+    },
+    {
+     "id": "pictures",
+     "component": "gemini_image_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_plan",
+      "prompt_template": "Put what is in this photo in a new scene: {scene}. Make it look like a real photo, with light and shadows that fit the scene. Keep what is in the photo exactly the same: its shape, colours, labels and any text on it. Don't add text, logos or a watermark.",
+      "output_filename_template": "{filename}_{scene}.png",
+      "output_path_column": "picture",
+      "skip_existing": true,
+      "description": "Each product in each scene.",
+      "input_image_column": "local_path"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new photo",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(jpe?g|png|webp)$"
+   }
+  },
+  {
+   "id": "same_background",
+   "title": "Give your photos the same background",
+   "description": "Cuts the clutter: every photo in a folder gets the background you choose, so they look like one set.",
+   "category": "Pictures",
+   "words": "remove background white cutout product catalog shop portrait team image edit comfyui",
+   "needs": "A Google AI key",
+   "name": "backgrounds",
+   "shows": [
+    "Photos",
+    "New pictures"
+   ],
+   "form": [
+    {
+     "title": "Your photos",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with photos",
+       "type": "folder",
+       "required": true,
+       "help": "JPG, PNG and WebP files. Nothing in it is changed."
+      },
+      {
+       "id": "limit",
+       "label": "How many photos, at most",
+       "setting": "photos.max_files",
+       "type": "number",
+       "default": 10,
+       "help": "So a full folder doesn't cost more than you expect."
+      }
+     ]
+    },
+    {
+     "title": "The new pictures",
+     "fields": [
+      {
+       "id": "background",
+       "label": "Background",
+       "type": "text",
+       "required": true,
+       "default": "plain white, with a soft shadow under it",
+       "help": "In your own words."
+      },
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "pictures.aspect_ratio",
+       "type": "choice",
+       "default": "",
+       "help": "",
+       "options": [
+        {
+         "value": "",
+         "label": "Same as the photo"
+        },
+        {
+         "value": "1:1",
+         "label": "Square"
+        },
+        {
+         "value": "3:4",
+         "label": "Tall, 3:4"
+        },
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put them in",
+       "setting": "pictures.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_pictures",
+       "help": "A name on its own is a folder in this project. What is already in it isn't made or paid for again."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "pictures.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photos",
+     "component": "file_lister",
+     "settings": {
+      "path": "{{folder:folder}}/*.[jpwJPW][pneNPE][gebGEB]*",
+      "description": "The photos."
+     }
+    },
+    {
+     "id": "pictures",
+     "component": "gemini_image_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_photos",
+      "prompt_template": "Replace the background of this photo with: {{background}}. Put the subject in the middle and keep all of it in view. Keep what is in the photo exactly the same: its shape, colours, labels and any text on it. Don't add text, logos or a watermark.",
+      "output_filename_template": "{filename}.png",
+      "output_path_column": "picture",
+      "skip_existing": true,
+      "description": "Every photo with the same background.",
+      "input_image_column": "local_path"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new photo",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(jpe?g|png|webp)$"
+   }
+  },
+  {
+   "id": "redraw_photos",
+   "title": "Redraw photos in another style",
+   "description": "Turns your photos into watercolours, comics, clay figures or any style you describe.",
+   "category": "Pictures",
+   "words": "style transfer art cartoon anime painting illustration filter image edit comfyui",
+   "needs": "A Google AI key",
+   "name": "drawings",
+   "shows": [
+    "Photos",
+    "Drawings"
+   ],
+   "form": [
+    {
+     "title": "Your photos",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with photos",
+       "type": "folder",
+       "required": true,
+       "help": "JPG, PNG and WebP files. Nothing in it is changed."
+      },
+      {
+       "id": "limit",
+       "label": "How many photos, at most",
+       "setting": "photos.max_files",
+       "type": "number",
+       "default": 10,
+       "help": "So a full folder doesn't cost more than you expect."
+      }
+     ]
+    },
+    {
+     "title": "The style",
+     "fields": [
+      {
+       "id": "style",
+       "label": "Style",
+       "type": "choice",
+       "default": "a soft watercolour painting on rough paper",
+       "help": "",
+       "options": [
+        {
+         "value": "a soft watercolour painting on rough paper",
+         "label": "Watercolour"
+        },
+        {
+         "value": "a comic book drawing with bold ink lines",
+         "label": "Comic book"
+        },
+        {
+         "value": "small clay figures in a stop-motion film",
+         "label": "Clay figures"
+        },
+        {
+         "value": "a pencil sketch",
+         "label": "Pencil sketch"
+        },
+        {
+         "value": "a flat, modern illustration with few colours",
+         "label": "Flat illustration"
+        },
+        {
+         "value": "",
+         "label": "In my own words"
+        }
+       ]
+      },
+      {
+       "id": "own_style",
+       "label": "Your style",
+       "type": "text",
+       "required": true,
+       "when": {
+        "style": ""
+       },
+       "example": "an old travel poster",
+       "help": ""
+      },
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "pictures.aspect_ratio",
+       "type": "choice",
+       "default": "",
+       "help": "",
+       "options": [
+        {
+         "value": "",
+         "label": "Same as the photo"
+        },
+        {
+         "value": "1:1",
+         "label": "Square"
+        },
+        {
+         "value": "3:4",
+         "label": "Tall, 3:4"
+        },
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put them in",
+       "setting": "pictures.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_pictures",
+       "help": "A name on its own is a folder in this project. What is already in it isn't made or paid for again."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "pictures.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photos",
+     "component": "file_lister",
+     "settings": {
+      "path": "{{folder:folder}}/*.[jpwJPW][pneNPE][gebGEB]*",
+      "description": "The photos."
+     }
+    },
+    {
+     "id": "pictures",
+     "component": "gemini_image_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_photos",
+      "prompt_template": "Redraw this photo as {{style}}{{own_style}}. Keep the people, things and composition recognizable. Don't add text or a watermark.",
+      "output_filename_template": "{filename}.png",
+      "output_path_column": "picture",
+      "skip_existing": true,
+      "description": "Every photo, redrawn.",
+      "input_image_column": "local_path"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new photo",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(jpe?g|png|webp)$"
+   }
+  },
+  {
+   "id": "pictures_from_ideas",
+   "title": "Make pictures from a list of ideas",
+   "description": "Write what you want to see, one idea on each line, and get a set of pictures in one style.",
+   "category": "Pictures",
+   "words": "text to image illustrations blog header social media generate comfyui",
+   "needs": "A Google AI key",
+   "name": "pictures",
+   "shows": [
+    "Ideas",
+    "Pictures"
+   ],
+   "form": [
+    {
+     "title": "Your ideas",
+     "fields": [
+      {
+       "id": "scenes",
+       "label": "What should be on them?",
+       "type": "list",
+       "required": true,
+       "default": [
+        "A small bakery early in the morning",
+        "A courier on a bike in the rain"
+       ],
+       "help": "One picture on each line."
+      },
+      {
+       "id": "look",
+       "label": "Style of all of them",
+       "type": "text",
+       "required": true,
+       "default": "a warm, realistic photo",
+       "help": "In your own words."
+      }
+     ]
+    },
+    {
+     "title": "The pictures",
+     "fields": [
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "pictures.aspect_ratio",
+       "type": "choice",
+       "default": "16:9",
+       "help": "",
+       "options": [
+        {
+         "value": "1:1",
+         "label": "Square"
+        },
+        {
+         "value": "3:4",
+         "label": "Tall, 3:4"
+        },
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put them in",
+       "setting": "pictures.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_pictures",
+       "help": "A name on its own is a folder in this project. What is already in it isn't made or paid for again."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "pictures.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "scenes",
+     "component": "inline_dataframe",
+     "settings": {
+      "columns": [
+       "scene"
+      ],
+      "rows": {
+       "$each": "{{scenes}}",
+       "make": [
+        "{{item}}"
+       ]
+      },
+      "description": "The scenes you asked for."
+     }
+    },
+    {
+     "id": "pictures",
+     "component": "gemini_image_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_scenes",
+      "prompt_template": "{scene}. Style: {{look}}. No text, logos or watermark.",
+      "output_filename_template": "{scene}.png",
+      "output_path_column": "picture",
+      "skip_existing": true,
+      "description": "A picture of each idea."
+     }
+    }
+   ]
+  },
+  {
+   "id": "describe_photos",
+   "title": "Describe a folder of photos",
+   "description": "Looks at every photo and writes a description of it, for your website, your shop or people who can't see it.",
+   "category": "Pictures",
+   "words": "alt text accessibility caption image product description seo vision",
+   "needs": "An AI key",
+   "name": "photos",
+   "shows": [
+    "Photos",
+    "Descriptions"
+   ],
+   "form": [
+    {
+     "title": "Your photos",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with photos",
+       "type": "folder",
+       "required": true,
+       "help": "JPG, PNG and WebP files. Nothing in it is changed."
+      },
+      {
+       "id": "limit",
+       "label": "How many photos, at most",
+       "setting": "photos.max_files",
+       "type": "number",
+       "default": 10,
+       "help": "So a full folder doesn't cost more than you expect."
+      }
+     ]
+    },
+    {
+     "title": "The descriptions",
+     "fields": [
+      {
+       "id": "purpose",
+       "label": "What are they for?",
+       "type": "choice",
+       "default": "alt text for a website, for people who can't see the photo: one sentence of at most 125 characters, without 'photo of'",
+       "help": "",
+       "options": [
+        {
+         "value": "alt text for a website, for people who can't see the photo: one sentence of at most 125 characters, without 'photo of'",
+         "label": "A website, for people who can't see them"
+        },
+        {
+         "value": "the text next to a product in a web shop: two sentences about what can be seen",
+         "label": "A web shop"
+        },
+        {
+         "value": "finding photos back later: what and who is in it, the place, the colours and the mood, in at most 40 words",
+         "label": "Finding them back"
+        }
+       ]
+      },
+      {
+       "id": "words_in",
+       "label": "Language",
+       "type": "text",
+       "required": true,
+       "default": "English",
+       "help": ""
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photos",
+     "component": "file_lister",
+     "settings": {
+      "path": "{{folder:folder}}/*.[jpwJPW][pneNPE][gebGEB]*",
+      "description": "The photos."
+     }
+    },
+    {
+     "id": "answers",
+     "component": "image_captioner",
+     "ai": true,
+     "settings": {
+      "upstream_asset_key": "{{name}}_photos",
+      "image_path_column": "local_path",
+      "output_column": "description",
+      "max_tokens": 1000,
+      "prompt": "Describe this photo in {{words_in}}. It is for {{purpose}}. Only say what you can see, and don't guess who someone is. Answer with the description only.",
+      "description": "What is on each photo."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "answers",
+      "columns": [
+       "filename",
+       "description"
+      ],
+      "key": "filename"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new photo",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(jpe?g|png|webp)$"
+   }
+  },
+  {
+   "id": "photos_to_videos",
+   "title": "Bring photos to life",
+   "description": "Turns each photo in a folder into a short video that starts with that photo.",
+   "category": "Video and audio",
+   "words": "image to video animate photo reel motion omni veo comfyui",
+   "needs": "A Google AI key",
+   "name": "moving",
+   "shows": [
+    "Photos",
+    "Videos"
+   ],
+   "form": [
+    {
+     "title": "Your photos",
+     "fields": [
+      {
+       "id": "folder",
+       "label": "Folder with photos",
+       "type": "folder",
+       "required": true,
+       "help": "JPG, PNG and WebP files. Nothing in it is changed."
+      },
+      {
+       "id": "limit",
+       "label": "How many photos, at most",
+       "setting": "photos.max_files",
+       "type": "number",
+       "default": 10,
+       "help": "So a full folder doesn't cost more than you expect."
+      }
+     ]
+    },
+    {
+     "title": "The videos",
+     "fields": [
+      {
+       "id": "motion",
+       "label": "What should move?",
+       "type": "long_text",
+       "required": true,
+       "default": "The camera moves slowly closer. Small, natural movement in the scene.",
+       "help": "In your own words."
+      },
+      {
+       "id": "seconds",
+       "label": "Seconds for each",
+       "setting": "clips.duration_seconds",
+       "type": "number",
+       "default": 5,
+       "help": "3 to 15. Google charges for every second."
+      },
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "clips.aspect_ratio",
+       "type": "choice",
+       "default": "9:16",
+       "help": "",
+       "options": [
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "sound",
+       "label": "With sound",
+       "type": "yes_no",
+       "default": true,
+       "help": "Sound that fits what you see."
+      },
+      {
+       "id": "most",
+       "label": "How many new videos in one run",
+       "setting": "clips.max_videos",
+       "type": "number",
+       "default": 3,
+       "help": "The next run makes the next ones."
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put them in",
+       "setting": "clips.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_videos",
+       "help": "A name on its own is a folder in this project. What is already in it isn't made or paid for again."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "clips.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photos",
+     "component": "file_lister",
+     "settings": {
+      "path": "{{folder:folder}}/*.[jpwJPW][pneNPE][gebGEB]*",
+      "description": "The photos."
+     }
+    },
+    {
+     "id": "clips",
+     "component": "veo_video_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_photos",
+      "image_column": "local_path",
+      "prompt_template": "{{motion}}",
+      "filename_template": "{filename}.mp4",
+      "max_videos": 3,
+      "skip_existing": true,
+      "generate_audio": "{{sound}}",
+      "description": "A video that starts with each photo."
+     }
+    }
+   ],
+   "watch": {
+    "label": "When there is a new photo",
+    "folder": "{{folder}}",
+    "files": "(?i)\\.(jpe?g|png|webp)$"
+   }
+  },
+  {
+   "id": "product_video",
+   "title": "Make a product video from one photo",
+   "description": "Puts your product in a few scenes, brings each one to life and joins them into one video.",
+   "category": "Video and audio",
+   "words": "image to video advert commercial ad marketing social reel product shop omni veo comfyui",
+   "needs": "A Google AI key",
+   "name": "product",
+   "shows": [
+    "Photo",
+    "Scenes",
+    "Pictures",
+    "Clips",
+    "Video"
+   ],
+   "form": [
+    {
+     "title": "Your product",
+     "fields": [
+      {
+       "id": "file",
+       "label": "Photo of your product",
+       "setting": "photo.path",
+       "type": "file",
+       "required": true,
+       "help": "A JPG, PNG or WebP. The clearer the photo, the better the video."
+      }
+     ]
+    },
+    {
+     "title": "The video",
+     "fields": [
+      {
+       "id": "scenes",
+       "label": "Scenes, in order",
+       "type": "list",
+       "required": true,
+       "default": [
+        "On a wooden kitchen table in morning light",
+        "In someone's hands, close up",
+        "On a shelf in a stylish living room"
+       ],
+       "help": "One on each line. Each one is a picture and a clip, and is paid for."
+      },
+      {
+       "id": "motion",
+       "label": "What should move?",
+       "type": "long_text",
+       "required": true,
+       "default": "The camera moves slowly closer. Small, natural movement in the scene.",
+       "help": "In your own words."
+      },
+      {
+       "id": "seconds",
+       "label": "Seconds for each",
+       "setting": "clips.duration_seconds",
+       "type": "number",
+       "default": 4,
+       "help": "3 to 15. Google charges for every second."
+      },
+      {
+       "id": "shape",
+       "label": "Shape",
+       "setting": "pictures.aspect_ratio",
+       "type": "choice",
+       "default": "9:16",
+       "help": "",
+       "options": [
+        {
+         "value": "9:16",
+         "label": "Tall, for phones, 9:16"
+        },
+        {
+         "value": "16:9",
+         "label": "Wide, 16:9"
+        }
+       ]
+      },
+      {
+       "id": "sound",
+       "label": "With sound",
+       "type": "yes_no",
+       "default": true,
+       "help": "Sound that fits what you see."
+      },
+      {
+       "id": "save_in",
+       "label": "Folder to put it in",
+       "setting": "video.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_video",
+       "help": "A name on its own is a folder in this project. The pictures and clips are kept in it too."
+      }
+     ]
+    },
+    {
+     "title": "Google",
+     "fields": [
+      {
+       "id": "google_key",
+       "label": "Google AI key",
+       "setting": "pictures.api_key_env_var",
+       "type": "key",
+       "service": "gemini",
+       "required": true,
+       "default": "GEMINI_API_KEY",
+       "help": "From Google AI Studio, with billing switched on. Google charges for what is made."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "photo",
+     "component": "file_lister",
+     "settings": {
+      "description": "The photo."
+     }
+    },
+    {
+     "id": "scenes",
+     "component": "inline_dataframe",
+     "settings": {
+      "columns": [
+       "scene"
+      ],
+      "rows": {
+       "$each": "{{scenes}}",
+       "make": [
+        "{{item}}"
+       ]
+      },
+      "description": "The scenes you asked for."
+     }
+    },
+    {
+     "id": "plan",
+     "component": "append_fields",
+     "settings": {
+      "upstream_asset_key": "{{name}}_photo",
+      "source_asset_key": "{{name}}_scenes",
+      "mode": "cartesian",
+      "description": "Every photo with every scene."
+     }
+    },
+    {
+     "id": "pictures",
+     "component": "gemini_image_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_plan",
+      "prompt_template": "Put what is in this photo in a new scene: {scene}. Make it look like a real photo, with light and shadows that fit the scene. Keep what is in the photo exactly the same: its shape, colours, labels and any text on it. Don't add text, logos or a watermark.",
+      "output_filename_template": "{filename}_{scene}.png",
+      "output_path_column": "picture",
+      "skip_existing": true,
+      "description": "The product in each scene.",
+      "input_image_column": "local_path",
+      "output_dir": "{{save_in:folder}}/pictures"
+     }
+    },
+    {
+     "id": "clips",
+     "component": "veo_video_generation",
+     "settings": {
+      "upstream_asset_key": "{{name}}_pictures",
+      "image_column": "picture",
+      "prompt_template": "{{motion}}",
+      "filename_template": "{filename}_{scene}.mp4",
+      "max_videos": {
+       "$count": "{{scenes}}"
+      },
+      "skip_existing": true,
+      "generate_audio": "{{sound}}",
+      "description": "Each picture, moving.",
+      "output_dir": "{{save_in:folder}}/clips",
+      "aspect_ratio": "{{shape}}",
+      "api_key_env_var": "{{google_key}}"
+     }
+    },
+    {
+     "id": "video",
+     "component": "video_compose",
+     "settings": {
+      "upstream_asset_key": "{{name}}_clips",
+      "aspect_ratio": "{{shape}}",
+      "keep_clip_audio": "{{sound}}",
+      "title": "{{name}}",
+      "description": "The finished video."
+     }
+    }
+   ]
   }
  ]
 }

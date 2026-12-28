@@ -1,7 +1,7 @@
 """GeminiImageGenerationComponent — native (no-LiteLLM) Gemini 2.5 Flash Image.
 
 Generates or edits images per DataFrame row using Google's `google-genai`
-SDK directly. The default model is `gemini-2.5-flash-image-preview`,
+SDK directly. The default model is `gemini-nano-banana-2.1`,
 which the community calls "Nano Banana." Image-to-image edits are
 supported by adding an `input_image_column`.
 
@@ -11,6 +11,7 @@ Google-only and you don't want a LiteLLM dependency.
 
 import base64
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -314,6 +315,30 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# Preview ids Google has switched off (ai.google.dev/gemini-api/docs/deprecations).
+RETIRED_MODELS = {
+    "gemini-2.5-flash-image-preview", "gemini-3-pro-image-preview", "gemini-3.1-flash-image-preview", "nano-banana-pro-preview",
+}
+
+
+def _image_type(data: bytes) -> str:
+    """What kind of picture it is, from its first bytes: a file's name can say something else."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1"):
+        return "image/heic"
+    return "image/png"
+
+
+def _in_a_filename(value: Any) -> Any:
+    """A text without what a file name can't have. Numbers stay numbers, for formats like {n:03d}."""
+    if not isinstance(value, str):
+        return value
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", value).strip(" .")[:80]
+
+
 class GeminiImageGenerationComponent(Component, Model, Resolvable):
     """Generate or edit images per DataFrame row using Google's Gemini 2.5 Flash Image
     (a.k.a. "Nano Banana"), via the native `google-genai` SDK — no LiteLLM dependency.
@@ -337,12 +362,10 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
         json_schema_extra={"ui:widget": "env_var"},
     )
     image_model: str = Field(
-        default="gemini-2.5-flash-image",
+        default="gemini-nano-banana-2.1",
         description=(
-            "Gemini image model id. Default is the GA 'Nano Banana' model "
-            "(gemini-2.5-flash-image). For preview models use "
-            "'nano-banana-pro-preview', 'gemini-3-pro-image-preview', or "
-            "'gemini-3.1-flash-image-preview'."
+            "Gemini image model id, e.g. 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image' or "
+            "'gemini-3-pro-image'. A preview id that Google has switched off is replaced by the default, with a warning."
         ),
     )
 
@@ -358,6 +381,14 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
     input_image_column: Optional[Union[str, int]] = Field(
         default=None,
         description="Optional column of source-image file paths for image-to-image edits.",
+    )
+    aspect_ratio: Optional[str] = Field(
+        default=None,
+        description="Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image.",
+    )
+    skip_existing: bool = Field(
+        default=False,
+        description="Keep a picture whose file is already in output_dir instead of paying for it again. Use a filename that names its row, not {idx}.",
     )
 
     output_dir: str = Field(
@@ -520,7 +551,10 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
         deps_keys = [AssetKey.from_user_string(k) for k in (self.deps or [])]
 
         api_key_env_var_local = self.api_key_env_var
-        image_model_local = self.image_model
+        image_model_local = "gemini-nano-banana-2.1" if self.image_model in RETIRED_MODELS else self.image_model
+        asked_model = self.image_model
+        aspect_ratio_local = self.aspect_ratio
+        skip_existing_local = self.skip_existing
         prompt_column_local = self.prompt_column
         prompt_template_local = self.prompt_template
         input_image_column_local = self.input_image_column
@@ -609,8 +643,21 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
             paths: List[Optional[str]] = []
             errors: List[Optional[str]] = []
             success_count = 0
+            kept_count = 0
+
+            if asked_model != image_model_local:
+                context.log.warning(f"Google has switched off {asked_model}; using {image_model_local} instead.")
 
             for idx, row in df.iterrows():
+                fname = output_filename_template_local.format(
+                    idx=idx, **{str(k): _in_a_filename(row.get(k, "")) for k in df.columns if str(k) != "idx"}
+                )
+                out_path = os.path.join(output_dir_local, fname)
+                if skip_existing_local and os.path.isfile(out_path):
+                    paths.append(out_path)
+                    errors.append(None)
+                    kept_count += 1
+                    continue
                 if prompt_column_local:
                     if prompt_column_local not in df.columns:
                         raise ValueError(
@@ -630,17 +677,15 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
 
                 if input_image_column_local:
                     img_path = row.get(input_image_column_local)
-                    if img_path and isinstance(img_path, str) and os.path.exists(img_path):
-                        with open(img_path, "rb") as fh:
-                            img_bytes = fh.read()
-                        ext = Path(img_path).suffix.lstrip(".").lower() or "png"
-                        mime = {
-                            "jpg": "image/jpeg", "jpeg": "image/jpeg",
-                            "png": "image/png", "webp": "image/webp",
-                        }.get(ext, "image/png")
-                        contents.append(
-                            genai_types.Part.from_bytes(data=img_bytes, mime_type=mime)
-                        )
+                    if not (isinstance(img_path, str) and os.path.isfile(img_path)):
+                        # Without its picture the model would make up a new one.
+                        paths.append(None)
+                        errors.append(f"source image not found: {img_path}")
+                        context.log.warning(f"row {idx}: source image not found: {img_path}")
+                        continue
+                    with open(img_path, "rb") as fh:
+                        img_bytes = fh.read()
+                    contents.append(genai_types.Part.from_bytes(data=img_bytes, mime_type=_image_type(img_bytes)))
 
                 attempt = 0
                 last_err: Optional[Exception] = None
@@ -653,6 +698,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                             config=genai_types.GenerateContentConfig(
                                 temperature=temperature_local,
                                 response_modalities=["IMAGE", "TEXT"],
+                                **({"image_config": genai_types.ImageConfig(aspect_ratio=aspect_ratio_local)} if aspect_ratio_local else {}),
                             ),
                         )
                         last_err = None
@@ -680,9 +726,8 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                         context.log.error(
                             f"row {idx}: model {image_model_local!r} returned 404 NOT_FOUND. "
                             f"Set `image_model:` in your defs.yaml to a current model. "
-                            f"Known-good ids (as of writing): "
-                            f"gemini-2.5-flash-image (GA), nano-banana-pro-preview, "
-                            f"gemini-3-pro-image-preview, gemini-3.1-flash-image-preview. "
+                            f"Known-good ids (as of writing): gemini-nano-banana-2.1, "
+                            f"gemini-3.1-flash-lite-image, gemini-3-pro-image. "
                             f"Run `client.models.list()` against your key to see what's available."
                         )
                     elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
@@ -720,10 +765,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                     time.sleep(rate_limit_delay_local)
                     continue
 
-                fname = output_filename_template_local.format(
-                    idx=idx, **{k: row.get(k, "") for k in df.columns}
-                )
-                out_path = os.path.join(output_dir_local, fname)
+                os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
                 with open(out_path, "wb") as fh:
                     fh.write(img_bytes_out)
                 paths.append(out_path)
@@ -742,6 +784,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
             md_metadata: Dict[str, Any] = {
                 "rows":           MetadataValue.int(len(df)),
                 "images_saved":   MetadataValue.int(success_count),
+                "images_kept":    MetadataValue.int(kept_count),
                 "output_dir":     MetadataValue.path(output_dir_local),
                 "model":          MetadataValue.text(image_model_local),
                 "preview":        MetadataValue.md(preview_md),
@@ -750,8 +793,7 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                 md_metadata["model_not_found_count"] = MetadataValue.int(n_404)
                 md_metadata["hint"] = MetadataValue.text(
                     f"Model {image_model_local!r} returned 404. Set `image_model:` "
-                    f"to one of: gemini-2.5-flash-image (GA), nano-banana-pro-preview, "
-                    f"gemini-3-pro-image-preview, gemini-3.1-flash-image-preview."
+                    f"to one of: gemini-nano-banana-2.1, gemini-3.1-flash-lite-image, gemini-3-pro-image."
                 )
             if n_429:
                 md_metadata["quota_exhausted_count"] = MetadataValue.int(n_429)
@@ -760,6 +802,8 @@ class GeminiImageGenerationComponent(Component, Model, Resolvable):
                     "Enable billing at console.cloud.google.com."
                 )
             context.add_output_metadata(md_metadata)
+            if errors and all(errors):
+                raise RuntimeError(f"No picture could be made: {errors[0]}")
             return df
 
         return Definitions(assets=[_asset])

@@ -82,3 +82,20 @@ def test_dagster_materialize_with_audio_asset(mod, tmp_path):
     assert result.success
     out = result.output_for_node("video")
     assert out["scenes"] == 2 and os.path.isfile(out["video_path"])
+
+
+def test_clips_keep_their_own_sound(mod, tmp_path):
+    ffmpeg = mod.find_ffmpeg() if hasattr(mod, "find_ffmpeg") else FFMPEG
+    loud, silent = tmp_path / "loud.mp4", tmp_path / "silent.mp4"
+    base = [ffmpeg, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=64x64:d=1"]
+    subprocess.run([*base, "-f", "lavfi", "-i", "sine=440:d=1", "-shortest", str(loud)], check=True)
+    subprocess.run([*base, str(silent)], check=True)
+    assert mod.has_sound(ffmpeg, str(loud)) and not mod.has_sound(ffmpeg, str(silent))
+
+    def loudest(keep):
+        c = mod.VideoComposeComponent(asset_name="v", upstream_asset_key="s", output_dir=str(tmp_path / f"out{keep}"), keep_clip_audio=keep, write_page=False)
+        made = c.compose(pd.DataFrame({"video_path": [str(loud), str(silent)]}))["video_path"]
+        said = subprocess.run([ffmpeg, "-i", made, "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8").stderr
+        return float(said.split("max_volume: ")[1].split(" dB")[0])
+
+    assert loudest(True) > -40 and loudest(False) < -60

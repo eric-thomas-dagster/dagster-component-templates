@@ -55,6 +55,11 @@ def media_duration(ffmpeg: str, path: str) -> float:
     return int(h) * 3600 + int(mi) * 60 + float(s)
 
 
+def has_sound(ffmpeg: str, path: str) -> bool:
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return bool(re.search(r"Stream #0:\S+.*Audio:", proc.stderr or ""))
+
+
 def _blank(v: Any) -> bool:
     return v is None or (isinstance(v, float) and v != v) or not str(v).strip()
 
@@ -163,7 +168,7 @@ class VideoComposeComponent(dg.Component, dg.Model, dg.Resolvable):
     tail_seconds: float = Field(default=0.4, description="Silence after each scene's narration before the next scene.")
     caption_position: Literal["bottom", "top", "center"] = Field(default="bottom", description="Where captions sit.")
     caption_font_size: int = Field(default=44, description="Caption size in pixels at the output resolution.")
-    keep_clip_audio: bool = Field(default=False, description="Mix the clip's own soundtrack under the narration (most generated clips are silent or off-topic).")
+    keep_clip_audio: bool = Field(default=False, description="Keep each clip's own sound: quietly under the voice-over, or as it is when there is none.")
     output_dir: str = Field(description="Folder for the video, index.html and storyboard.json.")
     video_filename: str = Field(default="video.mp4", description="Name of the joined MP4 in output_dir.")
     title: str = Field(default="Video", description="Page title (also shown above the video).")
@@ -245,13 +250,14 @@ class VideoComposeComponent(dg.Component, dg.Model, dg.Resolvable):
             chain.append(f"[{last}][{cap_idx}:v]overlay=0:0:format=auto,format=yuv420p[v1]")
             last = "v1"
         silence = f"anullsrc=channel_layout=stereo:sample_rate=44100,atrim=0:{length:.3f}"
-        if audio_idx is not None and self.keep_clip_audio:
+        own = self.keep_clip_audio and has_sound(ffmpeg, scene["clip"])
+        if audio_idx is not None and own:
             chain.append(f"[{audio_idx}:a]aresample=44100,apad[na];[0:a]aresample=44100,volume=0.25,apad[ca];"
                          f"[na][ca]amix=inputs=2:duration=first,atrim=0:{length:.3f}[a]")
         elif audio_idx is not None:
             chain.append(f"[{audio_idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad,atrim=0:{length:.3f}[a]")
         else:
-            chain.append(f"{silence}[a]")
+            chain.append(f"[0:a]aresample=44100,aformat=channel_layouts=stereo,apad,atrim=0:{length:.3f}[a]" if own else f"{silence}[a]")
         out = os.path.join(workdir, f"scene_{n:02d}.mp4")
         args += ["-filter_complex", ";".join(chain), "-map", f"[{last}]", "-map", "[a]", "-t", f"{length:.3f}",
                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",

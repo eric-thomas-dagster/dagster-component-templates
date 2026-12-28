@@ -383,7 +383,12 @@ class SentimentAnalyzerComponent(Component, Model, Resolvable):
 
     method: str = Field(
         default="transformer",
-        description="Analysis method: llm (GPT/Claude), transformer (local models)"
+        description=(
+            "Analysis method: llm (GPT/Claude), transformer (local models), or vader (the VADER "
+            "lexicon from the vaderSentiment package: deterministic, no model download; score = the "
+            "compound score in [-1, 1], label positive at >= 0.05, negative at <= -0.05, else neutral. "
+            "Alteryx Intelligence Suite's Sentiment Analysis tool is VADER-based)."
+        )
     )
 
     model_id: Optional[str] = Field(
@@ -829,7 +834,18 @@ group_name=group_name,
             emotions = [] if detect_emotions else None
             reasoning_list = [] if return_reasoning else None
 
-            if method == "transformer":
+            if method == "vader":
+                try:
+                    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+                except ImportError as e:
+                    raise ImportError("method='vader' needs the vaderSentiment package: pip install vaderSentiment") from e
+                _vader = SentimentIntensityAnalyzer()
+                for _raw in input_df[input_column].tolist():
+                    _text = "" if _raw is None or (isinstance(_raw, float) and pd.isna(_raw)) else str(_raw)
+                    _c = float(_vader.polarity_scores(_text)["compound"])
+                    sentiment_scores.append(_c)
+                    sentiment_labels.append("positive" if _c >= 0.05 else "negative" if _c <= -0.05 else "neutral")
+            elif method == "transformer":
                 context.log.info(f"Using transformer model: {model or 'default'}")
 
                 try:

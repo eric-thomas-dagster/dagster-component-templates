@@ -304,7 +304,13 @@ class CreateSamplesComponent(Component, Model, Resolvable):
             "Mutually exclusive with `upstream_asset_key` -- set exactly one."
         ),
     )
-    test_size: float = Field(default=0.2, description="Fraction for the test set")
+    test_size: float = Field(
+        default=0.2,
+        description=(
+            "Fraction for the test set; 0 = no test rows (Alteryx Create Samples with Holdout 0%: "
+            "test_size = holdout % / 100, validation_size = validation % / 100, the rest is estimation)."
+        ),
+    )
     validation_size: float = Field(
         default=0.0,
         description="Fraction for validation set (0 = no validation split)",
@@ -317,6 +323,14 @@ class CreateSamplesComponent(Component, Model, Resolvable):
     output_split_column: Union[str, int] = Field(
         default="split",
         description="Name of column added with values 'train'/'test'/'validation'",
+    )
+    split_labels: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Rename the split values: a map from 'train' / 'validation' / 'test' to the labels to "
+            "write, e.g. {train: E, validation: V, test: H} for Alteryx's Estimation / Validation / "
+            "Holdout anchors. Unlisted values keep their names."
+        ),
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -648,12 +662,19 @@ group_name=group_name,
             df = upstream.copy()
             stratify = df[stratify_column] if stratify_column else None
 
-            train_idx, test_idx = train_test_split(
-                df.index,
-                test_size=test_size,
-                random_state=random_state,
-                stratify=stratify,
-            )
+            if not 0 <= test_size < 1 or not 0 <= validation_size < 1 or test_size + validation_size >= 1:
+                raise ValueError(
+                    f"test_size ({test_size}) and validation_size ({validation_size}) must be in [0, 1) "
+                    "and leave some rows for training")
+            if test_size > 0:
+                train_idx, test_idx = train_test_split(
+                    df.index,
+                    test_size=test_size,
+                    random_state=random_state,
+                    stratify=stratify,
+                )
+            else:
+                train_idx, test_idx = df.index, df.index[:0]
 
             df[output_split_column] = "train"
             df.loc[test_idx, output_split_column] = "test"
@@ -669,6 +690,9 @@ group_name=group_name,
                 )
                 df.loc[val_idx, output_split_column] = "validation"
 
+            if self.split_labels:
+                df[output_split_column] = df[output_split_column].map(
+                    lambda v: self.split_labels.get(v, v))
             counts = df[output_split_column].value_counts().to_dict()
             context.log.info(f"Split counts: {counts}")
             # Build column schema metadata

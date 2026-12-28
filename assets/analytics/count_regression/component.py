@@ -137,6 +137,15 @@ class CountRegressionComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     target_column: Union[str, int] = Field(description="Count target column.")
     feature_columns: _StrList = Field(description="Feature columns.")
+    family: str = Field(
+        default="poisson",
+        description=(
+            "'poisson' (GLM, log link), 'quasi_poisson' (same coefficients, standard errors scaled by "
+            "the Pearson dispersion, as R's quasipoisson) or 'negative_binomial' (NB2 by maximum "
+            "likelihood, as R's MASS::glm.nb; adds an `alpha` row = 1 / theta to the coefficients). "
+            "Alteryx Count Regression's distribution choices map one to one."
+        ),
+    )
     output_mode: str = Field(default="predictions", description="'predictions' or 'coefficients'")
     model_path: Optional[str] = Field(
         default=None,
@@ -410,7 +419,15 @@ class CountRegressionComponent(Component, Model, Resolvable):
             X = df[_self.feature_columns].astype(float)
             y = df[_self.target_column].astype(float)
             Xc = sm.add_constant(X)
-            res = sm.GLM(y, Xc, family=sm.families.Poisson()).fit()
+            if _self.family == "poisson":
+                res = sm.GLM(y, Xc, family=sm.families.Poisson()).fit()
+            elif _self.family == "quasi_poisson":
+                res = sm.GLM(y, Xc, family=sm.families.Poisson()).fit(scale="X2")
+            elif _self.family == "negative_binomial":
+                res = sm.NegativeBinomial(y, Xc, loglike_method="nb2").fit(disp=0, maxiter=200)
+            else:
+                raise ValueError(
+                    f"family must be 'poisson', 'quasi_poisson' or 'negative_binomial', got {_self.family!r}")
             if _self.model_path is not None:
                 # statsmodels has its own .save() — pickle-based, preserves
                 # the full result wrapper (better than joblib for sm objects).

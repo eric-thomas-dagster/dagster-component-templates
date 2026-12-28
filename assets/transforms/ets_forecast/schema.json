@@ -333,6 +333,13 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "auto_select": {
+      "type": "boolean",
+      "label": "Auto Select",
+      "description": "Choose the components instead of using trend / seasonal / damped_trend, in the spirit of R's forecast::ets (Alteryx's ETS tool default): every trend in (none, additive, additive damped) and seasonal in (none, additive, multiplicative when all values are positive; seasonal only with seasonal_periods and two full seasons) is fitted and the lowest AICc wins. R also chooses the error type and searches multiplicative trends: compare forecasts within a tolerance.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

@@ -59,6 +59,8 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -72,7 +74,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -87,10 +89,16 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `n_bins` | `int` | `10` | Number of bins |
-| `method` | `str` | `"equal_width"` | Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges) |
+| `method` | `str` | `"equal_width"` | Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges); or one of the Alteryx Tile tool's methods, which append `tile_column` and `sequence_column` instead of '{column}_bin': 'equal_r… _(full docs in schema.json + component README)_ |
 | `bin_edges` | `List[float]` | — | Custom bin edges for method='custom' |
 | `labels` | `List[str]` | — | Labels for bins (length must equal n_bins or len(bin_edges) - 1) |
 | `include_numeric_label` | `bool` | `false` | Also add '{column}_bin_num' column with 0-indexed bin number |
+| `group_by` | `List[str]` | — | Tile each group separately (Alteryx Tile's Group By). Only for the Alteryx-style methods (equal_records, equal_sum, smart_tile, unique_value, manual). |
+| `sort_column` | `str` | — | equal_records / equal_sum: sort each group by this column first (numbers descending, text ascending, as Alteryx's Tile tool does); the output keeps that order. Unset: input order. |
+| `do_not_split_column` | `str` | — | equal_records: rows next to each other with the same value in this column stay in one tile (the tile of the first of them), Alteryx's 'Do not split tile on column'. |
+| `unique_leave_unsorted` | `bool` | `false` | unique_value: number the tiles in order of first appearance and keep the input order (Alteryx's 'Leave Unsorted'). Default: rows sorted by the value, tiles numbered in that order. |
+| `tile_column` | `str` | `"Tile_Num"` | Alteryx-style methods: name of the tile number column (Alteryx: Tile_Num). |
+| `sequence_column` | `str` | `"Tile_SequenceNum"` | Alteryx-style methods: name of the 1-based position-within-tile column (Alteryx: Tile_SequenceNum). Set to null to leave it out. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
@@ -105,6 +113,31 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `equal_width` | Divide value range into equal-width intervals | `pd.cut` |
 | `equal_freq` | Divide into bins with equal numbers of records | `pd.qcut` |
 | `custom` | Use explicit bin edges provided in `bin_edges` | `pd.cut` |
+
+## Alteryx Tile methods
+
+`method: equal_records | equal_sum | smart_tile | unique_value | manual` reproduce the Alteryx Tile tool. They append `Tile_Num` and `Tile_SequenceNum` (rename with `tile_column` / `sequence_column`) instead of `{column}_bin`, and honour `group_by` (a Null key is its own group).
+
+| Alteryx method | Settings | Rule |
+|---|---|---|
+| Equal Records | `n_bins`, optional `sort_column`, `do_not_split_column` | Row i (0-based) of k gets `min(floor(i * n / k) + 1, n)`. With `sort_column` the group is sorted first (numbers descending, text ascending) and the output keeps that order. |
+| Equal Sum | `column`, `n_bins`, optional `sort_column` | A row's tile is `min(floor(n * S / T) + 1, n)`, S = the sum of `column` over the rows before it, T = the group total; rows are never split. Equal values give exactly the Equal Records tiles. |
+| Smart Tile | `column` | `floor((x - mean) / sd + 0.5)` with the sample sd: 0 is the mean +/- 0.5 sd band, then 1, -1, 2, ... A Null value gets a Null tile. |
+| Unique Value | `column`, `unique_leave_unsorted` | One tile per distinct value, rows sorted by the value, tiles numbered in that order; with `unique_leave_unsorted: true` input order and first-appearance numbering. |
+| Manual | `column`, `bin_edges` (the cutoffs) | Tile = 1 + the index of the first cutoff >= value, `len(bin_edges) + 1` above them all. |
+
+```yaml
+type: dagster_community_components.TileBinningComponent
+attributes:
+  asset_name: customers_tiled
+  upstream_asset_key: customers
+  column: revenue
+  method: equal_sum
+  n_bins: 4
+  group_by: [region]
+```
+
+Alteryx documents Equal Sum and Smart Tile only in words: these rules are the stated readings. Check them against a saved Alteryx output before relying on them.
 
 ## Example YAML
 

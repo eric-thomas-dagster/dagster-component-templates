@@ -13,7 +13,7 @@ Performs sequential forward selection using sklearn's SequentialFeatureSelector.
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `target_column` | `Union[str, int]` | Target column. |
-| `feature_columns` | `List[str]` | Candidate feature columns. |
+| `feature_columns` | `_StrList` | Candidate feature columns. |
 
 ### Catalog metadata
 
@@ -64,7 +64,8 @@ Performs sequential forward selection using sklearn's SequentialFeatureSelector.
 |---|---|---|---|
 | `n_features_to_select` | `int` | `5` | Number of features to keep. |
 | `task_type` | `str` | `"classification"` | 'classification' or 'regression' |
-| `direction` | `str` | `"forward"` | 'forward' or 'backward' |
+| `direction` | `str` | `"forward"` | 'forward' or 'backward'; with criterion 'aic' / 'bic' also 'both' (backward, then also try adding back each dropped term at every step, as R's step(direction = 'both')). |
+| `criterion` | `str` | `"cv"` | 'cv' (default): sklearn SequentialFeatureSelector scored by cross-validation, keeping n_features_to_select. 'aic' / 'bic': R's step() on an unpenalized model (OLS for regression, binomial logit for classification) fitted… _(full docs in schema.json + component README)_ |
 | `cv` | `int` | `5` | Cross-validation folds. |
 | `scoring` | `str` | — | sklearn scoring string (e.g. 'r2', 'accuracy'). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
@@ -72,6 +73,22 @@ Performs sequential forward selection using sklearn's SequentialFeatureSelector.
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
+
+## AIC / BIC stepwise (Alteryx Stepwise)
+
+`criterion: aic` (or `bic`) runs R's `step()`: the model is refitted unpenalized with statsmodels (OLS for `task_type: regression`, a binomial logit for `classification`), and each step takes the single drop (or, with `direction: both`, drop or add) that lowers `extractAIC` most, with k = 2 for AIC and log n for BIC. It stops when no move improves. `direction: backward` starts from every feature, as Alteryx's Stepwise tool does; `forward` starts from none. The output has one row for the intercept and one per candidate feature: `selected`, `coef`, `std_err` and `p_value` of the final model. Metadata carries `selected_features` and the final AIC / BIC. `n_features_to_select`, `cv` and `scoring` apply only to `criterion: cv`.
+
+```yaml
+type: dagster_community_components.StepwiseComponent
+attributes:
+  asset_name: churn_stepwise
+  upstream_asset_key: churn_training
+  target_column: churned
+  feature_columns: [tenure, monthly_charges, support_calls, discount]
+  task_type: classification
+  criterion: aic
+  direction: both
+```
 
 ## Example YAML
 ```yaml

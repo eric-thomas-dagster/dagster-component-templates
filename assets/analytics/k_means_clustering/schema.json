@@ -348,6 +348,29 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "algorithm": {
+      "type": "string",
+      "label": "Algorithm",
+      "description": "'kmeans' (sklearn KMeans, Euclidean) or 'kmedians' (Manhattan distance, centres are the per-feature medians; Lloyd iterations from n_init seeded random starts, best total distance kept). Alteryx K-Centroids: K-Means -> kmeans, K-Medians -> kmedians. Python mode only.",
+      "required": false,
+      "enum": ["kmeans", "kmedians"],
+      "default": "kmeans"
+    },
+    "standardize": {
+      "type": "string",
+      "label": "Standardize",
+      "description": "'z_score', 'unit_interval' ((x - min) / (max - min)) or 'none'; overrides `normalize` when set. Alteryx K-Centroids' Standardize options: z-score -> z_score, unit interval -> unit_interval.",
+      "required": false,
+      "enum": ["z_score", "unit_interval", "none"],
+      "default": null
+    },
+    "n_init": {
+      "type": "integer",
+      "label": "N Init",
+      "description": "Number of random starts; the best is kept (Alteryx K-Centroids' 'Number of starting seeds'). Default: sklearn's choice for kmeans, 10 for kmedians.",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

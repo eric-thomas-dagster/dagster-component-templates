@@ -323,6 +323,27 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "auto_order": {
+      "type": "boolean",
+      "label": "Auto Order",
+      "description": "Choose (p, d, q) instead of using `order`, in the spirit of R's forecast::auto.arima (what Alteryx's ARIMA tool runs by default): d = the number of differences (0-2) after which a KPSS test at 5% no longer rejects stationarity, then every p <= max_p and q <= max_q is fitted and the lowest AICc wins (a constant is included when d = 0). R searches stepwise, so it can settle on a different order: compare forecasts within a tolerance. `seasonal_order` still applies as given.",
+      "required": false,
+      "default": false
+    },
+    "max_p": {
+      "type": "integer",
+      "label": "Max P",
+      "description": "auto_order: largest AR order tried (R's max.p).",
+      "required": false,
+      "default": 5
+    },
+    "max_q": {
+      "type": "integer",
+      "label": "Max Q",
+      "description": "auto_order: largest MA order tried (R's max.q).",
+      "required": false,
+      "default": 5
     }
   },
   "tags": [

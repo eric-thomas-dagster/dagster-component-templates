@@ -16,6 +16,13 @@
     }
   },
   "attributes": {
+    "target_value": {
+      "type": "string",
+      "label": "Target Value",
+      "required": false,
+      "default": null,
+      "description": "method='alteryx': the value to oversample (compared as text, so 1 and \"1\" match)."
+    },
     "asset_name": {
       "type": "string",
       "label": "Asset Name",
@@ -38,14 +45,10 @@
     "method": {
       "type": "string",
       "label": "Method",
-      "description": "Oversampling method: 'smote', 'random', or 'adasyn'",
+      "description": "Oversampling method: 'smote', 'random', or 'adasyn' (imbalanced-learn, synthesise or repeat minority rows), or 'alteryx' (Alteryx's Oversample Field: keep every row whose target equals `target_value` and a seeded random sample of the other rows, so the value makes up `target_percent` of the output; no rows are invented and every column is kept).",
       "required": false,
       "default": "smote",
-      "enum": [
-        "smote",
-        "random",
-        "adasyn"
-      ],
+      "enum": ["smote", "random", "adasyn", "alteryx"],
       "ui:widget": "select"
     },
     "sampling_strategy": {
@@ -300,6 +303,13 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "target_percent": {
+      "type": "number",
+      "label": "Target Percent",
+      "description": "method='alteryx': percent of the output rows that should have `target_value` (Alteryx's default 50). Others kept = round(n_value * (100 - p) / p), or all of them when fewer exist.",
+      "required": false,
+      "default": 50.0
     }
   },
   "tags": [

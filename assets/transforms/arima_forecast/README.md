@@ -58,6 +58,8 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -71,7 +73,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -88,6 +90,9 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `forecast_periods` | `int` | `12` | Number of periods to forecast ahead |
 | `order` | `List[int]` | `lambda: [1, 1, 1]()` | ARIMA (p, d, q) order |
 | `seasonal_order` | `List[int]` | — | Seasonal (P, D, Q, S) order |
+| `auto_order` | `bool` | `false` | Choose (p, d, q) instead of using `order`, in the spirit of R's forecast::auto.arima (what Alteryx's ARIMA tool runs by default): d = the number of differences (0-2) after which a KPSS test at 5% no longer rejects statio… _(full docs in schema.json + component README)_ |
+| `max_p` | `int` | `5` | auto_order: largest AR order tried (R's max.p). |
+| `max_q` | `int` | `5` | auto_order: largest MA order tried (R's max.q). |
 | `confidence_level` | `float` | `0.95` | Confidence level for prediction intervals |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -101,6 +106,10 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 - **`forecast`**: Returns only the forecasted future rows with confidence intervals.
 - **`append`**: Returns the original data concatenated with the forecasted rows.
 - **`fitted`**: Returns the original data with `fitted_value` and `residual` columns added.
+
+## Automatic order (`auto_order: true`)
+
+In the spirit of R's `forecast::auto.arima`, which Alteryx's ARIMA tool runs by default. First d is the number of differences (0 to 2) after which a KPSS test at 5% no longer rejects stationarity. Then every p <= `max_p` and q <= `max_q` is fitted, and the lowest AICc wins (with a constant when d = 0). R searches stepwise and can settle on a different order: compare forecasts within a tolerance. `seasonal_order` still applies as given.
 
 ## Example YAML
 

@@ -130,6 +130,72 @@ _StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
 
 
 
+
+def _stepwise_ic(df: pd.DataFrame, target: str, features: List[str], task_type: str,
+                 direction: str, criterion: str):
+    """R's step() with k = 2 (AIC) or log(n) (BIC) on OLS or a binomial logit (statsmodels).
+
+    Returns (table, chosen features, final criterion value). The table has one row for the
+    intercept and one per candidate feature: selected, rank (input order), coef, std_err, p_value
+    (Null for a dropped feature)."""
+    import math
+
+    import numpy as np
+    import statsmodels.api as sm
+
+    if direction not in ("forward", "backward", "both"):
+        raise ValueError(f"direction must be 'forward', 'backward' or 'both', got {direction!r}")
+    data = df[features + [target]].dropna()
+    X_all = data[features].astype(float)
+    y = data[target]
+    if task_type == "classification":
+        y = y.astype(float)
+    n = len(data)
+    k = 2.0 if criterion == "aic" else math.log(n)
+
+    def fit(cols):
+        Xc = sm.add_constant(X_all[cols], has_constant="add") if cols else np.ones((n, 1))
+        if task_type == "classification":
+            return sm.GLM(y, Xc, family=sm.families.Binomial()).fit()
+        return sm.OLS(y.astype(float), Xc).fit()
+
+    def ic(res, p):
+        # extractAIC: n log(RSS / n) + k * edf for lm; deviance + k * edf for glm
+        if task_type == "classification":
+            return float(res.deviance) + k * p
+        rss = float(np.sum(res.resid ** 2))
+        return n * math.log(rss / n) + k * p
+
+    current = list(features) if direction in ("backward", "both") else []
+    best = ic(fit(current), len(current) + 1)
+    while True:
+        moves = []
+        if direction in ("backward", "both"):
+            moves += [[c for c in current if c != drop] for drop in current]
+        if direction in ("forward", "both"):
+            moves += [current + [add] for add in features if add not in current]
+        scored = [(ic(fit(m), len(m) + 1), i, m) for i, m in enumerate(moves)]
+        if not scored:
+            break
+        value, _, move = min(scored, key=lambda t: (t[0], t[1]))
+        if value >= best - 1e-12:
+            break
+        best, current = value, [f for f in features if f in move]
+    res = fit(current)
+    names = ["intercept"] + current
+    coefs = dict(zip(names, np.asarray(res.params)))
+    ses = dict(zip(names, np.asarray(res.bse)))
+    ps = dict(zip(names, np.asarray(res.pvalues)))
+    rows = [{"feature": "intercept", "selected": True, "rank": 0,
+             "coef": float(coefs["intercept"]), "std_err": float(ses["intercept"]), "p_value": float(ps["intercept"])}]
+    for i, f in enumerate(features):
+        sel = f in current
+        rows.append({"feature": f, "selected": sel, "rank": i + 1,
+                     "coef": float(coefs[f]) if sel else None, "std_err": float(ses[f]) if sel else None,
+                     "p_value": float(ps[f]) if sel else None})
+    return pd.DataFrame(rows), current, best
+
+
 class StepwiseComponent(Component, Model, Resolvable):
     """Sequential forward feature selection — pick K best features by cross-validated score."""
 
@@ -139,7 +205,25 @@ class StepwiseComponent(Component, Model, Resolvable):
     feature_columns: _StrList = Field(description="Candidate feature columns.")
     n_features_to_select: int = Field(default=5, description="Number of features to keep.")
     task_type: str = Field(default="classification", description="'classification' or 'regression'")
-    direction: str = Field(default="forward", description="'forward' or 'backward'")
+    direction: str = Field(
+        default="forward",
+        description=(
+            "'forward' or 'backward'; with criterion 'aic' / 'bic' also 'both' (backward, then also "
+            "try adding back each dropped term at every step, as R's step(direction = 'both'))."
+        ),
+    )
+    criterion: str = Field(
+        default="cv",
+        description=(
+            "'cv' (default): sklearn SequentialFeatureSelector scored by cross-validation, keeping "
+            "n_features_to_select. 'aic' / 'bic': R's step() on an unpenalized model (OLS for "
+            "regression, binomial logit for classification) fitted with statsmodels: start from all "
+            "features (backward / both) or none (forward) and take the single move that lowers AIC "
+            "(k = 2) or BIC (k = log n) most, until none does. This is what Alteryx's Stepwise tool "
+            "runs; n_features_to_select, cv and scoring are ignored. The output adds the final "
+            "model's coef, std_err and p_value."
+        ),
+    )
     cv: int = Field(default=5, description="Cross-validation folds.")
     scoring: Optional[str] = Field(default=None, description="sklearn scoring string (e.g. 'r2', 'accuracy').")
 
@@ -400,6 +484,19 @@ class StepwiseComponent(Component, Model, Resolvable):
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             df = upstream
+            if _self.criterion in ("aic", "bic"):
+                out_df, chosen, final_ic = _stepwise_ic(
+                    df, _self.target_column, list(_self.feature_columns), _self.task_type,
+                    _self.direction, _self.criterion)
+                context.add_output_metadata({
+                    "selected_features": MetadataValue.text(", ".join(chosen)),
+                    _self.criterion: MetadataValue.float(float(final_ic)),
+                })
+                if include_preview and len(out_df) > 0:
+                    context.add_output_metadata({"preview": MetadataValue.md(out_df.head(preview_rows).to_markdown(index=False))})
+                return out_df
+            if _self.criterion != "cv":
+                raise ValueError(f"criterion must be 'cv', 'aic' or 'bic', got {_self.criterion!r}")
             from sklearn.feature_selection import SequentialFeatureSelector
             X = df[_self.feature_columns].astype(float)
             y = df[_self.target_column]

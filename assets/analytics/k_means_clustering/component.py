@@ -512,6 +512,52 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+
+def _k_medians(X, k: int, random_state: int, max_iter: int, n_init: int):
+    """K-medians: Manhattan assignment, per-feature median centres, Lloyd iterations from
+    n_init random starts (distinct rows drawn with a seeded generator); best total distance wins.
+    Returns (labels, centers, total_distance, iterations)."""
+    import numpy as np
+
+    X = np.asarray(X, dtype=float)
+    if k < 1 or k > len(X):
+        raise ValueError(f"n_clusters must be between 1 and the row count ({len(X)}), got {k}")
+    rng = np.random.default_rng(random_state)
+    best = None
+    for _ in range(max(1, int(n_init))):
+        centers = X[rng.choice(len(X), size=k, replace=False)].copy()
+        labels = None
+        it = 0
+        for it in range(1, max_iter + 1):
+            d = np.abs(X[:, None, :] - centers[None, :, :]).sum(axis=2)
+            new_labels = d.argmin(axis=1)
+            if labels is not None and np.array_equal(new_labels, labels):
+                break
+            labels = new_labels
+            for j in range(k):
+                members = X[labels == j]
+                if len(members):
+                    centers[j] = np.median(members, axis=0)
+        d = np.abs(X[:, None, :] - centers[None, :, :]).sum(axis=2)
+        labels = d.argmin(axis=1)
+        total = float(d[np.arange(len(X)), labels].sum())
+        if best is None or total < best[2]:
+            best = (labels, centers, total, it)
+    return best
+
+
+class _KMediansResult:
+    """The KMeans attributes the asset reads (labels_, inertia_, n_iter_, transform) for k-medians."""
+
+    def __init__(self, labels, centers, total, n_iter):
+        self.labels_, self.cluster_centers_, self.inertia_, self.n_iter_ = labels, centers, total, n_iter
+
+    def transform(self, X):
+        import numpy as np
+
+        return np.abs(np.asarray(X, dtype=float)[:, None, :] - self.cluster_centers_[None, :, :]).sum(axis=2)
+
+
 class KMeansClusteringComponent(Component, Model, Resolvable):
     """Cluster records using K-means and assign cluster IDs."""
 
@@ -559,6 +605,30 @@ class KMeansClusteringComponent(Component, Model, Resolvable):
     random_state: int = Field(default=42, description="Random seed for reproducibility")
     max_iter: int = Field(default=300, description="Maximum number of K-means iterations")
     include_distance: bool = Field(default=False, description="Add a column with distance to the nearest centroid")
+    algorithm: str = Field(
+        default="kmeans",
+        description=(
+            "'kmeans' (sklearn KMeans, Euclidean) or 'kmedians' (Manhattan distance, centres are the "
+            "per-feature medians; Lloyd iterations from n_init seeded random starts, best total "
+            "distance kept). Alteryx K-Centroids: K-Means -> kmeans, K-Medians -> kmedians. "
+            "Python mode only."
+        ),
+    )
+    standardize: Optional[str] = Field(
+        default=None,
+        description=(
+            "'z_score', 'unit_interval' ((x - min) / (max - min)) or 'none'; overrides `normalize` "
+            "when set. Alteryx K-Centroids' Standardize options: z-score -> z_score, unit interval -> "
+            "unit_interval."
+        ),
+    )
+    n_init: Optional[int] = Field(
+        default=None,
+        description=(
+            "Number of random starts; the best is kept (Alteryx K-Centroids' 'Number of starting "
+            "seeds'). Default: sklearn's choice for kmeans, 10 for kmedians."
+        ),
+    )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
         default=None,
@@ -924,14 +994,27 @@ class KMeansClusteringComponent(Component, Model, Resolvable):
             df = upstream.copy()
             X = df[feature_columns].fillna(0)
 
-            if normalize:
+            _std = self.standardize or ("z_score" if normalize else "none")
+            if _std == "z_score":
                 scaler = StandardScaler()
                 X_scaled = scaler.fit_transform(X)
-            else:
+            elif _std == "unit_interval":
+                _rng = (X.max() - X.min()).replace(0, 1)
+                X_scaled = ((X - X.min()) / _rng).to_numpy(dtype=float)
+            elif _std == "none":
                 X_scaled = X.values
+            else:
+                raise ValueError(f"standardize must be 'z_score', 'unit_interval' or 'none', got {_std!r}")
 
-            km = KMeans(n_clusters=n_clusters, random_state=random_state, max_iter=max_iter)
-            df[output_column] = km.fit_predict(X_scaled)
+            if self.algorithm == "kmedians":
+                km = _KMediansResult(*_k_medians(X_scaled, n_clusters, random_state, max_iter, self.n_init or 10))
+            elif self.algorithm == "kmeans":
+                _kw = {"n_init": self.n_init} if self.n_init else {}
+                km = KMeans(n_clusters=n_clusters, random_state=random_state, max_iter=max_iter, **_kw)
+                km.fit(X_scaled)
+            else:
+                raise ValueError(f"algorithm must be 'kmeans' or 'kmedians', got {self.algorithm!r}")
+            df[output_column] = km.labels_
 
             if include_distance:
                 distances = km.transform(X_scaled)

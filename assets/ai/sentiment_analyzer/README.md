@@ -242,6 +242,10 @@ attributes:
 | `temperature` | float | `0.0` | LLM temperature |
 | `max_tokens` | int | `100` | Max LLM tokens |
 
+## VADER (`method: vader`)
+
+`method: vader` scores each text with the VADER lexicon (the `vaderSentiment` package). It is deterministic, offline and needs no model download. `sentiment_score` is the compound score in [-1, 1], and `sentiment_label` is `positive` at >= 0.05, `negative` at <= -0.05, else `neutral`. A Null text scores 0. Alteryx Intelligence Suite's Sentiment Analysis tool is VADER-based.
+
 ## Choosing a Method
 
 ### Use Transformer When:
@@ -354,7 +358,7 @@ Use sentiment results with:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `method` | `str` | `"transformer"` | Analysis method: llm (GPT/Claude), transformer (local models) |
+| `method` | `str` | `"transformer"` | Analysis method: llm (GPT/Claude), transformer (local models), or vader (the VADER lexicon from the vaderSentiment package: deterministic, no model download; score = the compound score in [-1, 1], label positive at >= 0… _(full docs in schema.json + component README)_ |
 | `provider` | `str` | — | LLM provider: openai, anthropic (only for method=llm) |
 | `sentiment_label_column` | `Union[str, int]` | `"sentiment_label"` | Column name for sentiment label (e.g., positive, negative) |
 | `sentiment_score_column` | `Union[str, int]` | `"sentiment_score"` | Column name for sentiment confidence score (0.0-1.0) |

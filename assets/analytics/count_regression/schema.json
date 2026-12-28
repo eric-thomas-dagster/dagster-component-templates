@@ -258,6 +258,18 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "family": {
+      "type": "string",
+      "label": "Family",
+      "description": "'poisson' (GLM, log link), 'quasi_poisson' (same coefficients, standard errors scaled by the Pearson dispersion, as R's quasipoisson) or 'negative_binomial' (NB2 by maximum likelihood, as R's MASS::glm.nb; adds an `alpha` row = 1 / theta to the coefficients). Alteryx Count Regression's distribution choices map one to one.",
+      "required": false,
+      "enum": [
+        "poisson",
+        "quasi_poisson",
+        "negative_binomial"
+      ],
+      "default": "poisson"
     }
   },
   "tags": [

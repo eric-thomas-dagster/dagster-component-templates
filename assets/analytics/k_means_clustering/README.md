@@ -40,7 +40,7 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `feature_columns` | `List[str]` | List of column names to use as clustering features |
+| `feature_columns` | `_StrList` | List of column names to use as clustering features |
 
 ### Catalog metadata
 
@@ -107,12 +107,19 @@ attributes:
 | `random_state` | `int` | `42` | Random seed for reproducibility |
 | `max_iter` | `int` | `300` | Maximum number of K-means iterations |
 | `include_distance` | `bool` | `false` | Add a column with distance to the nearest centroid |
+| `algorithm` | `str` | `"kmeans"` | 'kmeans' (sklearn KMeans, Euclidean) or 'kmedians' (Manhattan distance, centres are the per-feature medians; Lloyd iterations from n_init seeded random starts, best total distance kept). Alteryx K-Centroids: K-Means -> k… _(full docs in schema.json + component README)_ |
+| `standardize` | `str` | — | 'z_score', 'unit_interval' ((x - min) / (max - min)) or 'none'; overrides `normalize` when set. Alteryx K-Centroids' Standardize options: z-score -> z_score, unit interval -> unit_interval. |
+| `n_init` | `int` | — | Number of random starts; the best is kept (Alteryx K-Centroids' 'Number of starting seeds'). Default: sklearn's choice for kmeans, 10 for kmedians. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. For long DataFrames (>10x preview_rows), a random sample is used; otherwise head(). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
+
+## K-Medians and Alteryx K-Centroids options
+
+`algorithm: kmedians` clusters with Manhattan distance and per-feature median centres. It runs Lloyd iterations from `n_init` seeded random starts (default 10) and keeps the start with the lowest total distance, which is reported as `inertia`. With `include_distance: true` the column holds the L1 distance. `standardize` (`z_score`, `unit_interval`, `none`) overrides `normalize`, matching K-Centroids' standardization choices. `n_init` is K-Centroids' number of starting seeds. Alteryx's Neural Gas variant has no option here: use `kmeans` and declare the difference.
 
 ## Example YAML
 

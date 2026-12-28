@@ -343,13 +343,56 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+
+def _alteryx_oversample(df: pd.DataFrame, target_column, target_value, target_percent: float,
+                        random_state: int) -> pd.DataFrame:
+    """Alteryx Oversample Field: every row whose target is `target_value`, plus a seeded random
+    sample of the other rows sized so the value is `target_percent` of the output (input order kept)."""
+    import random as _random
+
+    if target_value is None:
+        raise ValueError("method='alteryx' needs target_value (the value to oversample)")
+    if not 0 < float(target_percent) < 100:
+        raise ValueError(f"target_percent must be between 0 and 100 (exclusive), got {target_percent!r}")
+    data = df.reset_index(drop=True)
+    is_val = data[target_column].astype(str) == str(target_value)
+    val_pos = [i for i, v in enumerate(is_val.tolist()) if v]
+    other_pos = [i for i, v in enumerate(is_val.tolist()) if not v]
+    if not val_pos:
+        raise ValueError(f"no rows have {target_column} = {target_value!r}")
+    p = float(target_percent)
+    want = int(len(val_pos) * (100.0 - p) / p + 0.5)
+    keep_other = other_pos if want >= len(other_pos) else _random.Random(random_state).sample(other_pos, want)
+    keep = sorted(val_pos + list(keep_other))
+    return data.iloc[keep].reset_index(drop=True)
+
+
 class OversampleFieldComponent(Component, Model, Resolvable):
     """Balance imbalanced datasets using SMOTE, random oversampling, or ADASYN."""
 
     asset_name: str = Field(description="Output Dagster asset name")
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     target_column: Union[str, int] = Field(description="Binary or categorical target column to balance")
-    method: str = Field(default="smote", description="Oversampling method: 'smote', 'random', or 'adasyn'")
+    method: str = Field(
+        default="smote",
+        description=(
+            "Oversampling method: 'smote', 'random', or 'adasyn' (imbalanced-learn, synthesise or repeat "
+            "minority rows), or 'alteryx' (Alteryx's Oversample Field: keep every row whose target equals "
+            "`target_value` and a seeded random sample of the other rows, so the value makes up "
+            "`target_percent` of the output; no rows are invented and every column is kept)."
+        ),
+    )
+    target_value: Optional[Union[str, int, float, bool]] = Field(
+        default=None,
+        description="method='alteryx': the value to oversample (compared as text, so 1 and \"1\" match).",
+    )
+    target_percent: float = Field(
+        default=50.0,
+        description=(
+            "method='alteryx': percent of the output rows that should have `target_value` (Alteryx's "
+            "default 50). Others kept = round(n_value * (100 - p) / p), or all of them when fewer exist."
+        ),
+    )
     sampling_strategy: Union[str, float] = Field(
         default="auto",
         description="Sampling strategy: 'auto', 'minority', 'majority', or a float ratio",
@@ -672,38 +715,44 @@ group_name=group_name,
                     upstream = upstream[upstream[partition_static_column].astype(str) == _static_key]
                 elif partition_static_column and partition_static_column in upstream.columns and not _is_multi:
                     upstream = upstream[upstream[partition_static_column].astype(str) == str(_pk)]
-            try:
-                from imblearn.over_sampling import SMOTE, RandomOverSampler, ADASYN
-            except ImportError as e:
-                raise ImportError(
-                    "imbalanced-learn is required: pip install imbalanced-learn"
-                ) from e
+            if method == "alteryx":
+                result = _alteryx_oversample(upstream, target_column, self.target_value,
+                                             self.target_percent, random_state)
+                original_counts = upstream[target_column].value_counts(dropna=False).to_dict()
+                resampled_counts = result[target_column].value_counts(dropna=False).to_dict()
+            else:
+                try:
+                    from imblearn.over_sampling import SMOTE, RandomOverSampler, ADASYN
+                except ImportError as e:
+                    raise ImportError(
+                        "imbalanced-learn is required: pip install imbalanced-learn"
+                    ) from e
 
-            sampler_map = {
-                "smote": SMOTE,
-                "random": RandomOverSampler,
-                "adasyn": ADASYN,
-            }
-            if method not in sampler_map:
-                raise ValueError(f"Unknown method: {method}. Use 'smote', 'random', or 'adasyn'.")
+                sampler_map = {
+                    "smote": SMOTE,
+                    "random": RandomOverSampler,
+                    "adasyn": ADASYN,
+                }
+                if method not in sampler_map:
+                    raise ValueError(f"Unknown method: {method}. Use 'smote', 'random', or 'adasyn'.")
 
-            feat_cols = feature_columns or [c for c in upstream.columns if c != target_column]
+                feat_cols = feature_columns or [c for c in upstream.columns if c != target_column]
 
-            X = upstream[feat_cols].fillna(0)
-            y = upstream[target_column]
+                X = upstream[feat_cols].fillna(0)
+                y = upstream[target_column]
 
-            original_counts = y.value_counts().to_dict()
+                original_counts = y.value_counts().to_dict()
 
-            sampler = sampler_map[method](
-                sampling_strategy=sampling_strategy,
-                random_state=random_state,
-            )
-            X_res, y_res = sampler.fit_resample(X, y)
+                sampler = sampler_map[method](
+                    sampling_strategy=sampling_strategy,
+                    random_state=random_state,
+                )
+                X_res, y_res = sampler.fit_resample(X, y)
 
-            result = pd.DataFrame(X_res, columns=feat_cols)
-            result[target_column] = y_res
+                result = pd.DataFrame(X_res, columns=feat_cols)
+                result[target_column] = y_res
 
-            resampled_counts = pd.Series(y_res).value_counts().to_dict()
+                resampled_counts = pd.Series(y_res).value_counts().to_dict()
 
 
             # Build column schema metadata

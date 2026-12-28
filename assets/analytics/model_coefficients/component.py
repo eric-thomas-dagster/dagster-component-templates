@@ -137,7 +137,16 @@ class ModelCoefficientsComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream asset key providing a DataFrame")
     target_column: Union[str, int] = Field(description="Target column.")
     feature_columns: _StrList = Field(description="Feature columns.")
-    model_kind: str = Field(default="ols", description="'ols' or 'logistic'")
+    model_kind: str = Field(
+        default="ols",
+        description=(
+            "'ols' (statsmodels OLS: R lm's coefficients, standard errors and p-values), 'logistic' "
+            "(sklearn LogisticRegression, L2-penalized, no standard errors), or an unpenalized GLM "
+            "fitted by statsmodels with R glm's estimates, standard errors and p-values: "
+            "'glm_logistic' (binomial, logit link), 'glm_poisson' (Poisson, log link), 'glm_gamma' "
+            "(Gamma, log link) or 'glm_gamma_inverse' (Gamma, inverse link: R's default)."
+        ),
+    )
 
     include_preview_metadata: bool = Field(
         default=False,
@@ -399,7 +408,23 @@ class ModelCoefficientsComponent(Component, Model, Resolvable):
             import numpy as np
             X = df[_self.feature_columns].astype(float)
             y = df[_self.target_column].astype(float)
-            if _self.model_kind == "logistic":
+            _glm_families = {
+                "glm_logistic": lambda sm: sm.families.Binomial(),
+                "glm_poisson": lambda sm: sm.families.Poisson(),
+                "glm_gamma": lambda sm: sm.families.Gamma(link=sm.families.links.Log()),
+                "glm_gamma_inverse": lambda sm: sm.families.Gamma(),
+            }
+            if _self.model_kind in _glm_families:
+                import statsmodels.api as sm
+                res = sm.GLM(y, sm.add_constant(X, has_constant="add"),
+                             family=_glm_families[_self.model_kind](sm)).fit()
+                rows = [{"feature": "intercept" if name == "const" else name, "coef": float(coef),
+                         "std_err": float(se), "p_value": float(pv)}
+                        for name, coef, se, pv in zip(res.params.index, res.params.values,
+                                                      res.bse.values, res.pvalues.values)]
+            elif _self.model_kind not in ("ols", "logistic"):
+                raise ValueError(f"unknown model_kind {_self.model_kind!r}")
+            elif _self.model_kind == "logistic":
                 from sklearn.linear_model import LogisticRegression
                 m = LogisticRegression(max_iter=1000)
                 m.fit(X, y.astype(int))

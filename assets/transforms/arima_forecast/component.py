@@ -289,6 +289,46 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+
+def _auto_arima_order(series, max_p: int, max_q: int, seasonal_order):
+    """(order, trend) by KPSS-chosen d (0-2, 5% level) and the lowest AICc over p <= max_p,
+    q <= max_q; constant ('c') when d = 0, as auto.arima includes a mean for stationary series."""
+    import warnings
+
+    import numpy as np
+    from statsmodels.tsa.arima.model import ARIMA
+    from statsmodels.tsa.stattools import kpss
+
+    y = np.asarray(series.dropna(), dtype=float)
+    d = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        while d < 2 and len(y) > 3:
+            try:
+                p_value = kpss(y, regression="c", nlags="auto")[1]
+            except Exception:
+                break
+            if p_value >= 0.05:
+                break
+            y = np.diff(y)
+            d += 1
+        best = None
+        for p in range(max_p + 1):
+            for q in range(max_q + 1):
+                trend = "c" if d == 0 else None
+                try:
+                    res = ARIMA(series, order=(p, d, q), seasonal_order=seasonal_order,
+                                **({"trend": trend} if trend else {})).fit()
+                    score = float(res.aicc)
+                except Exception:
+                    continue
+                if np.isfinite(score) and (best is None or score < best[0]):
+                    best = (score, (p, d, q), trend)
+    if best is None:
+        raise ValueError("auto_order: no ARIMA order could be fitted to this series")
+    return best[1], best[2]
+
+
 class ArimaForecastComponent(Component, Model, Resolvable):
     """Fit an ARIMA time series model and generate forecasts."""
 
@@ -310,6 +350,19 @@ class ArimaForecastComponent(Component, Model, Resolvable):
     forecast_periods: int = Field(default=12, description="Number of periods to forecast ahead")
     order: List[int] = Field(default_factory=lambda: [1, 1, 1], description="ARIMA (p, d, q) order")
     seasonal_order: Optional[List[int]] = Field(default=None, description="Seasonal (P, D, Q, S) order")
+    auto_order: bool = Field(
+        default=False,
+        description=(
+            "Choose (p, d, q) instead of using `order`, in the spirit of R's forecast::auto.arima "
+            "(what Alteryx's ARIMA tool runs by default): d = the number of differences (0-2) after "
+            "which a KPSS test at 5% no longer rejects stationarity, then every p <= max_p and "
+            "q <= max_q is fitted and the lowest AICc wins (a constant is included when d = 0). "
+            "R searches stepwise, so it can settle on a different order: compare forecasts within a "
+            "tolerance. `seasonal_order` still applies as given."
+        ),
+    )
+    max_p: int = Field(default=5, description="auto_order: largest AR order tried (R's max.p).")
+    max_q: int = Field(default=5, description="auto_order: largest MA order tried (R's max.q).")
     output_mode: str = Field(
         default="forecast",
         description="Output mode: 'forecast' (only future rows), 'append' (original + forecast), 'fitted' (original + in-sample fitted values)",
@@ -703,11 +756,17 @@ group_name=group_name,
                 return df.copy()
 
             arima_order = tuple(order)
+            _trend = None
+            if self.auto_order:
+                arima_order, _trend = _auto_arima_order(series, self.max_p, self.max_q,
+                                                        tuple(seasonal_order) if seasonal_order else (0, 0, 0, 0))
+                context.log.info(f"arima_forecast: auto_order chose {arima_order}")
             # statsmodels' ARIMA no longer tolerates seasonal_order=None (confirmed on 0.15.0: raises
             # TypeError internally) -- (0, 0, 0, 0) is its own documented "no seasonality" default.
             sarima_order = tuple(seasonal_order) if seasonal_order else (0, 0, 0, 0)
 
-            model = ARIMA(series, order=arima_order, seasonal_order=sarima_order)
+            model = ARIMA(series, order=arima_order, seasonal_order=sarima_order,
+                          **({"trend": _trend} if _trend else {}))
             fitted = model.fit()
 
             # Build the output dataframe based on output_mode first; the metadata

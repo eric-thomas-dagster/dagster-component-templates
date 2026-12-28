@@ -63,13 +63,14 @@
       "ui:widget": "select"
     },
     "direction": {
-      "description": "'forward' or 'backward'",
+      "description": "'forward' or 'backward'; with criterion 'aic' / 'bic' also 'both' (backward, then also try adding back each dropped term at every step, as R's step(direction = 'both')).",
       "type": "string",
       "label": "Direction",
       "required": false,
       "enum": [
         "forward",
-        "backward"
+        "backward",
+        "both"
       ],
       "ui:widget": "select"
     },
@@ -281,6 +282,18 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "criterion": {
+      "type": "string",
+      "label": "Criterion",
+      "description": "'cv' (default): sklearn SequentialFeatureSelector scored by cross-validation, keeping n_features_to_select. 'aic' / 'bic': R's step() on an unpenalized model (OLS for regression, binomial logit for classification) fitted with statsmodels: start from all features (backward / both) or none (forward) and take the single move that lowers AIC (k = 2) or BIC (k = log n) most, until none does. This is what Alteryx's Stepwise tool runs; n_features_to_select, cv and scoring are ignored. The output adds the final model's coef, std_err and p_value.",
+      "required": false,
+      "enum": [
+        "cv",
+        "aic",
+        "bic"
+      ],
+      "default": "cv"
     }
   },
   "tags": [

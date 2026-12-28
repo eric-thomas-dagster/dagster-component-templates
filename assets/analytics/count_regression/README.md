@@ -13,7 +13,7 @@ Fits a Poisson generalized linear model for count outcomes (events per unit, cli
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `target_column` | `Union[str, int]` | Count target column. |
-| `feature_columns` | `List[str]` | Feature columns. |
+| `feature_columns` | `_StrList` | Feature columns. |
 
 ### Catalog metadata
 
@@ -69,11 +69,16 @@ Fits a Poisson generalized linear model for count outcomes (events per unit, cli
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `family` | `str` | `"poisson"` | 'poisson' (GLM, log link), 'quasi_poisson' (same coefficients, standard errors scaled by the Pearson dispersion, as R's quasipoisson) or 'negative_binomial' (NB2 by maximum likelihood, as R's MASS::glm.nb; adds an `alpha… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output DataFrame in metadata (for builder UIs). |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
+
+## Families
+
+`family: poisson` (default), `quasi_poisson` (the same coefficients, with standard errors scaled by the Pearson dispersion, as R's `quasipoisson`) or `negative_binomial` (NB2 by maximum likelihood, as `MASS::glm.nb`; the coefficients gain an `alpha` row, which is 1 / theta). These are Alteryx Count Regression's three distributions.
 
 ## Example YAML
 ```yaml

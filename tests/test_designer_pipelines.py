@@ -122,6 +122,8 @@ def build(template, given, name=None, model="openai/gpt-4o-mini", account=None):
             if step.get("ai"):
                 settings.update(account or {}, model=model)
         settings["group_name"] = name
+        if step.get("last"):  # only when everything before it worked
+            settings["deps"] = assets_of(out, name)
         out.append({"id": step["id"], "component": step["component"], "attributes": {k: v for k, v in settings.items() if not empty(v)}})
     watch = template.get("watch")
     if watch and "each" in watch and shown(watch.get("when"), answers):
@@ -134,6 +136,10 @@ def build(template, given, name=None, model="openai/gpt-4o-mini", account=None):
     return out
 
 
+def assets_of(steps, name):
+    return [f"{name}_digest" if s["component"] == "agentic_pipeline" else s["attributes"]["asset_name"] for s in steps]
+
+
 def watcher(template, given, name, steps):
     """What runs the steps when a file arrives in a folder, or a file changes."""
     watch, known = template["watch"], {"name": name, **given}
@@ -142,10 +148,9 @@ def watcher(template, given, name, steps):
         files = f"^{re.escape(file)}$"
     else:
         folder, files = fill(watch["folder"], known), watch["files"]
-    assets = [a for s in steps for a in ([f"{name}_digest"] if s["component"] == "agentic_pipeline" else [s["attributes"]["asset_name"]])]
     each = {"partition_mode": "dynamic_partition", "partition_key_template": "{file_name}", "dynamic_partitions_name": f"{name}_files"}
     return [
-        {"component": "asset_job", "attributes": {"job_name": f"{name}_job", "asset_keys": assets}},
+        {"component": "asset_job", "attributes": {"job_name": f"{name}_job", "asset_keys": assets_of(steps, name)}},
         {"component": "filesystem_monitor", "attributes": {
             "sensor_name": f"{name}_new_files", "directory_path": folder or ".", "file_pattern": files, "job_name": f"{name}_job",
             "minimum_interval_seconds": 30, "min_age_seconds": 5, "track_each_file": True, "recursive": bool(watch.get("recursive")),
@@ -270,6 +275,29 @@ def test_a_new_file_starts_it(template, tmp_path):
         assert found == ["one [1].mp3" if "each" in watch else None]
         assert check(tick.cursor)[1] == []
         assert bool(job.partitions_def) == ("each" in watch)
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_a_file_is_moved_only_when_it_is_done(works, tmp_path):
+    import dagster as dg
+    template = next(t for t in FILE["templates"] if t["id"] == "podcast_notes")
+    (tmp_path / "a [1].mp3").write_text("x", encoding="utf-8")
+    *before, move = build(template, {**ways(template)[0], "listen_to": "folder", "folder": str(tmp_path), "when_done": "move"}, name="mine")
+    parts = dg.DynamicPartitionsDefinition(name="mine_files")
+
+    def stand_in(key, last):
+        @dg.asset(name=key, partitions_def=parts)
+        def made():
+            if last and not works:
+                raise ValueError("no")
+        return made
+    made = [stand_in(k, k == "mine_message") for k in assets_of(before, "mine")]
+    cls, _ = component_class(move["component"])
+    with dg.DagsterInstance.ephemeral() as instance:
+        instance.add_dynamic_partitions("mine_files", ["a [1].mp3"])
+        dg.materialize([*made, *cls(**move["attributes"]).build_defs(None).assets], partition_key="a [1].mp3", instance=instance, raise_on_error=False)
+    assert (tmp_path / "done" / "a [1].mp3").exists() == works
+    assert (tmp_path / "a [1].mp3").exists() != works
 
 
 def test_library_versions_are_of_components_that_are_used():

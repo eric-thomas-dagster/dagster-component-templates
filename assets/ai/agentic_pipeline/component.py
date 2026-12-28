@@ -9938,13 +9938,16 @@ def _find_vibe(command: Optional[str]) -> List[str]:
     return [found]
 
 
-def _codex_servers(servers: Dict[str, Dict[str, Any]], env: Dict[str, str]) -> List[str]:
+def _codex_servers(servers: Dict[str, Dict[str, Any]], env: Dict[str, str], allowed: List[str]) -> List[str]:
     """This project's tool servers as Codex settings. Other programs can read a command line, so secrets go by the name of a variable."""
     out: List[str] = []
     text = lambda v: json.dumps(v, ensure_ascii=False)  # also how TOML writes strings and lists of them
     given: Dict[str, str] = {}
     for name, cfg in servers.items():
         parts = {"required": "true", "default_tools_approval_mode": text("approve")}
+        named = [t.split("__", 1)[1] for t in allowed if t.startswith(f"{name}__")]
+        if named and "*" not in named:
+            parts["enabled_tools"] = text(named)
         if cfg["type"] == "stdio":
             for k, v in cfg["env"].items():
                 if given.setdefault(k, v) != v:
@@ -10039,7 +10042,11 @@ def _do_codex(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         cmd += ["--model", str(step["model"])]
     if step.get("effort"):
         cmd += ["-c", f"model_reasoning_effort={json.dumps(step['effort'])}"]
-    cmd += _codex_servers(servers, env)
+    allowed = [str(t) for t in step.get("allowed_tools") or []]
+    unknown = [t for t in allowed if t.split("__", 1)[0] not in servers or "*" in t.split("__", 1)[-1].rstrip("*")]
+    if unknown:
+        raise ValueError(f"codex: `allowed_tools` takes tools of its tool servers, as <server>__<tool>, and not {unknown}. What else Codex may do is in `file_access` and `web_search`.")
+    cmd += _codex_servers(servers, env, allowed)
     return _run_agent_program("codex", step, state, context, cmd=[*cmd, "-"], env=env, on_event=_codex_event, servers=servers, can_change=access != "read")
 
 
@@ -10047,10 +10054,12 @@ def _do_vibe(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by Mistral's Vibe on this machine, on the plan it is signed in to or with an API key."""
     import tempfile
 
-    allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["read_file"])]
+    # Vibe calls a server's tool shop_orders; the other steps write shop__orders.
+    ours = lambda tools: [str(t) if str(t).startswith("re:") else str(t).replace("__", "_", 1) for t in tools]
+    allowed = ours(step["allowed_tools"] if step.get("allowed_tools") is not None else ["read_file"])
     servers = _claude_code_servers(step, context, "vibe")
     allowed += [f"{n}_*" for n in servers if not any(t.startswith(f"{n}_") for t in allowed)]
-    denied = [str(t) for t in step.get("disallowed_tools") or []]
+    denied = ours(step.get("disallowed_tools") or [])
     p = policy = _pol()
     if policy is not None:
         refused = [t for t in allowed if not policy.tool_visible(t)]
@@ -11647,7 +11656,8 @@ class CodexStep(_StepBase):
     system_prompt: Optional[str] = Field(default=None, description="What it should do. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
     prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
     web_search: bool = Field(default=False, description="It may search the web.")
-    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed, unless allowed_tools names some of them.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
     file_access: Literal["read", "change"] = Field(default="read", description="read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).")

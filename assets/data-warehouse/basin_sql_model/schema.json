@@ -166,6 +166,19 @@
       "required": false,
       "type": "integer"
     },
+    "retry_policy_backoff": {
+      "description": "How the wait grows between tries: 'fixed' (the same each time), 'linear' or 'exponential'.",
+      "label": "Retry Policy Backoff",
+      "required": false,
+      "type": "string",
+      "default": "fixed",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ],
+      "ui:widget": "select"
+    },
     "partition_type": {
       "default": null,
       "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",

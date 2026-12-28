@@ -90,6 +90,7 @@ Each run records the bytes and files read. Cloudflare [bills by the amount read]
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | How many times to try again when the step fails. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds to wait before trying again. |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the wait grows between tries: 'fixed' (the same each time), 'linear' or 'exponential'. |
 
 ### Source / target
 

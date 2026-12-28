@@ -362,6 +362,7 @@ class BasinSqlModelComponent(dg.Component, dg.Model, dg.Resolvable):
     preview_rows: int = Field(default=10, description="How many rows to show.")
     retry_policy_max_retries: Optional[int] = Field(default=None, description="How many times to try again when the step fails.")
     retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds to wait before trying again.")
+    retry_policy_backoff: str = Field(default="fixed", description="How the wait grows between tries: 'fixed' (the same each time), 'linear' or 'exponential'.")
     partition_type: Optional[str] = Field(default=None, description="Partition type: 'daily'|'weekly'|'monthly'|'hourly'|'cron'|'static'|'dynamic', or None for unpartitioned.")
     partition_start: Optional[str] = Field(default=None, description="ISO start date for time-based partition types (e.g. '2024-01-01').")
     partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence.")
@@ -408,6 +409,9 @@ class BasinSqlModelComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("write_mode replace_partition needs save_as, partition_column and partition_type.")
         if self.save_as and self.write_mode == "replace" and self.partition_type:
             raise ValueError("With partitions, write_mode replace would leave only the last partition in the table. Use replace_partition.")
+        if self.retry_policy_backoff not in ("fixed", "linear", "exponential"):
+            raise ValueError(f"retry_policy_backoff is 'fixed', 'linear' or 'exponential', not {self.retry_policy_backoff!r}.")
+        backoff = None if self.retry_policy_backoff == "fixed" else dg.Backoff[self.retry_policy_backoff.upper()]
         partitions = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_cron_schedule, self.partition_cron_fmt or "%Y-%m-%d",
             end_offset=self.partition_end_offset, timezone=self.partition_timezone,
@@ -417,7 +421,7 @@ class BasinSqlModelComponent(dg.Component, dg.Model, dg.Resolvable):
             key=dg.AssetKey.from_user_string(self.asset_name), deps=self._upstream(), group_name=self.group_name, partitions_def=partitions, owners=self.owners, tags=self.asset_tags,
             description=self.description or (f"The Basin table {self.save_as}, made with SQL." if self.save_as else "The result of a query on Cloudflare Basin."),
             kinds=set(self.kinds or ["cloudflare", "sql", *(["iceberg"] if self.save_as else [])]), metadata={"basin/query": dg.MetadataValue.md(f"```sql\n{self.query}\n```"), "basin/bucket": self.bucket},
-            retry_policy=dg.RetryPolicy(max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds) if self.retry_policy_max_retries else None,
+            retry_policy=dg.RetryPolicy(max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds, backoff=backoff) if self.retry_policy_max_retries else None,
         )
         def _model(context: dg.AssetExecutionContext):
             basin = _Basin(self)

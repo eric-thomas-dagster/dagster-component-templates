@@ -12,6 +12,7 @@ import sys
 import warnings
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal, Optional
 
 import dagster as dg
 import pytest
@@ -19,6 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DAILY = dg.DailyPartitionsDefinition("2026-01-01")
+DYNAMIC = dg.DynamicPartitionsDefinition(name="files")
 FOLDERS = sorted(p.parent for p in ROOT.glob("assets/*/*/example.yaml") if (p.parent / "component.py").exists())
 
 # Components that cannot be built from their example with these settings, and why. Anything else must build.
@@ -58,6 +60,12 @@ def service_account(tmp_path_factory):
     return str(path)
 
 
+def _partitions(fields):
+    """Daily, or dynamic for the components whose partition_type takes nothing else (one run per new file)."""
+    only_dynamic = "partition_type" in fields and fields["partition_type"].annotation == Optional[Literal["dynamic"]]
+    return DYNAMIC if only_dynamic else DAILY
+
+
 def _build(folder, extra, monkeypatch):
     doc = next(d for d in yaml.safe_load_all((folder / "example.yaml").read_text(encoding="utf-8")) if d and "attributes" in d)
     sys.path.insert(0, str(folder))
@@ -74,7 +82,10 @@ def _build(folder, extra, monkeypatch):
     settings = {}
     if "partition_type" in fields:
         attrs = {k: v for k, v in attrs.items() if not k.startswith("partition") or k == "partition_date_column"}
-        settings.update(partition_type="daily", partition_start="2026-01-01")
+        if _partitions(fields) is DYNAMIC:
+            settings.update(partition_type="dynamic", dynamic_partition_name=DYNAMIC.name)
+        else:
+            settings.update(partition_type="daily", partition_start="2026-01-01")
         if "partition_date_column" in fields and not attrs.get("partition_date_column"):
             settings["partition_date_column"] = "ts"
         if "partition_column" in fields and not attrs.get("partition_column"):
@@ -85,11 +96,11 @@ def _build(folder, extra, monkeypatch):
     return fields, cls(**{**attrs, **settings}).build_defs(None)
 
 
-def _assemble(defs, partitioned):
+def _assemble(defs, partitions):
     assets = [a for a in (defs.assets or []) if isinstance(a, dg.AssetsDefinition)]
     produced = {k for a in assets for k in a.keys}
     needed = {k for a in assets for k in a.keys_by_input_name.values()} | {d.asset_key for a in assets for sp in a.specs for d in sp.deps}
-    stubs = [dg.AssetSpec(k, partitions_def=DAILY if partitioned else None) for k in needed - produced]
+    stubs = [dg.AssetSpec(k, partitions_def=partitions) for k in needed - produced]
     resources = {k: dg.ResourceDefinition.hardcoded_resource(object()) for k in {k for a in assets for k in a.required_resource_keys if k not in a.resource_defs} if k != "io_manager"}  # an asset may bind its own resources
     full = dg.Definitions(assets=[*defs.assets, *stubs], asset_checks=list(defs.asset_checks or []), sensors=list(defs.sensors or []),
                           schedules=list(defs.schedules or []), resources=resources)
@@ -104,10 +115,10 @@ VARIANTS = {
 }
 
 
-@pytest.mark.parametrize("folder", FOLDERS, ids=lambda p: str(p.relative_to(ROOT / "assets")))
+@pytest.mark.parametrize("folder", FOLDERS, ids=lambda p: p.relative_to(ROOT / "assets").as_posix())
 @pytest.mark.parametrize("variant", list(VARIANTS), ids=lambda v: v.split(",")[0].replace(" ", "-"))
 def test_partitions_freshness_and_retry_are_on_every_emitted_asset(folder, variant, monkeypatch, service_account):
-    name = str(folder.relative_to(ROOT / "assets"))
+    name = folder.relative_to(ROOT / "assets").as_posix()
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", service_account)
     extra = VARIANTS[variant]
     try:
@@ -124,7 +135,7 @@ def test_partitions_freshness_and_retry_are_on_every_emitted_asset(folder, varia
              "backfill": "backfill_policy" in fields}
     if not any(wants.values()):
         pytest.skip("declares no partition, freshness or retry settings")
-    assets = _assemble(defs, partitioned=wants["partition"] and name not in NO_PARTITIONS)
+    assets = _assemble(defs, partitions=_partitions(fields) if wants["partition"] and name not in NO_PARTITIONS else None)
     assert assets or not any(wants.values()), "emits no assets"
     lag = timedelta(minutes=60)
     expected_fresh = (dg.FreshnessPolicy.cron(deadline_cron="0 9 * * *", lower_bound_delta=lag) if extra.get("freshness_cron")
@@ -132,7 +143,7 @@ def test_partitions_freshness_and_retry_are_on_every_emitted_asset(folder, varia
     for a in assets:
         key = a.key.to_user_string() if len(a.keys) == 1 else sorted(k.to_user_string() for k in a.keys)
         if wants["partition"] and name not in NO_PARTITIONS:
-            assert a.partitions_def == DAILY, f"{key} is not partitioned as configured"
+            assert a.partitions_def == _partitions(fields), f"{key} is not partitioned as configured"
         if wants["backfill"] and wants["partition"] and name not in NO_PARTITIONS:
             assert a.backfill_policy == dg.BackfillPolicy.single_run(), f"{key} ignores backfill_policy"
         if wants["freshness"]:
@@ -146,7 +157,7 @@ def test_partitions_freshness_and_retry_are_on_every_emitted_asset(folder, varia
 
 
 def test_the_allowlists_name_real_components():
-    names = {str(p.relative_to(ROOT / "assets")) for p in FOLDERS}
+    names = {p.relative_to(ROOT / "assets").as_posix() for p in FOLDERS}
     assert set(UNBUILDABLE) <= names and set(NO_PARTITIONS) <= names
 
 

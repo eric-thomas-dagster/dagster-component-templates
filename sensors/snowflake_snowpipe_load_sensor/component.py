@@ -25,11 +25,6 @@ from pydantic import ConfigDict, Field
 
 
 
-# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
-from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
-from pydantic import model_validator  # noqa: E402,F401
-
-
 # BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
 def _for_any_job(request):
     """The run request, with settings any job can take.
@@ -60,6 +55,11 @@ def _for_any_job(request):
         partition_key=request.partition_key,
     )
 # END run settings helper
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
 
 
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):

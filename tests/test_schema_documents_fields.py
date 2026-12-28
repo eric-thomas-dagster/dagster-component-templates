@@ -20,7 +20,7 @@ def test_no_schema_has_an_empty_attributes_block():
     for f in _schemas():
         data = json.loads(f.read_text(encoding="utf-8"))
         attrs = data.get("attributes", data.get("properties"))
-        if attrs is not None and not attrs and str(f.parent.relative_to(ROOT)) not in NO_FIELDS:
+        if attrs is not None and not attrs and f.parent.relative_to(ROOT).as_posix() not in NO_FIELDS:
             empty.append(str(f.parent.relative_to(ROOT)))
     assert empty == [], empty
 

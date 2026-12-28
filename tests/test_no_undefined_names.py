@@ -24,7 +24,8 @@ ALLOWED = {
 import ast
 import builtins
 import symtable
-BUILTINS = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__path__", "__builtins__", "__class__"}
+BUILTINS = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__path__", "__builtins__", "__class__",
+                                  "__conditional_annotations__"}  # added by the compiler on Python 3.14
 def module_bound(t):
     b = set()
     def visit(n):
@@ -69,6 +70,6 @@ def test_no_undefined_names_in_any_component():
         except SyntaxError:
             continue
         for scope, name in sorted(set(found)):
-            if (str(rel), name) not in ALLOWED:
+            if (rel.as_posix(), name) not in ALLOWED:
                 bad.append(f"{rel}: {name!r} in {scope}")
     assert not bad, "undefined names (latent NameError):\n  " + "\n  ".join(bad)

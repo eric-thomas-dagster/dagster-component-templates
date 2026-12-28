@@ -1,0 +1,15 @@
+# Cloudflare Basin on the asset graph. Demo mode makes up a small account, so this loads without one.
+type: dagster_community_components.CloudflareBasinWorkspaceComponent
+attributes:
+  demo_mode: true   # remove once the settings below are yours
+  account_id: your-account-id
+  api_token_env_var: CLOUDFLARE_API_TOKEN
+  buckets: [shop]
+
+  assets_by_name:
+    shop_events:
+      deps: [shop/website]    # what sends events to this stream
+
+  table_sensor: true          # records new data, so steps after a table can run
+  check_cron: "*/30 * * * *"  # stopped pipelines, dropped events, failed upkeep
+  maintenance: [compaction]   # adds a job that merges small files now

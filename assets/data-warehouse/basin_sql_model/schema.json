@@ -1,0 +1,238 @@
+{
+  "component_type": "dagster_community_components.BasinSqlModelComponent",
+  "name": "Basin SQL Model",
+  "description": "Runs a query on Cloudflare Basin's Iceberg tables and gives the rows to the next step as a table. Can also save the result as a Basin table: replaced, added to, or replaced one partition at a time. Never passes on a result Basin cut off.",
+  "summary": "Run SQL on Cloudflare Basin tables, and save the result as a new table if you like.",
+  "category": "transformation",
+  "icon": "si:cloudflare",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "The query's rows"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Asset key, with / between its parts.",
+      "required": true
+    },
+    "query": {
+      "type": "string",
+      "label": "Query",
+      "description": "The SELECT to run. {partition_key}, {partition_start} and {partition_end} are filled in when the asset has partitions.",
+      "required": true,
+      "ui:widget": "code"
+    },
+    "bucket": {
+      "type": "string",
+      "label": "Bucket",
+      "description": "R2 bucket the tables are in.",
+      "required": true
+    },
+    "account_id": {
+      "type": "string",
+      "label": "Account ID",
+      "description": "Cloudflare account id.",
+      "required": false
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "API Token Env Var",
+      "description": "Env var with a Cloudflare API token that can use Basin SQL, and read Basin Catalog and R2 storage. Saving needs write on the last two.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Cloudflare login in this project (a service_login_resource component). It fills in whichever of these are left empty: account_id, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Cloudflare"
+    },
+    "order_by": {
+      "type": "string",
+      "label": "Order By",
+      "description": "Column (or columns) that puts the result in one fixed order, such as an id. Set it to read results of more than 10,000 rows, a page at a time. Each page is a query of its own and is billed as one.",
+      "required": false
+    },
+    "max_rows": {
+      "type": "integer",
+      "label": "Max Rows",
+      "description": "Stop with an error when the result has more rows than this.",
+      "required": false
+    },
+    "save_as": {
+      "type": "string",
+      "label": "Save As",
+      "description": "Also save the result as this Basin table, written as namespace.table. It's made if it doesn't exist.",
+      "required": false
+    },
+    "write_mode": {
+      "type": "string",
+      "label": "Write Mode",
+      "description": "How to save: 'replace' the whole table, 'append' the rows, or 'replace_partition' for only the rows of this run's partition. The first and last are safe to run again.",
+      "required": false,
+      "enum": [
+        "replace",
+        "append",
+        "replace_partition"
+      ],
+      "ui:widget": "select"
+    },
+    "partition_column": {
+      "type": "string",
+      "label": "Partition Column",
+      "description": "For replace_partition: the column of the result that holds the partition's key.",
+      "required": false
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false
+    },
+    "deps": {
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "kinds": {
+      "description": "Asset kinds shown in the Dagster catalog (e.g. snowflake, python). Auto-inferred from component name if empty.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Show the first rows on the asset's page.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "How many rows to show.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "description": "Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc.",
+      "label": "Retry Policy Max Retries",
+      "required": false,
+      "type": "integer"
+    },
+    "retry_policy_delay_seconds": {
+      "description": "Seconds between retries (default 1).",
+      "label": "Retry Policy Delay Seconds",
+      "required": false,
+      "type": "integer"
+    },
+    "partition_type": {
+      "default": null,
+      "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly' for time-based; 'static' for a fixed set of values (e.g. customers); 'multi' for date × static (e.g. day × customer). Leave empty for unpartitioned.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "multi"
+      ],
+      "label": "Partition Type",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "default": null,
+      "description": "ISO date string for the first partition, e.g. '2024-01-01'. Required for time-based and multi partition types.",
+      "label": "Partition Start Date",
+      "required": false,
+      "type": "string"
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false
+    },
+    "partition_values": {
+      "default": null,
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'acme_corp,globex,initech'. Required for static and multi types.",
+      "label": "Partition Values",
+      "required": false,
+      "type": "string"
+    },
+    "dynamic_partition_name": {
+      "default": null,
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "type": "string"
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying time-based partitions definition. 0 (default) excludes the current, still-in-progress window; 1 includes it.",
+      "required": false
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying time-based partitions definition (defaults to UTC).",
+      "required": false
+    }
+  },
+  "tags": [
+    "cloudflare",
+    "basin",
+    "iceberg",
+    "sql",
+    "transform"
+  ]
+}

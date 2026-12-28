@@ -1,0 +1,17 @@
+# Daily revenue from a Basin table, saved as another Basin table one day at a time.
+type: dagster_community_components.BasinSqlModelComponent
+attributes:
+  asset_name: basin/default/daily_revenue
+  account_id: your-account-id
+  api_token_env_var: CLOUDFLARE_API_TOKEN
+  bucket: shop
+  query: |
+    SELECT CAST(ts AS DATE) AS day, SUM(amount) AS revenue
+    FROM default.purchases
+    WHERE CAST(ts AS DATE) = '{partition_key}'
+    GROUP BY CAST(ts AS DATE)
+  save_as: default.daily_revenue
+  write_mode: replace_partition
+  partition_column: day
+  partition_type: daily
+  partition_start: "2026-10-01"

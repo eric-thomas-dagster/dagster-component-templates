@@ -75,7 +75,13 @@ def test_a_step_loads_with_a_connection_instead_of_a_login(path, tmp_path, monke
     except ImportError as e:
         pytest.skip(f"needs {e.name}")
     cls = getattr(module, json.loads((ROOT / path / "schema.json").read_text(encoding="utf-8"))["component_type"].rsplit(".", 1)[-1])
-    context = SimpleNamespace(path=tmp_path / "defs" / "step")
+    # Steps that keep what they found look for the project, and its folder of definitions, by module name.
+    project = f"login_project_{abs(hash(path))}"
+    (tmp_path / project).mkdir()
+    (tmp_path / project / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "dg.toml").write_text(f'directory_type = "project"\n[project]\nroot_module = "{project}"\ndefs_module = "{project}"\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    context = SimpleNamespace(path=tmp_path / "defs" / "step", project_root=tmp_path)
     attributes[key] = "shared"
     # resolve_from_yaml can't take a setting called `model`, though a project can.
     step = cls(**attributes) if "model" in attributes else cls.resolve_from_yaml(yaml.safe_dump(attributes))

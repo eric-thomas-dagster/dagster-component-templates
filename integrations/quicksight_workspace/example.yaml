@@ -1,0 +1,12 @@
+# QuickSight datasets and dashboards on the asset graph. Demo mode makes up a small account, so this loads without one.
+type: dagster_community_components.QuickSightWorkspaceComponent
+attributes:
+  demo_mode: true   # remove once the settings below are yours
+  region: us-east-1
+  # Leave these out to use the machine's own AWS login (a role or a profile).
+  # aws_access_key_id_env_var: AWS_ACCESS_KEY_ID
+  # aws_secret_access_key_env_var: AWS_SECRET_ACCESS_KEY
+
+  include_dashboards: ["Sales*"]
+  incremental_datasets: ["Orders"]   # needs incremental refresh set up on the dataset in QuickSight
+  refresh_sensor: true

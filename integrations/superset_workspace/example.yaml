@@ -1,0 +1,17 @@
+# Superset datasets and dashboards on the asset graph. Demo mode makes up a small workspace, so this loads without an account.
+type: dagster_community_components.SupersetWorkspaceComponent
+attributes:
+  demo_mode: true   # remove once the settings below are yours
+  base_url: https://superset.acme.com
+  username_env_var: SUPERSET_USERNAME
+  password_env_var: SUPERSET_PASSWORD
+
+  # Preset instead of your own Superset: use an API token (Enterprise plan) and leave out the two lines above.
+  # base_url: https://abc123.us1a.app.preset.io
+  # preset_token_env_var: PRESET_API_TOKEN
+  # preset_secret_env_var: PRESET_API_SECRET
+
+  include_dashboards: ["Sales*"]
+  table_key_template: "{schema}/{table}"   # marts.orders in the warehouse is the asset marts/orders
+  chart_data: ["Revenue by region"]
+  change_sensor: true

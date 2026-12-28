@@ -102,6 +102,7 @@
         "GitLab",
         "Gmail",
         "GoAnywhere",
+        "GoodData",
         "Grafana Cloud",
         "Granola",
         "GrowthBook",
@@ -182,6 +183,7 @@
         "StreamSets Control Hub",
         "StreamSets engine",
         "Supabase account",
+        "Superset / Preset",
         "SurveyMonkey",
         "Tableau",
         "Talkdesk",
@@ -190,6 +192,7 @@
         "Tecton",
         "Temporal",
         "The Trade Desk",
+        "ThoughtSpot",
         "Toggl Track",
         "Typeform",
         "UiPath",
@@ -241,6 +244,7 @@
           "Forgejo",
           "GitLab",
           "GoAnywhere",
+          "GoodData",
           "Grafana Cloud",
           "GrowthBook",
           "Hex",
@@ -263,10 +267,12 @@
           "SAP Concur",
           "Sentry",
           "Stonebranch",
+          "Superset / Preset",
           "Tableau",
           "Tavily",
           "Temporal",
           "The Trade Desk",
+          "ThoughtSpot",
           "UiPath",
           "Unleash",
           "Vercel",
@@ -315,13 +321,15 @@
           "Appcues",
           "BambooHR",
           "Chargify (Maxio Advanced Billing)",
+          "Cloudflare",
           "Docebo",
           "Egnyte",
           "Freshsales (Freshworks CRM)",
           "Microsoft Advertising",
           "mParticle",
           "Talkdesk",
-          "Tealium"
+          "Tealium",
+          "ThoughtSpot"
         ]
       },
       "x-dagster-label-by": {
@@ -331,13 +339,15 @@
           "Appcues": "Account ID",
           "BambooHR": "Company domain",
           "Chargify (Maxio Advanced Billing)": "Subdomain",
+          "Cloudflare": "Account ID",
           "Docebo": "Subdomain",
           "Egnyte": "Domain",
           "Freshsales (Freshworks CRM)": "Domain",
           "Microsoft Advertising": "Account ID",
           "mParticle": "Account ID",
           "Talkdesk": "Account subdomain",
-          "Tealium": "Account"
+          "Tealium": "Account",
+          "ThoughtSpot": "Org"
         }
       }
     },
@@ -353,6 +363,7 @@
           "Amazon Ads",
           "Amazon Selling Partner",
           "Appcues",
+          "AWS access key",
           "Frontegg",
           "RudderStack",
           "Userpilot"
@@ -418,6 +429,7 @@
           "Snapchat Ads",
           "Stitch",
           "StreamSets Control Hub",
+          "Superset / Preset",
           "Tableau",
           "Talkdesk",
           "UiPath",
@@ -461,6 +473,7 @@
           "Snapchat Ads": "Client ID",
           "Stitch": "Client ID",
           "StreamSets Control Hub": "Component ID",
+          "Superset / Preset": "Preset token",
           "Tableau": "Token name",
           "Talkdesk": "Client ID",
           "UiPath": "Uipath client ID",
@@ -549,6 +562,7 @@
           "Fullstory",
           "GitLab",
           "Gmail",
+          "GoodData",
           "Grafana Cloud",
           "Granola",
           "GrowthBook",
@@ -622,6 +636,7 @@
           "Stitch",
           "StreamSets Control Hub",
           "Supabase account",
+          "Superset / Preset",
           "SurveyMonkey",
           "Tableau",
           "Talkdesk",
@@ -630,6 +645,7 @@
           "Tecton",
           "Temporal",
           "The Trade Desk",
+          "ThoughtSpot",
           "Toggl Track",
           "Typeform",
           "UiPath",
@@ -719,6 +735,7 @@
           "Fullstory": "API key",
           "GitLab": "Access token",
           "Gmail": "Access token",
+          "GoodData": "API token",
           "Grafana Cloud": "Service account token",
           "Granola": "API key",
           "GrowthBook": "API token",
@@ -792,6 +809,7 @@
           "Stitch": "API token",
           "StreamSets Control Hub": "Auth token",
           "Supabase account": "Access token",
+          "Superset / Preset": "Preset secret",
           "SurveyMonkey": "Access token",
           "Tableau": "Token value",
           "Talkdesk": "Client secret",
@@ -800,6 +818,7 @@
           "Tecton": "Tecton API key",
           "Temporal": "API key",
           "The Trade Desk": "API token",
+          "ThoughtSpot": "Secret key",
           "Toggl Track": "API token",
           "Typeform": "Access token",
           "UiPath": "Uipath client secret",
@@ -914,8 +933,10 @@
           "SnapLogic",
           "Stonebranch",
           "StreamSets engine",
+          "Superset / Preset",
           "Tealium",
-          "The Trade Desk"
+          "The Trade Desk",
+          "ThoughtSpot"
         ]
       }
     },
@@ -951,7 +972,9 @@
           "SnapLogic",
           "Stonebranch",
           "StreamSets engine",
-          "The Trade Desk"
+          "Superset / Preset",
+          "The Trade Desk",
+          "ThoughtSpot"
         ]
       }
     }

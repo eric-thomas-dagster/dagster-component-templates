@@ -1,0 +1,14 @@
+# ThoughtSpot models and Liveboards on the asset graph. Demo mode makes up a small workspace, so this loads without an account.
+type: dagster_community_components.ThoughtSpotWorkspaceComponent
+attributes:
+  demo_mode: true   # remove once the settings below are yours
+  base_url: https://acme.thoughtspot.cloud
+  username_env_var: THOUGHTSPOT_USERNAME
+  secret_key_env_var: THOUGHTSPOT_SECRET_KEY   # or password_env_var
+
+  include_liveboards: ["Sales*"]
+  answers: ["Revenue by region"]      # its rows, as a table for the next step
+  exports:
+    - liveboard: Sales overview
+      format: PDF
+  export_folder: exports/thoughtspot  # or s3://bucket/folder

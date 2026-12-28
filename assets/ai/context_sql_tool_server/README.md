@@ -15,7 +15,8 @@ Every result is `{"columns": [...], "rows": [...], "truncated": bool, "sql": <th
 
 ## Context source
 
-Two modes, set exactly one of:
+Set exactly one of:
+- `tables` (and `metrics`) -- the definitions written in this component's own settings, each with the same keys as a file below. No repository or folder needed: they are part of the project.
 - `context_repo` (+ `context_ref`, default `main`; `context_path`, default `context`; `context_github_token_env_var` for a private repo) -- definitions are read from GitHub.
 - `context_local_dir` -- a dev-mode escape hatch: a local directory, already at the context root (containing `tables/` and `metrics/` subdirectories directly, not `context_repo`'s own `context_path` prefix), read instead of GitHub. Bypasses GitHub entirely -- useful for local dev/testing without a real repo.
 
@@ -68,10 +69,10 @@ Every parsed doc gets `_source` set to its own path -- this becomes `run_metric`
 
 Set exactly one of:
 - `duckdb_path` -- a DuckDB file, opened `duckdb.connect(path, read_only=True, config={"enable_external_access": False})`: no writes, no external file/HTTP access from SQL even if a query could otherwise reach it.
-- `sql_resource_key` -- the key of an **existing registered resource** exposing `.get_connection()` (a DBAPI connection, same contract `sql_asset`'s own `resource_key` uses -- matches `postgres_resource`, `mysql_resource`, `databricks_sql_resource`, `mssql_resource`, `duckdb_resource`, and friends) or `.get_engine()` (a SQLAlchemy engine, e.g. `sql_url_resource`). Using `sql_resource_key` means this component's `required_resource_keys` names it -- Dagster's own hard requirement for reading a resource dynamically by name -- so a project that hasn't registered that resource yet can't load until it is. **Needs a Dagster run to resolve** -- can't be used from the standalone MCP server (see "MCP server mode" below); use `warehouse` there instead.
-- `warehouse` -- connects directly to `snowflake` / `bigquery` / `athena` / `redshift` / `databricks` / `postgresql` / `trino` / `motherduck`, with that warehouse's own `{warehouse}_*` fields (credentials always env-var-indirected, never a plain-text field -- see each field's own description). Needs **no Dagster resource system at all**, so unlike `sql_resource_key` it works from the standalone MCP server subprocess too. Redshift reuses the same `psycopg2` driver as `postgresql` (Redshift is Postgres-wire-compatible, and the same driver this repo's own `dataframe_to_redshift` already uses) rather than a second Postgres-family driver. Athena has no dedicated sqlglot dialect; its guardrail parsing uses `trino` (Presto/Trino-compatible SQL), the closest real match. MotherDuck connects through the same `duckdb` package `duckdb_path` already uses, via a `md:<database>?motherduck_token=<token>` connection string.
+- `sql_resource_key` -- the key of an **existing registered resource** exposing `.get_connection()` (a DBAPI connection, same contract `sql_asset`'s own `resource_key` uses -- matches `postgres_resource`, `mysql_resource`, `databricks_sql_resource`, `mssql_resource`, `duckdb_resource`, and friends) or `.get_engine()` (a SQLAlchemy engine, e.g. `sql_url_resource`). Using `sql_resource_key` means this component's `required_resource_keys` names it -- Dagster's own hard requirement for reading a resource dynamically by name -- so a project that hasn't registered that resource yet can't load until it is. From the MCP server (see below) it works when it names a DuckDB, Postgres, Redshift, Snowflake or Databricks SQL connection.
+- `warehouse` -- connects directly to `snowflake` / `bigquery` / `athena` / `redshift` / `databricks` / `postgresql` / `trino` / `motherduck`, with that warehouse's own `{warehouse}_*` fields (credentials always env-var-indirected, never a plain-text field -- see each field's own description). Needs **no Dagster resource system at all**, so it works from the standalone MCP server subprocess too. Redshift reuses the same `psycopg2` driver as `postgresql` (Redshift is Postgres-wire-compatible, and the same driver this repo's own `dataframe_to_redshift` already uses) rather than a second Postgres-family driver. Athena has no dedicated sqlglot dialect; its guardrail parsing uses `trino` (Presto/Trino-compatible SQL), the closest real match. MotherDuck connects through the same `duckdb` package `duckdb_path` already uses, via a `md:<database>?motherduck_token=<token>` connection string.
 
-**SQL dialect note:** `warehouse` parses the guardrail with the REAL matching sqlglot dialect (`snowflake`/`bigquery`/`databricks`/`redshift`/`postgres`/`trino` natively, `duckdb` for `motherduck`, `trino` for `athena`). `sql_resource_key` still always parses with `sqlglot(dialect="duckdb")` regardless of which backend actually runs the (rewritten) SQL -- that one limitation isn't closed by this build. Write context `sql`/`required_filter`/`expression`/`filter` text that's valid DuckDB SQL when using `sql_resource_key` against a different warehouse (e.g. Postgres) -- there's no cross-dialect translation there. Most everyday SELECT SQL is identical across dialects; dialect-specific functions are the actual risk.
+**SQL dialect note:** `warehouse` parses the guardrail with the matching sqlglot dialect (`snowflake`/`bigquery`/`databricks`/`redshift`/`postgres`/`trino` natively, `duckdb` for `motherduck`, `trino` for `athena`). A `sql_resource_key` naming a DuckDB, Postgres, Redshift, Snowflake or Databricks SQL connection in this project gets that database's dialect too; any other resource is parsed as `duckdb`. On Postgres and Redshift, `orders` and `public.orders` are the same table.
 
 ## Guardrails (`sqlglot`, pinned `>=28.0.0,<31`)
 
@@ -109,7 +110,7 @@ required_filter: "owner_email = {caller} OR owner_email IS NULL"   # my rows plu
 
 ## MCP server mode
 
-Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`: `component.py` is itself a stdio MCP server (`pip install mcp`; verified with mcp 1.30.0 and 2.3.0) -- **`duckdb_path` or `warehouse` backend only**. A standalone subprocess has no Dagster resource system to resolve `sql_resource_key` against, so `mcp_server_resource_key` and `sql_resource_key` are mutually exclusive (enforced at config-validation time); `warehouse` has no such restriction, since it needs no Dagster resource system in the first place. `build_defs` passes `warehouse`'s own config through to the spawned subprocess as `CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON` (one JSON object holding the warehouse type and its connection fields -- the credential fields inside it are env var NAMES, resolved from the environment at connect time, same as everywhere else in this component, never literal secrets), with every one of its `*_env_var` fields' real env vars passed through to the subprocess's environment automatically.
+Same dual-mode shape as `github_pr_tools`/`agentic_pipeline_authoring_tools`: `component.py` is itself a stdio MCP server (`pip install mcp`; verified with mcp 1.30.0 and 2.3.0) -- with any backend. A standalone subprocess has no Dagster resources, so for a `sql_resource_key` `build_defs` reads that connection's settings from this project's own files and passes them on; the password stays in the environment variable the connection names. That works for DuckDB files, Postgres, Redshift, Snowflake and Databricks SQL; any other connection is refused with a message that says so. `build_defs` passes `warehouse`'s own config through to the spawned subprocess as `CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_CFG_JSON` (one JSON object holding the warehouse type and its connection fields -- the credential fields inside it are env var NAMES, resolved from the environment at connect time, same as everywhere else in this component, never literal secrets), with every one of its `*_env_var` fields' real env vars passed through to the subprocess's environment automatically.
 
 ```bash
 export CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO=your-org/your-context-repo
@@ -126,6 +127,22 @@ type: dagster_community_components.ContextSqlToolServerComponent
 attributes:
   context_repo: your-org/your-context-repo
   duckdb_path: /data/warehouse.duckdb
+```
+
+With a connection the project already has, and the tables written here:
+
+```yaml
+type: dagster_community_components.ContextSqlToolServerComponent
+attributes:
+  sql_resource_key: shop_db
+  mcp_server_resource_key: shop_data
+  tables:
+    - table: sales.orders
+      description: One row per order.
+      hidden_columns: [card_number]
+      columns:
+        order_id: {type: bigint}
+        amount: {type: numeric, description: In euros.}
 ```
 `context.resources.context_sql_tool_server.call("run_query", {"sql": "select * from orders limit 10"})`.
 
@@ -155,17 +172,24 @@ Every query result includes `context_sha`: a 7-char short SHA of the context rep
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"context_sql_tool_server"` | Resource key the toolset is registered under. |
-| `warehouse` | `Literal['snowflake', 'bigquery', 'athena', 'redshift', 'dat…` | — | Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, this DOES work from the standalone MCP server subprocess. Set exactly one of duckdb_path / sql_resource_key / warehouse, plu… _(full docs in schema.json + component README)_ |
+| `warehouse` | `Literal['snowflake', 'bigquery', 'athena', 'redshift', 'dat…` | — | Connect directly to a warehouse, needing no Dagster resource system -- unlike sql_resource_key, this works from the standalone MCP server subprocess with nothing else set up. Set exactly one of duckdb_path / sql_resource… _(full docs in schema.json + component README)_ |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `tables` | `List[Dict[str, Any]]` | — | The tables an agent may read, written here instead of in files: each is what a tables/*.yaml file holds (table, description, grain, columns, hidden_columns, masked_columns, required_filter). Needs no GitHub repository or… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `context_repo` | `str` | — | GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of context_repo / context_local_dir. |
+| `context_repo` | `str` | — | GitHub repository the context definitions live in, 'owner/repo'. Set exactly one of tables / context_repo / context_local_dir. |
 | `context_ref` | `str` | `"main"` | Branch (or tag/SHA) context_repo's definitions are read from. |
 | `context_path` | `str` | `"context"` | Path, within context_repo, to the directory containing tables/*.yaml and metrics/*.yaml. |
 | `context_github_token_env_var` | `str` | — | Env var holding a GitHub token for reading context_repo. Unset: unauthenticated (fine for a public repo, rate-limited). |
 | `context_local_dir` | `str` | — | Dev-mode escape hatch: a local directory (already at the context root -- containing tables/ and metrics/ subdirectories directly, not context_repo's own context_path prefix) read instead of GitHub, bypassing it entirely… _(full docs in schema.json + component README)_ |
+| `metrics` | `List[Dict[str, Any]]` | — | Goes with `tables`: numbers with a fixed definition, each what a metrics/*.yaml file holds (name, sql, or table and expression). |
 | `context_ttl_seconds` | `float` | `15.0` | Seconds between re-checking the context repo's branch head SHA. The full tree + file contents are only re-fetched if that SHA actually changed since the last check. |
 | `warehouse_max_rows` | `int` | `200` | Row cap per query. Detected via fetchmany(max_rows + 1); the result's `truncated` flag is set when more rows existed. |
 | `duckdb_path` | `str` | — | Path to a DuckDB database file, opened read-only (duckdb.connect(path, read_only=True, config={'enable_external_access': False})) -- no writes, no external file/HTTP access from SQL even if a query could otherwise reach… _(full docs in schema.json + component README)_ |
@@ -204,8 +228,8 @@ Every query result includes `context_sha`: a 7-char short SHA of the context rep
 | `motherduck_token_env_var` | `str` | `"MOTHERDUCK_TOKEN"` | warehouse='motherduck': env var holding the MotherDuck service token. |
 | `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}."` |
 | `max_result_chars` | `int` | `20000` | Upper bound on the serialized size of any tool result. |
-| `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Requires duckdb_path or warehouse (not sql_resource_key) -- a standalone subprocess has no Dagster resource system to reso… _(full docs in schema.json + component README)_ |
-| `caller_template` | `str` | — | Per-user rows: template for the caller's identity on the stdio MCP server, e.g. `{tag.requester_email}`; used by `{caller}` in `required_filter`. See "Per-user rows". |
+| `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource under this key (python -m this module). Works with duckdb_path, warehouse, or a sql_resource_key naming a DuckDB, Postgres, Redshift, Snowflake or Databricks SQL… _(full docs in schema.json + component README)_ |
+| `caller_template` | `str` | — | Per-user rows on the stdio MCP server: template for CONTEXT_SQL_TOOL_SERVER_CALLER (who is asking), resolved by the calling agent's {tag.*} substitution when the server is spawned, e.g. '{tag.requester_email}'. A table's… _(full docs in schema.json + component README)_ |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy into the spawned MCP server's env (context_github_token_env_var, if set, is always passed through). |
 
 [//]: # (FIELDS:END)

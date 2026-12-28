@@ -66,6 +66,13 @@
       "default": 1800,
       "description": "HTTP timeout for process/chore execution."
     },
+    "generate_sensor": {
+      "type": "string",
+      "label": "Generate Sensor",
+      "description": "Reserved: if true, add a polling sensor that detects new TM1 process runs and emits AssetObservation events. Matches the `polling_sensor` convention on FivetranAccountComponent and SnowflakeWorkspaceComponent. Off by default — TM1 has no cheap change-signal, so opt in explicitly.",
+      "required": false,
+      "default": false
+    },
     "defs_state": {
       "type": "object",
       "label": "Defs State Config",

@@ -65,6 +65,13 @@
       "description": "Upstream asset key providing a DataFrame (e.g. 'raw_orders' or 'schema/table')",
       "required": false
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5'",
+      "required": false,
+      "default": null
+    },
     "source": {
       "type": "object",
       "label": "SQL Source",

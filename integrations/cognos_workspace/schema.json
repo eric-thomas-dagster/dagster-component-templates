@@ -77,6 +77,13 @@
       "required": false,
       "default": 600
     },
+    "generate_sensor": {
+      "type": "string",
+      "label": "Generate Sensor",
+      "description": "If true, adds a polling sensor that detects new Cognos report runs and emits AssetObservation events into Dagster's event log. Matches the `polling_sensor` convention on FivetranAccountComponent and SnowflakeWorkspaceComponent. Off by default — Cognos has no cheap change-signal, so opt in explicitly.",
+      "required": false,
+      "default": false
+    },
     "defs_state": {
       "description": "State backend for cached workspace discovery. Local filesystem by default. Overridden per-deploy for prod runs against Dagster Cloud.",
       "type": "object",

@@ -95654,6 +95654,63 @@
       "validation": {
         "level": "code"
       }
+    },
+    {
+      "id": "feed_ingestion",
+      "name": "Read News Feeds",
+      "category": "ingestion",
+      "description": "Read the newest items of blogs, news sites, podcasts, YouTube channels, release pages and news searches into one table: title, link, text, author and date. Takes the address of a feed (RSS or Atom), or of the page itself, and finds its feed. One that can't be read doesn't stop the others.",
+      "path": "assets/ingestion/feed_ingestion",
+      "tags": [
+        "rss",
+        "atom",
+        "feed",
+        "news",
+        "blog"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/feed_ingestion/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/feed_ingestion/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/feed_ingestion/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/feed_ingestion/example.yaml",
+      "summary": "Read what is new from blogs, news sites, podcasts and YouTube channels.",
+      "component_type": "dagster_community_components.FeedIngestionComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ingestion/feed_ingestion/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "feedparser>=6.0.0",
+          "requests>=2.28.0",
+          "pandas>=1.5.0",
+          "tabulate>=0.9.0"
+        ]
+      },
+      "first_added": "2026-12-27T23:36:03+00:00",
+      "icon": "Rss",
+      "type": "dagster_community_components.FeedIngestionComponent",
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "rss",
+        "atom",
+        "news",
+        "blog",
+        "podcast",
+        "youtube channel",
+        "google news",
+        "releases",
+        "headlines",
+        "newsletter"
+      ],
+      "agent_hints": {
+        "input_type": "none",
+        "output_type": "pd.DataFrame",
+        "outputs": "One row per item, newest first: feed, title, link, text, author, published, id, feed_url. For news about a subject, use news_about (Google News)."
+      },
+      "validation": {
+        "level": "code"
+      }
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

@@ -275,7 +275,20 @@
       "default": false
     },
     "resource_key": {
-      "x-dagster-resource-type": ["ClickHouseResource", "Db2Resource", "DorisResource", "MongoDBResource", "MssqlResource", "OracleResource", "PostgresResource", "SQLUrlResource", "SapHanaResource", "StarRocksResource", "TeradataResource", "TimescaleDBResource"],
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "Db2Resource",
+        "DorisResource",
+        "MongoDBResource",
+        "MssqlResource",
+        "OracleResource",
+        "PostgresResource",
+        "SQLUrlResource",
+        "SapHanaResource",
+        "StarRocksResource",
+        "TeradataResource",
+        "TimescaleDBResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
@@ -364,6 +377,13 @@
       "description": "Don't write delete_column (or operation_column) into the target table: the flag only drives the CDC apply. Default false keeps it as a column of the table.",
       "required": false,
       "default": false
+    },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Database schema",
+      "required": false,
+      "default": null
     }
   },
   "tags": [

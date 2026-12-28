@@ -63,6 +63,13 @@
       "label": "Poll Interval Seconds",
       "description": "Minimum seconds between MLflow polling-sensor evaluations. Only consulted when `polling_sensor: true`. Matches Snowflake's `poll_interval_seconds` convention.",
       "required": false
+    },
+    "generate_sensor": {
+      "type": "string",
+      "label": "Generate Sensor",
+      "description": "If true, adds a polling sensor that detects new MLflow runs landing in enumerated experiments and emits AssetObservation events into Dagster's event log. Useful when MLflow training jobs are triggered outside Dagster (e.g., a data scientist manually kicks off `mlflow.start_run()`) and you want the downstream Dagster graph to react. Matches the `polling_sensor` convention on FivetranAccountComponent and SnowflakeWorkspaceComponent. Off by default — the MLflow workspace has no cheap change-signal, so opt in explicitly.",
+      "required": false,
+      "default": false
     }
   }
 }

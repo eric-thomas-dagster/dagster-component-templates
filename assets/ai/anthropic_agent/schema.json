@@ -31,7 +31,9 @@
       "required": false
     },
     "resource_key": {
-      "x-dagster-resource-type": ["AnthropicResource"],
+      "x-dagster-resource-type": [
+        "AnthropicResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key_env_var.",
@@ -384,6 +386,13 @@
       "label": "Context Notes",
       "description": "Free text appended to the system prompt under its own heading, naming what's deliberate in the repo/environment this agent reviews -- a demo's artificial flakiness, a test fixture that's supposed to fail, a known limitation that isn't a bug. Without this, an advisor agent has filed 'fix' findings against exactly the things a repo was built to demonstrate. Not a substitute for reading the repo's own README/CONTRIBUTING first (put that instruction in the prompt or system_prompt instead) -- this is for the handful of things worth saying explicitly even after that, or when no such doc exists.",
       "required": false
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Anthropic model id (e.g. claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5-20251001).",
+      "required": false,
+      "default": "claude-haiku-4-5-20251001"
     }
   },
   "tags": [

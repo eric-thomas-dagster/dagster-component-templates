@@ -158,7 +158,9 @@
       "description": "Explicit, exact-match allow-list of entity names (case-insensitive) -- bypasses filter_by_name_pattern entirely when set, the same way an explicit key list works ahead of a selection DSL elsewhere in this catalog. Use this when you know the real list of names and don't want to guess at a naming convention a regex would have to match. exclude_name_pattern still applies on top, as a safety veto.",
       "required": false,
       "default": null,
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "filter_by_comment_pattern": {
       "type": "string",
@@ -180,6 +182,13 @@
       "description": "How often (in seconds) the sensor should check for completed runs",
       "required": false,
       "default": 60
+    },
+    "generate_sensor": {
+      "type": "string",
+      "label": "Generate Sensor",
+      "description": "If true, create the observation sensor. It polls Snowflake and emits AssetMaterialization for: task runs (TASK_HISTORY), Snowpipe loads (COPY_HISTORY), stream CDC advances (SYSTEM$STREAM_HAS_DATA + QUERY_HISTORY), stage file movement (LIST @stage), alert evaluations (ALERT_HISTORY), and OpenFlow telemetry (SNOWFLAKE.TELEMETRY.EVENTS). Dynamic-table refreshes get a dedicated sensor. Matches the `polling_sensor` convention on FivetranAccountComponent.",
+      "required": false,
+      "default": true
     },
     "group_name": {
       "type": "string",

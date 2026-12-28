@@ -23,7 +23,9 @@
       "required": true
     },
     "resource_key": {
-      "x-dagster-resource-type": ["OpenAIResource"],
+      "x-dagster-resource-type": [
+        "OpenAIResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key.",
@@ -32,11 +34,20 @@
       "ui:widget": "resource-picker"
     },
     "api_key": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Key",
       "description": "OpenAI API key. Use ${OPENAI_API_KEY} for environment variables.",
       "required": false
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "OpenAI model: gpt-4, gpt-4-turbo, gpt-3.5-turbo, gpt-4o, gpt-4o-mini",
+      "required": false,
+      "default": "gpt-3.5-turbo"
     },
     "system_prompt": {
       "type": "string",

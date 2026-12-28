@@ -169,10 +169,19 @@
         "type": "string"
       },
       "label": "Context Columns",
-      "description": "Columns to include as context for each row",
-      "required": true,
+      "description": "Columns the model gets to see. Leave empty for all of them.",
+      "required": false,
       "ui:widget": "list",
-      "x-dagster-widget": "columns"
+      "x-dagster-widget": "columns",
+      "default": null
+    },
+    "instructions": {
+      "type": "string",
+      "label": "Instructions",
+      "description": "What the model should know or do for every row, in your own words, e.g. who you sell to or what tone to write in.",
+      "required": false,
+      "default": null,
+      "ui:widget": "textarea"
     },
     "enrichment_fields": {
       "type": "object",
@@ -201,6 +210,31 @@
       "description": "Number of parallel threads for API calls",
       "required": false,
       "default": 4
+    },
+    "max_tokens": {
+      "type": "integer",
+      "label": "Max Tokens",
+      "description": "The most the model may write for one row. A thinking model's reasoning counts too.",
+      "required": false,
+      "default": 2000
+    },
+    "max_characters_per_column": {
+      "type": "integer",
+      "label": "Max Characters Per Column",
+      "description": "Cut long texts after this many characters before the model sees them. 0 keeps all of it.",
+      "required": false,
+      "default": 20000
+    },
+    "on_error": {
+      "type": "string",
+      "label": "On Error",
+      "enum": [
+        "leave_empty",
+        "fail"
+      ],
+      "description": "When a row can't be done: 'leave_empty' keeps the row with empty answers and says why in the log (it still fails when no row could be done). 'fail' stops the run.",
+      "required": false,
+      "default": "leave_empty"
     },
     "resource_key": {
       "x-dagster-resource-type": [

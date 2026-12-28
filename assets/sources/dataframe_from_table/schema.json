@@ -60,6 +60,13 @@
       "default": "DATABASE_URL",
       "ui:widget": "env_var"
     },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Database schema",
+      "required": false,
+      "default": null
+    },
     "columns": {
       "type": "array",
       "items": {

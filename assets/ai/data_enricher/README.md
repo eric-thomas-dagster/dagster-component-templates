@@ -21,7 +21,6 @@ sentiment, classification, summarization, entity extraction.
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
-| `context_columns` | `List[str]` | Columns to include as context for each row |
 | `enrichment_fields` | `Dict[str, str]` | Mapping of new_column_name -> instruction e.g. {'sentiment': 'positive/negative/neutral'} |
 
 ### Connection
@@ -96,7 +95,12 @@ sentiment, classification, summarization, entity extraction.
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
+| `context_columns` | `List[str]` | — | Columns the model gets to see. Leave empty for all of them. |
+| `instructions` | `str` | — | What the model should know or do for every row, in your own words, e.g. who you sell to or what tone to write in. |
 | `include_reasoning` | `bool` | `false` | Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the JSON before parsing; when true it is also written to an extra '<output_prefix>_reasoning' column. |
+| `max_tokens` | `int` | `2000` | The most the model may write for one row. A thinking model's reasoning counts too. |
+| `max_characters_per_column` | `int` | `20000` | Cut long texts after this many characters before the model sees them. 0 keeps all of it. |
+| `on_error` | `Literal['leave_empty', 'fail']` | `"leave_empty"` | When a row can't be done: 'leave_empty' keeps the row with empty answers and says why in the log (it still fails when no row could be done). 'fail' stops the run. |
 
 [//]: # (FIELDS:END)
 

@@ -1,0 +1,130 @@
+{
+  "name": "Read News Feeds",
+  "component_type": "dagster_community_components.FeedIngestionComponent",
+  "description": "Read the newest items of blogs, news sites, podcasts, YouTube channels, release pages and news searches into one table: title, link, text, author and date. Looks subjects up in Google News, or takes the address of a feed (RSS or Atom), or of the page itself, and finds its feed. One that can't be read doesn't stop the others.",
+  "summary": "Read what is new from blogs, news sites, podcasts and YouTube channels.",
+  "category": "ingestion",
+  "icon": "Rss",
+  "tags": [
+    "rss",
+    "atom",
+    "feed",
+    "news",
+    "blog"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "none",
+      "required": false
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row per item, newest first: feed, title, link, text, author, published, id, feed_url"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "feeds": {
+      "type": "array",
+      "label": "Feeds or pages",
+      "description": "The feeds to read (RSS or Atom), or the pages they belong to: a blog, a YouTube channel, a podcast. When a page says where its feed is, that feed is read. Leave empty to only follow news_about.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "default": null
+    },
+    "news_about": {
+      "type": "array",
+      "label": "News about",
+      "description": "Subjects to follow in Google News, e.g. 'electric buses' or '\"Acme Coffee\" -recipe'. Up to 100 articles each, with the paper's name and the article's own address.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "default": null
+    },
+    "news_language": {
+      "type": "string",
+      "label": "News language",
+      "description": "Language and country of the news, like en-US, en-GB, de-DE or da-DK.",
+      "required": false,
+      "default": "en-US"
+    },
+    "read_articles": {
+      "type": "boolean",
+      "label": "Read the articles",
+      "description": "Also open each article and take its text, when the feed only has a line or none. Google News has none. Articles that can't be read, like those behind a paywall, keep what the feed says.",
+      "required": false,
+      "default": false
+    },
+    "max_items_per_feed": {
+      "type": "integer",
+      "label": "Max Items Per Feed",
+      "description": "The most items to take from each feed or subject, newest first.",
+      "required": false,
+      "default": 20
+    },
+    "newer_than_days": {
+      "type": "number",
+      "label": "Newer Than Days",
+      "description": "Only items from the last so many days. Items without a date are kept. Leave empty for everything the feed has.",
+      "required": false,
+      "default": null
+    },
+    "keywords": {
+      "type": "array",
+      "label": "Keywords",
+      "description": "Only items that mention one of these, in the title or the text. Leave empty for all of them.",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "default": null
+    },
+    "max_text_characters": {
+      "type": "integer",
+      "label": "Max Text Characters",
+      "description": "Cut each item's text after this many characters. 0 keeps all of it.",
+      "required": false,
+      "default": 5000
+    },
+    "on_error": {
+      "type": "string",
+      "label": "On Error",
+      "description": "When one feed can't be read: 'skip' goes on with the others (it still fails when none could be read). 'fail' stops at the first one.",
+      "required": false,
+      "enum": [
+        "skip",
+        "fail"
+      ],
+      "default": "skip"
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Seconds to wait for each address to answer.",
+      "required": false,
+      "default": 30
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

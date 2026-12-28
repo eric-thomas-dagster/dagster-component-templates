@@ -34,6 +34,13 @@
       "description": "Reranking method: cohere, cross_encoder, bm25",
       "required": true
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model name (e.g., 'rerank-english-v2.0', 'ms-marco-MiniLM-L-12-v2')",
+      "required": false,
+      "default": null
+    },
     "resource_key": {
       "x-dagster-resource-type": [
         "LiteLLMResource"

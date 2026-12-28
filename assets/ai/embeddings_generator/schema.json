@@ -28,6 +28,12 @@
       "description": "Embedding provider: openai, cohere, sentence_transformers, huggingface, litellm",
       "required": true
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model name (e.g., 'text-embedding-3-small', 'embed-english-v3.0', 'all-MiniLM-L6-v2')",
+      "required": true
+    },
     "llm_resource_key": {
       "x-dagster-resource-type": [
         "LiteLLMResource",

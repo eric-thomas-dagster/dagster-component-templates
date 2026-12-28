@@ -238,6 +238,13 @@
       "description": "Cortex function to apply: COMPLETE, CLASSIFY_TEXT, SENTIMENT, SUMMARIZE, TRANSLATE, or EXTRACT_ANSWER.",
       "required": false
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LLM model name for COMPLETE. Examples: claude-3-5-sonnet, mistral-large, llama3-70b.",
+      "required": false,
+      "default": "claude-3-5-sonnet"
+    },
     "prompt_template": {
       "type": "string",
       "label": "Prompt Template",
@@ -301,7 +308,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SnowflakeResource"],
+      "x-dagster-resource-type": [
+        "SnowflakeResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

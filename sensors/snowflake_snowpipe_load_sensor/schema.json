@@ -5,85 +5,107 @@
   "category": "sensor",
   "icon": "si:snowflake",
   "attributes": {
-    "sensor_name": {"label": "Sensor Name", 
+    "sensor_name": {
+      "label": "Sensor Name",
       "type": "string",
       "required": true,
       "description": "Unique sensor name."
     },
-    "job_name": {"label": "Job Name", 
+    "job_name": {
+      "label": "Job Name",
       "type": "string",
       "required": true,
       "description": "Dagster job to trigger on each new pipe ingestion."
     },
-    "pipe_name": {"label": "Pipe Name", 
+    "pipe_name": {
+      "label": "Pipe Name",
       "type": "string",
       "required": true,
       "description": "Pipe name (unqualified; resolved against database.schema_name)."
     },
-    "destination_table": {"label": "Destination Table", 
+    "destination_table": {
+      "label": "Destination Table",
       "type": "string",
       "required": true,
       "description": "Destination table the pipe is configured to COPY INTO. Required because COPY_HISTORY is queried per-table, not per-pipe."
     },
-    "account": {"label": "Account", 
+    "account": {
+      "label": "Account",
       "type": "string",
       "required": true,
       "description": "Snowflake account identifier."
     },
-    "user": {"label": "User", 
+    "user": {
+      "label": "User",
       "type": "string",
       "required": true,
       "description": "Snowflake user (NAME for keypair; LOGIN_NAME for password/SSO/PAT)."
     },
-    "warehouse": {"label": "Warehouse", 
+    "warehouse": {
+      "label": "Warehouse",
       "type": "string",
       "required": false,
       "default": null
     },
-    "database": {"label": "Database", 
+    "database": {
+      "label": "Database",
       "type": "string",
       "required": true,
       "description": "Database containing the pipe + destination table."
     },
-    "role": {"label": "Role", 
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Schema containing the pipe + destination table.",
+      "required": true
+    },
+    "role": {
+      "label": "Role",
       "type": "string",
       "required": false,
       "default": null
     },
-    "password": {"label": "Password", 
+    "password": {
+      "label": "Password",
       "type": "string",
       "required": false,
       "description": "Snowflake password. Leave unset for SSO/keypair/PAT.",
       "default": null
     },
-    "authenticator": {"label": "Authenticator", 
+    "authenticator": {
+      "label": "Authenticator",
       "type": "string",
       "required": false,
       "description": "'SNOWFLAKE_JWT' (keypair), 'externalbrowser' (SSO), 'PROGRAMMATIC_ACCESS_TOKEN' (PAT), 'oauth'.",
       "default": null
     },
-    "private_key_file": {"label": "Private Key File", 
+    "private_key_file": {
+      "label": "Private Key File",
       "type": "string",
       "required": false,
       "default": null
     },
-    "private_key_file_pwd": {"label": "Private Key File Pwd", 
+    "private_key_file_pwd": {
+      "label": "Private Key File Pwd",
       "type": "string",
       "required": false,
       "default": null
     },
-    "token": {"label": "Token", 
+    "token": {
+      "label": "Token",
       "type": "string",
       "required": false,
       "default": null
     },
-    "minimum_interval_seconds": {"label": "Minimum Interval Seconds", 
+    "minimum_interval_seconds": {
+      "label": "Minimum Interval Seconds",
       "type": "integer",
       "required": false,
       "description": "Seconds between polls. COPY_HISTORY has ~minute-level latency.",
       "default": 60
     },
-    "default_status": {"label": "Default Status", 
+    "default_status": {
+      "label": "Default Status",
       "type": "string",
       "required": false,
       "description": "'running' or 'stopped'.",
@@ -94,32 +116,38 @@
       ],
       "ui:widget": "select"
     },
-    "lookback_minutes": {"label": "Lookback Minutes", 
+    "lookback_minutes": {
+      "label": "Lookback Minutes",
       "type": "integer",
       "required": false,
       "description": "How far back to query COPY_HISTORY on each tick. The sensor cursor (the LAST_LOAD_TIME of the most recent processed file) prevents re-firing for the same file; lookback just bounds the query window.",
       "default": 60
     },
-    "pass_file_metadata": {"label": "Pass File Metadata", 
+    "pass_file_metadata": {
+      "label": "Pass File Metadata",
       "type": "boolean",
       "required": false,
       "description": "Include file_name + file_size + row_count in the run_config passed to the triggered job. Disable if you have many RunRequests per tick and want to keep the config small.",
       "default": true
     },
-    "description": {"label": "Description", 
+    "description": {
+      "label": "Description",
       "description": "Asset description.",
       "type": "string",
       "required": false,
       "default": null
     },
-    "owners": {"label": "Owners", 
+    "owners": {
+      "label": "Owners",
       "description": "Asset owners.",
       "type": "array",
       "required": false,
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SnowflakeResource"],
+      "x-dagster-resource-type": [
+        "SnowflakeResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

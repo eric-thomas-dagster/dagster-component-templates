@@ -43,6 +43,13 @@
       "default": "embedding",
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Voyage model id — 'voyage-3-large' (top MTEB retrieval), 'voyage-3' (cheaper), 'voyage-3-lite' (cheapest), 'voyage-code-3' (code-tuned), 'voyage-finance-2', 'voyage-law-2', 'voyage-multilingual-2'.",
+      "required": false,
+      "default": "voyage-3-large"
+    },
     "input_type": {
       "type": "string",
       "label": "Input Type",

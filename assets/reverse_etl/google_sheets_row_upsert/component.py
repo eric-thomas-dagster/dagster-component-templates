@@ -9,6 +9,7 @@ data laid out differently. Use a dedicated tab, not a human-edited sheet.
 
 Pairs with:
   - ``google_sheets_resource`` -- service account auth + gspread client (required)"""
+import json
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -150,9 +151,9 @@ class GoogleSheetsRowUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
     worksheet_name: str = Field(description="Worksheet (tab) name within the spreadsheet.")
 
-    key_column: str = Field(description="Upstream column used to match existing rows for update-in-place. MUST be present in fields_map keys.")
+    key_column: str = Field(description="Upstream column used to match existing rows for update-in-place. Must be one of the columns written.")
 
-    fields_map: Dict[str, str] = Field(description="Upstream column -> sheet column header, in the order they should appear in the sheet.")
+    fields_map: Optional[Dict[str, str]] = Field(default=None, description="Upstream column -> sheet column header, in the order they should appear in the sheet. Leave empty for every column, under its own name.")
 
     max_rows: int = Field(default=10000, description="Overall safety cap on rows per run.")
 
@@ -250,7 +251,7 @@ class GoogleSheetsRowUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 "`upstream_asset_key` OR `source:` (got both or neither)."
             )
 
-        if self.key_column not in self.fields_map:
+        if self.fields_map and self.key_column not in self.fields_map:
             raise ValueError(
                 "GoogleSheetsRowUpsertComponent: key_column must be present in fields_map keys."
             )
@@ -316,8 +317,11 @@ class GoogleSheetsRowUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.warning(f"Upstream has {len(df)} rows; capped at max_rows={_self.max_rows}.")
                 df = df.head(_self.max_rows)
 
+            fields_map = _self.fields_map or {c: str(c) for c in df.columns}
+            if _self.key_column not in fields_map:
+                raise dg.Failure(f"There is no column {_self.key_column!r}. The columns are: {list(df.columns)}")
             worksheet = svc.open_worksheet(_self.spreadsheet_id, _self.worksheet_name)
-            header = list(_self.fields_map.values())
+            header = list(fields_map.values())
 
             existing_header = worksheet.row_values(1)
             if existing_header != header:
@@ -327,18 +331,21 @@ class GoogleSheetsRowUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
 
             existing_records = worksheet.get_all_records() if worksheet.row_count > 1 else []
 
-            key_header = _self.fields_map[_self.key_column]
+            key_header = fields_map[_self.key_column]
             existing_row_by_key = {}
             for idx, rec in enumerate(existing_records, start=2):
                 if rec.get(key_header) not in (None, ""):
                     existing_row_by_key[str(rec[key_header])] = idx
 
             def _row_value(v):
-                if v is None or (isinstance(v, float) and pd.isna(v)):
+                if isinstance(v, (list, tuple, dict)):
+                    return json.dumps(v, default=str, ensure_ascii=False)
+                if v is None or pd.isna(v):
                     return ""
-                return v
+                v = v.item() if hasattr(v, "item") else v  # a NumPy number
+                return v if isinstance(v, (str, int, float, bool)) else str(v)  # dates as text
 
-            required_cols = set(_self.fields_map.keys())
+            required_cols = set(fields_map.keys())
             missing_cols = [c for c in required_cols if c not in df.columns]
             if missing_cols:
                 raise dg.Failure(f"Columns not in upstream: {missing_cols}. Available: {list(df.columns)}")
@@ -347,7 +354,7 @@ class GoogleSheetsRowUpsertComponent(dg.Component, dg.Model, dg.Resolvable):
             updates: List[tuple] = []
             for _, row in df.iterrows():
                 key_value = str(_row_value(row[_self.key_column]))
-                values = [_row_value(row[col]) for col in _self.fields_map.keys()]
+                values = [_row_value(row[col]) for col in fields_map.keys()]
                 existing_row_num = existing_row_by_key.get(key_value)
                 if existing_row_num:
                     updates.append((existing_row_num, values))

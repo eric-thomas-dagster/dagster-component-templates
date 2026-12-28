@@ -35,6 +35,13 @@
       "required": true,
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LLM model string",
+      "required": false,
+      "default": "gpt-4o-mini"
+    },
     "extraction_schema": {
       "type": "object",
       "label": "Extraction Schema",

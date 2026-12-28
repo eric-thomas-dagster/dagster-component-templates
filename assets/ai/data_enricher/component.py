@@ -313,6 +313,15 @@ def _model_login(context, resource_key, api_key_env_var=None, api_base_env_var=N
 # END model login
 
 
+def _as_cell(value: Any) -> Any:
+    """One value for a cell: a list or an object the model answered with becomes text, and the word null is empty."""
+    if isinstance(value, dict):
+        return "; ".join(f"{k}: {_as_cell(v)}" for k, v in value.items()) or None
+    if isinstance(value, list):
+        return "; ".join(str(_as_cell(v)) for v in value) or None
+    return None if isinstance(value, str) and value.strip().lower() in ("null", "") else value
+
+
 class DataEnricherComponent(Component, Model, Resolvable):
     """Enrich DataFrame rows with LLM-generated fields based on context columns."""
 
@@ -435,7 +444,8 @@ class DataEnricherComponent(Component, Model, Resolvable):
             "reflects the data distribution; otherwise head() is used."
         ),
     )
-    context_columns: List[str] = Field(description="Columns to include as context for each row")
+    context_columns: Optional[List[str]] = Field(default=None, description="Columns the model gets to see. Leave empty for all of them.")
+    instructions: Optional[str] = Field(default=None, description="What the model should know or do for every row, in your own words, e.g. who you sell to or what tone to write in.")
     enrichment_fields: Dict[str, str] = Field(
         description="Mapping of new_column_name -> instruction e.g. {'sentiment': 'positive/negative/neutral'}"
     )
@@ -443,6 +453,9 @@ class DataEnricherComponent(Component, Model, Resolvable):
     output_prefix: str = Field(default="", description="Prefix to add to all new enrichment column names")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the JSON before parsing; when true it is also written to an extra '<output_prefix>_reasoning' column.")
     max_workers: int = Field(default=4, description="Number of parallel threads for API calls")
+    max_tokens: int = Field(default=2000, ge=1, description="The most the model may write for one row. A thinking model's reasoning counts too.")
+    max_characters_per_column: int = Field(default=20000, ge=0, description="Cut long texts after this many characters before the model sees them. 0 keeps all of it.")
+    on_error: Literal["leave_empty", "fail"] = Field(default="leave_empty", description="When a row can't be done: 'leave_empty' keeps the row with empty answers and says why in the log (it still fails when no row could be done). 'fail' stops the run.")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: Optional[str] = Field(
         default=None,
@@ -509,6 +522,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         group_name = self.group_name
         context_columns = self.context_columns
+        instructions, max_tokens, longest, on_error = self.instructions, self.max_tokens, self.max_characters_per_column, self.on_error
         enrichment_fields = self.enrichment_fields
         model = self.model
         output_prefix = self.output_prefix
@@ -664,7 +678,8 @@ group_name=group_name,
             import json
             from concurrent.futures import ThreadPoolExecutor, as_completed
 
-            for col in context_columns:
+            shown_columns = context_columns or list(upstream.columns)
+            for col in shown_columns:
                 if col not in upstream.columns:
                     raise ValueError(f"Context column '{col}' not found in DataFrame.")
 
@@ -674,7 +689,7 @@ group_name=group_name,
             )
             expected_keys = list(enrichment_fields.keys())
 
-            system_prompt = (
+            system_prompt = (f"{instructions.strip()}\n\n" if instructions and instructions.strip() else "") + (
                 "You are a data enrichment assistant. Given row context, return a JSON object "
                 "with exactly these fields:\n"
                 f"{fields_description}\n\n"
@@ -682,7 +697,7 @@ group_name=group_name,
             )
 
             def enrich_row(row_data: dict) -> dict:
-                context_str = "\n".join(f"{k}: {v}" for k, v in row_data.items())
+                context_str = "\n".join(f"{k}: {str(v)[:longest] if longest else v}" for k, v in row_data.items())
                 try:
                     response = litellm.completion(
                         model=model,
@@ -690,25 +705,26 @@ group_name=group_name,
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": context_str},
                         ],
-                        max_tokens=500,
-                                    **login,
-            )
+                        max_tokens=max_tokens,
+                        num_retries=2,
+                        **login,
+                    )
                     content, _reasoning = split_reasoning(response.choices[0].message.content)
-                    content = content.strip()
-                    # Strip markdown if present
-                    if content.startswith("```"):
-                        lines = content.split("\n")
-                        content = "\n".join(lines[1:-1])
-                    parsed = json.loads(content)
-                    _out = {k: parsed.get(k) for k in expected_keys}
+                    start, end = (content or "").find("{"), (content or "").rfind("}")
+                    if start < 0 or end < start:  # the object, whatever is written around it
+                        raise ValueError(f"the model didn't answer with the fields it was asked for: {str(content)[:200]!r}")
+                    parsed = json.loads(content[start:end + 1])
+                    _out = {k: _as_cell(parsed.get(k)) for k in expected_keys}
                     _out["__reasoning__"] = _reasoning
                     return _out
                 except Exception as e:
-                    return {k: None for k in expected_keys}
+                    if on_error == "fail":
+                        raise
+                    return {**{k: None for k in expected_keys}, "__error__": f"{type(e).__name__}: {e}"}
 
             df = upstream.copy()
             rows_data = [
-                {col: row[col] for col in context_columns if col in row}
+                {col: row[col] for col in shown_columns}
                 for _, row in df.iterrows()
             ]
 
@@ -717,10 +733,13 @@ group_name=group_name,
                 future_to_idx = {executor.submit(enrich_row, rd): i for i, rd in enumerate(rows_data)}
                 for future in as_completed(future_to_idx):
                     idx = future_to_idx[future]
-                    try:
-                        results[idx] = future.result()
-                    except Exception:
-                        results[idx] = {k: None for k in expected_keys}
+                    results[idx] = future.result()
+
+            failed = {n: r["__error__"] for n, r in enumerate(results, 1) if r.get("__error__")}
+            for n, why in list(failed.items())[:10]:
+                context.log.warning(f"Row {n} was left empty: {why}")
+            if failed and len(failed) == len(results):
+                raise RuntimeError(f"No row could be done. {next(iter(failed.values()))}")
 
             for key in expected_keys:
                 out_col = f"{output_prefix}{key}"
@@ -739,6 +758,7 @@ group_name=group_name,
             ])
             _metadata = {
                 "dagster/row_count": MetadataValue.int(len(df)),
+                "rows_left_empty": MetadataValue.int(len(failed)),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
             }
             # Use explicit lineage, or auto-infer passthrough columns at runtime

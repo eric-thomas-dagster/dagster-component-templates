@@ -109,6 +109,8 @@ Get a key at https://aistudio.google.com/app/apikey.
 | `image_model` | `str` | `"gemini-nano-banana-2.1"` | Gemini image model id, e.g. 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image' or 'gemini-3-pro-image'. A preview id that Google has switched off is replaced by the default, with a warning. |
 | `prompt_column` | `Union[str, int]` | — | Column with per-row prompt text. Mutually exclusive with prompt_template. |
 | `prompt_template` | `str` | — | Static prompt template; supports {column_name} placeholders. Mutually exclusive with prompt_column. |
+| `more_image_columns` | `List[str]` | — | More columns with picture files that go along with the first one, e.g. a person and a jacket, or a room and a logo. Say in the prompt what each is for: they come in this order, after input_image_column. |
+| `image_size` | `str` | — | How big the pictures are: 1K, 2K or 4K. Unset: the model's own size, usually 1K. Bigger costs more. |
 | `aspect_ratio` | `str` | — | Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image. |
 | `skip_existing` | `bool` | `false` | Keep a picture whose file is already in output_dir instead of paying for it again. Use a filename that names its row, not {idx}. |
 | `temperature` | `float` | `1.0` | Temperature (0.0–2.0). |

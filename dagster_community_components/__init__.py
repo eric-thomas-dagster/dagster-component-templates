@@ -1774,6 +1774,8 @@ _CLASS_PATHS: dict[str, str] = {
     "VideoAudioExtractAssetComponent": "assets/transforms/video_audio_extract_asset/component.py",
     "VideoComposeComponent": "assets/transforms/video_compose/component.py",
     "VideoClipMakerComponent": "assets/transforms/video_clip_maker/component.py",
+    "VideoDubComponent": "assets/transforms/video_dub/component.py",
+    "GeminiMusicGenerationComponent": "assets/ai/gemini_music_generation/component.py",
     "VideoMomentPickerComponent": "assets/ai/video_moment_picker/component.py",
     "VideoFrameExtractAssetComponent": "assets/transforms/video_frame_extract_asset/component.py",
     "VideoMetadataExtractorComponent": "assets/transforms/video_metadata_extractor/component.py",

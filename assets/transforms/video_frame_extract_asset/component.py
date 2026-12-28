@@ -479,7 +479,7 @@ class VideoFrameExtractAssetComponent(Component, Model, Resolvable):
                     if target != fname:
                         new_path = os.path.join(output_dir, target)
                         if new_path != fpath:
-                            os.rename(fpath, new_path)
+                            os.replace(fpath, new_path)  # also over the one of an earlier run
                             fpath = new_path
                     frames_rows.append({
                         "video_id":      video_id,

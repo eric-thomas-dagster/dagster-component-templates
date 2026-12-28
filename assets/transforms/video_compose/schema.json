@@ -130,6 +130,27 @@
       "required": false,
       "default": false
     },
+    "picture_seconds": {
+      "type": "number",
+      "label": "Picture Seconds",
+      "required": false,
+      "default": 4.0,
+      "description": "How long a still picture stays on screen, when a scene is a picture (jpg, png, webp) instead of a clip. It zooms in slowly."
+    },
+    "music_file": {
+      "type": "string",
+      "label": "Music File",
+      "required": false,
+      "default": null,
+      "description": "A music file to play under the whole video. It starts over when it is too short, and fades out at the end."
+    },
+    "music_volume": {
+      "type": "number",
+      "label": "Music Volume",
+      "required": false,
+      "default": 0.3,
+      "description": "How loud the music is, from 0 to 1."
+    },
     "output_dir": {
       "type": "string",
       "label": "Output Dir",

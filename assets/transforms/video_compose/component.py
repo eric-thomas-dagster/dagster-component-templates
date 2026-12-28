@@ -31,6 +31,9 @@ from pydantic import Field, model_validator
 SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (1080, 1080)}
 
 
+PICTURES = (".jpg", ".jpeg", ".png", ".webp")
+
+
 def find_ffmpeg(explicit: Optional[str] = None) -> str:
     """ffmpeg_path, else ffmpeg on PATH, else imageio-ffmpeg's bundled static binary."""
     if explicit:
@@ -169,6 +172,9 @@ class VideoComposeComponent(dg.Component, dg.Model, dg.Resolvable):
     caption_position: Literal["bottom", "top", "center"] = Field(default="bottom", description="Where captions sit.")
     caption_font_size: int = Field(default=44, description="Caption size in pixels at the output resolution.")
     keep_clip_audio: bool = Field(default=False, description="Keep each clip's own sound: quietly under the voice-over, or as it is when there is none.")
+    picture_seconds: float = Field(default=4.0, description="How long a still picture stays on screen, when a scene is a picture (jpg, png, webp) instead of a clip. It zooms in slowly.")
+    music_file: Optional[str] = Field(default=None, description="A music file to play under the whole video. It starts over when it is too short, and fades out at the end.")
+    music_volume: float = Field(default=0.3, description="How loud the music is, from 0 to 1.")
     output_dir: str = Field(description="Folder for the video, index.html and storyboard.json.")
     video_filename: str = Field(default="video.mp4", description="Name of the joined MP4 in output_dir.")
     title: str = Field(default="Video", description="Page title (also shown above the video).")
@@ -222,6 +228,32 @@ class VideoComposeComponent(dg.Component, dg.Model, dg.Resolvable):
                 caption = src.get(self.caption_column)
             out.append({"index": i, "clip": str(clip), "audio": audio, "caption": None if _blank(caption) else str(caption), "row": row})
         return out
+
+    def _from_picture(self, ffmpeg: str, picture: str, workdir: str, n: int) -> str:
+        """A clip of a still picture that slowly gets closer."""
+        w, h = SIZES[self.aspect_ratio]
+        frames = max(1, round(self.picture_seconds * self.fps))
+        out = os.path.join(workdir, f"picture_{n}.mp4")
+        upright = os.path.join(workdir, f"picture_{n}.png")
+        from PIL import Image, ImageOps
+        with Image.open(picture) as im:  # twice the size, so the slow zoom doesn't shake
+            ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (w * 2, h * 2)).save(upright)
+        self._ffmpeg([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", upright, "-vf",
+                      f"zoompan=z='1+0.08*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={w}x{h}:fps={self.fps},format=yuv420p",
+                      "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", out], f"picture {n}")
+        return out
+
+    def _add_music(self, ffmpeg: str, video: str, workdir: str) -> None:
+        if not os.path.isfile(self.music_file):
+            raise ValueError(f"music file not found: {self.music_file}")
+        length = media_duration(ffmpeg, video)
+        fade = min(2.0, length / 4)
+        out = os.path.join(workdir, "with_music.mp4")
+        self._ffmpeg([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", video, "-stream_loop", "-1", "-i", self.music_file, "-filter_complex",
+                      f"[1:a]aresample=44100,aformat=channel_layouts=stereo,volume={self.music_volume},afade=t=out:st={length - fade:.3f}:d={fade:.3f}[m];"
+                      f"[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
+                      "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", f"{length:.3f}", "-movflags", "+faststart", out], "the music")
+        shutil.move(out, video)
 
     def _render_scene(self, ffmpeg: str, scene: Dict[str, Any], workdir: str, n: int) -> str:
         w, h = SIZES[self.aspect_ratio]
@@ -304,6 +336,8 @@ ol{{list-style:none;padding:0;margin:0;display:grid;gap:12px}}li{{display:flex;g
         with tempfile.TemporaryDirectory() as work:
             parts = []
             for n, s in enumerate(scenes):
+                if str(s["clip"]).lower().endswith(PICTURES):
+                    s = {**s, "clip": self._from_picture(ffmpeg, s["clip"], work, n)}
                 parts.append(self._render_scene(ffmpeg, s, work, n))
                 if log:
                     log.info(f"scene {n + 1}/{len(scenes)} rendered ({'voice-over' if s['audio'] else 'silent'}"
@@ -313,6 +347,8 @@ ol{{list-style:none;padding:0;margin:0;display:grid;gap:12px}}li{{display:flex;g
                 fh.writelines(f"file '{p.replace(os.sep, '/')}'\n" for p in parts)
             self._ffmpeg([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing,
                           "-c", "copy", "-movflags", "+faststart", video_path], "the final join")
+            if self.music_file:
+                self._add_music(ffmpeg, video_path, work)
         duration = media_duration(ffmpeg, video_path)
         files = [self.video_filename]
         now = datetime.now(timezone.utc)

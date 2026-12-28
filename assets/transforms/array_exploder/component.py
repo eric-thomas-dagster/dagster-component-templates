@@ -443,6 +443,10 @@ class ArrayExploderComponent(Component, Model, Resolvable):
         default=False,
         description="Drop rows where the exploded value is null/NaN.",
     )
+    spread_fields: bool = Field(
+        default=False,
+        description="When the items are objects, e.g. {start, end, text}, give each of their fields a column of its own instead of one column with the whole object.",
+    )
     move_exploded_to_end: bool = Field(
         default=False,
         description=(
@@ -531,6 +535,7 @@ class ArrayExploderComponent(Component, Model, Resolvable):
         ignore_index = self.ignore_index
         drop_nulls = self.drop_nulls
         move_exploded_to_end = self.move_exploded_to_end
+        spread_fields = self.spread_fields
 
         partitions_def = _build_partitions_def(
             self.partition_type,
@@ -662,6 +667,12 @@ group_name=group_name,
                 for _c in cols_to_check:
                     _mask &= result[_c].notna()
                 result = result[_mask].reset_index(drop=True)
+
+            if spread_fields:
+                for _c in cols_to_check:
+                    _items = [v if isinstance(v, dict) else {} for v in result[_c]]
+                    _found = pd.DataFrame(_items, index=result.index, columns=list(dict.fromkeys(k for v in _items for k in v)))
+                    result = pd.concat([result.drop(columns=[_c, *(k for k in _found if k in result.columns and k != _c)]), _found], axis=1)
 
 
                 # Build column schema metadata

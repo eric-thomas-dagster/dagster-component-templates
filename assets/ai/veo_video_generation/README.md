@@ -86,6 +86,8 @@ Video is billed **per second**, so a 500-row table should never turn into 500 vi
 | `prompt_column` | `str` | — | Column holding each row's video prompt. |
 | `prompt_template` | `str` | — | Prompt built from the row's columns, e.g. 'A slow drone shot over {city} at sunset, {style}'. Used when prompt_column is not set. |
 | `image_column` | `str` | — | Optional column with a local image path or gs:// URI to use as the first frame (image-to-video). gs:// is for Vertex AI only. A row without a picture gets no video. |
+| `last_image_column` | `str` | — | Optional column with a picture to end on: the video goes from image_column to this one. Omni: 3 to 10 seconds. |
+| `video_column` | `str` | — | Optional column with a video on this computer to change, instead of making a new one: the prompt says what should be different. Gemini Omni only, up to 15 seconds, and not offered by Google in the EEA, Switzerland and th… _(full docs in schema.json + component README)_ |
 | `video_model` | `str` | — | Unset: gemini-omni-1.2-flash with a Gemini API key, veo-3.1-generate-001 on Vertex AI. Veo is only on Vertex AI now: with a Gemini API key, Omni is used instead of it. |
 | `backend` | `Literal['gemini_api', 'vertex_ai']` | `"gemini_api"` | gemini_api (an API key from Google AI Studio) or vertex_ai (application-default credentials). |
 | `project_env_var` | `str` | `"GOOGLE_CLOUD_PROJECT"` | vertex_ai: env var with the Google Cloud project id. |

@@ -72,7 +72,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. Defines a RetryPolicy when set. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
@@ -86,6 +86,7 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
 | `ignore_index` | `bool` | `true` | Reset index after explode so the result has a clean integer index. |
 | `drop_nulls` | `bool` | `false` | Drop rows where the exploded value is null/NaN. |
+| `spread_fields` | `bool` | `false` | When the items are objects, e.g. {start, end, text}, give each of their fields a column of its own instead of one column with the whole object. |
 | `move_exploded_to_end` | `bool` | `false` | False (default, backward-compatible): pandas' own `DataFrame.explode()` leaves the exploded column(s) in their original position. True: reorder columns so the exploded column(s) land last — matches StreamSets' List Pivot… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

@@ -58,6 +58,22 @@
       "description": "Optional column with a local image path or gs:// URI to use as the first frame (image-to-video). gs:// is for Vertex AI only. A row without a picture gets no video.",
       "required": false
     },
+    "last_image_column": {
+      "type": "string",
+      "label": "Last Image Column",
+      "required": false,
+      "default": null,
+      "description": "Optional column with a picture to end on: the video goes from image_column to this one. Omni: 3 to 10 seconds.",
+      "x-dagster-widget": "column"
+    },
+    "video_column": {
+      "type": "string",
+      "label": "Video Column",
+      "required": false,
+      "default": null,
+      "description": "Optional column with a video on this computer to change, instead of making a new one: the prompt says what should be different. Gemini Omni only, up to 15 seconds, and not offered by Google in the EEA, Switzerland and the UK. Keeps its own length and shape.",
+      "x-dagster-widget": "column"
+    },
     "video_model": {
       "type": "string",
       "label": "Video Model",

@@ -81,6 +81,13 @@
       },
       "ui:widget": "list"
     },
+    "sizes": {
+      "type": "object",
+      "label": "Sizes",
+      "required": false,
+      "default": null,
+      "description": "Make every picture in several exact sizes, e.g. {square: [1080, 1080], story: [1080, 1920]}: one row for each, with its name in a `size` column. The picture fills the size, and what sticks out is cut off."
+    },
     "convert_to": {
       "type": "string",
       "label": "Convert To",

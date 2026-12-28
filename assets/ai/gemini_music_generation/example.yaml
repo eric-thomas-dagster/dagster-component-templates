@@ -1,0 +1,8 @@
+type: dagster_community_components.GeminiMusicGenerationComponent
+attributes:
+  asset_name: theme_music
+  upstream_asset_key: episodes
+  prompt_template: "A warm acoustic guitar theme for a podcast about {topic}, about 45 seconds"
+  instrumental: true
+  output_dir: music
+  filename_template: "{topic}.mp3"

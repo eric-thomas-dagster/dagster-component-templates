@@ -1,0 +1,131 @@
+{
+  "name": "Gemini Music Generation (Lyria)",
+  "component_type": "dagster_community_components.GeminiMusicGenerationComponent",
+  "description": "Make a song or background music for every row with Google's Lyria: describe the style, mood, instruments and length in plain words. With or without singing, as MP3 or WAV. max_songs caps what a run can cost, and songs that were already made are kept.",
+  "summary": "Make music from a description.",
+  "category": "ai",
+  "icon": "Music",
+  "tags": [
+    "audio",
+    "music",
+    "google",
+    "gemini",
+    "lyria"
+  ],
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "required": true,
+      "description": "One row per song"
+    },
+    "outputs": {
+      "type": "dataframe",
+      "description": "The rows, with music_path, music_status, music_error and lyrics"
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "Output asset name.",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Upstream Asset Key",
+      "description": "One row per song.",
+      "required": true
+    },
+    "prompt_column": {
+      "type": "string",
+      "label": "Prompt Column",
+      "description": "Column with what the music should be like. Set this or prompt_template.",
+      "required": false,
+      "default": null,
+      "x-dagster-widget": "column"
+    },
+    "prompt_template": {
+      "type": "string",
+      "label": "Prompt Template",
+      "description": "What the music should be like, filled from the row's columns, e.g. 'A calm piano piece for {scene}, about one minute'.",
+      "required": false,
+      "default": null
+    },
+    "instrumental": {
+      "type": "boolean",
+      "label": "Instrumental",
+      "description": "Music without singing. Off: the model may write and sing lyrics.",
+      "required": false,
+      "default": true
+    },
+    "music_model": {
+      "type": "string",
+      "label": "Music Model",
+      "description": "lyria-4 (songs of up to about 5 minutes) or lyria-3-clip-preview (30 seconds).",
+      "required": false,
+      "default": "lyria-4"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Name (resource_key) of the Gemini connection to use, set up once in this project. Its key is used instead of api_key_env_var.",
+      "required": false,
+      "default": null
+    },
+    "api_key_env_var": {
+      "type": "string",
+      "label": "Api Key Env Var",
+      "description": "Env var with the Google AI key (GOOGLE_API_KEY also works).",
+      "required": false,
+      "default": "GEMINI_API_KEY"
+    },
+    "output_dir": {
+      "type": "string",
+      "label": "Output Dir",
+      "description": "Folder to save the music in.",
+      "required": true
+    },
+    "filename_template": {
+      "type": "string",
+      "label": "Filename Template",
+      "description": "File name per row, ending in .mp3 or .wav; any column, plus {index}.",
+      "required": false,
+      "default": "{index}.mp3"
+    },
+    "max_songs": {
+      "type": "integer",
+      "label": "Max Songs",
+      "description": "Most songs made in one run. Extra rows are marked skipped_max_songs, and made by the next run.",
+      "required": false,
+      "default": 3
+    },
+    "skip_existing": {
+      "type": "boolean",
+      "label": "Skip Existing",
+      "description": "Keep a song whose file is already there instead of paying for it again.",
+      "required": false,
+      "default": true
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "label": "Timeout Seconds",
+      "description": "Give up on one song after this many seconds.",
+      "required": false,
+      "default": 300.0
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "default": null
+    }
+  }
+}

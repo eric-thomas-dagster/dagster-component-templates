@@ -68,7 +68,7 @@ If `convert_to` is omitted, the output keeps the input format.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -86,6 +86,7 @@ If `convert_to` is omitted, the output keeps the input format.
 | `resize_to` | `List[int]` | — | `[width, height]` max-dimensions. Aspect ratio preserved by default. |
 | `preserve_aspect_ratio` | `bool` | `true` | — |
 | `crop_to` | `List[int]` | — | `[width, height]` center-crop dimensions. Applied AFTER resize if both set. |
+| `sizes` | `Dict[str, List[int]]` | — | Make every picture in several exact sizes, e.g. {square: [1080, 1080], story: [1080, 1920]}: one row for each, with its name in a `size` column. The picture fills the size, and what sticks out is cut off. |
 | `convert_to` | `Literal['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tiff']` | — | Output format. Determines file extension AND encoding. |
 | `quality` | `int` | `85` | JPEG/WebP quality 1-100. Ignored for lossless formats. |
 | `grayscale` | `bool` | `false` | Convert to single-channel grayscale. |

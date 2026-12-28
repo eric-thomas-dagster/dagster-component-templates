@@ -118,6 +118,8 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                                   "Used when prompt_column is not set.")
     image_column: Optional[str] = Field(
         default=None, description="Optional column with a local image path or gs:// URI to use as the first frame (image-to-video). gs:// is for Vertex AI only. A row without a picture gets no video.")
+    last_image_column: Optional[str] = Field(default=None, description="Optional column with a picture to end on: the video goes from image_column to this one. Omni: 3 to 10 seconds.")
+    video_column: Optional[str] = Field(default=None, description="Optional column with a video on this computer to change, instead of making a new one: the prompt says what should be different. Gemini Omni only, up to 15 seconds, and not offered by Google in the EEA, Switzerland and the UK. Keeps its own length and shape.")
     video_model: Optional[str] = Field(default=None, description=(
         "Unset: gemini-omni-1.2-flash with a Gemini API key, veo-3.1-generate-001 on Vertex AI. "
         "Veo is only on Vertex AI now: with a Gemini API key, Omni is used instead of it."))
@@ -159,6 +161,12 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
     def _check(self):
         if is_omni(self.video_model) and self.backend != "gemini_api":
             raise ValueError("Gemini Omni models need backend: gemini_api (the interactions API is not on Vertex AI)")
+        if self.last_image_column and not self.image_column:
+            raise ValueError("last_image_column needs image_column, the picture to start from")
+        if self.video_column and self.image_column:
+            raise ValueError("set video_column or image_column, not both")
+        if self.video_column and not is_omni(self.model_used):
+            raise ValueError("video_column needs a Gemini Omni model (backend: gemini_api)")
         if not (self.prompt_column or self.prompt_template):
             raise ValueError("set prompt_column or prompt_template")
         if self.max_videos < 0:
@@ -217,10 +225,13 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
             raise FileNotFoundError(f"image not found: {ref}")
         return types.Image.from_file(location=ref)
 
-    def _omni_prompt(self, prompt: str, from_image: bool = False) -> str:
+    def _omni_prompt(self, prompt: str, from_image: bool = False, to_image: bool = False) -> str:
         """Omni takes exclusions, and what a picture is for, in the prompt itself."""
         extra = ["Use the picture as the first frame, and keep what is in it exactly as it looks."] if from_image else []
-        extra.append("Vertical 9:16 framing." if self.aspect_ratio == "9:16" else "Landscape 16:9 framing.")
+        if to_image:
+            extra = ["Start with the first picture and end with the second picture, both exactly as they look."]
+        if not self.video_column:
+            extra.append("Vertical 9:16 framing." if self.aspect_ratio == "9:16" else "Landscape 16:9 framing.")
         if self.negative_prompt:
             extra.append(f"Avoid: {self.negative_prompt}.")
         if self.person_generation == "dont_allow":
@@ -243,21 +254,23 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         kind = "jpeg" if data[:3] == b"\xff\xd8\xff" else "webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else "png"
         return {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mime_type": f"image/{kind}"}
 
-    def generate_one_omni(self, client, prompt: str, image_ref: Any, path: str, log=None) -> Dict[str, Any]:
+    def generate_one_omni(self, client, prompt: str, image_ref: Any, path: str, log=None, last_ref: Any = None, video_ref: Any = None) -> Dict[str, Any]:
         """One Gemini Omni interaction; the video comes back in the model output, inline (base64) or as a file to download."""
         import base64
         used = self.model_used
         model = used if used.startswith("models/") else f"models/{used}"
-        fmt: Dict[str, Any] = {"type": "video", "aspect_ratio": self.aspect_ratio}
-        if self.duration_seconds:
+        fmt: Dict[str, Any] = {"type": "video"} if self.video_column else {"type": "video", "aspect_ratio": self.aspect_ratio}
+        if self.duration_seconds and not self.video_column:
             fmt["duration"] = f"{int(self.duration_seconds)}s"
         if self.resolution:
             fmt["resolution"] = self.resolution
         if self.resolution == "1080p":
             fmt["delivery"] = "uri"  # too big to come back inline
         image = self._omni_image(image_ref) if self.image_column else None
-        text = self._omni_prompt(prompt, from_image=image is not None)
-        it = client.interactions.create(model=model, input=[image, {"type": "text", "text": text}] if image else text,
+        last = self._omni_image(last_ref) if self.last_image_column else None
+        given = [x for x in (image, last, self._upload(client, video_ref) if self.video_column else None) if x]
+        text = self._omni_prompt(prompt, from_image=image is not None, to_image=last is not None)
+        it = client.interactions.create(model=model, input=[*given, {"type": "text", "text": text}] if given else text,
                                         generation_config={"max_output_tokens": 65536},
                                         response_modalities=["video"], response_format=fmt)
         texts = []
@@ -276,25 +289,37 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         return {"status": "filtered", "error": ("no video returned: " + " ".join(texts)[:300]) if texts else "no video returned"}
 
     def _download(self, client, uri: str) -> bytes:
-        """The video at a Gemini file address, once Google has it ready."""
+        """The video at a Gemini file address."""
         found = re.search(r"files/[^/:?]+", uri)
         if not found:
             raise RuntimeError(f"Google returned a video address that can't be read: {uri}")
+        return client.files.download(file=self._ready(client, found.group(0)))
+
+    def _upload(self, client, ref: Any) -> Dict[str, str]:
+        """Hand a video to Google, and wait until it can be used."""
+        if not os.path.isfile(str(ref)):
+            raise FileNotFoundError(f"video not found: {ref}")
+        file = self._ready(client, client.files.upload(file=str(ref)).name)
+        return {"type": "video", "uri": file.uri}
+
+    def _ready(self, client, name: str):
         started = time.monotonic()
         while True:
-            file = client.files.get(name=found.group(0))
+            file = client.files.get(name=name)
             state = getattr(getattr(file, "state", None), "name", None) or str(getattr(file, "state", ""))
             if state == "ACTIVE":
-                return client.files.download(file=file)
+                return file
             if state == "FAILED" or time.monotonic() - started > self.timeout_seconds:
-                raise RuntimeError(f"the video was made but can't be downloaded ({state or 'timed out'})")
+                raise RuntimeError(f"Google didn't get the video ready ({state or 'timed out'})")
             time.sleep(self.poll_interval_seconds)
 
-    def generate_one(self, client, types, prompt: str, image_ref: Any, path: str, log=None) -> Dict[str, Any]:
+    def generate_one(self, client, types, prompt: str, image_ref: Any, path: str, log=None, last_ref: Any = None, video_ref: Any = None) -> Dict[str, Any]:
         """Start one generation, poll it, save the MP4. Returns {status, error}."""
         if is_omni(self.model_used):
-            return self.generate_one_omni(client, prompt, image_ref, path, log)
+            return self.generate_one_omni(client, prompt, image_ref, path, log, last_ref, video_ref)
         kwargs: Dict[str, Any] = {"model": self.model_used, "prompt": prompt, "config": self._config(types)}
+        if self.last_image_column:
+            kwargs["config"].last_frame = self._image(types, last_ref)
         image = self._image(types, image_ref) if self.image_column else None
         if image is not None:
             kwargs["image"] = image
@@ -325,6 +350,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         cols = {"video_path": [], "video_status": [], "video_error": [], "video_prompt": []}
         made = 0
         types = None
+        needs = [c for c in (self.image_column, self.last_image_column, self.video_column) if c]
         if self.video_model and self.model_used != self.video_model and log:
             log.warning(f"Google no longer offers {self.video_model} with a Gemini API key; using {self.model_used} instead.")
         for i, row in enumerate(out.to_dict(orient="records")):
@@ -335,9 +361,9 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                 status, err, p = "dry_run", None, None
             elif self.skip_existing and os.path.isfile(path):
                 status, err, p = "generated", None, path
-            elif self.image_column and (pd.isna(row.get(self.image_column)) or not str(row[self.image_column]).strip()):
+            elif any(pd.isna(row.get(c)) or not str(row[c]).strip() for c in needs):
                 # Without its picture this would be a paid video of something made up.
-                status, err, p = "failed", f"no picture in {self.image_column}", None
+                status, err, p = "failed", f"no picture or video in {' or '.join(needs)}", None
             elif made >= self.max_videos:
                 status, err, p = "skipped_max_videos", f"max_videos={self.max_videos} reached", None
             else:
@@ -349,7 +375,9 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
                     types = _types
                 made += 1
                 try:
-                    res = self.generate_one(client, types, prompt, row.get(self.image_column) if self.image_column else None, path, log)
+                    res = self.generate_one(client, types, prompt, row.get(self.image_column) if self.image_column else None, path, log,
+                                            last_ref=row.get(self.last_image_column) if self.last_image_column else None,
+                                            video_ref=row.get(self.video_column) if self.video_column else None)
                 except Exception as exc:  # one bad row must not lose the others
                     res = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
                 status, err = res["status"], res["error"]

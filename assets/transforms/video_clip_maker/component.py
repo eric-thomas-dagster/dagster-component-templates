@@ -197,6 +197,8 @@ class VideoClipMakerComponent(dg.Component, dg.Model, dg.Resolvable):
     title_seconds: float = Field(default=0, ge=0, description="Show the clip's title at the top for this many seconds at the start. 0: don't show it.")
     output_dir: str = Field(description="Folder to save the clips in.")
     ffmpeg_binary: str = Field(default="ffmpeg", description="ffmpeg to use. Leave as it is to use this machine's, or the one that comes with this step.")
+    partition_type: Optional[Literal["dynamic"]] = Field(default=None, description="'dynamic': one run for each video, from a sensor that adds a partition for every new file. Unset: all of them in every run.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name of the dynamic partitions, the same as in the steps before this one.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -283,7 +285,11 @@ class VideoClipMakerComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         component = self
 
+        if self.partition_type and not self.dynamic_partition_name:
+            raise ValueError("partition_type 'dynamic' needs dynamic_partition_name")
+
         @dg.asset(
+            partitions_def=dg.DynamicPartitionsDefinition(name=self.dynamic_partition_name) if self.partition_type else None,
             key=dg.AssetKey.from_user_string(self.asset_name),
             ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
             group_name=self.group_name, kinds={"video"},

@@ -88,3 +88,18 @@ def test_a_row_is_asked_about_once(tmp_path, monkeypatch):
     store.write_text("not json", encoding="utf-8")
     assert run(["a"])[1] == 1
     assert run(["a"], remember_answers_in=None)[1] == 1
+
+
+def test_files_with_brackets_in_their_names_are_read(tmp_path):
+    (tmp_path / "in").mkdir()
+    for name in ("one [1].txt", "two.txt"):
+        (tmp_path / "in" / name).write_text(name, encoding="utf-8")
+    cls = load("assets/source/file_lister").FileListerComponent
+
+    def listed(path):
+        made = cls(asset_name="files", path=path, download_dir=str(tmp_path / "copies")).build_defs(None).assets
+        found = dg.materialize(made, instance=dg.DagsterInstance.ephemeral()).output_for_node("files")
+        return [Path(p).read_text(encoding="utf-8") for p in found["local_path"]]
+
+    assert sorted(listed(f"{tmp_path}/in/*.txt")) == ["one [1].txt", "two.txt"]
+    assert listed(f"{tmp_path}/in/one [1].txt") == ["one [1].txt"]

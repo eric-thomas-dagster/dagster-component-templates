@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.GeminiImageGenerationComponent",
-  "description": "Native (no-LiteLLM) image generation / edit per DataFrame row using Google's Gemini 2.5 Flash Image — the model the community nicknames 'Nano Banana'. Default model: gemini-2.5-flash-image-preview. Supports text-to-image and image-to-image editing. For multi-vendor workflows, use litellm_image_generation instead.",
+  "description": "Make or edit one picture per row with Google's Gemini image models (nicknamed Nano Banana), through Google's own SDK. The prompt comes from a column or a template filled from each row; give a source image to edit it, put it in a new scene or redraw its style. Set the shape, and keep pictures that were already made. For other vendors, use litellm_image_generation.",
   "summary": "Generate or edit images per row using Google's Gemini 2.5 Flash Image model.",
   "category": "ai",
   "icon": "si:google",
@@ -24,7 +24,9 @@
       "description": "Upstream DataFrame asset key — one row produces one image"
     },
     "resource_key": {
-      "x-dagster-resource-type": ["GeminiResource"],
+      "x-dagster-resource-type": [
+        "GeminiResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Google Gemini connection in this project (a gemini_resource component). It fills in whichever of these are left empty: api_key_env_var.",
@@ -44,8 +46,8 @@
       "type": "string",
       "label": "Image Model",
       "required": false,
-      "default": "gemini-2.5-flash-image-preview",
-      "description": "Gemini image model id (default is the public 'Nano Banana' model)"
+      "default": "gemini-nano-banana-2.1",
+      "description": "Gemini image model id, e.g. 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image' or 'gemini-3-pro-image'. A preview id that Google has switched off is replaced by the default, with a warning."
     },
     "prompt_column": {
       "type": "string",
@@ -70,6 +72,30 @@
       "default": null,
       "description": "Optional column with source-image file paths for image-to-image edits",
       "x-dagster-widget": "column"
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "label": "Aspect Ratio",
+      "required": false,
+      "default": null,
+      "enum": [
+        "1:1",
+        "2:3",
+        "3:2",
+        "3:4",
+        "4:3",
+        "9:16",
+        "16:9",
+        "21:9"
+      ],
+      "description": "Shape of the pictures: 1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9 or 21:9. Unset: the model decides, usually the shape of the source image."
+    },
+    "skip_existing": {
+      "type": "boolean",
+      "label": "Skip Existing",
+      "required": false,
+      "default": false,
+      "description": "Keep a picture whose file is already in output_dir instead of paying for it again. Use a filename that names its row, not {idx}."
     },
     "output_dir": {
       "type": "string",

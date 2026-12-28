@@ -6,10 +6,8 @@ attributes:
   # Auth — set GEMINI_API_KEY (or GOOGLE_API_KEY) in the env
   api_key_env_var: GEMINI_API_KEY
 
-  # Model — default is the GA "Nano Banana" Gemini 2.5 Flash Image.
-  # Other valid ids (preview): nano-banana-pro-preview,
-  # gemini-3-pro-image-preview, gemini-3.1-flash-image-preview.
-  image_model: gemini-2.5-flash-image
+  # Others: gemini-3.1-flash-lite-image, gemini-3-pro-image
+  image_model: gemini-nano-banana-2.1
 
   # Prompt source: per-row prompt column, OR a static template with placeholders
   prompt_column: description
@@ -17,6 +15,7 @@ attributes:
 
   # Optional: image-to-image edits — provide a column with source-image paths
   # input_image_column: source_image_path
+  # aspect_ratio: "1:1"
 
   output_dir: /tmp/gemini_image_generation
   output_path_column: generated_image_path

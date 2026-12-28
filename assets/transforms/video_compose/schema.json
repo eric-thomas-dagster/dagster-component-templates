@@ -126,7 +126,7 @@
     "keep_clip_audio": {
       "type": "boolean",
       "label": "Keep Clip Audio",
-      "description": "Mix the clip's own soundtrack under the narration (most generated clips are silent or off-topic).",
+      "description": "Keep each clip's own sound: quietly under the voice-over, or as it is when there is none.",
       "required": false,
       "default": false
     },

@@ -1,7 +1,7 @@
 {
   "name": "Veo Video Generation",
   "component_type": "dagster_community_components.VeoVideoGenerationComponent",
-  "description": "Generate one short video (MP4) per DataFrame row with Google Veo via the native google-genai SDK (Gemini API key or Vertex AI): text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Polls each long-running generation, saves the file, and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (Veo bills per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
+  "description": "Generate one short video (MP4) per row with Google: Gemini Omni with a Gemini API key, or Veo on Vertex AI. Text-to-video from a prompt column or a template filled from each row, or image-to-video from a still. Saves the file and returns the rows with video_path / video_status / video_error / video_prompt. A max_videos cost guard (video is billed per second), skip_existing for re-runs, and dry_run to plan prompts without calling the API.",
   "summary": "Short AI videos per row with Google Veo (text- or image-to-video), with a cost guard.",
   "category": "ai",
   "icon": "Clapperboard",
@@ -55,15 +55,15 @@
     "image_column": {
       "type": "string",
       "label": "Image Column",
-      "description": "Optional column with a local image path or gs:// URI to use as the first frame (image-to-video).",
+      "description": "Optional column with a local image path or gs:// URI to use as the first frame (image-to-video). gs:// is for Vertex AI only. A row without a picture gets no video.",
       "required": false
     },
     "video_model": {
       "type": "string",
       "label": "Video Model",
-      "description": "Veo model id (veo-3.1-generate-001, veo-3.1-fast-generate-001), or a Gemini Omni model (gemini-omni-1.2-flash; Gemini API key only), which uses the interactions API.",
+      "description": "Unset: gemini-omni-1.2-flash with a Gemini API key, veo-3.1-generate-001 on Vertex AI. Veo is only on Vertex AI now: with a Gemini API key, Omni is used instead of it.",
       "required": false,
-      "default": "veo-3.1-generate-001"
+      "default": null
     },
     "backend": {
       "type": "string",
@@ -124,7 +124,7 @@
     "duration_seconds": {
       "type": "integer",
       "label": "Duration Seconds",
-      "description": "Clip length in seconds (the model decides the allowed values; Veo 3.x: 4, 6 or 8).",
+      "description": "Clip length in seconds (the model decides the allowed values; Omni: 3 to 15, Veo 3.x: 4, 6 or 8).",
       "required": false,
       "default": 8
     },
@@ -188,7 +188,7 @@
     "max_videos": {
       "type": "integer",
       "label": "Max Videos",
-      "description": "Most videos generated per run (Veo is billed per second); extra rows are marked skipped_max_videos.",
+      "description": "Most videos generated per run (video is billed per second); extra rows are marked skipped_max_videos.",
       "required": false,
       "default": 3
     },

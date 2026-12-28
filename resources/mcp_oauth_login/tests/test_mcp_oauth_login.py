@@ -145,6 +145,35 @@ def test_build_authorization_url_contains_pkce_and_resource_params(mod):
     assert "resource=https%3A%2F%2Fmcp.example.com%2Fmcp" in url
 
 
+GMAIL, GOOGLE = "https://gmailmcp.googleapis.com/mcp/v1", "https://accounts.google.com/o/oauth2/v2/auth"
+
+
+def _asked(url):
+    from urllib.parse import parse_qs, urlparse
+    return {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+
+
+def test_google_is_asked_for_reading_only_and_a_sign_in_that_can_be_renewed(mod):
+    asked = _asked(mod.build_authorization_url(GOOGLE, "cid", "http://localhost:1/callback", "c", "s", GMAIL, mod.scopes_for(GMAIL)))
+    assert asked["scope"] == "https://www.googleapis.com/auth/gmail.readonly"
+    assert asked["access_type"] == "offline" and "consent" in asked["prompt"] and "resource" not in asked
+    assert mod.scopes_for(GMAIL, ["a", "b"]) == ["a", "b"] and mod.scopes_for("https://mcp.example.com/mcp") == []
+
+
+def test_other_servers_get_no_scope_or_google_settings(mod):
+    asked = _asked(mod.build_authorization_url("https://auth.example.com/authorize", "cid", "http://localhost:1/callback", "c", "s", "https://mcp.example.com/mcp", []))
+    assert not {"scope", "access_type", "prompt"} & set(asked) and asked["resource"] == "https://mcp.example.com/mcp"
+
+
+def test_a_google_sign_in_that_cannot_be_renewed_is_refused(mod, monkeypatch, tmp_path):
+    monkeypatch.setattr(mod, "discover_oauth_metadata", lambda url: {"authorization_endpoint": GOOGLE, "token_endpoint": "https://oauth2.googleapis.com/token"})
+    monkeypatch.setattr(mod, "exchange_code_for_tokens", lambda *a, **k: {"access_token": "AT", "expires_in": 3600})
+    ok = type("R", (), {"code": "c", "error": None})()
+    with pytest.raises(RuntimeError, match="can't be renewed"):
+        mod.sign_in(GMAIL, str(tmp_path / "g"), client_id="cid", client_secret="s", open_browser=lambda *a, **k: ok)
+    assert not (tmp_path / "g").exists()
+
+
 def test_exchange_code_for_tokens_posts_resource_and_optional_secret(mod, monkeypatch):
     captured = {}
 

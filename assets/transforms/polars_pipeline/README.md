@@ -123,7 +123,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | op | Params | Notes |
 |---|---|---|
 | `filter` | `predicate: "<sql>"` | SQL predicate via polars's SQLContext |
-| `with_columns` | `expressions: {name: <sql_expr>}`, `python_expressions: {name: <py_expr>}`, `bulk_python_expressions: [<py_expr>, ...]` | Add/replace columns from SQL expressions, or Python (`pl`/`cs` bound — `cs` is `polars.selectors`). `bulk_python_expressions` applies ONE expression across several columns at once (e.g. `"pl.col(pl.String).str.to_uppercase()"` or `"cs.matches('^raw_') * 2"`) — each entry must NOT call `.alias(...)`: aliasing a selector-expanded expression to one fixed name collides (polars raises "the name '<name>' is duplicate"); with no alias, each matched column keeps its own name. Use this for a StreamSets Field Mapper-style "transform every field matching a selector" step that `python_expressions`' `{name: expr}` shape can't express. |
+| `with_columns` | `expressions: {name: <sql_expr>}`, `python_expressions: {name: <py_expr>}`, `bulk_python_expressions: [<py_expr>, ...]` | Add/replace columns from SQL expressions, or Python (`pl`/`cs` bound — `cs` is `polars.selectors`). `bulk_python_expressions` applies ONE expression across several columns at once (e.g. `"pl.col(pl.String).str.to_uppercase()"` or `"cs.matches('^raw_') * 2"`) — each entry must NOT call `.alias(...)`: aliasing a selector-expanded expression to one fixed name collides (polars raises "the name '<name>' is duplicate"); with no alias, each matched column keeps its own name. Use this for a StreamSets Field Mapper-style "transform every field matching a selector" step that `python_expressions`' `{name: expr}` shape can't express. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `select` | `columns: [a, b]` | Keep only these columns. A name with `/` or `.` (e.g. `a/b`) is a nested struct-field path — extracted and aliased to a flat top-level column (`a__b`). |
 | `drop` | `columns: [a, b]` | Drop these columns (top-level only — not nested struct paths) |
 | `rename` | `mapping: {old: new}` or `name_expression: <py_expr>` | Rename columns (top-level only — not nested struct paths; use `select` to extract + alias a nested field to a new name instead). `name_expression` renames EVERY column by an expression evaluated against its own current name (`name`/`re` bound) — e.g. `"name.lower()"` — for a StreamSets Field Mapper-style bulk rename that an explicit `mapping` would need one entry per column to express. |
@@ -357,7 +357,7 @@ A null condition fails the check unless `ignore_nulls: true`. `filter` limits wh
 
 `source: {kind: inline, rows: [...]}` or `{kind: inline, text: "...", format: csv|ndjson}` embeds rows or raw delimited text directly in the YAML — no external file, for a StreamSets raw-data/dev-origin-style pipeline.
 
-`source: {kind: sql, resource_key?, url_env_var?, query?, table?, incremental?, offset_column?, initial_offset?}` reads from a SQL database via a Dagster resource exposing `.get_engine()`/`.get_connection()` (`resource_key`) or a raw connection URL in an env var (`url_env_var`). Plain mode runs `query:` once. `incremental: true` gives a resumable `WHERE offset_column > <last stored value> ORDER BY offset_column` read against `table:` (or a base `query:`), with the new high-water mark persisted via this asset's own output metadata (`dagster_community_components/last_offset/<step_id>`) — the same mechanism `mongodb_reader`/`elasticsearch_reader` use, no separate state file. `jdbc` is accepted as an alias for `sql`.
+`source: {kind: sql, resource_key?, url_env_var?, query?, table?, incremental?, offset_column?, initial_offset?}` reads from a SQL database via a Dagster resource exposing `.get_engine()`/`.get_connection()` (`resource_key`) or a raw connection URL in an env var (`url_env_var`). Plain mode runs `query:` once, or reads all of `table:`. `incremental: true` gives a resumable `WHERE offset_column > <last stored value> ORDER BY offset_column` read against `table:` (or a base `query:`), with the new high-water mark persisted via this asset's own output metadata (`dagster_community_components/last_offset/<step_id>`) — the same mechanism `mongodb_reader`/`elasticsearch_reader` use, no separate state file. `jdbc` is accepted as an alias for `sql`.
 
 ## CSV declared-type reads (`kind: file`/`url`, format: csv)
 
@@ -380,6 +380,21 @@ any dtype the installed polars version itself exposes works, with no separate na
 component to fall out of sync with a polars release. Only the columns you list are pinned; every other
 column is still inferred normally.
 
+### Text encoding, text-only reads and empty values
+
+```yaml
+source:
+  kind: file
+  path: "@env('PRODUCTS_FILE')"   # pipeline mode reads the variable when the asset runs
+  format: csv
+  encoding: cp1252                # default UTF-8
+  read_as_text: true              # every column stays text, exactly as in the file ("001", "NA", "1.50")
+  null_value: ""                  # which text is null: one string or a list, e.g. ["", "NULL"]
+```
+
+`null_value` replaces the reader's own list. With `read_as_text` and no `null_value` nothing is null: an empty field
+is `""`. Columns in `schema_overrides` keep the type given there. `pandas_pipeline` and `polars_pipeline` take the same options.
+
 ## New sink capabilities
 
 `sinks:` entries of `kind: parquet`/`csv`/`avro`/`ndjson` additionally take:
@@ -390,6 +405,12 @@ column is still inferred normally.
 until now, writing JSON output needed a second asset (`dataframe_to_json`) even though
 `kind: encrypted_file` already supported `format: ndjson` for the encrypted path -- the plain
 (unencrypted) file sink just never got the same format.
+
+### CSV sink options
+
+`kind: csv` takes `delimiter` (default `,`), `encoding` (default UTF-8), `quote_all: true` (quotes around every field),
+`quote_char`, `has_header` (default true), `null_value` (the text written for null, default empty) and `line_ending`
+(`lf` or `crlf`). `mode: append` rewrites the file with the new rows after the old ones, which keep their exact text.
 
 ## Encrypted file I/O
 

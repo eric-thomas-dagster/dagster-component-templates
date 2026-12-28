@@ -117,7 +117,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | op | Params | Notes |
 |---|---|---|
 | `filter` | `predicate: "<sql>"` | SQL predicate via an in-memory DuckDB connection |
-| `with_columns` | `expressions: {name: <sql_expr>}` and/or `python_expressions: {name: <python_expr>}` | SQL columns via DuckDB; `python_expressions` runs with `pd` + `df` (the frame so far) bound for anything DuckDB's dialect can't express, e.g. `"df['amount'] * 0.15"` |
+| `with_columns` | `expressions: {name: <sql_expr>}` and/or `python_expressions: {name: <python_expr>}` | SQL columns via DuckDB; `python_expressions` runs with `pd` + `df` (the frame so far) bound for anything DuckDB's dialect can't express, e.g. `"df['amount'] * 0.15"` A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `select` | `columns: [a, b]` | Keep only these columns |
 | `drop` | `columns: [a, b]` | Drop these columns |
 | `rename` | `mapping: {old: new}` | Rename columns |
@@ -310,6 +310,7 @@ A null condition fails the check unless `ignore_nulls: true`. `filter` limits wh
 
 - `{kind: file, path, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` / `{kind: url, url, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` — csv/json/ndjson/parquet, format inferred from extension when unset. Cloud URLs (`s3://`, `gs://`, `az://`, `http(s)://`) are pre-fetched via `fsspec` into a temp file first. The three trailing options are CSV-only — see "CSV declared-type reads" below.
 - `{kind: upstream_asset, upstream_asset_key}` / top-level `upstream_asset_key:` — read an upstream Dagster asset (accepts a pandas OR polars upstream; polars frames are converted automatically).
+- `{kind: sql, query, resource_key}` (alias `jdbc`) — rows from a SQL database. `table: name` reads a whole table instead of `query`; `url_env_var` (an environment variable holding a SQLAlchemy URL) can replace `resource_key` (a resource with `.get_connection()` or `.get_engine()`). In pipeline mode `@{...}` in the query becomes a SQL literal. For resumable incremental reads use `polars_pipeline`.
 - `{kind: ref, ref: <step_id>}` — read another step's output (multi-step form only).
 - `{kind: encrypted_file, path, format?, has_header?, quote_char?, dtype_overrides?}` — decrypt a file's raw bytes (AWS Encryption SDK, `key_source`/`raw_key_env_var`/`kms_key_ids`/`key_id`/`encryption_context` fields, same names as [`FieldEncryptionComponent`](../field_encryption/README.md)) then parse into a DataFrame. See that component's README for the encryption mechanism and its StreamSets-ciphertext-interop caveat — it applies here too, at the file level instead of the cell level. Same CSV-only declared-type options as the plain file source.
 
@@ -336,14 +337,35 @@ columns you list are pinned; every other column is still inferred normally. `has
 are pandas' own `read_csv` kwargs (`header=0`/`header=None`, `quotechar=`), passed through for
 completeness.
 
+### Text encoding, text-only reads and empty values
+
+```yaml
+source:
+  kind: file
+  path: "@env('PRODUCTS_FILE')"   # pipeline mode reads the variable when the asset runs
+  format: csv
+  encoding: cp1252                # default UTF-8
+  read_as_text: true              # every column stays text, exactly as in the file ("001", "NA", "1.50")
+  null_value: ""                  # which text is null: one string or a list, e.g. ["", "NULL"]
+```
+
+`null_value` replaces the reader's own list. With `read_as_text` and no `null_value` nothing is null: an empty field
+is `""`. Columns in `dtype_overrides` keep the type given there. `pandas_pipeline` and `polars_pipeline` take the same options.
+
 ## Sink kinds
 
 `sinks: [{from: <step_id>, kind: ..., ...}]`:
 
-- `parquet` / `csv` — `path:` (supports `{partition_key}` / `{partition.<name>}` templating).
+- `parquet` / `csv` — `path:` (supports `{partition_key}` / `{partition.<name>}` templating), `mode: overwrite` (default) \| `append`. See "CSV sink options" below.
 - `ndjson` — `path:` (same templating), via pandas' native `to_json(orient="records", lines=True)` / `read_json(..., lines=True)`. Additionally takes `mode: overwrite` (default) \| `append` — append reads the existing file, concatenates, and rewrites (single-writer, not concurrent-write-safe). Closes a real gap: until now, writing JSON output needed a second asset even though `kind: encrypted_file` already supported `format: ndjson` for the encrypted path — the plain (unencrypted) file sink just never got the same format.
 - `table` — write to any Dagster resource exposing `.get_connection()`/`.get_engine()`. Auto-detects a DuckDB-style connection (`.register()`/`.execute()`/`.unregister()`) for a zero-copy fast path; falls back to `df.to_sql()` for any SQLAlchemy-compatible resource. Supports `if_exists: append/replace` or `mode: upsert_on_match` + `match: [col, ...]` for partition-rewrite idempotency.
 - `encrypted_file` — serialize to bytes (csv/json/ndjson/parquet) then encrypt (same AWS Encryption SDK mechanism as the source kind) before writing to `path:`.
+
+### CSV sink options
+
+`kind: csv` takes `delimiter` (default `,`), `encoding` (default UTF-8), `quote_all: true` (quotes around every field),
+`quote_char`, `has_header` (default true), `null_value` (the text written for null, default empty) and `line_ending`
+(`lf` or `crlf`). `mode: append` rewrites the file with the new rows after the old ones, which keep their exact text.
 
 ## Partitioning
 

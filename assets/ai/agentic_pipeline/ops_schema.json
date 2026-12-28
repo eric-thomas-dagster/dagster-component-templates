@@ -5236,6 +5236,22 @@
       "additionalProperties": true,
       "description": "One step done by OpenAI's Codex on the machine that runs it: on a ChatGPT plan when Codex is signed in there, or with an API key. Also the way to run a scheduled task from ChatGPT here. By default it can read, and change nothing.",
       "properties": {
+        "allowed_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them.",
+          "title": "Allowed Tools"
+        },
         "api_key_env_var": {
           "anyOf": [
             {
@@ -5333,7 +5349,7 @@
             }
           ],
           "default": null,
-          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed.",
+          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed, unless allowed_tools names some of them.",
           "title": "Mcp Servers"
         },
         "model": {

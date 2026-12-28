@@ -1424,7 +1424,8 @@ outputs: {assets: [morning_news]}
 | `system_prompt` |  | — | What it should do. Sent first, followed by prompt_template. |
 | `prompt_template` |  | `"{text}"` | What it works on this run. {text} is the source. |
 | `web_search` |  | `false` | It may search the web. |
-| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of their tools are allowed, unless allowed_tools names some of them. |
+| `allowed_tools` |  | — | The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
 | `file_access` |  | `"read"` | read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings). |

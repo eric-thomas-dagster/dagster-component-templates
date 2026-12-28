@@ -122,6 +122,16 @@ def test_codex_gets_secrets_by_variable_not_on_the_command_line(start, monkeypat
     assert settings["web"] == {"required": True, "default_tools_approval_mode": "approve", "url": WEB["url"], "env_http_headers": {"Authorization": "STEP_WEB_TOKEN_0"}}
 
 
+def test_codex_gets_only_the_tools_named_of_a_server(start):
+    import tomllib
+    _, words, _, seen = start("codex", mcp_servers=[SHOP, WEB], allowed_tools=["shop__orders"])
+    settings = tomllib.loads("\n".join(values(seen["argv"], "-c")))["mcp_servers"]
+    assert settings["shop"]["enabled_tools"] == ["orders"] and "enabled_tools" not in settings["web"], words
+    assert "enabled_tools" not in str(start("codex", mcp_servers=[SHOP], allowed_tools=["shop__*"])[3]["argv"])
+    result, words, _, _ = start("codex", mcp_servers=[SHOP], allowed_tools=["shell"])
+    assert not result.success and "file_access" in words
+
+
 def test_codex_refuses_a_policy_it_cannot_keep(start):
     result, words, _, seen = start("codex", policy={"tools": {"deny": ["shell"]}})
     assert not result.success and "policy limits tools" in words and seen is None
@@ -130,7 +140,7 @@ def test_codex_refuses_a_policy_it_cannot_keep(start):
 def test_vibe_gets_only_the_tools_named(start, monkeypatch):
     monkeypatch.setenv("MY_KEY", "k3y")
     monkeypatch.setenv("VIBE_ENABLED_TOOLS", '["bash"]')
-    _, words, _, seen = start("vibe", mcp_servers=[SHOP, WEB], disallowed_tools=["shop_wipe"], api_key_env_var="MY_KEY", max_turns=5, max_budget_usd=0.5)
+    _, words, _, seen = start("vibe", mcp_servers=[SHOP, WEB], disallowed_tools=["shop__wipe"], api_key_env_var="MY_KEY", max_turns=5, max_budget_usd=0.5)
     argv = seen["argv"]
     assert values(argv, "--enabled-tools") == ["read_file", "shop_*", "web_*"] and values(argv, "--disabled-tools") == ["shop_wipe"], words
     assert values(argv, "--max-turns") == ["5"] and values(argv, "--max-price") == ["0.5"] and "--trust" not in argv

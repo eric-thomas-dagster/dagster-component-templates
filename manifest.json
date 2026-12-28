@@ -3120,6 +3120,14 @@
                   },
                   "description": "The only tools it has. Built-in: WebSearch, WebFetch, Read, Write, Edit, Glob, Grep, or Bash(git *) for some commands. A connector: mcp__claude_ai_Google_Calendar for all of it, mcp__claude_ai_Gmail__create_draft for one tool. Default: WebSearch and WebFetch."
                 },
+                "mcp_servers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Same shape as mcp_call.server."
+                  },
+                  "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one, such as a hosted_mcp_server whose sign-in is kept in Dagster's storage. They work without the account's connectors, so also with a token or an API key. All of a server's tools are allowed, unless allowed_tools names some of them (mcp__<server>__<tool>)."
+                },
                 "disallowed_tools": {
                   "type": "array",
                   "items": {
@@ -3169,6 +3177,10 @@
                 "api_key_env_var": {
                   "type": "string",
                   "description": "Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then."
+                },
+                "claude_token_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then."
                 },
                 "claude_command": {
                   "type": "string",

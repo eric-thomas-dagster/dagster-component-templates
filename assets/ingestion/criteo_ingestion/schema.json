@@ -617,6 +617,7 @@
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "x-dagster-group": "partitions",
       "type": "integer",
       "label": "Backfill Max Partitions Per Run",

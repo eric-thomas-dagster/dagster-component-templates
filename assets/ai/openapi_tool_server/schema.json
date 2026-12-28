@@ -79,6 +79,7 @@
       "default": null
     },
     "asset_name_prefix": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "type": "string",
       "label": "Asset Name Prefix",
       "description": "mode='assets' only. Prefix for emitted asset keys: '{asset_name_prefix}_{operation_id}' (sanitized). Useful to avoid collisions when two instances of this component target different specs.",
@@ -86,6 +87,7 @@
       "default": null
     },
     "operation_args": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "type": "object",
       "label": "Operation Args",
       "description": "mode='assets' only. Per-operationId call args, keyed by operationId. Each value is a flat dict of {param_name: value} -- matched against the operation's declared path/query/header parameters by name; any key that doesn't match a declared parameter is sent as a JSON request body field. String leaves get template substitution: {partition_key}, {partition_keys.<dim>}, {run_id}.",
@@ -93,6 +95,7 @@
       "default": {}
     },
     "parse_as": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "type": "string",
       "label": "Parse As",
       "description": "mode='assets' only. How to parse each operation's response body: 'json' (raise if not JSON), 'text' (raw string), 'auto' (try JSON, fall back to text).",
@@ -106,6 +109,7 @@
       "ui:widget": "select"
     },
     "request_timeout_seconds": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "type": "integer",
       "label": "Request Timeout Seconds",
       "description": "mode='assets' only. Per-call HTTP timeout.",
@@ -113,6 +117,7 @@
       "default": 30
     },
     "server_name": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["mcp_server"]},
       "type": "string",
       "label": "Server Name",
       "description": "mode='mcp_server' only. Name for the built FastMCP server.",
@@ -120,6 +125,7 @@
       "default": "OpenAPI Tool Server"
     },
     "resource_key": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["mcp_server"]},
       "ui:widget": "text",
       "type": "string",
       "label": "Resource Key",
@@ -128,6 +134,7 @@
       "default": "openapi_mcp_server"
     },
     "inspection_asset_name": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["mcp_server"]},
       "type": "string",
       "label": "Inspection Asset Name",
       "description": "mode='mcp_server' only. Name of the small inspection asset that lists the built server's resulting tools.",
@@ -135,6 +142,7 @@
       "default": "openapi_mcp_tools"
     },
     "validate_output": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["mcp_server"]},
       "type": "boolean",
       "label": "Validate Output",
       "description": "mode='mcp_server' only. Passed through to FastMCP.from_openapi -- validate tool responses against the spec's output schema.",
@@ -183,6 +191,7 @@
       "default": null
     },
     "partition_type": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "x-dagster-group": "partitions",
       "type": "string",
       "label": "Partition Type",
@@ -269,6 +278,7 @@
       "default": null
     },
     "backfill_policy": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["assets"]},
       "x-dagster-group": "partitions",
       "type": "string",
       "label": "Backfill Policy",
@@ -282,6 +292,7 @@
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "x-dagster-group": "partitions",
       "type": "integer",
       "label": "Backfill Max Partitions Per Run",
@@ -330,6 +341,7 @@
       "ui:widget": "select"
     },
     "mcp_server_resource_key": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["mcp_server"]},
       "ui:widget": "text",
       "type": "string",
       "label": "Mcp Server Resource Key",

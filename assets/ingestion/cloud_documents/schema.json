@@ -123,6 +123,7 @@
       "required": false
     },
     "folder_id": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["box"]},
       "type": "string",
       "label": "Folder Id",
       "description": "provider='box' only: Box folder ID to list children of. Defaults to '0' (root) if unset. Root children only -- no recursion into subfolders.",
@@ -135,12 +136,14 @@
       "required": false
     },
     "folder_path": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["dropbox"]},
       "type": "string",
       "label": "Folder Path",
       "description": "provider='dropbox' only: Dropbox folder path to list, e.g. '/Reports'. Empty string (default) lists the root.",
       "required": false
     },
     "recursive": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["dropbox"]},
       "type": "boolean",
       "label": "Recursive",
       "description": "provider='dropbox' only: list all nested subfolders' contents too (Dropbox's own `recursive` list_folder parameter), not just the immediate folder. Unlike onedrive/sharepoint/box, Dropbox's list_folder API supports this natively.",
@@ -689,6 +692,7 @@
       "required": false
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",

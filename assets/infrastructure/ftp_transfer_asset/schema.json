@@ -37,12 +37,14 @@
       "required": true
     },
     "local_path": {
+      "x-dagster-visible-when": {"field": "operation", "values": ["send"]},
       "type": "string",
       "label": "Local Path",
       "description": "operation='send' only (required then): the local file to upload, or a wildcard in its last part (e.g. '/data/out/*.csv') for every matching file.",
       "required": false
     },
     "remote_dir": {
+      "x-dagster-visible-when": {"field": "operation", "values": ["send"]},
       "type": "string",
       "label": "Remote Dir",
       "description": "operation='send' only (required then): the remote directory the file(s) are uploaded into (e.g. '/inbound').",
@@ -55,6 +57,7 @@
       "required": false
     },
     "local_dir": {
+      "x-dagster-visible-when": {"field": "operation", "values": ["receive"]},
       "type": "string",
       "label": "Local Dir",
       "description": "operation='receive' only (required then): the local directory the file(s) are downloaded into (created if missing).",

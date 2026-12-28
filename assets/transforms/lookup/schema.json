@@ -189,6 +189,7 @@
       "ui:widget": "select"
     },
     "output_column": {
+      "x-dagster-visible-when": {"field": "output_mode", "values": ["is_match"]},
       "type": "string",
       "label": "Output Column",
       "description": "output_mode='is_match' only: name for the boolean match-found column (default 'is_match').",
@@ -197,6 +198,7 @@
       "x-dagster-widget": "column"
     },
     "suffixes": {
+      "x-dagster-visible-when": {"field": "output_mode", "values": ["columns"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -449,6 +451,7 @@
       "required": false
     },
     "columns_to_add": {
+      "x-dagster-visible-when": {"field": "output_mode", "values": ["columns"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -458,6 +461,7 @@
       "required": false
     },
     "rename": {
+      "x-dagster-visible-when": {"field": "output_mode", "values": ["columns"]},
       "type": "object",
       "label": "Rename",
       "description": "output_mode='columns' only: rename added lookup columns after attaching: {original: new}. Must not rename a join key column.",

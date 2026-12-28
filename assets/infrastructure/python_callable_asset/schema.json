@@ -79,6 +79,7 @@
       "required": false
     },
     "dag_run_conf_overrides_params": {
+      "x-dagster-visible-when": {"field": "context_mode", "values": ["airflow"]},
       "type": "boolean",
       "label": "Dag Run Conf Overrides Params",
       "description": "context_mode='airflow': keys in the triggering run's conf (the `dag_run_conf_tag` run tag) override the same keys of `params`, key by key, for that run -- Airflow 2's default (core.dag_run_conf_overrides_params=True). `dag_run.conf` itself is always the raw conf. Set false to keep `params` exactly as configured.",
@@ -201,6 +202,7 @@
       "required": false
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only.",

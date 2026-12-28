@@ -245,6 +245,7 @@
       "required": false
     },
     "state_key": {
+      "x-dagster-visible-when": {"field": "auth_type", "values": ["oauth2_refresh_token"]},
       "type": "string",
       "label": "State Key",
       "description": "auth_type='oauth2_refresh_token' only. Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. Needed when the service replaces the refresh token at each renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it.",

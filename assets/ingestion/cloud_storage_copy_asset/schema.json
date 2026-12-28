@@ -43,6 +43,7 @@
       "required": false
     },
     "source_format": {
+      "x-dagster-visible-when": {"field": "copy_mode", "values": ["dataframe"]},
       "type": "string",
       "enum": [
         "auto",
@@ -373,6 +374,7 @@
       "required": false
     },
     "flatten_name_conflict": {
+      "x-dagster-visible-when": {"field": "copy_behavior", "values": ["flatten"]},
       "type": "string",
       "enum": [
         "fail",
@@ -504,6 +506,7 @@
       "required": false
     },
     "merge_skip_header_rows": {
+      "x-dagster-visible-when": {"field": "copy_behavior", "values": ["merge"]},
       "type": "boolean",
       "label": "Merge Skip Header Rows",
       "description": "copy_behavior='merge' only. True: header-aware merge for CSV-like text files -- keep the first file's header row, drop the first line of every later file, and insert a newline between files when a file doesn't end with one. False (default): plain byte concatenation, as before.",
@@ -544,6 +547,7 @@
       "required": false
     },
     "fail_if_directory_exists": {
+      "x-dagster-visible-when": {"field": "file_operation", "values": ["create_directory"]},
       "type": "boolean",
       "label": "Fail If Directory Exists",
       "description": "file_operation='create_directory' only: fail when the directory already exists (SSIS UseDirectoryIfExists=false).",

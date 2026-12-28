@@ -57,6 +57,7 @@
       "default": "strict"
     },
     "source_column": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["string"]},
       "type": "string",
       "label": "Source Column",
       "required": false,
@@ -64,6 +65,7 @@
       "x-dagster-widget": "column"
     },
     "target_column": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["string"]},
       "type": "string",
       "label": "Target Column",
       "required": false,
@@ -71,6 +73,7 @@
       "x-dagster-widget": "column"
     },
     "source_path_column": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["file"]},
       "type": "string",
       "label": "Source Path Column",
       "required": false,
@@ -78,6 +81,7 @@
       "x-dagster-widget": "column"
     },
     "output_dir": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["file"]},
       "type": "string",
       "label": "Output Dir",
       "required": false,
@@ -85,12 +89,14 @@
       "default": "/tmp/codec_converted"
     },
     "output_filename_template": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["file"]},
       "type": "string",
       "label": "Output Filename Template",
       "required": false,
       "description": "mode='file': filename template (no dir). Supports `{<column>}` + `{row_index}`. Default: <basename>_<to_codec>.<orig_ext>."
     },
     "output_path_column": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["file"]},
       "type": "string",
       "label": "Output Path Column",
       "required": false,

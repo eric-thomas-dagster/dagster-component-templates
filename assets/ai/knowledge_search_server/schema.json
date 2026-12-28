@@ -319,6 +319,7 @@
       "default": null
     },
     "lancedb_storage_options": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["lancedb"]},
       "type": "object",
       "label": "Lancedb Storage Options",
       "description": "provider='lancedb' only -- passed through unmodified to lancedb.connect(storage_options=...) (e.g. S3/GCS/Azure credentials for a remote URI). Ignored by every other provider. Not forwarded to the stdio MCP server spawned via mcp_server_resource_key (a dict value has no single-env-var round trip in this component's current env-passthrough shape) -- use the in-process resource_key resource directly, or a local filesystem URI, when running as a stdio server.",

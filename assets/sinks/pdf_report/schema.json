@@ -250,36 +250,42 @@
       "default": null
     },
     "content_asset_key": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Content Asset Key",
       "description": "template='report': upstream asset with the report document (dict or JSON text, e.g. agentic_pipeline op: extract): title, subtitle, summary, metrics[{label,value,delta,tone}], sections[{heading,body,bullets,table{columns,rows},sources,page_break}], footer.",
       "required": false
     },
     "subtitle": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Subtitle",
       "description": "template='report': line under the title (the document's subtitle wins).",
       "required": false
     },
     "summary": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Summary",
       "description": "template='report': highlighted summary paragraph (the document's summary wins).",
       "required": false
     },
     "footer": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Footer",
       "description": "template='report': footer text, e.g. a disclaimer (the document's footer wins).",
       "required": false
     },
     "table_title": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Table Title",
       "description": "template='report': heading over the upstream DataFrame's table. Empty = no heading.",
       "required": false
     },
     "include_table": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "boolean",
       "label": "Include Table",
       "description": "template='report': render the upstream DataFrame as a table after the sections.",
@@ -287,6 +293,7 @@
       "default": true
     },
     "max_table_rows": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "integer",
       "label": "Max Table Rows",
       "description": "template='report': most DataFrame rows in the table (a note says how many were left out).",
@@ -294,6 +301,7 @@
       "default": 500
     },
     "accent": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Accent",
       "description": "template='report': accent color (CSS hex).",
@@ -301,30 +309,35 @@
       "default": "#4f46e5"
     },
     "colors": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "object",
       "label": "Colors",
       "description": "template='report': override colors: text, muted, border, panel, accent, positive, negative, warning, neutral.",
       "required": false
     },
     "font_family": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Font Family",
       "description": "template='report': CSS font-family, e.g. 'Georgia, serif'.",
       "required": false
     },
     "custom_css": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Custom Css",
       "description": "template='report': extra CSS appended to the built-in styles.",
       "required": false
     },
     "logo_url": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Logo Url",
       "description": "template='report': logo image URL (https or data:) shown above the title.",
       "required": false
     },
     "timezone": {
+      "x-dagster-visible-when": {"field": "template", "values": ["report"]},
       "type": "string",
       "label": "Timezone",
       "description": "template='report': IANA timezone for the date under the title.",

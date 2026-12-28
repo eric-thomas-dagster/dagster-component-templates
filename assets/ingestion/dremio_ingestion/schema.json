@@ -241,6 +241,7 @@
       "required": false
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "x-dagster-group": "partitions",
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "type": "string",

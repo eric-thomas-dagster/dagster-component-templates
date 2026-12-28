@@ -93,6 +93,7 @@
       "description": "Required when execution_mode='sql'. Fully-qualified destination table the resulting knowledge base is written to, in the same database."
     },
     "incremental": {
+      "x-dagster-visible-when": {"field": "execution_mode", "values": ["sql"]},
       "type": "boolean",
       "label": "Incremental (SQL mode)",
       "required": false,

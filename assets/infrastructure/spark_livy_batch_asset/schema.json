@@ -269,6 +269,7 @@
       "type": "string"
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "default": null,
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
       "label": "Dynamic Partition Name",

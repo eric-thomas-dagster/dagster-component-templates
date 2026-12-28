@@ -37,12 +37,14 @@
       "ui:widget": "select"
     },
     "explode_field": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["explode"]},
       "type": "string",
       "default": "tool_call_details",
       "label": "Explode Field",
       "description": "mode='explode' only: the list-valued field to explode, one output row per entry."
     },
     "on_parse_error": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["extract"]},
       "type": "string",
       "default": "raise",
       "label": "On Parse Error",
@@ -188,6 +190,7 @@
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
@@ -209,6 +212,7 @@
       "default": null
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "type": "string",
       "label": "Dynamic Partition Name",
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",

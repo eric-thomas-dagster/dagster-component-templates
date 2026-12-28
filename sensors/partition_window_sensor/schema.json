@@ -44,6 +44,7 @@
       "required": true
     },
     "segment_keys": {
+      "x-dagster-visible-when": {"field": "window_type", "values": ["segment"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -65,6 +66,7 @@
       "required": false
     },
     "wait_policy": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["rollup"]},
       "type": "string",
       "enum": [
         "all",

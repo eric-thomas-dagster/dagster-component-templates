@@ -118,6 +118,7 @@
       "ui:widget": "select"
     },
     "asset_key_by_resource": {
+      "x-dagster-visible-when": {"field": "asset_shape", "values": ["multi_asset"]},
       "type": "object",
       "label": "Asset Key By Resource",
       "description": "asset_shape='multi_asset' only. {resource_type: full_asset_key_string} -- overrides the default '{asset_name}_{ResourceType}' asset key for specific resources (e.g. to line up with an existing catalog key). The underlying per-resource output name used by Dagster/dlt's own op plumbing is unaffected -- only the catalog-facing asset key changes.",
@@ -705,6 +706,7 @@
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "x-dagster-group": "partitions",
       "type": "integer",
       "label": "Backfill Max Partitions Per Run",

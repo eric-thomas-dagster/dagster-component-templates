@@ -43,6 +43,7 @@
       "x-dagster-resource-service": "Atlassian"
     },
     "atlassian_email_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["personal_api_token"]},
       "type": "string",
       "label": "Atlassian Email Env Var",
       "description": "auth_mode='personal_api_token': env var holding the token owner's Atlassian account email.",
@@ -51,6 +52,7 @@
       "ui:widget": "env_var"
     },
     "atlassian_api_token_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["personal_api_token"]},
       "type": "string",
       "label": "Atlassian Api Token Env Var",
       "description": "auth_mode='personal_api_token': env var holding the personal API token (id.atlassian.com/manage-profile/security/api-tokens).",
@@ -59,6 +61,7 @@
       "ui:widget": "env_var"
     },
     "atlassian_service_account_key_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["service_account"]},
       "type": "string",
       "label": "Atlassian Service Account Key Env Var",
       "description": "auth_mode='service_account': env var holding the service-account API key.",

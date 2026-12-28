@@ -16071,6 +16071,20 @@
               "description": "Full path of the claude program, when it isn't found by itself.",
               "title": "Claude Command"
             },
+            "claude_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then.",
+              "title": "Claude Token Env Var",
+              "ui:widget": "env_var"
+            },
             "description": {
               "anyOf": [
                 {
@@ -16166,6 +16180,22 @@
               "default": null,
               "description": "Stop, and fail, after this many turns.",
               "title": "Max Turns"
+            },
+            "mcp_servers": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/_MCPServerSpec"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one, such as a hosted_mcp_server whose sign-in is kept in Dagster's storage. They work without the account's connectors, so also with a token or an API key. All of a server's tools are allowed, unless allowed_tools names some of them (mcp__<server>__<tool>).",
+              "title": "Mcp Servers"
             },
             "model": {
               "anyOf": [
@@ -63305,6 +63335,11 @@
           "default": null,
           "title": "Resource Key"
         },
+        "retry_policy_backoff": {
+          "default": "fixed",
+          "title": "Retry Policy Backoff",
+          "type": "string"
+        },
         "retry_policy_delay_seconds": {
           "anyOf": [
             {
@@ -63382,6 +63417,7 @@
         "preview_rows",
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
+        "retry_policy_backoff",
         "partition_type",
         "partition_start",
         "partition_cron_schedule",
@@ -82879,6 +82915,12 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             {
               "type": "null"
@@ -153892,9 +153934,19 @@
           "type": "string"
         },
         "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
           "description": "Asset that gives the table to send.",
-          "title": "Upstream Asset Key",
-          "type": "string"
+          "title": "Upstream Asset Key"
         }
       },
       "required": [

@@ -185,7 +185,7 @@ def ways(template):
             v = {"file": "C:/files/one.csv", "folder": "C:/files"}.get(f.get("type"), "my_connection")
         if v is not None:
             sample[f["id"]] = v
-    ending = next((f for f in fields if f["id"] in ("send_to", "save_to")), None)
+    ending = next((f for f in fields if f["id"] in ("send_to", "save_to", "put_online")), None)
     app = next((f for f in fields if f["id"] == "app"), None)
     apps = [{**sample, "app": o["value"]} for o in app["options"]] if app else []
     return ([{**sample, ending["id"]: o["value"]} for o in ending["options"]] if ending else [] if apps else [sample]) + apps

@@ -523,6 +523,177 @@
     "teams": "Teams",
     "email": "Email"
    }
+  },
+  "online": {
+   "form": [
+    {
+     "title": "Put it online",
+     "fields": [
+      {
+       "id": "put_online",
+       "label": "Put it online with",
+       "type": "choice",
+       "default": "none",
+       "help": "Everyone with the address can open it, unless you protect it there.",
+       "options": [
+        {
+         "value": "none",
+         "label": "Not now: keep it in the folder"
+        },
+        {
+         "value": "netlify",
+         "label": "Netlify"
+        },
+        {
+         "value": "vercel",
+         "label": "Vercel"
+        },
+        {
+         "value": "cloudflare_pages",
+         "label": "Cloudflare Pages"
+        },
+        {
+         "value": "github_pages",
+         "label": "GitHub Pages"
+        }
+       ]
+      },
+      {
+       "id": "netlify_site",
+       "label": "Netlify site",
+       "setting": "online.site_id",
+       "type": "text",
+       "required": true,
+       "when": {
+        "put_online": "netlify"
+       },
+       "example": "my-page.netlify.app",
+       "help": "Make an empty site there first."
+      },
+      {
+       "id": "netlify_key",
+       "label": "Netlify key",
+       "setting": "online.netlify_token_env_var",
+       "type": "key",
+       "required": true,
+       "default": "NETLIFY_AUTH_TOKEN",
+       "when": {
+        "put_online": "netlify"
+       },
+       "help": ""
+      },
+      {
+       "id": "vercel_name",
+       "label": "Name of the site",
+       "setting": "online.vercel_project",
+       "type": "text",
+       "required": true,
+       "when": {
+        "put_online": "vercel"
+       },
+       "example": "my-page",
+       "help": "Made for you when it doesn't exist yet."
+      },
+      {
+       "id": "vercel_key",
+       "label": "Vercel key",
+       "setting": "online.vercel_token_env_var",
+       "type": "key",
+       "required": true,
+       "default": "VERCEL_TOKEN",
+       "when": {
+        "put_online": "vercel"
+       },
+       "help": ""
+      },
+      {
+       "id": "cloudflare_name",
+       "label": "Name of the site",
+       "setting": "online.cloudflare_project",
+       "type": "text",
+       "required": true,
+       "when": {
+        "put_online": "cloudflare_pages"
+       },
+       "example": "my-page",
+       "help": "Made for you when it doesn't exist yet."
+      },
+      {
+       "id": "cloudflare_account",
+       "label": "Cloudflare account ID",
+       "setting": "online.cloudflare_account_id",
+       "type": "text",
+       "required": true,
+       "when": {
+        "put_online": "cloudflare_pages"
+       },
+       "example": "0123456789abcdef0123456789abcdef",
+       "help": ""
+      },
+      {
+       "id": "cloudflare_key",
+       "label": "Cloudflare key",
+       "setting": "online.cloudflare_token_env_var",
+       "type": "key",
+       "required": true,
+       "default": "CLOUDFLARE_API_TOKEN",
+       "when": {
+        "put_online": "cloudflare_pages"
+       },
+       "help": ""
+      },
+      {
+       "id": "github_repo",
+       "label": "Repository",
+       "setting": "online.repo",
+       "type": "text",
+       "required": true,
+       "when": {
+        "put_online": "github_pages"
+       },
+       "example": "me/my-page",
+       "help": "Like owner/name. It is made for you, open to everyone, when it doesn't exist yet."
+      },
+      {
+       "id": "github_key",
+       "label": "GitHub key",
+       "setting": "online.github_token_env_var",
+       "type": "key",
+       "required": true,
+       "default": "GITHUB_TOKEN",
+       "when": {
+        "put_online": "github_pages"
+       },
+       "help": ""
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "online",
+     "component": "static_site_publish",
+     "when": {
+      "put_online": [
+       "netlify",
+       "vercel",
+       "cloudflare_pages",
+       "github_pages"
+      ]
+     },
+     "settings": {
+      "target": "{{put_online}}",
+      "upstream_asset_key": "{{name}}_page",
+      "description": "Puts the page online."
+     }
+    }
+   ],
+   "shows": {
+    "netlify": "Online",
+    "vercel": "Online",
+    "cloudflare_pages": "Online",
+    "github_pages": "Online"
+   }
   }
  },
  "templates": [
@@ -1550,7 +1721,7 @@
    "id": "news_page",
    "title": "Make a news page about a subject",
    "description": "Finds news about a subject, writes a line about each, and builds a web page people can search.",
-   "category": "News and research",
+   "category": "Websites and dashboards",
    "words": "website directory curated aggregator static site publish",
    "needs": "An AI key",
    "name": "newsroom",
@@ -1767,6 +1938,11 @@
       "noun": "articles",
       "description": "The finished page."
      }
+    }
+   ],
+   "use": [
+    {
+     "part": "online"
     }
    ]
   },
@@ -8753,7 +8929,7 @@
    "id": "searchable_page",
    "title": "Turn a spreadsheet into a web page",
    "description": "Makes a page people can search and filter, with a card for each row.",
-   "category": "Tables and reports",
+   "category": "Websites and dashboards",
    "words": "website directory catalog list publish site html search csv excel",
    "needs": "Only your file",
    "name": "webpage",
@@ -8853,7 +9029,12 @@
    "watch": {
     "label": "When the file changes",
     "file": "{{file}}"
-   }
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
   },
   {
    "id": "web_data",
@@ -27650,6 +27831,1349 @@
       "columns": null,
       "key": "row"
      }
+    }
+   ]
+  },
+  {
+   "id": "site_dashboard",
+   "title": "Make a dashboard from a table",
+   "description": "Totals, a chart over time and a comparison, on a web page people can filter by clicking. Works without AI.",
+   "category": "Websites and dashboards",
+   "words": "kpi chart graph bi report tableau looker superset metrics sales website",
+   "needs": "A CSV or Excel file with dates and numbers",
+   "name": "dashboard",
+   "shows": [
+    "Table",
+    "Dashboard"
+   ],
+   "form": [
+    {
+     "title": "What to start from",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What it shows",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "Sales at a glance",
+       "help": ""
+      },
+      {
+       "id": "date",
+       "label": "Column with the date",
+       "type": "text",
+       "required": true,
+       "example": "order_date",
+       "help": ""
+      },
+      {
+       "id": "value",
+       "label": "Column with the number to follow",
+       "type": "text",
+       "required": true,
+       "example": "amount",
+       "help": "Its total is shown, and how it changes."
+      },
+      {
+       "id": "format",
+       "label": "The number is",
+       "type": "choice",
+       "default": "compact",
+       "help": "",
+       "options": [
+        {
+         "value": "compact",
+         "label": "An amount of something"
+        },
+        {
+         "value": "currency",
+         "label": "Money"
+        }
+       ]
+      },
+      {
+       "id": "group",
+       "label": "Column to compare by",
+       "type": "text",
+       "required": true,
+       "example": "region",
+       "help": "Like a region, a product or a person."
+      },
+      {
+       "id": "every",
+       "label": "Show it for each",
+       "type": "choice",
+       "default": "week",
+       "help": "",
+       "options": [
+        {
+         "value": "day",
+         "label": "Day"
+        },
+        {
+         "value": "week",
+         "label": "Week"
+        },
+        {
+         "value": "month",
+         "label": "Month"
+        }
+       ]
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The finished page.",
+      "site_type": "dashboard",
+      "dashboard": {
+       "time_column": "{{date}}",
+       "filters": [
+        {
+         "column": "{{group}}"
+        }
+       ],
+       "tiles": [
+        {
+         "title": "Total",
+         "kind": "number",
+         "value": "{{value}}",
+         "agg": "sum",
+         "format": "{{format}}",
+         "trend": true,
+         "width": 1
+        },
+        {
+         "title": "Rows",
+         "kind": "number",
+         "trend": true,
+         "width": 1
+        },
+        {
+         "title": "Average",
+         "kind": "number",
+         "value": "{{value}}",
+         "agg": "avg",
+         "format": "{{format}}",
+         "width": 1
+        },
+        {
+         "title": "Highest",
+         "kind": "number",
+         "value": "{{value}}",
+         "agg": "max",
+         "format": "{{format}}",
+         "width": 1
+        },
+        {
+         "title": "Total each {{every}}",
+         "kind": "bar",
+         "x": "{{date}}",
+         "bucket": "{{every}}",
+         "value": "{{value}}",
+         "agg": "sum",
+         "group": "{{group}}",
+         "stacked": true,
+         "format": "{{format}}",
+         "width": 4
+        },
+        {
+         "title": "Total by {{group}}",
+         "kind": "bar",
+         "x": "{{group}}",
+         "value": "{{value}}",
+         "agg": "sum",
+         "format": "{{format}}",
+         "width": 2
+        },
+        {
+         "title": "Share by {{group}}",
+         "kind": "pie",
+         "x": "{{group}}",
+         "value": "{{value}}",
+         "agg": "sum",
+         "format": "{{format}}",
+         "width": 2
+        },
+        {
+         "title": "The newest rows",
+         "kind": "table",
+         "sort_by": "{{date}}",
+         "limit": 50,
+         "width": 4
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_report",
+   "title": "Make a report site: summary, charts and every row",
+   "description": "One site with three pages: what changed since last time, a dashboard, and all rows as a spreadsheet to sort and group. Works without AI.",
+   "category": "Websites and dashboards",
+   "words": "weekly monthly business review kpi summary dashboard workbook website management",
+   "needs": "A CSV or Excel file with dates and numbers",
+   "name": "report",
+   "shows": [
+    "Table",
+    "Report site"
+   ],
+   "form": [
+    {
+     "title": "What to start from",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "What it shows",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "How we are doing",
+       "help": ""
+      },
+      {
+       "id": "date",
+       "label": "Column with the date",
+       "type": "text",
+       "required": true,
+       "example": "order_date",
+       "help": ""
+      },
+      {
+       "id": "value",
+       "label": "Column with the number to follow",
+       "type": "text",
+       "required": true,
+       "example": "amount",
+       "help": "Its total is shown, and how it changes."
+      },
+      {
+       "id": "format",
+       "label": "The number is",
+       "type": "choice",
+       "default": "compact",
+       "help": "",
+       "options": [
+        {
+         "value": "compact",
+         "label": "An amount of something"
+        },
+        {
+         "value": "currency",
+         "label": "Money"
+        }
+       ]
+      },
+      {
+       "id": "group",
+       "label": "Column to compare by",
+       "type": "text",
+       "required": true,
+       "example": "region",
+       "help": "Like a region, a product or a person."
+      },
+      {
+       "id": "period",
+       "label": "Compare each",
+       "type": "choice",
+       "default": "week",
+       "help": "With the one before it, counted back from the newest date in the table.",
+       "options": [
+        {
+         "value": "week",
+         "label": "Week"
+        },
+        {
+         "value": "month",
+         "label": "Month"
+        },
+        {
+         "value": "quarter",
+         "label": "Quarter"
+        }
+       ]
+      },
+      {
+       "id": "every",
+       "label": "Show it for each",
+       "type": "choice",
+       "default": "week",
+       "help": "",
+       "options": [
+        {
+         "value": "day",
+         "label": "Day"
+        },
+        {
+         "value": "week",
+         "label": "Week"
+        },
+        {
+         "value": "month",
+         "label": "Month"
+        }
+       ]
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. The spreadsheet can't be opened from the folder: open the page in Dagster Designer, or put it online."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The finished page.",
+      "site_type": "pages",
+      "pages": [
+       {
+        "path": "",
+        "label": "Summary",
+        "site_type": "summary",
+        "summary": {
+         "time_column": "{{date}}",
+         "period": "{{period}}",
+         "anchor": "latest",
+         "metrics": [
+          {
+           "label": "Total",
+           "value": "{{value}}",
+           "agg": "sum",
+           "format": "{{format}}"
+          },
+          {
+           "label": "Rows"
+          },
+          {
+           "label": "Average",
+           "value": "{{value}}",
+           "agg": "avg",
+           "format": "{{format}}"
+          }
+         ],
+         "tops": [
+          {
+           "title": "Highest by {{group}}",
+           "by": "{{group}}",
+           "value": "{{value}}",
+           "agg": "sum",
+           "format": "{{format}}"
+          }
+         ]
+        }
+       },
+       {
+        "path": "dashboard",
+        "label": "Dashboard",
+        "site_type": "dashboard",
+        "description": "Charts to click and filter",
+        "dashboard": {
+         "time_column": "{{date}}",
+         "filters": [
+          {
+           "column": "{{group}}"
+          }
+         ],
+         "tiles": [
+          {
+           "title": "Total",
+           "kind": "number",
+           "value": "{{value}}",
+           "agg": "sum",
+           "format": "{{format}}",
+           "trend": true,
+           "width": 1
+          },
+          {
+           "title": "Rows",
+           "kind": "number",
+           "trend": true,
+           "width": 1
+          },
+          {
+           "title": "Average",
+           "kind": "number",
+           "value": "{{value}}",
+           "agg": "avg",
+           "format": "{{format}}",
+           "width": 1
+          },
+          {
+           "title": "Highest",
+           "kind": "number",
+           "value": "{{value}}",
+           "agg": "max",
+           "format": "{{format}}",
+           "width": 1
+          },
+          {
+           "title": "Total each {{every}}",
+           "kind": "bar",
+           "x": "{{date}}",
+           "bucket": "{{every}}",
+           "value": "{{value}}",
+           "agg": "sum",
+           "group": "{{group}}",
+           "stacked": true,
+           "format": "{{format}}",
+           "width": 4
+          },
+          {
+           "title": "Total by {{group}}",
+           "kind": "bar",
+           "x": "{{group}}",
+           "value": "{{value}}",
+           "agg": "sum",
+           "format": "{{format}}",
+           "width": 2
+          },
+          {
+           "title": "Share by {{group}}",
+           "kind": "pie",
+           "x": "{{group}}",
+           "value": "{{value}}",
+           "agg": "sum",
+           "format": "{{format}}",
+           "width": 2
+          },
+          {
+           "title": "The newest rows",
+           "kind": "table",
+           "sort_by": "{{date}}",
+           "limit": 50,
+           "width": 4
+          }
+         ]
+        }
+       },
+       {
+        "path": "rows",
+        "label": "Every row",
+        "site_type": "workbook",
+        "description": "Sort, filter and group the rows",
+        "workbook": {}
+       }
+      ]
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_workbook",
+   "title": "Share a table as an online spreadsheet",
+   "description": "A page where people sort, filter, group and chart your rows, and add their own formulas, without changing your file.",
+   "category": "Websites and dashboards",
+   "words": "excel google sheets explore self service pivot workbook sigma website csv download",
+   "needs": "A CSV or Excel file",
+   "name": "workbook",
+   "shows": [
+    "Table",
+    "Spreadsheet page"
+   ],
+   "form": [
+    {
+     "title": "What to start from",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "The page",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "All orders",
+       "help": ""
+      },
+      {
+       "id": "intro",
+       "label": "Text at the top",
+       "setting": "page.intro",
+       "type": "long_text",
+       "help": "Optional."
+      },
+      {
+       "id": "hide",
+       "label": "Columns to leave out",
+       "type": "list",
+       "example": [
+        "email"
+       ],
+       "help": "Optional. One on each line. They aren't put on the page at all."
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. The spreadsheet can't be opened from the folder: open the page in Dagster Designer, or put it online."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The finished page.",
+      "site_type": "workbook",
+      "workbook": {
+       "exclude": "{{hide}}"
+      }
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_map",
+   "title": "Put places on a map",
+   "description": "A web page with a map and a list of your shops, projects or addresses, made from a table with their coordinates.",
+   "category": "Websites and dashboards",
+   "words": "geo location store locator latitude longitude branches sites website",
+   "needs": "A CSV or Excel file with latitude and longitude",
+   "name": "places",
+   "shows": [
+    "Table",
+    "Map"
+   ],
+   "form": [
+    {
+     "title": "What to start from",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "The page",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "Where to find us",
+       "help": ""
+      },
+      {
+       "id": "intro",
+       "label": "Text at the top",
+       "setting": "page.intro",
+       "type": "long_text",
+       "help": "Optional."
+      },
+      {
+       "id": "place",
+       "label": "Column with the name",
+       "type": "text",
+       "required": true,
+       "example": "name",
+       "help": ""
+      },
+      {
+       "id": "lat",
+       "label": "Column with the latitude",
+       "type": "text",
+       "required": true,
+       "default": "latitude",
+       "help": ""
+      },
+      {
+       "id": "lon",
+       "label": "Column with the longitude",
+       "type": "text",
+       "required": true,
+       "default": "longitude",
+       "help": ""
+      },
+      {
+       "id": "fields",
+       "label": "Other columns to show",
+       "setting": "page.fields",
+       "type": "list",
+       "example": [
+        "address",
+        "phone"
+       ],
+       "help": "Optional. One on each line."
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The finished page.",
+      "site_type": "map",
+      "columns": {
+       "title": "{{place}}",
+       "lat": "{{lat}}",
+       "lon": "{{lon}}"
+      }
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_leaderboard",
+   "title": "Make a leaderboard",
+   "description": "Ranks the rows of a table by a number and shows them as cards, number one first.",
+   "category": "Websites and dashboards",
+   "words": "ranking top list contest scores votes sales team website",
+   "needs": "A CSV or Excel file",
+   "name": "leaderboard",
+   "shows": [
+    "Table",
+    "Leaderboard"
+   ],
+   "form": [
+    {
+     "title": "What to start from",
+     "fields": [
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "table.file_path",
+       "type": "file",
+       "required": true,
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      }
+     ]
+    },
+    {
+     "title": "The page",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "This month's top sellers",
+       "help": ""
+      },
+      {
+       "id": "intro",
+       "label": "Text at the top",
+       "setting": "page.intro",
+       "type": "long_text",
+       "help": "Optional."
+      },
+      {
+       "id": "who",
+       "label": "Column with the name",
+       "type": "text",
+       "required": true,
+       "example": "name",
+       "help": ""
+      },
+      {
+       "id": "score",
+       "label": "Column to rank by",
+       "setting": "page.rank_by",
+       "type": "text",
+       "required": true,
+       "example": "points",
+       "help": "The highest comes first."
+      },
+      {
+       "id": "fields",
+       "label": "Other columns to show",
+       "setting": "page.fields",
+       "type": "list",
+       "example": [
+        "team"
+       ],
+       "help": "Optional. One on each line."
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "table",
+     "component": "file_ingestion",
+     "settings": {
+      "description": "The table to start from."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "upstream_asset_key": "{{name}}_table",
+      "description": "The finished page.",
+      "site_type": "directory",
+      "columns": {
+       "title": "{{who}}",
+       "score": "{{score}}"
+      },
+      "noun": "names"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "file": "{{file}}"
+   },
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_releases",
+   "title": "Follow the new versions of the tools you use",
+   "description": "One page with what changed in each new version of the projects you pick on GitHub, newest first. Works without AI.",
+   "category": "Websites and dashboards",
+   "words": "changelog release notes github open source updates dependencies software website",
+   "needs": "Nothing: it works right away",
+   "name": "versions",
+   "shows": [
+    "Releases",
+    "Web page"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "08:00"
+   },
+   "form": [
+    {
+     "title": "What to follow",
+     "fields": [
+      {
+       "id": "repos",
+       "label": "Projects on GitHub",
+       "type": "list",
+       "required": true,
+       "default": [
+        "dagster-io/dagster",
+        "duckdb/duckdb"
+       ],
+       "help": "Like owner/name, one on each line."
+      }
+     ]
+    },
+    {
+     "title": "The page",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Title of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "default": "What's new",
+       "help": ""
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "items",
+     "component": "feed_ingestion",
+     "settings": {
+      "feeds": {
+       "$each": "{{repos}}",
+       "make": "https://github.com/{{item}}/releases.atom"
+      },
+      "max_items_per_feed": 10,
+      "description": "The newest versions."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "site_type": "blog",
+      "upstream_asset_key": "{{name}}_items",
+      "columns": {
+       "title": "title",
+       "date": "published",
+       "body": "text",
+       "author": "feed"
+      },
+      "keep_posts": false,
+      "description": "The finished page."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_blog",
+   "title": "Write a blog post about the news every week",
+   "description": "Reads what is new about your subject, writes one post with its sources, and adds it to your blog. Older posts stay.",
+   "category": "Websites and dashboards",
+   "words": "newsletter article content marketing seo writer rss website",
+   "needs": "An AI key",
+   "name": "blog",
+   "shows": [
+    "News",
+    "Write",
+    "Blog"
+   ],
+   "schedule": {
+    "cadence": "weekly",
+    "time": "08:00"
+   },
+   "form": [
+    {
+     "title": "What to write about",
+     "fields": [
+      {
+       "id": "topic",
+       "label": "Subject",
+       "type": "text",
+       "required": true,
+       "example": "home gardening",
+       "help": ""
+      },
+      {
+       "id": "readers",
+       "label": "Who reads it",
+       "type": "text",
+       "example": "people with a small balcony",
+       "help": "Optional."
+      },
+      {
+       "id": "style",
+       "label": "How it should sound",
+       "type": "long_text",
+       "default": "Friendly and practical. Short paragraphs.",
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "The blog",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Name of the blog",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "Green balcony",
+       "help": ""
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "items",
+     "component": "feed_ingestion",
+     "settings": {
+      "news_about": [
+       "{{topic}}"
+      ],
+      "newer_than_days": 7,
+      "read_articles": true,
+      "max_text_characters": 2500,
+      "max_items_per_feed": 10,
+      "description": "This week's news about {{topic}}."
+     }
+    },
+    {
+     "id": "digest",
+     "component": "agentic_pipeline",
+     "ai": true,
+     "settings": {
+      "source": {
+       "kind": "upstream_asset",
+       "upstream_asset_key": "{{name}}_items"
+      },
+      "steps": [
+       {
+        "id": "digest",
+        "op": "extract",
+        "model": "",
+        "source": "source",
+        "max_tokens": 6000,
+        "description": "The post.",
+        "system_prompt": "You write blog posts. Use only what is in the input, and don't make anything up. The body is Markdown with '## ' headings.",
+        "output_schema": {
+         "type": "object",
+         "properties": {
+          "title": {
+           "type": "string",
+           "description": "The title of the post, 80 characters at most"
+          },
+          "summary": {
+           "type": "string",
+           "description": "One or two sentences that say what the post is about"
+          },
+          "body": {
+           "type": "string",
+           "description": "The whole post in Markdown, 400 to 700 words, without the title"
+          },
+          "tags": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Two to four short tags"
+          },
+          "sources": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "title": {
+              "type": "string"
+             },
+             "url": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "title",
+             "url"
+            ]
+           },
+           "description": "The articles you used, with their addresses exactly as in the input"
+          }
+         },
+         "required": [
+          "title",
+          "summary",
+          "body",
+          "tags",
+          "sources"
+         ]
+        },
+        "prompt_template": "Write one blog post about what is new in '{{topic}}'. Readers: {{readers|anyone who is interested}}. How it should sound: {{style|clear and friendly}}. Pick the two or three stories that matter most to them and leave the rest out.\n\nThe articles:\n{input}"
+       }
+      ],
+      "outputs": {
+       "assets": [
+        "digest"
+       ]
+      },
+      "description": "The post."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "site_type": "blog",
+      "content_asset_key": "{{name}}_digest",
+      "description": "The blog, with every post so far."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "site_landing",
+   "title": "Make a page for an event or a product",
+   "description": "Write a few notes. AI turns them into a web page with a headline, what's in it, questions and answers, and a button.",
+   "category": "Websites and dashboards",
+   "words": "landing page launch invitation workshop conference marketing website sign up",
+   "needs": "An AI key",
+   "name": "landing",
+   "shows": [
+    "Notes",
+    "Write",
+    "Web page"
+   ],
+   "form": [
+    {
+     "title": "What it is about",
+     "fields": [
+      {
+       "id": "notes",
+       "label": "Your notes",
+       "type": "long_text",
+       "required": true,
+       "example": "Pottery workshop for beginners, Saturday 14 March, 10:00 to 13:00, Mill Street 4. 45 euros, clay and coffee included. 12 places.",
+       "help": "Everything people should know. Nothing else is made up."
+      },
+      {
+       "id": "link",
+       "label": "Where the button goes",
+       "type": "text",
+       "required": true,
+       "example": "https://example.com/sign-up",
+       "help": "A sign-up form, a shop or an email address (mailto:me@example.com)."
+      },
+      {
+       "id": "button",
+       "label": "Text on the button",
+       "type": "text",
+       "default": "Sign up",
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "The page",
+     "fields": [
+      {
+       "id": "title",
+       "label": "Name of the page",
+       "setting": "page.site_title",
+       "type": "text",
+       "required": true,
+       "example": "Mill Street Pottery",
+       "help": ""
+      },
+      {
+       "id": "output",
+       "label": "Save the page in",
+       "setting": "page.output_dir",
+       "type": "folder",
+       "required": true,
+       "default": "{{name}}_site",
+       "help": "A name on its own is a folder in this project. Open index.html in it to see the page."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "digest",
+     "component": "agentic_pipeline",
+     "ai": true,
+     "settings": {
+      "source": {
+       "kind": "literal",
+       "text": "{{notes}}"
+      },
+      "steps": [
+       {
+        "id": "digest",
+        "op": "extract",
+        "model": "",
+        "source": "source",
+        "max_tokens": 5000,
+        "description": "The texts of the page.",
+        "system_prompt": "You write the texts of a web page. Use only what is in the notes: no invented numbers, names, quotes or promises. Short, concrete sentences.",
+        "output_schema": {
+         "type": "object",
+         "properties": {
+          "hero": {
+           "type": "object",
+           "properties": {
+            "headline": {
+             "type": "string",
+             "description": "60 characters at most"
+            },
+            "subhead": {
+             "type": "string",
+             "description": "One sentence"
+            },
+            "cta": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "type": "string"
+              },
+              "href": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "href"
+             ]
+            }
+           },
+           "required": [
+            "headline",
+            "subhead",
+            "cta"
+           ]
+          },
+          "features_title": {
+           "type": "string",
+           "description": "Heading above the features"
+          },
+          "features": {
+           "type": "array",
+           "description": "Three to six things people get",
+           "items": {
+            "type": "object",
+            "properties": {
+             "icon": {
+              "type": "string",
+              "description": "One emoji"
+             },
+             "title": {
+              "type": "string"
+             },
+             "body": {
+              "type": "string",
+              "description": "One or two sentences"
+             }
+            },
+            "required": [
+             "icon",
+             "title",
+             "body"
+            ]
+           }
+          },
+          "sections": {
+           "type": "array",
+           "description": "The practical details, like when, where and the price",
+           "items": {
+            "type": "object",
+            "properties": {
+             "heading": {
+              "type": "string"
+             },
+             "body": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "heading",
+             "body"
+            ]
+           }
+          },
+          "faq": {
+           "type": "array",
+           "description": "Two to five questions the notes answer",
+           "items": {
+            "type": "object",
+            "properties": {
+             "q": {
+              "type": "string"
+             },
+             "a": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "q",
+             "a"
+            ]
+           }
+          }
+         },
+         "required": [
+          "hero",
+          "features_title",
+          "features",
+          "sections",
+          "faq"
+         ]
+        },
+        "prompt_template": "Write the page from these notes. The button says '{{button|Sign up}}' and goes to {{link}}.\n\nThe notes:\n{input}"
+       }
+      ],
+      "outputs": {
+       "assets": [
+        "digest"
+       ]
+      },
+      "description": "The texts of the page."
+     }
+    },
+    {
+     "id": "page",
+     "component": "static_site",
+     "settings": {
+      "site_type": "landing",
+      "content_asset_key": "{{name}}_digest",
+      "description": "The finished page."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "online"
     }
    ]
   }

@@ -672,6 +672,7 @@ _CLASS_PATHS: dict[str, str] = {
     "FalkorDBResourceComponent": "resources/falkordb_resource/component.py",
     "FeastAssetComponent": "assets/analytics/feast_asset/component.py",
     "FeatureScalerComponent": "assets/transforms/feature_scaler/component.py",
+    "FeedIngestionComponent": "assets/ingestion/feed_ingestion/component.py",
     "FhirResourceNormalizerComponent": "assets/transforms/fhir_resource_normalizer/component.py",
     "FieldEncryptionComponent": "transforms/field_encryption/component.py",
     "FieldInfoComponent": "assets/transforms/field_info/component.py",

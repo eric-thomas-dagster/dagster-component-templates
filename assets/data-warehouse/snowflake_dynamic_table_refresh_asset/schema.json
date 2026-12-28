@@ -29,6 +29,12 @@
       "label": "Database",
       "required": true
     },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Snowflake schema holding the DT.",
+      "required": true
+    },
     "account_env_var": {
       "description": "Env var with Snowflake account.",
       "type": "string",
@@ -136,7 +142,9 @@
       "ui:widget": "list"
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SnowflakeResource"],
+      "x-dagster-resource-type": [
+        "SnowflakeResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

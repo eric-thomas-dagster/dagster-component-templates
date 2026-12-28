@@ -17,6 +17,12 @@
       "label": "Asset Key",
       "required": true
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "HF Hub model id available on the router (e.g. 'moonshotai/Kimi-K2-Instruct-0905', 'meta-llama/Llama-3.3-70B-Instruct', 'mistralai/Mistral-7B-Instruct-v0.3'). Aliased to `model:` in YAML.",
+      "required": true
+    },
     "prompt": {
       "type": "string",
       "label": "Prompt",

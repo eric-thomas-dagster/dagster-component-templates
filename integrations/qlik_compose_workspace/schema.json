@@ -73,6 +73,13 @@
       "required": false,
       "default": 3600
     },
+    "generate_sensor": {
+      "type": "string",
+      "label": "Generate Sensor",
+      "description": "If true, opts in to a polling sensor that detects new Compose workflow runs and emits AssetObservation events into Dagster's event log. Matches the `polling_sensor` convention on FivetranAccountComponent / SnowflakeWorkspaceComponent. Off by default -- opt in explicitly.",
+      "required": false,
+      "default": false
+    },
     "defs_state": {
       "description": "State backend for cached workspace discovery. Local filesystem by default. Overridden per-deploy for prod runs against Dagster Cloud.",
       "type": "object",

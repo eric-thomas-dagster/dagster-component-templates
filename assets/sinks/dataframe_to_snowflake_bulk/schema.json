@@ -41,6 +41,13 @@
       "required": false,
       "default": null
     },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Snowflake schema",
+      "required": false,
+      "default": null
+    },
     "warehouse": {
       "description": "Snowflake warehouse to use",
       "type": "string",
@@ -209,7 +216,9 @@
       "required": false
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SnowflakeResource"],
+      "x-dagster-resource-type": [
+        "SnowflakeResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

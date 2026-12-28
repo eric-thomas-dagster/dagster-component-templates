@@ -23,7 +23,9 @@
       "required": true
     },
     "resource_key": {
-      "x-dagster-resource-type": ["AnthropicResource"],
+      "x-dagster-resource-type": [
+        "AnthropicResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a Anthropic connection in this project (a anthropic_resource component). It fills in whichever of these are left empty: api_key.",
@@ -32,11 +34,20 @@
       "ui:widget": "resource-picker"
     },
     "api_key": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "type": "string",
       "label": "Api Key",
       "description": "Anthropic API key. Use ${ANTHROPIC_API_KEY} for environment variables.",
       "required": false
+    },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Claude model: claude-3-5-sonnet-20241022, claude-3-opus-20240229, claude-3-sonnet-20240229, claude-3-haiku-20240307",
+      "required": false,
+      "default": "claude-3-5-sonnet-20241022"
     },
     "system_prompt": {
       "type": "string",

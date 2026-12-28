@@ -73,6 +73,13 @@
       "default": "judge_reason",
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Judge model (use a strong model for reliable evaluation)",
+      "required": false,
+      "default": "gpt-4o"
+    },
     "rubric": {
       "type": "string",
       "label": "Rubric",

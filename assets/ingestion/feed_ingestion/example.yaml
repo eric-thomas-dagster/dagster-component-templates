@@ -1,0 +1,8 @@
+type: dagster_community_components.FeedIngestionComponent
+attributes:
+  asset_name: news
+  feeds:
+    - https://github.com/dagster-io/dagster/releases.atom
+    - https://www.youtube.com/@dagsterio
+  max_items_per_feed: 20
+  newer_than_days: 30

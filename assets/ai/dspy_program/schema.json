@@ -64,6 +64,13 @@
       "required": true,
       "ui:widget": "textarea"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LLM model string",
+      "required": false,
+      "default": "gpt-4o-mini"
+    },
     "api_key_env_var": {
       "type": "string",
       "label": "API Key Env Var",

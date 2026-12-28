@@ -57,6 +57,12 @@
       ],
       "ui:widget": "select"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model name (e.g., 'gpt-4', 'claude-3-5-sonnet-20241022', 'command-r-plus')",
+      "required": true
+    },
     "system_prompt": {
       "type": "string",
       "label": "System Prompt",

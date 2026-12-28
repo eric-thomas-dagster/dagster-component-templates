@@ -35,6 +35,12 @@
       "required": false,
       "default": "main"
     },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Target schema/database name",
+      "required": true
+    },
     "table": {
       "type": "string",
       "label": "Table",
@@ -295,7 +301,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["DatabricksSqlResource"],
+      "x-dagster-resource-type": [
+        "DatabricksSqlResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

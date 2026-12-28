@@ -34,6 +34,12 @@
       "description": "Vision model provider: openai, anthropic",
       "required": true
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model name (e.g., 'gpt-4o', 'gpt-4-vision-preview', 'claude-3-opus-20240229')",
+      "required": true
+    },
     "resource_key": {
       "x-dagster-resource-type": [
         "LiteLLMResource",

@@ -23,6 +23,13 @@
       "required": true,
       "description": "List of literal strings to embed."
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Embedding model — 'text-embedding-3-small' / 'text-embedding-3-large' or any OpenAI-compatible model at api_base_url.",
+      "required": false,
+      "default": "text-embedding-3-small"
+    },
     "resource_key": {
       "x-dagster-resource-type": [
         "LiteLLMResource",

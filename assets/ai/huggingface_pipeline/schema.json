@@ -23,6 +23,12 @@
       "description": "HuggingFace pipeline task — text-classification, object-detection, image-classification, zero-shot-classification, summarization, translation, automatic-speech-recognition, etc.",
       "required": true
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "HuggingFace Hub model id (e.g. 'facebook/detr-resnet-50', 'cardiffnlp/twitter-roberta-base-sentiment-latest'). Any public or gated model on the Hub. Aliased to `model:` in YAML.",
+      "required": true
+    },
     "inputs": {
       "type": "array",
       "items": {

@@ -34,7 +34,9 @@
       "description": "Inline source config (sql/csv/inline). Mutually exclusive with upstream_asset_key."
     },
     "resource_key": {
-      "x-dagster-resource-type": ["GoogleSheetsResource"],
+      "x-dagster-resource-type": [
+        "GoogleSheetsResource"
+      ],
       "ui:widget": "resource-picker",
       "description": "Resource key registered by GoogleSheetsResourceComponent.",
       "type": "string",
@@ -58,14 +60,15 @@
       "type": "string",
       "label": "Key Column",
       "required": true,
-      "description": "Upstream column used to match existing rows for update-in-place. Must be present in fields_map keys."
+      "description": "Upstream column used to match existing rows for update-in-place. Must be one of the columns written."
     },
     "fields_map": {
       "type": "object",
       "label": "Fields Map",
-      "required": true,
-      "description": "Upstream column -> sheet column header, in display order.",
-      "ui:widget": "key-value"
+      "required": false,
+      "description": "Upstream column -> sheet column header, in display order. Leave empty for every column, under its own name.",
+      "ui:widget": "key-value",
+      "default": null
     },
     "max_rows": {
       "type": "integer",

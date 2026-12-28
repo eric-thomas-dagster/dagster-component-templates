@@ -43,6 +43,13 @@
       "default": "image_url",
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model to use (e.g. \"dall-e-3\", \"dall-e-2\", \"stability/stable-diffusion-xl-1024-v1-0\")",
+      "required": false,
+      "default": "dall-e-3"
+    },
     "size": {
       "type": "string",
       "label": "Size",

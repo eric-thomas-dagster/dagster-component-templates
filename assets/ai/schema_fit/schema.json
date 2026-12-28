@@ -35,6 +35,13 @@
       "required": true,
       "ui:widget": "key-value"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LLM model name (litellm format)",
+      "required": false,
+      "default": "gpt-4o-mini"
+    },
     "resource_key": {
       "x-dagster-resource-type": [
         "LiteLLMResource",

@@ -43,6 +43,13 @@
       "default": "transcription",
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Transcription model (e.g. whisper-1)",
+      "required": false,
+      "default": "whisper-1"
+    },
     "language": {
       "type": "string",
       "label": "Language",

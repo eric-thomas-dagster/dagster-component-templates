@@ -29,6 +29,12 @@
       "label": "Database",
       "required": true
     },
+    "schema": {
+      "type": "string",
+      "label": "Schema",
+      "description": "Snowflake schema holding the task.",
+      "required": true
+    },
     "asset_key": {
       "description": "Optional Dagster asset key. When set, the sensor yields AssetMaterialization(asset_key=...) on each new SUCCESS row in TASK_HISTORY. Use '/' separators for nested keys.",
       "type": "string",
@@ -125,7 +131,9 @@
       ]
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SnowflakeResource"],
+      "x-dagster-resource-type": [
+        "SnowflakeResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",

@@ -49,6 +49,13 @@
       "required": true,
       "ui:widget": "key-value"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "LiteLLM model string",
+      "required": false,
+      "default": "gpt-4o-mini"
+    },
     "output_column": {
       "type": "string",
       "label": "Output Column",

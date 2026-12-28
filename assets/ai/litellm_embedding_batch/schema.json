@@ -43,6 +43,13 @@
       "default": "embedding",
       "x-dagster-widget": "column"
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Embedding model (e.g. \"text-embedding-3-small\", \"text-embedding-ada-002\", \"cohere/embed-english-v3.0\")",
+      "required": false,
+      "default": "text-embedding-3-small"
+    },
     "batch_size": {
       "type": "integer",
       "label": "Batch Size",

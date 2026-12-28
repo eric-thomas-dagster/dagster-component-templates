@@ -49,6 +49,13 @@
       "required": false,
       "default": 12
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model to use: 'auto' (tries ARIMA and ETS, picks best AIC), 'arima', 'ets'",
+      "required": false,
+      "default": "auto"
+    },
     "arima_order": {
       "type": "array",
       "items": {

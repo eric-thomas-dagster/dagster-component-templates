@@ -56,6 +56,13 @@
       "required": false,
       "default": 12
     },
+    "model": {
+      "type": "string",
+      "label": "Model",
+      "description": "Model: 'ets' or 'arima'",
+      "required": false,
+      "default": "ets"
+    },
     "arima_order": {
       "type": "array",
       "items": {

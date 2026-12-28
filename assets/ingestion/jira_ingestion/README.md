@@ -3,6 +3,7 @@
 
 Ingest [Jira](https://www.atlassian.com/software/jira) project tracking data using [dlt](https://dlthub.com)'s verified `jira` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Jira by itself. If you did run `dlt init jira`, that source is used.
 
 ## Purpose
 

@@ -3,6 +3,7 @@
 
 Ingest [Stripe](https://stripe.com) payment and billing data using [dlt](https://dlthub.com)'s verified `stripe_analytics` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Stripe by itself. If you did run `dlt init stripe_analytics`, that source is used.
 
 ## Purpose
 

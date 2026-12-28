@@ -3,6 +3,7 @@
 
 Ingest [HubSpot](https://hubspot.com) CRM data using [dlt](https://dlthub.com)'s verified `hubspot` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads HubSpot by itself. If you did run `dlt init hubspot`, that source is used. `include_history` needs dlt's own source.
 
 ## Purpose
 

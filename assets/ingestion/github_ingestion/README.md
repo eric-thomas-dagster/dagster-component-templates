@@ -2,6 +2,8 @@
 
 Ingest GitHub repository activity (issues, pull requests, comments, reactions) using [dlt](https://dlthub.com)'s verified `github_reactions` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads GitHub by itself. If you did run `dlt init github`, that source is used. Reactions need dlt's own source.
+
 ## Purpose
 
 dlt handles API authentication, pagination, rate limiting, and incremental loading. This component wraps it as a Dagster asset that returns a pandas DataFrame by default, or persists directly to a destination if you set one.

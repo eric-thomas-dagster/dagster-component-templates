@@ -3,6 +3,7 @@
 
 Ingest [Pipedrive](https://www.pipedrive.com) CRM data using [dlt](https://dlthub.com)'s verified `pipedrive` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Pipedrive by itself. If you did run `dlt init pipedrive`, that source is used.
 
 ## Purpose
 

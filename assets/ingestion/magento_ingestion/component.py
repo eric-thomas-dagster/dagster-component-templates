@@ -62,6 +62,12 @@ def _filter_df_to_partition(df, context, partition_date_column, partition_static
 # END partition row-filter helper
 
 
+def _with_ordered_items(order):
+    """The lines of an order become a table of their own; this keeps what was ordered next to the order."""
+    lines = order.get("items") or []
+    return {**order, "ordered_items": ", ".join(f"{float(x.get('qty_ordered') or 0):g} x {x.get('name')}" for x in lines)}
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -900,7 +906,7 @@ class MagentoIngestionComponent(Component, Model, Resolvable):
         _search_params = {"searchCriteria[pageSize]": 100}
         _resource_map = {
             "products": {"name": "products", "endpoint": {"path": "products", "data_selector": "items", "params": _search_params}},
-            "orders": {"name": "orders", "endpoint": {"path": "orders", "data_selector": "items", "params": _search_params}},
+            "orders": {"name": "orders", "endpoint": {"path": "orders", "data_selector": "items", "params": _search_params}, "processing_steps": [{"map": _with_ordered_items}]},
             "customers": {"name": "customers", "endpoint": {"path": "customers/search", "data_selector": "items", "params": _search_params}},
         }
 

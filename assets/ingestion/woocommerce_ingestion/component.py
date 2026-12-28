@@ -63,6 +63,12 @@ def _filter_df_to_partition(df, context, partition_date_column, partition_static
 # END partition row-filter helper
 
 
+def _with_ordered_items(order):
+    """The lines of an order become a table of their own; this keeps what was ordered next to the order."""
+    lines = order.get("line_items") or []
+    return {**order, "ordered_items": ", ".join(f"{float(x.get('quantity') or 0):g} x {x.get('name')}" for x in lines)}
+
+
 # BEGIN column-hashing helper (inlined per component; keep copies identical, see tests/test_column_hashing_ingestion.py)
 def _resolve_hash_salt(hash_salt, hash_salt_env_var):
     if hash_salt:
@@ -914,7 +920,7 @@ class WooCommerceIngestionComponent(Component, Model, Resolvable):
                     pass
             return {
                 "products": {"name": "products", "endpoint": {"path": "products", "data_selector": "$"}},
-                "orders": {"name": "orders", "endpoint": {"path": "orders", "data_selector": "$", "params": _order_params}},
+                "orders": {"name": "orders", "endpoint": {"path": "orders", "data_selector": "$", "params": _order_params}, "processing_steps": [{"map": _with_ordered_items}]},
                 "customers": {"name": "customers", "endpoint": {"path": "customers", "data_selector": "$"}},
                 "coupons": {"name": "coupons", "endpoint": {"path": "coupons", "data_selector": "$"}},
             }

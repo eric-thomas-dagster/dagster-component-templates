@@ -3,6 +3,7 @@
 
 Ingest [Freshdesk](https://freshdesk.com) help-desk data using [dlt](https://dlthub.com)'s verified `freshdesk` source.
 
+Nothing else has to be installed: when dlt's own source isn't in the project, the component reads Freshdesk by itself. If you did run `dlt init freshdesk`, that source is used.
 
 ## Purpose
 

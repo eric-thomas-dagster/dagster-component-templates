@@ -1327,7 +1327,7 @@ outputs: {assets: [brief]}
 | `github_token_env_var` |  | — | Name of the variable that holds a GitHub token that may read that repository. Needed for a private one. |
 | `github_resource_key` |  | — | Use a GitHub connection of this project (`github_resource`) instead of a token. |
 | `on_no_result` |  | `fail` | When there is no new file in time. `continue`: go on with an empty answer, for a task that now and then has nothing to do. |
-| `poll_seconds` |  | `60` | How often to look for the file. At least 120 without a GitHub token. |
+| `poll_seconds` |  | `60` | How often to look for the file. At least 5, and at least 120 without a GitHub token. |
 | `timeout_seconds` |  | `3600` | How long to wait for the file. |
 
 Metadata: `claude_run_url`, `finished` (empty when it can't be known), `result_files`, `result_branch`, `result_commit`, `result_url`, `latency_ms`. No cost: Claude doesn't say.

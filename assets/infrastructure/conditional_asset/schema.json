@@ -26,12 +26,14 @@
       "required": true
     },
     "asset_key": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["short_circuit"]},
       "type": "string",
       "label": "Asset Key",
       "description": "mode='short_circuit' only (required then): the single gate asset key, slash-delimited.",
       "required": false
     },
     "branches": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["branch"]},
       "type": "object",
       "label": "Branches",
       "description": "mode='branch' only (required then): {branch_name: asset_key}. asset_key is slash-delimited. The callable must return one of these branch_name values.",

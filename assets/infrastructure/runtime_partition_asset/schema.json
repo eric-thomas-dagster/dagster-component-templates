@@ -44,12 +44,14 @@
       "required": false
     },
     "key_run_tag": {
+      "x-dagster-visible-when": {"field": "key_source", "values": ["run_tag"]},
       "type": "string",
       "label": "Key Run Tag",
       "description": "key_source='run_tag' only (required then): the run tag name holding the chosen key.",
       "required": false
     },
     "key_config_field": {
+      "x-dagster-visible-when": {"field": "key_source", "values": ["run_config"]},
       "type": "string",
       "label": "Key Config Field",
       "description": "key_source='run_config' only (required then): the op config field name holding the chosen key.",

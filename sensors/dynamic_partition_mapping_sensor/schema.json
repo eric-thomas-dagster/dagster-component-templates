@@ -39,6 +39,7 @@
       "default": "identity"
     },
     "product_separator": {
+      "x-dagster-visible-when": {"field": "mapping_mode", "values": ["product"]},
       "type": "string",
       "label": "Product Separator",
       "description": "mapping_mode='product' only: join character between each upstream def's contributed key segment.",
@@ -46,6 +47,7 @@
       "default": "|"
     },
     "allowed_keys": {
+      "x-dagster-visible-when": {"field": "mapping_mode", "values": ["allowed_keys"]},
       "type": "array",
       "items": { "type": "string" },
       "label": "Allowed Keys",
@@ -53,6 +55,7 @@
       "required": false
     },
     "allowed_keys_callable_path": {
+      "x-dagster-visible-when": {"field": "mapping_mode", "values": ["allowed_keys"]},
       "type": "string",
       "label": "Allowed Keys Callable Path",
       "description": "mapping_mode='allowed_keys': 'module.path:function_name', Callable[[str], bool] called per upstream key.",
@@ -77,6 +80,7 @@
       "required": false
     },
     "segment_separator": {
+      "x-dagster-visible-when": {"field": "mapping_mode", "values": ["segments"]},
       "type": "string",
       "label": "Segment Separator",
       "description": "mapping_mode='segments' only: the character that separates a composite key's segments (Airflow ProductMapper's delimiter, default '|').",

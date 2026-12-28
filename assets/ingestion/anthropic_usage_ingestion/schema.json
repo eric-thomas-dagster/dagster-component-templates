@@ -68,6 +68,7 @@
       "default": null
     },
     "time_bucket_width": {
+      "x-dagster-visible-when": {"field": "report_type", "values": ["usage"]},
       "type": "string",
       "label": "Time Bucket Width",
       "description": "report_type='usage' only. Bucket granularity for the returned rows. ending_at is required when this is set.",
@@ -81,6 +82,7 @@
       "ui:widget": "select"
     },
     "bucket_width": {
+      "x-dagster-visible-when": {"field": "report_type", "values": ["cost"]},
       "type": "string",
       "label": "Bucket Width",
       "description": "report_type='cost' only. '1d' is the only value Anthropic's cost endpoint currently accepts.",
@@ -99,6 +101,7 @@
       "default": null
     },
     "models": {
+      "x-dagster-visible-when": {"field": "report_type", "values": ["usage"]},
       "type": "array",
       "label": "Models",
       "description": "report_type='usage' only. Filter to specific model ids.",
@@ -113,6 +116,7 @@
       "default": null
     },
     "api_key_ids": {
+      "x-dagster-visible-when": {"field": "report_type", "values": ["usage"]},
       "type": "array",
       "label": "Api Key Ids",
       "description": "report_type='usage' only. Filter to specific API key ids.",
@@ -120,6 +124,7 @@
       "default": null
     },
     "actor_ids": {
+      "x-dagster-visible-when": {"field": "report_type", "values": ["usage"]},
       "type": "array",
       "label": "Actor Ids",
       "description": "report_type='usage' only. Filter to specific actor ids.",
@@ -714,6 +719,7 @@
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run (default 1).",

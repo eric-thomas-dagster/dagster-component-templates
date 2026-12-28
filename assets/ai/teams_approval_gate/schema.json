@@ -230,6 +230,7 @@
       "label": "Partition Values"
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "type": "string",
       "label": "Dynamic Partition Name"
@@ -316,6 +317,7 @@
       "required": false
     },
     "history_lookback_hours": {
+      "x-dagster-visible-when": {"field": "correlation_mode", "values": ["message_metadata"]},
       "type": "number",
       "label": "History Lookback Hours",
       "description": "correlation_mode='message_metadata' only: how far back (hours) the watcher scans channel messages for still-open approval cards, bounding how many pages of the list-channel-messages call it walks each tick (there's no confirmed server-side date filter for this endpoint, so the bound is applied client-side against each message's createdDateTime). Should be >= timeout_hours (when set).",

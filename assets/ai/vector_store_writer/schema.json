@@ -390,6 +390,7 @@
       "required": false
     },
     "manage_bucket_and_index": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["s3vectors"]},
       "type": "boolean",
       "label": "Manage Bucket And Index",
       "description": "Only affects provider='s3vectors'. When true (default), creates the vector bucket and index on first write if they don't already exist -- idempotently, so a conflict from a bucket/index that already exists (created by hand, or by an earlier run) is treated as success rather than an error. Set false to skip both create calls entirely and write straight to a bucket and index you created yourself -- the only way to use a least-privilege IAM policy that grants just s3vectors:PutVectors/QueryVectors/GetVectors/ListVectors on an existing bucket, with no CreateVectorBucket/CreateIndex permission at all.",
@@ -417,6 +418,7 @@
       "required": false
     },
     "lancedb_storage_options": {
+      "x-dagster-visible-when": {"field": "provider", "values": ["lancedb"]},
       "type": "object",
       "label": "Lancedb Storage Options",
       "description": "Only affects provider='lancedb'. Passed through unmodified to `lancedb.connect(connection_string, storage_options=...)` -- confirmed live against the installed lancedb 0.41.0 `connect()` signature, which genuinely accepts a `storage_options: Optional[Dict[str, str]]` kwarg. `connection_string` itself already supports an `s3://bucket/prefix` URI for a real, zero-extra-infrastructure knowledge base on Dagster+ Hybrid (local-path LanceDB data doesn't survive separate pods there), but without this field an S3 connection relies entirely on ambient AWS credentials in the process environment. Keys confirmed from lancedb's own installed source (its `connect()` docstring's own worked S3 example, plus a region-aliasing check in lancedb/__init__.py): 'aws_access_key_id', 'aws_secret_access_key', 'aws_region' (equivalently 'region'). Also documented at https://docs.lancedb.com/storage/ (the page `connect()`'s own docstring points to): 'endpoint' for a custom/non-AWS S3-compatible endpoint (e.g. MinIO), 'allow_http' ('true' to permit a non-HTTPS custom endpoint), 'aws_server_side_encryption' plus 'aws_sse_kms_key_id'. All values must be strings (e.g. quote booleans as 'true'/'false'). Leave unset (default) for a local path connection_string, or when relying on ambient credentials/environment for S3 -- no behavior change from before this field existed.",

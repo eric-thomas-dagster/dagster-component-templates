@@ -63,18 +63,21 @@
       ]
     },
     "redshift_iam_role": {
+      "x-dagster-visible-when": {"field": "load_mode", "values": ["redshift_copy"]},
       "type": "string",
       "label": "Redshift Iam Role",
       "description": "load_mode='redshift_copy' only, required: the ARN of an IAM role attached to the Redshift cluster, used as COPY's own `IAM_ROLE` authorization (Redshift's recommended auth method over embedding access keys in the COPY statement).",
       "required": false
     },
     "copy_options": {
+      "x-dagster-visible-when": {"field": "load_mode", "values": ["redshift_copy"]},
       "type": "string",
       "label": "Copy Options",
       "description": "load_mode='redshift_copy' only: extra COPY options appended verbatim after the FORMAT clause (e.g. \"IGNOREHEADER 1 TIMEFORMAT 'auto'\"). Not validated -- passed through exactly as written, since COPY's own option grammar is large and vendor-specific.",
       "required": false
     },
     "upsert_keys": {
+      "x-dagster-visible-when": {"field": "load_mode", "values": ["redshift_copy"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -334,6 +337,7 @@
       "x-dagster-widget": "column"
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "x-dagster-group": "partitions",
       "type": "string",
       "label": "Dynamic Partition Name",

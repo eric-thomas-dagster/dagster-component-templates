@@ -62,6 +62,7 @@
       "ui:widget": "env_var"
     },
     "smtp_password_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["basic"]},
       "description": "auth_mode='basic' only -- env var holding the SMTP password (app password for Gmail; account password elsewhere).",
       "type": "string",
       "label": "SMTP Password Env Var",
@@ -138,6 +139,7 @@
       "ui:widget": "env_var"
     },
     "imap_password_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["basic"]},
       "description": "auth_mode='basic' only -- env var holding the IMAP password (often same as SMTP password).",
       "type": "string",
       "label": "IMAP Password Env Var",
@@ -163,6 +165,7 @@
       ]
     },
     "oauth_tenant_id_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["oauth2"]},
       "description": "auth_mode='oauth2' only -- env var holding the Azure AD tenant id.",
       "type": "string",
       "label": "Oauth Tenant Id Env Var",
@@ -170,6 +173,7 @@
       "ui:widget": "env_var"
     },
     "oauth_client_id_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["oauth2"]},
       "description": "auth_mode='oauth2' only -- env var holding the Azure AD app registration's client id.",
       "type": "string",
       "label": "Oauth Client Id Env Var",
@@ -177,6 +181,7 @@
       "ui:widget": "env_var"
     },
     "oauth_client_secret_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["oauth2"]},
       "description": "auth_mode='oauth2' only -- env var holding the Azure AD app registration's client secret.",
       "type": "string",
       "label": "Oauth Client Secret Env Var",
@@ -184,6 +189,7 @@
       "ui:widget": "env_var"
     },
     "oauth_refresh_token_env_var": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["oauth2"]},
       "description": "auth_mode='oauth2' only -- env var holding the INITIAL refresh token, captured via a one-time interactive consent (e.g. MSAL device-code flow) as the dedicated mailbox account. Azure AD can rotate the refresh token on any use; the rotated value is persisted to '<approval_dir>/.email_oauth_state.json' and preferred over this env var from then on.",
       "type": "string",
       "label": "Oauth Refresh Token Env Var",
@@ -330,6 +336,7 @@
       "description": "Comma-separated for static."
     },
     "dynamic_partition_name": {
+      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "type": "string",
       "label": "Dynamic Partition Name",
@@ -390,6 +397,7 @@
       "default": null
     },
     "oauth_state_key": {
+      "x-dagster-visible-when": {"field": "auth_mode", "values": ["oauth2"]},
       "type": "string",
       "label": "Oauth State Key",
       "description": "auth_mode='oauth2' only -- optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it. Mail needs a name of its own, not the one of a Teams connection.",

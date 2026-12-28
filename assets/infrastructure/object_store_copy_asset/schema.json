@@ -29,6 +29,7 @@
       "default": "copy"
     },
     "fail_if_directory_exists": {
+      "x-dagster-visible-when": {"field": "operation", "values": ["create_directory"]},
       "type": "boolean",
       "label": "Fail If Directory Exists",
       "description": "operation='create_directory' only. Fail when dest_url already exists (default: use the existing folder).",
@@ -220,12 +221,14 @@
       "required": false
     },
     "after_transfer_suffix": {
+      "x-dagster-visible-when": {"field": "after_transfer", "values": ["rename"]},
       "type": "string",
       "label": "After Transfer Suffix",
       "description": "after_transfer='rename' only. Suffix appended to each source file name.",
       "required": false
     },
     "archive_url": {
+      "x-dagster-visible-when": {"field": "after_transfer", "values": ["archive"]},
       "type": "string",
       "label": "Archive Url",
       "description": "after_transfer='archive' only (required then). Directory URL on the SOURCE filesystem the copied source files are moved into, e.g. 'sftp://host/outbound/archive'.",
@@ -390,6 +393,7 @@
       "default": "preserve"
     },
     "flatten_name_conflict": {
+      "x-dagster-visible-when": {"field": "copy_behavior", "values": ["flatten"]},
       "type": "string",
       "enum": [
         "fail",
@@ -613,24 +617,28 @@
       "default": "format_extension"
     },
     "dest_csv_delimiter": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest CSV Delimiter",
       "description": "dest_format='csv' only. Column delimiter written (default ',').",
       "required": false
     },
     "dest_csv_quotechar": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest CSV Quotechar",
       "description": "dest_format='csv' only. Quote character written (default '\"').",
       "required": false
     },
     "dest_csv_escapechar": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest CSV Escapechar",
       "description": "dest_format='csv' only. Escape character written before quote/delimiter characters inside a field (default: quotes are doubled).",
       "required": false
     },
     "dest_csv_quote_all": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "boolean",
       "label": "Dest CSV Quote All",
       "description": "dest_format='csv' only. Quote every field, not just the ones that need it.",
@@ -638,6 +646,7 @@
       "default": false
     },
     "dest_csv_header": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "boolean",
       "label": "Dest CSV Header",
       "description": "dest_format='csv' only. Write the header row (default true).",
@@ -645,18 +654,21 @@
       "default": true
     },
     "dest_csv_line_terminator": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest CSV Line Terminator",
       "description": "dest_format='csv' only. Row separator: 'lf', 'crlf' or 'cr', or the literal characters. Unset: the OS default.",
       "required": false
     },
     "dest_null_value": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest Null Value",
       "description": "dest_format='csv' only. Text written for null cells (default: empty).",
       "required": false
     },
     "dest_encoding": {
+      "x-dagster-visible-when": {"field": "dest_format", "values": ["csv"]},
       "type": "string",
       "label": "Dest Encoding",
       "description": "dest_format='csv' only. Text encoding of the written file, e.g. 'utf-8', 'utf-8-sig', 'latin-1' (default utf-8).",
@@ -727,6 +739,7 @@
       "default": "append"
     },
     "table_upsert_keys": {
+      "x-dagster-visible-when": {"field": "table_if_exists", "values": ["upsert"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -761,12 +774,14 @@
       "default": "insert"
     },
     "redshift_iam_role": {
+      "x-dagster-visible-when": {"field": "table_load_method", "values": ["redshift_copy"]},
       "type": "string",
       "label": "Redshift IAM Role",
       "description": "table_load_method='redshift_copy' only (required then). ARN of the IAM role attached to the Redshift cluster, used as COPY's IAM_ROLE.",
       "required": false
     },
     "redshift_copy_options": {
+      "x-dagster-visible-when": {"field": "table_load_method", "values": ["redshift_copy"]},
       "type": "string",
       "label": "Redshift Copy Options",
       "description": "table_load_method='redshift_copy' only. Extra COPY options appended as written, e.g. \"TIMEFORMAT 'auto' MAXERROR 10\".",
@@ -860,6 +875,7 @@
       "required": false
     },
     "backfill_policy_max_partitions_per_run": {
+      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "backfill_policy='multi_run' only. Partitions per run (default 1).",

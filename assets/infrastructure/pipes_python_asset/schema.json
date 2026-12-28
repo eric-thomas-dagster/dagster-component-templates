@@ -43,12 +43,14 @@
       "ui:widget": "select"
     },
     "python_executable": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["external_python"]},
       "type": "string",
       "label": "Python Executable",
       "description": "mode='external_python' only: path to an existing Python interpreter to run the script with (literal). Exactly one of python_executable/python_executable_env_var is required in this mode.",
       "required": false
     },
     "python_executable_env_var": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["external_python"]},
       "type": "string",
       "label": "Python Executable Env Var",
       "description": "mode='external_python' only: env var holding the path to an existing Python interpreter (e.g. a pre-provisioned venv's bin/python). Exactly one of python_executable/python_executable_env_var is required in this mode.",
@@ -56,6 +58,7 @@
       "ui:widget": "env_var"
     },
     "venv_path": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["virtualenv"]},
       "type": "string",
       "label": "Venv Path",
       "description": "mode='virtualenv' only: where to build/cache the venv. Defaults to './.pipes_venvs/{asset_name}'.",
@@ -71,6 +74,7 @@
       "required": false
     },
     "reuse_venv": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["virtualenv"]},
       "type": "boolean",
       "label": "Reuse Venv",
       "description": "mode='virtualenv' only: reuse the existing venv at venv_path if its installed requirements already match (tracked via a hash file). False always rebuilds.",
@@ -266,6 +270,7 @@
       "required": false
     },
     "python_version": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["uv"]},
       "type": "string",
       "label": "Python Version",
       "description": "mode='uv' only: Python for the environment (`uv run --python`), e.g. '3.11'. uv downloads it if missing. Default: uv's choice.",
@@ -273,6 +278,7 @@
       "default": null
     },
     "index_urls": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["uv"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -283,6 +289,7 @@
       "default": null
     },
     "uv_executable": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["uv"]},
       "type": "string",
       "label": "Uv Executable",
       "description": "mode='uv' only: the uv executable (a name on PATH or a path).",

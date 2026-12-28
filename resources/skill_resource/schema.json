@@ -7,6 +7,7 @@
   "x-dagster-io": {},
   "attributes": {
     "resource_key": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["single"]},
       "type": "string",
       "label": "Resource Key",
       "description": "mode='single' only. Dagster resource key other components reference via skill_keys.",
@@ -14,6 +15,7 @@
       "default": "skill"
     },
     "name": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["single"]},
       "type": "string",
       "label": "Name",
       "description": "mode='single' only. Skill name override. If unset, read from the SKILL.md front matter at component load time.",
@@ -21,6 +23,7 @@
       "default": null
     },
     "description": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["single"]},
       "type": "string",
       "label": "Description",
       "description": "mode='single' only. Skill description override. If unset, read from the SKILL.md front matter at component load time.",
@@ -63,6 +66,7 @@
       "ui:widget": "env_var"
     },
     "url": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["single"]},
       "type": "string",
       "label": "Url",
       "description": "mode='single' only. URL to download the skill from -- either a raw SKILL.md file, or a .zip archive containing a skill folder (SKILL.md + any bundled files). Exactly one of git_url / local_path / url is required.",
@@ -86,6 +90,7 @@
       "default": "single"
     },
     "include": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["collection"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -95,6 +100,7 @@
       "required": false
     },
     "exclude": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["collection"]},
       "type": "array",
       "items": {
         "type": "string"
@@ -104,6 +110,7 @@
       "required": false
     },
     "strict": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["collection"]},
       "type": "boolean",
       "label": "Strict",
       "description": "mode='collection' only. False (default, self-healing): one skill folder with a config problem (no description, a publish_as_custom_skill upload failure, or a sanitized-key collision) is logged as a warning and skipped -- the rest of the collection still registers. True restores fail-loud behavior: the first such problem raises immediately, naming the exact folder. A collection with zero registrable skills always raises either way.",
@@ -124,6 +131,7 @@
       "ui:widget": "env_var"
     },
     "skill_kind": {
+      "x-dagster-visible-when": {"field": "mode", "values": ["single"]},
       "type": "string",
       "enum": [
         "markdown",

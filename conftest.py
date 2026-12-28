@@ -5,7 +5,7 @@ shard or component collects it.
 Resets two of Dagster's own process-global singletons after every test. Both are real Dagster
 internals, not anything in this repo, and both hold a weakref back to whatever DagsterInstance
 last populated them:
-  - `dagster._core.storage.defs_state.base._current_storage` (a contextvars.ContextVar) is set
+  - `dagster._core.storage.defs_state.base._current_storage` (a contextvars.ContextVar; `_active_storages` in newer versions) is set
     for the duration of `with some_dagster_instance:` (DagsterInstance.__enter__/__exit__), and
     is supposed to reset itself on exit -- but many tests across this repo construct a
     DagsterInstance without using it as a context manager, or reach it via a reconstructable-job
@@ -26,6 +26,8 @@ has nothing to do with whichever specific test happened to be running when it wa
 observed; it is pure process-global leakage between tests that must never share this state.
 Resetting both to their default "unset" value after each test restores the single-test-in-
 isolation assumption the rest of this repo's tests already rely on."""
+import sys
+
 import pytest
 
 
@@ -33,12 +35,31 @@ import pytest
 def _reset_dagster_process_global_singletons():
     yield
     try:
-        from dagster._core.storage.defs_state.base import _current_storage
-        _current_storage.set(None)
-    except ImportError:
-        pass
+        from dagster._core.storage.defs_state import base
+    except ImportError:  # a Dagster from before defs state, or none at all
+        base = None
+    if hasattr(base, "_active_storages"):  # Dagster 1.13: a stack of what is active
+        base._active_storages.set(())
+    elif hasattr(base, "_current_storage"):
+        base._current_storage.set(None)
+    elif base is not None:
+        raise RuntimeError("Dagster keeps its current DefsStateStorage somewhere new: reset it here, or tests leak into each other.")
     try:
         from dagster._core.definitions.definitions_load_context import DefinitionsLoadContext
         DefinitionsLoadContext._instance = None
     except ImportError:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _forget_fake_dlt_sources():
+    """The ingestion contract tests make up `dlt.sources.*` modules that aren't installed. Python keeps them in sys.modules,
+    where a later test that needs the real one, or needs it to be missing, would find the fake. An autouse fixture is set up
+    before a test's own, so this runs after monkeypatch has put back whatever a test removed."""
+    yield
+    for name, module in list(sys.modules.items()):
+        if name.startswith("dlt.sources.") and type(getattr(module, "__loader__", None)).__name__ == "_FakeSourcesFinder":
+            del sys.modules[name]
+            parent, _, child = name.rpartition(".")
+            if getattr(sys.modules.get(parent), "__dict__", {}).get(child) is module:
+                delattr(sys.modules[parent], child)

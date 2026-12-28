@@ -51,7 +51,7 @@ def test_broken_channel_is_logged_and_skipped_but_discovery_continues(mod, monke
         asyncio.run(comp.write_state_to_path(state_path))
 
     assert any(
-        "broken_channel" in r.message and "F_JR0E1F" in r.message
+        "broken_channel" in r.getMessage() and "F_JR0E1F" in r.getMessage()
         for r in caplog.records
     ), "broken channel's name and the real exception must be in a logged warning"
 

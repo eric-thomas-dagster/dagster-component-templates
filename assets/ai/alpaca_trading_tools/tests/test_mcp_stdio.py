@@ -48,4 +48,4 @@ def test_allow_list_controls_which_tools_are_exposed_and_limits_are_readable():
 
     names, limits = _run(body, _env(allow=["get_account", "get_limits"], max_order_notional_usd=123))
     assert names == ["get_account", "get_limits"]
-    assert '"max_order_notional_usd": 123' in limits.content[0].text.replace("123.0", "123")
+    assert json.loads(limits.content[0].text)["max_order_notional_usd"] == 123

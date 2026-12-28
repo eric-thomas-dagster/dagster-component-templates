@@ -222,12 +222,12 @@ def test_load_time_warning_for_shared_warehouse_without_retention_or_pseudonyms(
     kw = dict(backend="sql", sql_url_env_var="RCPT_SQL_URL", async_writes=False)
     with caplog.at_level(logging.WARNING, logger=mod.logger.name):
         C(**kw).build_defs(None)
-    assert any("caller ids" in r.message and "consider" in r.message for r in caplog.records)
+    assert any("caller ids" in r.getMessage() and "consider" in r.getMessage() for r in caplog.records)
     for extra in (dict(pseudonymize_callers=True, pseudonym_salt_env_var="X"), dict(enforce_retention=True, usage_sensor_enabled=True)):
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger=mod.logger.name):
             C(**kw, **extra).build_defs(None)
-        assert not any("caller ids" in r.message for r in caplog.records), extra
+        assert not any("caller ids" in r.getMessage() for r in caplog.records), extra
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=mod.logger.name):
         C(database_path=str(tmp_path / "local.db")).build_defs(None)                 # a local SQLite file is not a shared warehouse
@@ -235,7 +235,7 @@ def test_load_time_warning_for_shared_warehouse_without_retention_or_pseudonyms(
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=mod.logger.name):
         C(database_path=str(tmp_path / "l2.db"), default_retention_days=30).build_defs(None)
-    assert any("nothing will be deleted" in r.message for r in caplog.records)
+    assert any("nothing will be deleted" in r.getMessage() for r in caplog.records)
 
 
 def test_both_warning_conditions_at_once_produce_exactly_one_combined_warning(mod, tmp_path, monkeypatch, caplog):
@@ -248,6 +248,6 @@ def test_both_warning_conditions_at_once_produce_exactly_one_combined_warning(mo
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=mod.logger.name):
         C(backend="sql", sql_url_env_var="RCPT_SQL_URL_COMBINED", async_writes=False, default_retention_days=30).build_defs(None)
-    warnings = [r for r in caplog.records if "nothing will be deleted" in r.message or "caller ids" in r.message]
+    warnings = [r for r in caplog.records if "nothing will be deleted" in r.getMessage() or "caller ids" in r.getMessage()]
     assert len(warnings) == 1, warnings
     assert "nothing will be deleted" in warnings[0].message and "caller ids" in warnings[0].message

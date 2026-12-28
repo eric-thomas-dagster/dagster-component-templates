@@ -630,7 +630,7 @@ def test_detect_selections_with_text_input_warns_and_returns_none_without_a_seco
     assert "error" not in result, result
     assert len(calls) == 1  # no extra call just because detect_selections was requested
     assert result["fields"]["selection_marks"] is None
-    assert any("detect_selections=True requires image input" in r.message for r in caplog.records)
+    assert any("detect_selections=True requires image input" in r.getMessage() for r in caplog.records)
 
 
 def test_detect_selections_false_never_touches_selection_marks(mod, fake_litellm, tmp_path):

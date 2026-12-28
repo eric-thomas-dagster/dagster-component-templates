@@ -227,7 +227,7 @@ def test_catalog_task_not_found_warns_not_crashes(monkeypatch, caplog):
     monkeypatch.setattr(mod, "_query_catalog", _fake_query_catalog)
     with caplog.at_level("WARNING"):
         defs = comp.build_defs(None)  # must not raise
-    assert any("not found in SnapLogic's catalog" in r.message for r in caplog.records)
+    assert any("not found in SnapLogic's catalog" in r.getMessage() for r in caplog.records)
     asset = _asset_by_name(defs, "Workday_To_Fabric_Load")
     key = dg.AssetKey(["snaplogic", "Workday_To_Fabric_Load"])
     assert "snaplogic/catalog_validated" not in asset.get_asset_spec(key).metadata
@@ -246,7 +246,7 @@ def test_catalog_disabled_and_wrong_type_warn(monkeypatch, caplog):
     monkeypatch.setattr(mod, "_query_catalog", _fake_query_catalog)
     with caplog.at_level("WARNING"):
         defs = comp.build_defs(None)
-    messages = " ".join(r.message for r in caplog.records)
+    messages = " ".join(r.getMessage() for r in caplog.records)
     assert "not 'triggered'" in messages
     assert "marked disabled" in messages
     asset = _asset_by_name(defs, "Workday_To_Fabric_Load")

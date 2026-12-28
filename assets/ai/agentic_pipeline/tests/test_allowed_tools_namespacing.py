@@ -100,4 +100,4 @@ def test_unmatched_allowed_tools_entry_warns_when_configured(mod, fake_litellm, 
         )
 
     assert out["text"] == "done"
-    assert any("matched zero discovered tools" in r.message for r in caplog.records)
+    assert any("matched zero discovered tools" in r.getMessage() for r in caplog.records)

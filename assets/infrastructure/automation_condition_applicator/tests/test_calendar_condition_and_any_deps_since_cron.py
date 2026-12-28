@@ -178,7 +178,7 @@ def test_apply_flavor_in_definitions_py_is_not_warned(tmp_path, caplog):
     comp_dir.mkdir(parents=True)
     with caplog.at_level(logging.WARNING):
         _comp(if_not_applied="error").build_defs(_Ctx(comp_dir))  # no raise
-    assert not any("does nothing by itself" in r.message for r in caplog.records)
+    assert not any("does nothing by itself" in r.getMessage() for r in caplog.records)
 
 
 def test_plain_autoloader_definitions_py_still_warns(tmp_path, caplog):
@@ -188,10 +188,10 @@ def test_plain_autoloader_definitions_py_still_warns(tmp_path, caplog):
     comp_dir.mkdir(parents=True)
     with caplog.at_level(logging.WARNING):
         _comp().build_defs(_Ctx(comp_dir))
-    assert any("does nothing by itself" in r.message for r in caplog.records)
+    assert any("does nothing by itself" in r.getMessage() for r in caplog.records)
 
 
 def test_if_not_applied_ignore_is_quiet(caplog):
     with caplog.at_level(logging.WARNING):
         _comp(if_not_applied="ignore").build_defs(None)
-    assert not any("does nothing by itself" in r.message for r in caplog.records)
+    assert not any("does nothing by itself" in r.getMessage() for r in caplog.records)

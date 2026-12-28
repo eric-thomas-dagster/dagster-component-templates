@@ -86,7 +86,7 @@ def test_persist_variables_in_a_spark_table_and_write_metadata(mod, spark, tmp_p
     assert m["dagster/row_count"].value == 3
     assert [col.name for col in m["dagster/column_schema"].value.columns] == ["id", "amount"]
     run(c)
-    assert metadata(run(c))["persisted_variables"] == {"n": 3}
+    assert metadata(run(c), "p")["persisted_variables"] == {"n": 3}
 
 
 class _FakeBuilder:

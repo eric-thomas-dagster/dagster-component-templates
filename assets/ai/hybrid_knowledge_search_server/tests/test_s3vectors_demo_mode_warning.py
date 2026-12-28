@@ -34,7 +34,7 @@ def test_demo_mode_true_logs_a_warning(mod, caplog):
     })
     with caplog.at_level(logging.WARNING):
         resource._vector_search("anything", top_k=1)
-    assert any("demo_mode" in r.message and "my-bucket" in r.message for r in caplog.records)
+    assert any("demo_mode" in r.getMessage() and "my-bucket" in r.getMessage() for r in caplog.records)
 
 
 def test_warning_fires_only_once_per_bucket_and_collection(mod, caplog):
@@ -47,7 +47,7 @@ def test_warning_fires_only_once_per_bucket_and_collection(mod, caplog):
         resource._vector_search("q1", top_k=1)
         resource._vector_search("q2", top_k=1)
         resource._vector_search("q3", top_k=1)
-    warnings = [r for r in caplog.records if "demo_mode" in r.message]
+    warnings = [r for r in caplog.records if "demo_mode" in r.getMessage()]
     assert len(warnings) == 1
 
 
@@ -67,7 +67,7 @@ def test_demo_mode_false_does_not_warn(mod, caplog):
     mod._build_s3vectors_client = _fake_build_client
     with caplog.at_level(logging.WARNING):
         resource._vector_search("anything", top_k=1)
-    assert not any("demo_mode" in r.message for r in caplog.records)
+    assert not any("demo_mode" in r.getMessage() for r in caplog.records)
 
 
 def test_non_s3vectors_provider_never_warns(mod, tmp_path, caplog):
@@ -85,4 +85,4 @@ def test_non_s3vectors_provider_never_warns(mod, tmp_path, caplog):
     resource = cls(vector_store={"provider": "chromadb", "connection_string": chroma_path, "collection_name": "support_kb"})
     with caplog.at_level(logging.WARNING):
         resource._vector_search("hello", top_k=1)
-    assert not any("demo_mode" in r.message for r in caplog.records)
+    assert not any("demo_mode" in r.getMessage() for r in caplog.records)

@@ -44,7 +44,7 @@ def test_deprecated_description_logs_a_warning(mod, tmp_path, caplog):
     component = mod.SkillResourceComponent(resource_key="pdf_skill", local_path=local_path)
     with caplog.at_level("WARNING", logger="skill_resource"):
         component.build_defs(None)
-    assert any("deprecated" in r.message.lower() for r in caplog.records)
+    assert any("deprecated" in r.getMessage().lower() for r in caplog.records)
 
 
 def test_explicit_name_and_description_override_front_matter(mod, tmp_path):

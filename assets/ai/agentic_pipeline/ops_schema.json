@@ -13135,7 +13135,6 @@
         "max_turns": {
           "anyOf": [
             {
-              "minimum": 1,
               "type": "integer"
             },
             {

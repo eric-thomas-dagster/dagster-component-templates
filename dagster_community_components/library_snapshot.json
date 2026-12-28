@@ -16024,6 +16024,309 @@
           "title": "ClassifyStep",
           "type": "object"
         },
+        "ClaudeCodeStep": {
+          "additionalProperties": true,
+          "description": "One step done by the Claude Code installed on the machine that runs it, with that person's Claude sign-in and connectors (Gmail, Google Calendar, Google Drive, ...). No API key. Only runs where Claude Code is installed and signed in.",
+          "properties": {
+            "allowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The only tools it has. Built-in: WebSearch, WebFetch, Read, Write, Edit, Glob, Grep, or Bash(git *) for some commands. A connector: mcp__claude_ai_Google_Calendar for all of it, mcp__claude_ai_Gmail__create_draft for one tool. Default: WebSearch and WebFetch.",
+              "title": "Allowed Tools"
+            },
+            "api_key_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then.",
+              "title": "Api Key Env Var",
+              "ui:widget": "env_var"
+            },
+            "claude_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Full path of the claude program, when it isn't found by itself.",
+              "title": "Claude Command"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+              "title": "Description"
+            },
+            "disallowed_tools": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Taken away again, such as one tool of a connector that is otherwise allowed.",
+              "title": "Disallowed Tools"
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "How long it thinks.",
+              "title": "Effort"
+            },
+            "id": {
+              "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+              "title": "Id",
+              "type": "string"
+            },
+            "inputs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/_InputPort"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+              "title": "Inputs"
+            },
+            "max_budget_usd": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan.",
+              "title": "Max Budget Usd"
+            },
+            "max_turns": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Stop, and fail, after this many turns.",
+              "title": "Max Turns"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "opus, sonnet, haiku or a full model name. Default: Claude Code's own.",
+              "title": "Model"
+            },
+            "op": {
+              "const": "claude_code",
+              "title": "Op",
+              "type": "string"
+            },
+            "persona": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+              "title": "Persona"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_PolicyConfig"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+            },
+            "prompt_template": {
+              "default": "{text}",
+              "description": "What it works on this run. {text} is the source.",
+              "title": "Prompt Template",
+              "type": "string"
+            },
+            "required_tool_calls": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
+              "title": "Required Tool Calls"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+              "title": "Source"
+            },
+            "system_prompt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by prompt_template.",
+              "title": "System Prompt",
+              "ui:widget": "textarea"
+            },
+            "timeout_seconds": {
+              "default": 1800,
+              "description": "Stop, and fail, after this long.",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "use_project_settings": {
+              "default": false,
+              "description": "Also load the folder's own Claude settings: CLAUDE.md, .claude/settings.json and .mcp.json. Those can give it more tools and run commands, so only for a folder you trust.",
+              "title": "Use Project Settings",
+              "type": "boolean"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+              "title": "Version"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/_WhenGuard"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+            },
+            "working_directory": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+              "title": "Working Directory"
+            }
+          },
+          "required": [
+            "id",
+            "op"
+          ],
+          "title": "ClaudeCodeStep",
+          "type": "object"
+        },
         "ConditionalRouteStep": {
           "additionalProperties": true,
           "description": "Deterministic picker -- regex/contains/equals/JSON-path against upstream text -- routes to the matching specialist. No LLM call for the pick itself.\n\nBatch-level by default -- same `per_item` option as `route`: set it to match/route a list\nsource once per item (by that item's own field value, for a jsonpath condition) instead of\nmatching the whole batch as one unit.",
@@ -21871,6 +22174,7 @@
                     "best_of_n": "#/$defs/BestOfNStep",
                     "cascade": "#/$defs/CascadeStep",
                     "classify": "#/$defs/ClassifyStep",
+                    "claude_code": "#/$defs/ClaudeCodeStep",
                     "conditional_route": "#/$defs/ConditionalRouteStep",
                     "critique_loop": "#/$defs/CritiqueLoopStep",
                     "debate": "#/$defs/DebateStep",
@@ -21920,6 +22224,9 @@
                   },
                   {
                     "$ref": "#/$defs/ToolUseLoopStep"
+                  },
+                  {
+                    "$ref": "#/$defs/ClaudeCodeStep"
                   },
                   {
                     "$ref": "#/$defs/HandoffStep"
@@ -21986,7 +22293,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 26 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n26 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, verify, eval, best_of_n, cascade, plan, decide, approve.",
+          "description": "Ordered pipeline steps. Each step: {id, op, ...op-specific args} -- `op` picks which of the 28 typed step shapes below applies (each with its own required/optional fields, types, defaults, and descriptions -- see schema.json or `describe_op`/the op's own model for the full, authoritative field list per op; this field only covers what's common to every op).\n\nTwo wiring modes (choose per step, they compose):\n  1. **Legacy single-source**: `source: <step_id>` reads that step's text into `{text}` in the prompt (default, when omitted: the pipeline's original input -- NOT whatever step ran last. Dependency structure is always declared, never implied by list position, so omitting `source:` on several steps makes them independent siblings off the same root, not an implicit chain). Reserved id `source` = initial pipeline source, explicit or implicit.\n  2. **Typed named inputs** (recommended for joins): `inputs: {<port_name>: {from: <step_id>} | {literal: <value>}}`. Each port becomes a `{<port_name>}` placeholder in `prompt_template` AND `system_prompt` (and, for `mcp_call`, in string `tool_args`). Any step can join from any number of prior steps by port name \u2014 the shape common in agentic-orchestration graphs (fan-out \u2192 typed-join).\n\n28 ops: llm_call, route, conditional_route, debate, critique_loop, synthesize, mcp_call, tool_use_loop, claude_code, handoff, map, extract, classify, reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, filter, group, verify, eval, best_of_n, cascade, plan, decide, approve.",
           "title": "Steps"
         },
         "tags": {
@@ -62681,6 +62988,419 @@
       "tags": []
     }
   },
+  "BasinSqlModelComponent": {
+    "deps_missing": false,
+    "doc": "A query on Cloudflare Basin, as a table for the next step and, if you like, as a Basin table.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.BasinSqlModelComponent\n        attributes:\n          asset_name: basin/default/daily_revenue\n          account_id: \"{{ env.CLOUDFLARE_ACCOUNT_ID }}\"\n          api_token_env_var: CLOUDFLARE_API_TOKEN\n          bucket: shop\n          query: |\n            SELECT CAST(ts AS DATE) AS day, SUM(amount) AS revenue\n            FROM default.purchases\n            WHERE CAST(ts AS DATE) = '{partition_key}'\n            GROUP BY 1\n          save_as: default.daily_revenue\n          write_mode: replace_partition\n          partition_column: day\n          partition_type: daily\n          partition_start: \"2026-01-01\"\n        ```\n    ",
+    "module": "dagster_community_components.assets.data-warehouse.basin_sql_model.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
+        },
+        "api_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Asset key, with / between its parts.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "bucket": {
+          "description": "R2 bucket the tables are in.",
+          "title": "Bucket",
+          "type": "string"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "basin",
+          "title": "Group Name"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Preview Metadata"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "max_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1000000,
+          "title": "Max Rows"
+        },
+        "order_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order By"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Column"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "title": "Preview Rows"
+        },
+        "query": {
+          "description": "The SELECT to run. {partition_key}, {partition_start} and {partition_end} are filled in when the asset has partitions.",
+          "title": "Query",
+          "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "save_as": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Save As"
+        },
+        "write_mode": {
+          "default": "replace",
+          "title": "Write Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "query",
+        "bucket"
+      ],
+      "title": "Basin SQL Model",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "query",
+        "bucket",
+        "account_id",
+        "api_token_env_var",
+        "resource_key",
+        "order_by",
+        "max_rows",
+        "save_as",
+        "write_mode",
+        "partition_column",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "include_preview_metadata",
+        "preview_rows",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "partition_type",
+        "partition_start",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_end_offset",
+        "partition_timezone"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "BeamPipelineResourceComponent": {
     "deps_missing": false,
     "doc": "Register a BeamPipelineResource (run an Apache Beam Python pipeline via\n    subprocess as a reusable resource method) for use by other components.\n    Deprecated: use shell_command_asset or pipes_python_asset.\n    ",
@@ -81729,6 +82449,554 @@
       "tags": []
     }
   },
+  "CdnCachePurgeComponent": {
+    "deps_missing": false,
+    "doc": "Clear a CDN's stored copies once new pages, files or data are out. Works with Fastly, Akamai, CloudFront and Cloudflare.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.CdnCachePurgeComponent\n        attributes:\n          asset_name: site_cache_cleared\n          provider: fastly\n          service_id: \"{{ env.FASTLY_SERVICE_ID }}\"\n          api_token_env_var: FASTLY_API_TOKEN\n          deps: [product_pages]\n          tags: [products]\n        ```\n    ",
+    "module": "dagster_community_components.assets.sinks.cdn_cache_purge.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Asset key, with / between its parts.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "aws_access_key_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Access Key Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_secret_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Secret Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "check_urls": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Urls"
+        },
+        "cp_codes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cp Codes"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "environment": {
+          "default": "production",
+          "title": "Environment",
+          "type": "string"
+        },
+        "everything": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Everything"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "cdn",
+          "title": "Group Name"
+        },
+        "hosts": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hosts"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "max_items": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5000,
+          "title": "Max Items"
+        },
+        "method": {
+          "default": "usual",
+          "title": "Method",
+          "type": "string"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "prefixes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prefixes"
+        },
+        "provider": {
+          "description": "The CDN: 'fastly', 'akamai', 'cloudfront' or 'cloudflare'.",
+          "title": "Provider",
+          "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "service_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Id"
+        },
+        "tag_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag Template"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Asset Key"
+        },
+        "url_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url Template"
+        },
+        "urls": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Urls"
+        },
+        "wait": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Wait"
+        },
+        "wait_timeout_minutes": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20,
+          "title": "Wait Timeout Minutes"
+        }
+      },
+      "required": [
+        "asset_name",
+        "provider"
+      ],
+      "title": "Clear a CDN's Cache",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "provider",
+        "service_id",
+        "api_token_env_var",
+        "aws_access_key_id_env_var",
+        "aws_secret_access_key_env_var",
+        "resource_key",
+        "urls",
+        "tags",
+        "prefixes",
+        "hosts",
+        "cp_codes",
+        "everything",
+        "upstream_asset_key",
+        "url_template",
+        "tag_template",
+        "max_items",
+        "method",
+        "environment",
+        "wait",
+        "wait_timeout_minutes",
+        "check_urls",
+        "demo_mode",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "partition_type",
+        "partition_start",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_end_offset",
+        "partition_timezone"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "CensusSyncAssetComponent": {
     "deps_missing": false,
     "doc": "Run a Census reverse-ETL sync on materialization via dagster-census.",
@@ -99914,6 +101182,482 @@
         "partition_static_column",
         "partition_static_dim",
         "dynamic_partition_name"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "CloudflareBasinWorkspaceComponent": {
+    "deps_missing": false,
+    "doc": "Cloudflare Basin streams, pipelines and tables as assets, watched for new data, stopped pipelines and dropped events.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.CloudflareBasinWorkspaceComponent\n        attributes:\n          account_id: \"{{ env.CLOUDFLARE_ACCOUNT_ID }}\"\n          api_token_env_var: CLOUDFLARE_API_TOKEN\n          buckets: [shop]\n          table_sensor: true\n          check_cron: \"*/30 * * * *\"\n        ```\n    ",
+    "module": "dagster_community_components.integrations.cloudflare_basin_workspace.component",
+    "schema": {
+      "$defs": {
+        "DefsStateConfigArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The key for the state. This must be unique per deployment.",
+              "title": "Key"
+            },
+            "management_type": {
+              "$ref": "#/$defs/DefsStateManagementType",
+              "description": "The storage type for state required for loading this object's definitions.  - `LOCAL_FILESYSTEM`: State is stored on the local filesystem. `dg utils refresh-defs-state` must be executed while building the deployed container image in order for state to be accessible.  - `VERSIONED_STATE_STORAGE`: State is stored in your configured `defs_state_storage`. `dg utils refresh-defs-state` may be executed at any time to refresh the state.  - `LEGACY_CODE_SERVER_SNAPSHOTS`: State is stored in memory in the code server. State is always automatically refreshed when the code server is loaded.",
+              "examples": [
+                "LOCAL_FILESYSTEM",
+                "VERSIONED_STATE_STORAGE",
+                "LEGACY_CODE_SERVER_SNAPSHOTS"
+              ]
+            },
+            "refresh_if_dev": {
+              "default": true,
+              "description": "Whether to automatically refresh defs state when using `dagster dev` or the `dg` cli.",
+              "title": "Refresh If Dev",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "management_type"
+          ],
+          "title": "DefsStateConfigArgs",
+          "type": "object"
+        },
+        "DefsStateManagementType": {
+          "enum": [
+            "VERSIONED_STATE_STORAGE",
+            "LOCAL_FILESYSTEM",
+            "LEGACY_CODE_SERVER_SNAPSHOTS"
+          ],
+          "title": "DefsStateManagementType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
+        },
+        "api_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Asset Key Prefix"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "assets_by_name": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assets By Name"
+        },
+        "buckets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Buckets"
+        },
+        "check_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Cron"
+        },
+        "defs_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefsStateConfigArgs"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "description": "Configuration for determining how state is stored and persisted for this component.",
+          "title": "Defs State",
+          "ui:widget": "hidden"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "dropped_events_allowed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Dropped Events Allowed"
+        },
+        "dropped_events_hours": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 24,
+          "title": "Dropped Events Hours"
+        },
+        "exclude_tables": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Tables"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "basin",
+          "title": "Group Name"
+        },
+        "include_pipelines": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Pipelines"
+        },
+        "include_tables": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Tables"
+        },
+        "maintenance": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maintenance"
+        },
+        "maintenance_checks": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Maintenance Checks"
+        },
+        "maintenance_cron": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maintenance Cron"
+        },
+        "maintenance_tables": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maintenance Tables"
+        },
+        "maintenance_timeout_minutes": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 60,
+          "title": "Maintenance Timeout Minutes"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "pipeline_checks": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Pipeline Checks"
+        },
+        "poll_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 15,
+          "title": "Poll Interval Seconds"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "table_key_template": {
+          "default": "basin/{namespace}/{table}",
+          "title": "Table Key Template",
+          "type": "string"
+        },
+        "table_sensor": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Table Sensor"
+        },
+        "table_sensor_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 60,
+          "title": "Table Sensor Interval Seconds"
+        }
+      },
+      "title": "Cloudflare Basin Workspace",
+      "type": "object",
+      "ui:order": [
+        "account_id",
+        "api_token_env_var",
+        "resource_key",
+        "buckets",
+        "include_tables",
+        "exclude_tables",
+        "include_pipelines",
+        "table_key_template",
+        "assets_by_name",
+        "table_sensor",
+        "table_sensor_interval_seconds",
+        "pipeline_checks",
+        "dropped_events_hours",
+        "dropped_events_allowed",
+        "maintenance_checks",
+        "check_cron",
+        "maintenance",
+        "maintenance_tables",
+        "maintenance_cron",
+        "maintenance_timeout_minutes",
+        "poll_interval_seconds",
+        "asset_key_prefix",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "demo_mode",
+        "defs_state"
       ],
       "x-app-managed": true
     },
@@ -151867,6 +153611,322 @@
         "partition_static_column",
         "partition_static_dim",
         "dynamic_partition_name"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "DataframeToBasinStreamComponent": {
+    "deps_missing": false,
+    "doc": "Send a table's rows to a Cloudflare Basin stream, checked against the stream's schema first.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DataframeToBasinStreamComponent\n        attributes:\n          asset_name: orders_sent_to_basin\n          upstream_asset_key: orders\n          stream: shop_events\n          account_id: \"{{ env.CLOUDFLARE_ACCOUNT_ID }}\"\n          api_token_env_var: CLOUDFLARE_API_TOKEN\n        ```\n    ",
+    "module": "dagster_community_components.assets.sinks.dataframe_to_basin_stream.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
+        },
+        "api_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_name": {
+          "description": "Asset key, with / between its parts.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "batch_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5000,
+          "title": "Batch Rows"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "basin",
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "on_bad_rows": {
+          "default": "fail",
+          "title": "On Bad Rows",
+          "type": "string"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "stream": {
+          "description": "Name or id of the Basin stream.",
+          "title": "Stream",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "description": "Asset that gives the table to send.",
+          "title": "Upstream Asset Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "stream"
+      ],
+      "title": "Send to a Basin Stream",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "stream",
+        "account_id",
+        "api_token_env_var",
+        "resource_key",
+        "on_bad_rows",
+        "batch_rows",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "partition_type",
+        "partition_start",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_end_offset",
+        "partition_timezone"
       ],
       "x-app-managed": true
     },
@@ -288295,6 +290355,451 @@
         "access_key_env_var",
         "access_key_secret_env_var",
         "base_url"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "GoodDataWorkspaceComponent": {
+    "deps_missing": false,
+    "doc": "GoodData datasets and dashboards as assets, with GoodData told when new data has arrived.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GoodDataWorkspaceComponent\n        attributes:\n          base_url: https://acme.cloud.gooddata.com\n          workspace_id: sales\n          api_token_env_var: GOODDATA_API_TOKEN\n          automations: [\"Monday email\"]\n          exports:\n            - dashboard: Sales overview\n          export_folder: s3://acme-reports/gooddata\n        ```\n    ",
+    "module": "dagster_community_components.integrations.gooddata_workspace.component",
+    "schema": {
+      "$defs": {
+        "DefsStateConfigArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The key for the state. This must be unique per deployment.",
+              "title": "Key"
+            },
+            "management_type": {
+              "$ref": "#/$defs/DefsStateManagementType",
+              "description": "The storage type for state required for loading this object's definitions.  - `LOCAL_FILESYSTEM`: State is stored on the local filesystem. `dg utils refresh-defs-state` must be executed while building the deployed container image in order for state to be accessible.  - `VERSIONED_STATE_STORAGE`: State is stored in your configured `defs_state_storage`. `dg utils refresh-defs-state` may be executed at any time to refresh the state.  - `LEGACY_CODE_SERVER_SNAPSHOTS`: State is stored in memory in the code server. State is always automatically refreshed when the code server is loaded.",
+              "examples": [
+                "LOCAL_FILESYSTEM",
+                "VERSIONED_STATE_STORAGE",
+                "LEGACY_CODE_SERVER_SNAPSHOTS"
+              ]
+            },
+            "refresh_if_dev": {
+              "default": true,
+              "description": "Whether to automatically refresh defs state when using `dagster dev` or the `dg` cli.",
+              "title": "Refresh If Dev",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "management_type"
+          ],
+          "title": "DefsStateConfigArgs",
+          "type": "object"
+        },
+        "DefsStateManagementType": {
+          "enum": [
+            "VERSIONED_STATE_STORAGE",
+            "LOCAL_FILESYSTEM",
+            "LEGACY_CODE_SERVER_SNAPSHOTS"
+          ],
+          "title": "DefsStateManagementType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "api_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Asset Key Prefix"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "assets_by_name": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assets By Name"
+        },
+        "automations": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Automations"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "clear_scope": {
+          "default": "data_source",
+          "title": "Clear Scope",
+          "type": "string"
+        },
+        "defs_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefsStateConfigArgs"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "description": "Configuration for determining how state is stored and persisted for this component.",
+          "title": "Defs State",
+          "ui:widget": "hidden"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "exclude_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Dashboards"
+        },
+        "exclude_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Datasets"
+        },
+        "export_file_name": {
+          "default": "{name}_{date}",
+          "title": "Export File Name",
+          "type": "string"
+        },
+        "export_folder": {
+          "default": "exports/gooddata",
+          "title": "Export Folder",
+          "type": "string"
+        },
+        "export_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 600,
+          "title": "Export Timeout Seconds"
+        },
+        "exports": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exports"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "gooddata",
+          "title": "Group Name"
+        },
+        "include_charts": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Charts"
+        },
+        "include_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Dashboards"
+        },
+        "include_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Datasets"
+        },
+        "lowercase_table_keys": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Lowercase Table Keys"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "poll_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "title": "Poll Interval Seconds"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "table_key_template": {
+          "default": "{schema}/{table}",
+          "title": "Table Key Template",
+          "type": "string"
+        },
+        "table_keys": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Keys"
+        },
+        "workspace_id": {
+          "description": "Id of the workspace. It's in the address bar when the workspace is open.",
+          "title": "Workspace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace_id"
+      ],
+      "title": "GoodData Workspace",
+      "type": "object",
+      "ui:order": [
+        "base_url",
+        "workspace_id",
+        "api_token_env_var",
+        "resource_key",
+        "include_datasets",
+        "exclude_datasets",
+        "include_dashboards",
+        "exclude_dashboards",
+        "include_charts",
+        "clear_scope",
+        "automations",
+        "exports",
+        "export_folder",
+        "export_file_name",
+        "export_timeout_seconds",
+        "poll_interval_seconds",
+        "table_key_template",
+        "lowercase_table_keys",
+        "table_keys",
+        "assets_by_name",
+        "asset_key_prefix",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "demo_mode",
+        "defs_state"
       ],
       "x-app-managed": true
     },
@@ -504174,6 +506679,484 @@
       "tags": []
     }
   },
+  "QuickSightWorkspaceComponent": {
+    "deps_missing": false,
+    "doc": "QuickSight datasets and dashboards as assets, with SPICE refreshes started and waited for.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.QuickSightWorkspaceComponent\n        attributes:\n          region: us-east-1\n          include_dashboards: [\"Sales*\"]\n          refresh_sensor: true\n        ```\n    ",
+    "module": "dagster_community_components.integrations.quicksight_workspace.component",
+    "schema": {
+      "$defs": {
+        "DefsStateConfigArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The key for the state. This must be unique per deployment.",
+              "title": "Key"
+            },
+            "management_type": {
+              "$ref": "#/$defs/DefsStateManagementType",
+              "description": "The storage type for state required for loading this object's definitions.  - `LOCAL_FILESYSTEM`: State is stored on the local filesystem. `dg utils refresh-defs-state` must be executed while building the deployed container image in order for state to be accessible.  - `VERSIONED_STATE_STORAGE`: State is stored in your configured `defs_state_storage`. `dg utils refresh-defs-state` may be executed at any time to refresh the state.  - `LEGACY_CODE_SERVER_SNAPSHOTS`: State is stored in memory in the code server. State is always automatically refreshed when the code server is loaded.",
+              "examples": [
+                "LOCAL_FILESYSTEM",
+                "VERSIONED_STATE_STORAGE",
+                "LEGACY_CODE_SERVER_SNAPSHOTS"
+              ]
+            },
+            "refresh_if_dev": {
+              "default": true,
+              "description": "Whether to automatically refresh defs state when using `dagster dev` or the `dg` cli.",
+              "title": "Refresh If Dev",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "management_type"
+          ],
+          "title": "DefsStateConfigArgs",
+          "type": "object"
+        },
+        "DefsStateManagementType": {
+          "enum": [
+            "VERSIONED_STATE_STORAGE",
+            "LOCAL_FILESYSTEM",
+            "LEGACY_CODE_SERVER_SNAPSHOTS"
+          ],
+          "title": "DefsStateManagementType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Asset Key Prefix"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "assets_by_name": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assets By Name"
+        },
+        "aws_access_key_id_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Access Key Id Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Account Id"
+        },
+        "aws_secret_access_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Secret Access Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "aws_session_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aws Session Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "defs_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefsStateConfigArgs"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "description": "Configuration for determining how state is stored and persisted for this component.",
+          "title": "Defs State",
+          "ui:widget": "hidden"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "exclude_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Dashboards"
+        },
+        "exclude_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Datasets"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "quicksight",
+          "title": "Group Name"
+        },
+        "include_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Dashboards"
+        },
+        "include_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Datasets"
+        },
+        "incremental_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incremental Datasets"
+        },
+        "lowercase_table_keys": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Lowercase Table Keys"
+        },
+        "max_parallel_refreshes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "title": "Max Parallel Refreshes"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "poll_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 15,
+          "title": "Poll Interval Seconds"
+        },
+        "refresh_sensor": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Refresh Sensor"
+        },
+        "refresh_sensor_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "title": "Refresh Sensor Interval Seconds"
+        },
+        "refresh_timeout_minutes": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 120,
+          "title": "Refresh Timeout Minutes"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "role_arn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role Arn"
+        },
+        "table_key_template": {
+          "default": "{schema}/{table}",
+          "title": "Table Key Template",
+          "type": "string"
+        },
+        "table_keys": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Keys"
+        }
+      },
+      "title": "QuickSight Workspace",
+      "type": "object",
+      "ui:order": [
+        "region",
+        "aws_account_id",
+        "aws_access_key_id_env_var",
+        "aws_secret_access_key_env_var",
+        "aws_session_token_env_var",
+        "role_arn",
+        "resource_key",
+        "include_datasets",
+        "exclude_datasets",
+        "include_dashboards",
+        "exclude_dashboards",
+        "incremental_datasets",
+        "max_parallel_refreshes",
+        "poll_interval_seconds",
+        "refresh_timeout_minutes",
+        "refresh_sensor",
+        "refresh_sensor_interval_seconds",
+        "table_key_template",
+        "lowercase_table_keys",
+        "table_keys",
+        "assets_by_name",
+        "asset_key_prefix",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "demo_mode",
+        "defs_state"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "RAGPipelineComponent": {
     "deps_missing": false,
     "doc": "One YAML, whole RAG pipeline \u2014 retrieve, (optional) rerank, generate.\n\n    Pipeline shape: `personas:` + `retrievers:` + `rerankers:` + `steps:`.\n    Every row in the upstream DataFrame's `query_column` gets its own\n    trip through the ops chain. Family sibling of AgenticPipeline /\n    MLPipeline / PolarsPipeline.\n\n    Ops menu:\n      - retrieve         \u2014 vector search against a named retriever\n      - hybrid_search    \u2014 BM25 + vector combined via RRF\n      - rerank           \u2014 Voyage rerank-2.5 / Cohere rerank-3.5 over docs\n      - expand_query     \u2014 HyDE \u2014 LLM writes a hypothetical answer to embed\n      - generate         \u2014 LLM answer using retrieved docs as context;\n                           full reasoning + prompt-caching support\n\n    Example:\n        ```yaml\n        type: dagster_community_components.RAGPipelineComponent\n        attributes:\n          asset_name: docs_qa\n          upstream_asset_key: user_questions\n\n          retrievers:\n            docs_vs:\n              kind: chromadb\n              collection_name: product_docs\n              path: ./chroma_db\n              embedding:\n                provider: voyage\n                model: voyage-3-large\n                input_type: query\n                api_key_env_var: VOYAGE_API_KEY\n\n          rerankers:\n            voyage_rr:\n              provider: voyage\n              model: rerank-2.5\n              api_key_env_var: VOYAGE_API_KEY\n\n          steps:\n            - {id: retrieved, op: retrieve, retriever: docs_vs, top_k: 20}\n            - {id: reranked, op: rerank, source: retrieved, reranker: voyage_rr, top_k: 5}\n            - id: answered\n              op: generate\n              source: reranked\n              provider: openai\n              model: gpt-4o-mini\n              api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
@@ -617812,6 +620795,478 @@
       "tags": []
     }
   },
+  "SupersetWorkspaceComponent": {
+    "deps_missing": false,
+    "doc": "Superset or Preset datasets, charts and dashboards as assets, with charts reloaded after the data changes.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SupersetWorkspaceComponent\n        attributes:\n          base_url: https://superset.acme.com\n          username_env_var: SUPERSET_USERNAME\n          password_env_var: SUPERSET_PASSWORD\n          include_dashboards: [\"Sales*\"]\n        ```\n    ",
+    "module": "dagster_community_components.integrations.superset_workspace.component",
+    "schema": {
+      "$defs": {
+        "DefsStateConfigArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The key for the state. This must be unique per deployment.",
+              "title": "Key"
+            },
+            "management_type": {
+              "$ref": "#/$defs/DefsStateManagementType",
+              "description": "The storage type for state required for loading this object's definitions.  - `LOCAL_FILESYSTEM`: State is stored on the local filesystem. `dg utils refresh-defs-state` must be executed while building the deployed container image in order for state to be accessible.  - `VERSIONED_STATE_STORAGE`: State is stored in your configured `defs_state_storage`. `dg utils refresh-defs-state` may be executed at any time to refresh the state.  - `LEGACY_CODE_SERVER_SNAPSHOTS`: State is stored in memory in the code server. State is always automatically refreshed when the code server is loaded.",
+              "examples": [
+                "LOCAL_FILESYSTEM",
+                "VERSIONED_STATE_STORAGE",
+                "LEGACY_CODE_SERVER_SNAPSHOTS"
+              ]
+            },
+            "refresh_if_dev": {
+              "default": true,
+              "description": "Whether to automatically refresh defs state when using `dagster dev` or the `dg` cli.",
+              "title": "Refresh If Dev",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "management_type"
+          ],
+          "title": "DefsStateConfigArgs",
+          "type": "object"
+        },
+        "DefsStateManagementType": {
+          "enum": [
+            "VERSIONED_STATE_STORAGE",
+            "LOCAL_FILESYSTEM",
+            "LEGACY_CODE_SERVER_SNAPSHOTS"
+          ],
+          "title": "DefsStateManagementType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Asset Key Prefix"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "assets_by_name": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assets By Name"
+        },
+        "auth_provider": {
+          "default": "db",
+          "title": "Auth Provider",
+          "type": "string"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "change_sensor": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Change Sensor"
+        },
+        "change_sensor_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "title": "Change Sensor Interval Seconds"
+        },
+        "chart_data": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Data"
+        },
+        "defs_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefsStateConfigArgs"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "description": "Configuration for determining how state is stored and persisted for this component.",
+          "title": "Defs State",
+          "ui:widget": "hidden"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "exclude_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Dashboards"
+        },
+        "exclude_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Datasets"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "superset",
+          "title": "Group Name"
+        },
+        "include_charts": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Charts"
+        },
+        "include_dashboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Dashboards"
+        },
+        "include_datasets": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Datasets"
+        },
+        "lowercase_table_keys": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Lowercase Table Keys"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "preset_secret_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preset Secret Env Var",
+          "ui:widget": "env_var"
+        },
+        "preset_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preset Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "sync_columns": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Sync Columns"
+        },
+        "table_key_template": {
+          "default": "{schema}/{table}",
+          "title": "Table Key Template",
+          "type": "string"
+        },
+        "table_keys": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Keys"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        },
+        "warm_charts": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Warm Charts"
+        }
+      },
+      "title": "Superset / Preset Workspace",
+      "type": "object",
+      "ui:order": [
+        "base_url",
+        "username_env_var",
+        "password_env_var",
+        "auth_provider",
+        "preset_token_env_var",
+        "preset_secret_env_var",
+        "resource_key",
+        "include_datasets",
+        "exclude_datasets",
+        "include_dashboards",
+        "exclude_dashboards",
+        "include_charts",
+        "sync_columns",
+        "warm_charts",
+        "chart_data",
+        "change_sensor",
+        "change_sensor_interval_seconds",
+        "table_key_template",
+        "lowercase_table_keys",
+        "table_keys",
+        "assets_by_name",
+        "asset_key_prefix",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "demo_mode",
+        "defs_state"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "SupervisorAgentComponent": {
     "deps_missing": false,
     "doc": "Supervisor agent that picks tools from a bounded set and executes each.\n\n    Emits `2 + len(tools)` assets from one YAML block: the plan, one asset\n    per tool, and the final synthesis.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.SupervisorAgentComponent\n        attributes:\n          plan_asset_name: supervisor_plan\n          synthesis_asset_name: final_answer\n          task: \"How does Dagster compare to Airflow for ML pipelines?\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          tools:\n            - name: web_search\n              description: \"Search the current web for recent info + citations.\"\n              system_message: |\n                You are a web search agent. Return 2-3 relevant factual\n                snippets with source names for the given query.\n            - name: kb_expert\n              description: \"Query internal docs / KB for authoritative product answers.\"\n              system_message: |\n                You are a docs-QA agent. Answer strictly from the following\n                Dagster+Airflow context: (embedded doc summary here). If\n                unsure, say so.\n            - name: math_expert\n              description: \"Do arithmetic on numbers cited in the task.\"\n              system_message: |\n                You are a calculation agent. Given a math request, return\n                just the number and a one-line explanation.\n        ```\n\n    The planner is prompted with the task + the tool descriptions. It emits\n    a JSON list of `{tool, tool_input, reason}` \u2014 one entry per pick. The\n    component uses that list to invoke each picked tool's LLM with its\n    persona and `tool_input`. The synthesis asset reads all tool outputs +\n    the original task and writes the final grounded answer.\n    ",
@@ -641688,6 +645143,503 @@
         "retry_policy_max_retries",
         "retry_policy_delay_seconds",
         "retry_policy_backoff"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "ThoughtSpotWorkspaceComponent": {
+    "deps_missing": false,
+    "doc": "ThoughtSpot models, Liveboards and answers as assets, with answers as tables and Liveboards as files.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.ThoughtSpotWorkspaceComponent\n        attributes:\n          base_url: https://acme.thoughtspot.cloud\n          username_env_var: THOUGHTSPOT_USERNAME\n          secret_key_env_var: THOUGHTSPOT_SECRET_KEY\n          answers: [\"Revenue by region\"]\n          exports:\n            - liveboard: Sales overview\n        ```\n    ",
+    "module": "dagster_community_components.integrations.thoughtspot_workspace.component",
+    "schema": {
+      "$defs": {
+        "DefsStateConfigArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The key for the state. This must be unique per deployment.",
+              "title": "Key"
+            },
+            "management_type": {
+              "$ref": "#/$defs/DefsStateManagementType",
+              "description": "The storage type for state required for loading this object's definitions.  - `LOCAL_FILESYSTEM`: State is stored on the local filesystem. `dg utils refresh-defs-state` must be executed while building the deployed container image in order for state to be accessible.  - `VERSIONED_STATE_STORAGE`: State is stored in your configured `defs_state_storage`. `dg utils refresh-defs-state` may be executed at any time to refresh the state.  - `LEGACY_CODE_SERVER_SNAPSHOTS`: State is stored in memory in the code server. State is always automatically refreshed when the code server is loaded.",
+              "examples": [
+                "LOCAL_FILESYSTEM",
+                "VERSIONED_STATE_STORAGE",
+                "LEGACY_CODE_SERVER_SNAPSHOTS"
+              ]
+            },
+            "refresh_if_dev": {
+              "default": true,
+              "description": "Whether to automatically refresh defs state when using `dagster dev` or the `dg` cli.",
+              "title": "Refresh If Dev",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "management_type"
+          ],
+          "title": "DefsStateConfigArgs",
+          "type": "object"
+        },
+        "DefsStateManagementType": {
+          "enum": [
+            "VERSIONED_STATE_STORAGE",
+            "LOCAL_FILESYSTEM",
+            "LEGACY_CODE_SERVER_SNAPSHOTS"
+          ],
+          "title": "DefsStateManagementType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "answer_row_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1000000,
+          "title": "Answer Row Limit"
+        },
+        "answers": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answers"
+        },
+        "asset_key_prefix": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Asset Key Prefix"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "assets_by_name": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assets By Name"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "change_sensor": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Change Sensor"
+        },
+        "change_sensor_interval_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 600,
+          "title": "Change Sensor Interval Seconds"
+        },
+        "defs_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefsStateConfigArgs"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "description": "Configuration for determining how state is stored and persisted for this component.",
+          "title": "Defs State",
+          "ui:widget": "hidden"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "exclude_liveboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Liveboards"
+        },
+        "exclude_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Models"
+        },
+        "export_file_name": {
+          "default": "{name}_{date}",
+          "title": "Export File Name",
+          "type": "string"
+        },
+        "export_folder": {
+          "default": "exports/thoughtspot",
+          "title": "Export Folder",
+          "type": "string"
+        },
+        "exports": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exports"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "thoughtspot",
+          "title": "Group Name"
+        },
+        "include_answers": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Answers"
+        },
+        "include_liveboards": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Liveboards"
+        },
+        "include_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Models"
+        },
+        "include_tables": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Tables"
+        },
+        "lowercase_table_keys": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Lowercase Table Keys"
+        },
+        "org": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Org"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "secret_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "table_key_template": {
+          "default": "{schema}/{table}",
+          "title": "Table Key Template",
+          "type": "string"
+        },
+        "table_keys": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Keys"
+        },
+        "username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "ThoughtSpot Workspace",
+      "type": "object",
+      "ui:order": [
+        "base_url",
+        "username_env_var",
+        "password_env_var",
+        "secret_key_env_var",
+        "org",
+        "resource_key",
+        "include_liveboards",
+        "exclude_liveboards",
+        "include_models",
+        "exclude_models",
+        "include_answers",
+        "include_tables",
+        "answers",
+        "answer_row_limit",
+        "exports",
+        "export_folder",
+        "export_file_name",
+        "change_sensor",
+        "change_sensor_interval_seconds",
+        "table_key_template",
+        "lowercase_table_keys",
+        "table_keys",
+        "assets_by_name",
+        "asset_key_prefix",
+        "group_name",
+        "owners",
+        "asset_tags",
+        "demo_mode",
+        "defs_state"
       ],
       "x-app-managed": true
     },

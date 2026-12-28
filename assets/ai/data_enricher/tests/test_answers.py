@@ -62,3 +62,8 @@ def test_a_row_that_fails_is_left_empty_and_all_of_them_failing_fails(run):
         run(lambda text: "no")
     with pytest.raises(Exception, match="didn't answer"):
         run(lambda text: json.dumps({"mood": "fine"}) if "Ada" in text else "I can't", on_error="fail")
+
+
+def test_only_the_columns_to_keep_in_their_order(run):
+    out = run(lambda text: '{"mood": "fine"}', keep_columns=["mood", "name", "gone"])
+    assert list(out.columns) == ["mood", "name"]

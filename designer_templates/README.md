@@ -55,6 +55,8 @@ A template in `pipelines.json` is a short form and the steps its answers go into
 | `{"$each": "{{repos}}", "make": "https://github.com/{{item}}"}` | A list with one of these for each answer. With `"key"` too, an object. |
 | `{"$join": …}`, `{"$count": …}` | The list as one text with commas, or how many there are. |
 
+**`library`** says, by component, the first library version that has the settings the templates use: `{"feed_ingestion": "0.10.302"}`. Designer updates the project's library to it before it adds the steps. Add a line when a template uses a setting that isn't released yet.
+
 **`parts`** are endings several templates share (send it somewhere, save it as a file), used with `"use": [{"part": "send"}]`.
 "Send" needs a step `digest` with a `title` and a `body`, and the same as a one-row table in `message`.
 

@@ -449,6 +449,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
     enrichment_fields: Dict[str, str] = Field(
         description="Mapping of new_column_name -> instruction e.g. {'sentiment': 'positive/negative/neutral'}"
     )
+    keep_columns: Optional[List[str]] = Field(default=None, description="Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last.")
     model: str = Field(default="gpt-4o-mini", description="LLM model to use for enrichment")
     output_prefix: str = Field(default="", description="Prefix to add to all new enrichment column names")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the JSON before parsing; when true it is also written to an extra '<output_prefix>_reasoning' column.")
@@ -526,6 +527,7 @@ class DataEnricherComponent(Component, Model, Resolvable):
         enrichment_fields = self.enrichment_fields
         model = self.model
         output_prefix = self.output_prefix
+        keep_columns = self.keep_columns
         max_workers = self.max_workers
         include_reasoning = self.include_reasoning
         api_key_env_var = self.api_key_env_var
@@ -747,6 +749,12 @@ group_name=group_name,
 
             if include_reasoning:
                 df[f"{output_prefix}_reasoning"] = [r.get("__reasoning__") if r else None for r in results]
+
+            if keep_columns:
+                gone = [c for c in keep_columns if c not in df.columns]
+                if gone:
+                    context.log.warning(f"There is no column {', '.join(gone)} to keep.")
+                df = df[[c for c in keep_columns if c in df.columns] or list(df.columns)]
 
             successful = sum(1 for r in results if r and any(r.get(k) is not None for k in expected_keys))
 

@@ -9361,7 +9361,9 @@ def _opencode_rules(allowed: List[str], denied: List[str]) -> List[Dict[str, str
 def _opencode_config(step: dict, allowed: List[str], denied: List[str], servers: Dict[str, Dict[str, Any]], login: Dict[str, Any]) -> Dict[str, Any]:
     """The settings of this run. They come after the person's and the folder's own, so those can't allow more."""
     agent: Dict[str, Any] = {"mode": "primary", "description": "Does one step of a pipeline.", "permissions": _opencode_rules(allowed, denied)}
-    if step.get("max_turns"):
+    if step.get("max_turns") is not None:
+        if int(step["max_turns"]) < 1:
+            raise ValueError(f"opencode: `max_turns` must be at least 1, got {step['max_turns']!r}.")
         agent["steps"] = int(step["max_turns"])
     config: Dict[str, Any] = {"share": "disabled", "update": "disable", "snapshots": False, "agents": {_OPENCODE_AGENT: agent}}
     if login:
@@ -11006,7 +11008,7 @@ class OpenCodeStep(_StepBase):
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder.")
     use_project_settings: bool = Field(default=False, description="Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust.")
     use_own_settings: bool = Field(default=False, description="Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins.")
-    max_turns: Optional[int] = Field(default=None, ge=1, description="After this many turns it has to answer with what it has.")
+    max_turns: Optional[int] = Field(default=None, description="After this many turns it has to answer with what it has. At least 1.")
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of.")
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY.", json_schema_extra={"ui:widget": "env_var"})

@@ -13135,7 +13135,6 @@
         "max_turns": {
           "anyOf": [
             {
-              "minimum": 1,
               "type": "integer"
             },
             {
@@ -13143,7 +13142,7 @@
             }
           ],
           "default": null,
-          "description": "After this many turns it has to answer with what it has.",
+          "description": "After this many turns it has to answer with what it has. At least 1.",
           "title": "Max Turns"
         },
         "mcp_servers": {

@@ -30,7 +30,10 @@
   "google_sheets_row_upsert": "0.10.302",
   "file_lister": "0.10.302",
   "notion_brief_page": "0.10.302",
-  "filesystem_monitor": "0.10.302"
+  "filesystem_monitor": "0.10.302",
+  "ab_test_analysis": "0.10.305",
+  "ts_forecast": "0.10.305",
+  "automl_asset": "0.10.305"
  },
  "parts": {
   "send": {
@@ -23328,6 +23331,191 @@
    }
   },
   {
+   "id": "ab_test",
+   "title": "Find out which version won",
+   "description": "Compares two versions of something, like two emails or two pages, and says if the difference is real or could be chance.",
+   "category": "Customers",
+   "words": "ab test a/b split test experiment significance conversion statistics variant csv excel sql database",
+   "needs": "A file or a database",
+   "name": "version_test",
+   "shows": [
+    "Results",
+    "Which one won"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "07:00"
+   },
+   "form": [
+    {
+     "title": "Your results",
+     "fields": [
+      {
+       "id": "app",
+       "label": "Where is it?",
+       "type": "choice",
+       "default": "file",
+       "help": "",
+       "options": [
+        {
+         "value": "file",
+         "label": "In a file"
+        },
+        {
+         "value": "database",
+         "label": "In a database"
+        }
+       ]
+      },
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "file.file_path",
+       "type": "file",
+       "required": true,
+       "when": {
+        "app": "file"
+       },
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      },
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "database.resource_key",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "help": ""
+      },
+      {
+       "id": "sql",
+       "label": "SQL query",
+       "setting": "database.query",
+       "type": "long_text",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "example": "select * from customers",
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "Your test",
+     "fields": [
+      {
+       "id": "variant",
+       "label": "Column with the version",
+       "type": "text",
+       "required": true,
+       "example": "version",
+       "help": "Like A and B. A version named A, control or baseline is what the others are compared with."
+      },
+      {
+       "id": "person",
+       "label": "Column with the person",
+       "type": "text",
+       "required": true,
+       "example": "user_id",
+       "help": "Each person counts once, for the first version they saw."
+      },
+      {
+       "id": "won",
+       "label": "Column that says if it worked",
+       "type": "text",
+       "required": true,
+       "example": "bought",
+       "help": "Yes or no, 1 or 0. Blank means no."
+      },
+      {
+       "id": "least",
+       "label": "People needed for each version, at least",
+       "setting": "answer.minimum_sample_size",
+       "type": "number",
+       "required": true,
+       "default": 1000,
+       "help": "With fewer it won't name a winner."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "file",
+     "component": "file_ingestion",
+     "when": {
+      "app": "file"
+     },
+     "settings": {
+      "description": "What is in your table."
+     }
+    },
+    {
+     "id": "database",
+     "component": "database_query",
+     "when": {
+      "app": "database"
+     },
+     "settings": {
+      "description": "What is in your table."
+     }
+    },
+    {
+     "id": "answer",
+     "component": "ab_test_analysis",
+     "settings": {
+      "upstream_asset_key": "{{name}}_{{app}}",
+      "variant_field": "{{variant}}",
+      "user_id_field": "{{person}}",
+      "converted_field": "{{won}}",
+      "minimum_detectable_effect": 0,
+      "description": "How each version did, and which one won. The rates and lift are percentages."
+     }
+    },
+    {
+     "id": "result",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "result",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_answer"
+        },
+        "operations": [
+         {
+          "op": "sql",
+          "sql": "SELECT CASE WHEN winner IS NOT NULL THEN winner || ' did better' WHEN NOT sample_size_valid THEN 'Too few people to tell yet' ELSE 'No real difference seen' END AS answer, control_variant AS version, treatment_variant AS compared_with, control_n AS people, treatment_n AS people_compared, control_rate AS worked_percent, treatment_rate AS worked_percent_compared, lift_pct AS difference_percent, round(100 * p_value, 1) AS percent_chance_of_seeing_this_by_luck FROM self"
+         }
+        ]
+       }
+      ],
+      "description": "The answer in a few columns."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "result",
+      "columns": null,
+      "key": "compared_with"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "when": {
+     "app": "file"
+    },
+    "file": "{{file}}"
+   }
+  },
+  {
    "id": "hide_personal",
    "title": "Take personal details out of a table",
    "description": "Hides names, email addresses and other personal columns, so you can share a table or use it for testing.",
@@ -23517,6 +23705,558 @@
       "from": "safe",
       "columns": null,
       "key": "{{id_column}}"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "when": {
+     "app": "file"
+    },
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "sales_forecast",
+   "title": "Predict your sales for the next months",
+   "description": "Adds up your sales for each day, week or month, and carries on the line for as long as you like.",
+   "category": "Predictions and trends",
+   "words": "forecast time series predict revenue demand planning budget arima csv excel sql database shopify woocommerce magento stripe",
+   "needs": "Your orders: a file, a database or your shop",
+   "name": "forecast",
+   "shows": [
+    "Orders",
+    "Totals",
+    "Forecast"
+   ],
+   "schedule": {
+    "cadence": "weekly",
+    "time": "08:00",
+    "weekday": 1
+   },
+   "form": [
+    {
+     "title": "Your sales",
+     "fields": [
+      {
+       "id": "app",
+       "label": "Where are your sales?",
+       "type": "choice",
+       "default": "file",
+       "help": "",
+       "options": [
+        {
+         "value": "file",
+         "label": "In a file"
+        },
+        {
+         "value": "database",
+         "label": "In a database"
+        },
+        {
+         "value": "shopify",
+         "label": "Shopify"
+        },
+        {
+         "value": "woocommerce",
+         "label": "WooCommerce"
+        },
+        {
+         "value": "magento",
+         "label": "Adobe Commerce (Magento)"
+        },
+        {
+         "value": "stripe",
+         "label": "Stripe"
+        }
+       ]
+      },
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "file.file_path",
+       "type": "file",
+       "required": true,
+       "when": {
+        "app": "file"
+       },
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      },
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "database.resource_key",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "help": ""
+      },
+      {
+       "id": "sql",
+       "label": "SQL query",
+       "setting": "database.query",
+       "type": "long_text",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "example": "select * from orders",
+       "help": ""
+      },
+      {
+       "id": "date",
+       "label": "Column with the date",
+       "type": "text",
+       "required": true,
+       "when": {
+        "app": [
+         "file",
+         "database"
+        ]
+       },
+       "example": "order_date",
+       "help": ""
+      },
+      {
+       "id": "amount",
+       "label": "Column with the amount",
+       "type": "text",
+       "required": true,
+       "when": {
+        "app": [
+         "file",
+         "database"
+        ]
+       },
+       "example": "total",
+       "help": ""
+      },
+      {
+       "id": "shopify_account",
+       "label": "Shopify connection",
+       "setting": "shopify.resource_key",
+       "required": true,
+       "when": {
+        "app": "shopify"
+       },
+       "help": ""
+      },
+      {
+       "id": "woocommerce_account",
+       "label": "WooCommerce connection",
+       "setting": "woocommerce.resource_key",
+       "required": true,
+       "when": {
+        "app": "woocommerce"
+       },
+       "help": ""
+      },
+      {
+       "id": "magento_account",
+       "label": "Adobe Commerce connection",
+       "setting": "magento.resource_key",
+       "required": true,
+       "when": {
+        "app": "magento"
+       },
+       "help": ""
+      },
+      {
+       "id": "stripe_account",
+       "label": "Stripe connection",
+       "setting": "stripe.resource_key",
+       "required": true,
+       "when": {
+        "app": "stripe"
+       },
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "The forecast",
+     "fields": [
+      {
+       "id": "period",
+       "label": "One number for each",
+       "type": "choice",
+       "default": 12,
+       "help": "",
+       "options": [
+        {
+         "value": 7,
+         "label": "Day"
+        },
+        {
+         "value": 52,
+         "label": "Week, from Monday"
+        },
+        {
+         "value": 12,
+         "label": "Month"
+        }
+       ]
+      },
+      {
+       "id": "ahead",
+       "label": "How many of them to predict",
+       "setting": "predicted.forecast_periods",
+       "type": "number",
+       "required": true,
+       "default": 3,
+       "help": "The further ahead, the less sure it is. Peaks that come back every week or year are only seen once there are two rounds of them."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "file",
+     "component": "file_ingestion",
+     "when": {
+      "app": "file"
+     },
+     "settings": {
+      "description": "What is in your file."
+     }
+    },
+    {
+     "id": "file_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "file_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_file"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
+           "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "pd.Series(True, index=df.index)"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "file"
+     }
+    },
+    {
+     "id": "database",
+     "component": "database_query",
+     "when": {
+      "app": "database"
+     },
+     "settings": {
+      "description": "What the database answered."
+     }
+    },
+    {
+     "id": "database_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "database_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_database"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_date": "pd.to_datetime(df['{{date}}'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "pd.to_numeric(df['{{amount}}'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
+           "o_id": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "pd.Series(True, index=df.index)"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "database"
+     }
+    },
+    {
+     "id": "shopify",
+     "component": "shopify_ingestion",
+     "when": {
+      "app": "shopify"
+     },
+     "settings": {
+      "resources": [
+       "orders"
+      ],
+      "description": "What was read from your shop."
+     }
+    },
+    {
+     "id": "shopify_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "shopify_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_shopify"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "df.reindex(columns=['email', 'contact_email', 'customer__email']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "pd.to_numeric(df['total_price'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
+           "o_id": "df.reindex(columns=['name']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "df.reindex(columns=['cancelled_at']).astype('string').bfill(axis=1).iloc[:, 0].isna()"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "shopify"
+     }
+    },
+    {
+     "id": "woocommerce",
+     "component": "woocommerce_ingestion",
+     "when": {
+      "app": "woocommerce"
+     },
+     "settings": {
+      "resources": "orders",
+      "description": "What was read from your shop."
+     }
+    },
+    {
+     "id": "woocommerce_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "woocommerce_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_woocommerce"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "df.reindex(columns=['billing__email']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_date": "pd.to_datetime(df['date_created'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "pd.to_numeric(df['total'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
+           "o_id": "df.reindex(columns=['number']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "woocommerce"
+     }
+    },
+    {
+     "id": "magento",
+     "component": "magento_ingestion",
+     "when": {
+      "app": "magento"
+     },
+     "settings": {
+      "resources": "orders",
+      "description": "What was read from your shop."
+     }
+    },
+    {
+     "id": "magento_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "magento_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_magento"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "df.reindex(columns=['customer_email']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_date": "pd.to_datetime(df['created_at'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "pd.to_numeric(df['grand_total'].astype('string').str.replace(r'[^0-9.,-]', '', regex=True).str.replace(r',(?=\\d{3}(?:\\D|$))', '', regex=True).str.replace(',', '.'), errors='coerce')",
+           "o_id": "df.reindex(columns=['increment_id']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "~df.reindex(columns=['status']).astype('string').bfill(axis=1).iloc[:, 0].str.lower().isin(['cancelled', 'canceled', 'refunded', 'failed', 'pending', 'pending_payment', 'checkout-draft', 'closed', 'trash'])"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "magento"
+     }
+    },
+    {
+     "id": "stripe",
+     "component": "stripe_ingestion",
+     "when": {
+      "app": "stripe"
+     },
+     "settings": {
+      "resources": "charges",
+      "description": "Your payments."
+     }
+    },
+    {
+     "id": "stripe_orders",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "stripe_orders",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_stripe"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "o_customer": "df.reindex(columns=['billing_details__email', 'receipt_email', 'customer']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_date": "pd.to_datetime(df['created'], errors='coerce', utc=True, format='mixed').dt.tz_localize(None)",
+           "o_amount": "df['amount'] / df['currency'].str.upper().isin(['JPY', 'KRW', 'VND', 'CLP', 'ISK', 'XOF', 'XAF', 'UGX', 'PYG']).map({True: 1, False: 100})",
+           "o_id": "df.reindex(columns=['id']).astype('string').bfill(axis=1).iloc[:, 0]",
+           "o_items": "pd.Series(pd.NA, index=df.index, dtype='string')",
+           "o_ok": "df['status'] == 'succeeded'"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(o_date, '%Y-%m-%d') AS date, o_amount AS amount FROM self WHERE o_ok AND o_date IS NOT NULL AND o_amount IS NOT NULL ORDER BY date"
+         }
+        ]
+       }
+      ],
+      "description": "Each order, in the same columns wherever it came from."
+     },
+     "when": {
+      "app": "stripe"
+     }
+    },
+    {
+     "id": "totals",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "totals",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_{{app}}_orders"
+        },
+        "operations": [
+         {
+          "op": "sql",
+          "sql": "SELECT strftime(p, '%Y-%m-%d') AS starting, round(coalesce(sum(amount), 0), 2) AS total, count(amount) AS how_many FROM (SELECT unnest(generate_series(date_trunc(CASE {{period}} WHEN 7 THEN 'day' WHEN 52 THEN 'week' ELSE 'month' END, (SELECT min(date)::DATE FROM self)), date_trunc(CASE {{period}} WHEN 7 THEN 'day' WHEN 52 THEN 'week' ELSE 'month' END, (SELECT max(date)::DATE FROM self)), CASE CASE {{period}} WHEN 7 THEN 'day' WHEN 52 THEN 'week' ELSE 'month' END WHEN 'day' THEN INTERVAL 1 DAY WHEN 'week' THEN INTERVAL 7 DAY ELSE INTERVAL 1 MONTH END)) AS p) LEFT JOIN self ON date_trunc(CASE {{period}} WHEN 7 THEN 'day' WHEN 52 THEN 'week' ELSE 'month' END, date::DATE) = p WHERE p + CASE CASE {{period}} WHEN 7 THEN 'day' WHEN 52 THEN 'week' ELSE 'month' END WHEN 'day' THEN INTERVAL 0 DAY WHEN 'week' THEN INTERVAL 6 DAY ELSE INTERVAL 1 MONTH - INTERVAL 1 DAY END <= (SELECT max(date)::DATE FROM self) GROUP BY p ORDER BY p"
+         }
+        ]
+       }
+      ],
+      "description": "The total for each period. The last one is left out while it isn't over."
+     }
+    },
+    {
+     "id": "predicted",
+     "component": "ts_forecast",
+     "settings": {
+      "upstream_asset_key": "{{name}}_totals",
+      "date_column": "starting",
+      "value_column": "total",
+      "output_mode": "append",
+      "ets_seasonal_periods": "{{period}}",
+      "description": "What was, followed by what is expected."
+     }
+    },
+    {
+     "id": "forecast",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "forecast",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_predicted"
+        },
+        "operations": [
+         {
+          "op": "sql",
+          "sql": "SELECT starting, round(greatest(total, 0), 2) AS total, CASE WHEN is_forecast THEN 'Expected' ELSE 'So far' END AS what FROM self ORDER BY starting"
+         }
+        ]
+       }
+      ],
+      "description": "The totals so far and the expected ones. It carries on what it saw before, and doesn't know about plans or news."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "forecast",
+      "columns": null,
+      "key": "starting"
      }
     }
    ],
@@ -24576,6 +25316,249 @@
       "from": "days",
       "columns": null,
       "key": "day"
+     }
+    }
+   ],
+   "watch": {
+    "label": "When the file changes",
+    "when": {
+     "app": "file"
+    },
+    "file": "{{file}}"
+   }
+  },
+  {
+   "id": "predict_column",
+   "title": "Predict a missing value in a table",
+   "description": "Learns from the rows that have an answer, like a price or a yes or no, and fills it in for the rows that don't.",
+   "category": "Predictions and trends",
+   "words": "machine learning automl regression classification train model score leads predict price csv excel sql database",
+   "needs": "A file or a database",
+   "name": "predicted",
+   "shows": [
+    "Table",
+    "Learned from it",
+    "Filled in"
+   ],
+   "schedule": {
+    "cadence": "weekly",
+    "time": "08:00",
+    "weekday": 1
+   },
+   "form": [
+    {
+     "title": "Your table",
+     "fields": [
+      {
+       "id": "app",
+       "label": "Where is it?",
+       "type": "choice",
+       "default": "file",
+       "help": "",
+       "options": [
+        {
+         "value": "file",
+         "label": "In a file"
+        },
+        {
+         "value": "database",
+         "label": "In a database"
+        }
+       ]
+      },
+      {
+       "id": "file",
+       "label": "File",
+       "setting": "file.file_path",
+       "type": "file",
+       "required": true,
+       "when": {
+        "app": "file"
+       },
+       "help": "A CSV or Excel file, or a web address of one. The first row has to be the column names."
+      },
+      {
+       "id": "database",
+       "label": "Database connection",
+       "setting": "database.resource_key",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "help": ""
+      },
+      {
+       "id": "sql",
+       "label": "SQL query",
+       "setting": "database.query",
+       "type": "long_text",
+       "required": true,
+       "when": {
+        "app": "database"
+       },
+       "example": "select * from customers",
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "What to predict",
+     "fields": [
+      {
+       "id": "target",
+       "label": "Column to predict",
+       "setting": "learned.target_column",
+       "type": "text",
+       "required": true,
+       "example": "price",
+       "help": "Filled in for the rows to learn from, and blank for the rows to predict. A hundred filled in rows or more works best."
+      },
+      {
+       "id": "kind",
+       "label": "What is in it?",
+       "setting": "learned.task_type",
+       "type": "choice",
+       "default": "regression",
+       "options": [
+        {
+         "value": "regression",
+         "label": "A number"
+        },
+        {
+         "value": "classification",
+         "label": "A word, or yes or no"
+        }
+       ],
+       "help": ""
+      },
+      {
+       "id": "from_columns",
+       "label": "Columns to predict it from",
+       "setting": "learned.feature_columns",
+       "type": "list",
+       "required": true,
+       "example": [
+        "size",
+        "rooms",
+        "area"
+       ],
+       "help": "One on each line. Leave out names and numbers that only tell rows apart. And leave out what you only know afterwards."
+      },
+      {
+       "id": "effort",
+       "label": "How long to look for the best way",
+       "type": "choice",
+       "default": 60,
+       "options": [
+        {
+         "value": 20,
+         "label": "20 seconds"
+        },
+        {
+         "value": 60,
+         "label": "A minute"
+        },
+        {
+         "value": 300,
+         "label": "5 minutes"
+        }
+       ],
+       "help": ""
+      }
+     ]
+    },
+    {
+     "title": "Your rows",
+     "fields": [
+      {
+       "id": "id_column",
+       "label": "Column that is different for every row",
+       "type": "text",
+       "required": true,
+       "when": {
+        "save_to": "sheet"
+       },
+       "example": "id",
+       "help": "So a row that's already in the sheet is updated, and not added twice."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "file",
+     "component": "file_ingestion",
+     "when": {
+      "app": "file"
+     },
+     "settings": {
+      "description": "What is in your table."
+     }
+    },
+    {
+     "id": "database",
+     "component": "database_query",
+     "when": {
+      "app": "database"
+     },
+     "settings": {
+      "description": "What is in your table."
+     }
+    },
+    {
+     "id": "learned",
+     "component": "automl_asset",
+     "settings": {
+      "upstream_asset_key": "{{name}}_{{app}}",
+      "state_path": ".models/{{name}}.json",
+      "refresh_search": true,
+      "time_budget_seconds": "{{effort}}",
+      "output_column": "predicted_value",
+      "description": "What it learned. The holdout numbers in the details of a run say how far off it was, on rows it had not seen."
+     }
+    },
+    {
+     "id": "filled",
+     "component": "pandas_pipeline",
+     "settings": {
+      "steps": [
+       {
+        "id": "filled",
+        "source": {
+         "kind": "upstream",
+         "upstream_asset_key": "{{name}}_learned"
+        },
+        "operations": [
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "filled_in": "df['{{target}}'].isna() | (df['{{target}}'].astype('string').str.strip() == '').fillna(False)"
+          }
+         },
+         {
+          "op": "with_columns",
+          "python_expressions": {
+           "{{target}}": "df['{{target}}'].astype('object').where(~df['filled_in'], df['predicted_value']).infer_objects()"
+          }
+         },
+         {
+          "op": "sql",
+          "sql": "SELECT * EXCLUDE (predicted_value) FROM self"
+         }
+        ]
+       }
+      ],
+      "description": "The table with the blanks filled in. filled_in says which ones are predictions."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "save",
+     "with": {
+      "from": "filled",
+      "columns": null,
+      "key": "{{id_column}}"
      }
     }
    ],

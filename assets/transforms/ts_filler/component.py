@@ -324,7 +324,20 @@ class TsFillerComponent(Component, Model, Resolvable):
     )
     date_column: Union[str, int] = Field(description="Column name containing datetime values")
     frequency: str = Field(default="D", description="Pandas offset alias: 'D' (daily), 'W' (weekly), 'ME' (month-end), 'h' (hourly), 'min' (minute)")
-    fill_method: str = Field(default="forward_fill", description="Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean'")
+    fill_method: str = Field(
+        default="forward_fill",
+        description=(
+            "Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean', or 'none' "
+            "(insert the missing timestamps and leave their values Null, as Alteryx's TS Filler does)."
+        ),
+    )
+    flag_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "Add this boolean column: True on the rows the filler inserted, False on the original rows "
+            "(name it as the Alteryx workflow's saved output does)."
+        ),
+    )
     value_columns: Optional[_StrList] = Field(default=None, description="Columns to fill (None = all numeric columns)")
     group_by: Optional[_StrList] = Field(default=None, description="Fill within groups (e.g. per product_id)")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
@@ -532,6 +545,7 @@ class TsFillerComponent(Component, Model, Resolvable):
         date_column = self.date_column
         frequency = self.frequency
         fill_method = self.fill_method
+        flag_column = self.flag_column
         value_columns = self.value_columns
         group_by = self.group_by
         group_name = self.group_name
@@ -656,8 +670,13 @@ group_name=group_name,
 
             def apply_fill(sub_df: pd.DataFrame) -> pd.DataFrame:
                 sub_df = sub_df.set_index(date_column)
+                _orig_index = sub_df.index
                 sub_df = sub_df.resample(frequency).asfreq()
-                if fill_method == "forward_fill":
+                if flag_column:
+                    sub_df[flag_column] = ~sub_df.index.isin(_orig_index)
+                if fill_method == "none":
+                    pass
+                elif fill_method == "forward_fill":
                     sub_df[cols_to_fill] = sub_df[cols_to_fill].ffill()
                 elif fill_method == "backward_fill":
                     sub_df[cols_to_fill] = sub_df[cols_to_fill].bfill()

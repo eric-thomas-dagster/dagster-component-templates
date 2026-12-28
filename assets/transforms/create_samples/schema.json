@@ -39,7 +39,7 @@
     "test_size": {
       "type": "number",
       "label": "Test Size",
-      "description": "Fraction for the test set",
+      "description": "Fraction for the test set; 0 = no test rows (Alteryx Create Samples with Holdout 0%: test_size = holdout % / 100, validation_size = validation % / 100, the rest is estimation).",
       "required": false,
       "default": 0.2
     },
@@ -296,6 +296,13 @@
       "type": "string",
       "label": "Partition Timezone",
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "required": false,
+      "default": null
+    },
+    "split_labels": {
+      "type": "object",
+      "label": "Split Labels",
+      "description": "Rename the split values: a map from 'train' / 'validation' / 'test' to the labels to write, e.g. {train: E, validation: V, test: H} for Alteryx's Estimation / Validation / Holdout anchors. Unlisted values keep their names.",
       "required": false,
       "default": null
     }

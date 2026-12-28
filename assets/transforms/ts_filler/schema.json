@@ -61,7 +61,7 @@
     "fill_method": {
       "type": "string",
       "label": "Fill Method",
-      "description": "Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean'",
+      "description": "Fill method: 'forward_fill', 'backward_fill', 'interpolate', 'zero', 'mean', or 'none' (insert the missing timestamps and leave their values Null, as Alteryx's TS Filler does).",
       "required": false,
       "default": "forward_fill",
       "enum": [
@@ -69,7 +69,8 @@
         "backward_fill",
         "interpolate",
         "zero",
-        "mean"
+        "mean",
+        "none"
       ],
       "ui:widget": "select"
     },
@@ -321,6 +322,13 @@
       "label": "Partition Timezone",
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
+      "default": null
+    },
+    "flag_column": {
+      "type": "string",
+      "label": "Flag Column",
+      "required": false,
+      "description": "Add this boolean column: True on the rows the filler inserted, False on the original rows (name it as the Alteryx workflow's saved output does).",
       "default": null
     }
   },

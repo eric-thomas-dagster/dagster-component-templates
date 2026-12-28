@@ -288,6 +288,38 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+
+def _auto_ets_components(series, seasonal_periods):
+    """(trend, seasonal, damped) with the lowest AICc among the additive / damped / seasonal mixes."""
+    import warnings
+
+    import numpy as np
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+    values = np.asarray(series.dropna(), dtype=float)
+    seasonals = [None]
+    if seasonal_periods and seasonal_periods > 1 and len(values) >= 2 * seasonal_periods:
+        seasonals.append("add")
+        if (values > 0).all():
+            seasonals.append("mul")
+    best = None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for trend, damped in ((None, False), ("add", False), ("add", True)):
+            for seasonal in seasonals:
+                try:
+                    res = ExponentialSmoothing(series, trend=trend, damped_trend=damped, seasonal=seasonal,
+                                               seasonal_periods=seasonal_periods if seasonal else None).fit()
+                    score = float(res.aicc)
+                except Exception:
+                    continue
+                if np.isfinite(score) and (best is None or score < best[0]):
+                    best = (score, trend, seasonal, damped)
+    if best is None:
+        raise ValueError("auto_select: no ETS model could be fitted to this series")
+    return best[1], best[2], best[3]
+
+
 class EtsForecastComponent(Component, Model, Resolvable):
     """Fit an ETS (Exponential Smoothing) model and generate forecasts."""
 
@@ -311,6 +343,17 @@ class EtsForecastComponent(Component, Model, Resolvable):
     seasonal: Optional[str] = Field(default="add", description="Seasonal component: None, 'add', or 'mul'")
     seasonal_periods: Optional[int] = Field(default=12, description="Number of seasonal periods (e.g. 12 for monthly, 7 for weekly)")
     damped_trend: bool = Field(default=False, description="Whether to dampen the trend component")
+    auto_select: bool = Field(
+        default=False,
+        description=(
+            "Choose the components instead of using trend / seasonal / damped_trend, in the spirit of "
+            "R's forecast::ets (Alteryx's ETS tool default): every trend in (none, additive, additive "
+            "damped) and seasonal in (none, additive, multiplicative when all values are positive; "
+            "seasonal only with seasonal_periods and two full seasons) is fitted and the lowest AICc "
+            "wins. R also chooses the error type and searches multiplicative trends: compare "
+            "forecasts within a tolerance."
+        ),
+    )
     output_mode: str = Field(default="forecast", description="Output mode: 'forecast' or 'append'")
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -687,12 +730,16 @@ group_name=group_name,
                 )
                 return df.copy()
 
+            _trend, _seasonal, _damped = trend, seasonal, damped_trend
+            if self.auto_select:
+                _trend, _seasonal, _damped = _auto_ets_components(series, seasonal_periods)
+                context.log.info(f"ets_forecast: auto_select chose trend={_trend} seasonal={_seasonal} damped={_damped}")
             model = ExponentialSmoothing(
                 series,
-                trend=trend,
-                seasonal=seasonal,
-                seasonal_periods=seasonal_periods,
-                damped_trend=damped_trend,
+                trend=_trend,
+                seasonal=_seasonal,
+                seasonal_periods=seasonal_periods if _seasonal else None,
+                damped_trend=_damped,
             )
             fitted = model.fit()
 

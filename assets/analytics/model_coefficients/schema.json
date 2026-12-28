@@ -46,13 +46,17 @@
       "x-dagster-widget": "columns"
     },
     "model_kind": {
-      "description": "'ols' or 'logistic'",
+      "description": "'ols' (statsmodels OLS: R lm's coefficients, standard errors and p-values), 'logistic' (sklearn LogisticRegression, L2-penalized, no standard errors), or an unpenalized GLM fitted by statsmodels with R glm's estimates, standard errors and p-values: 'glm_logistic' (binomial, logit link), 'glm_poisson' (Poisson, log link), 'glm_gamma' (Gamma, log link) or 'glm_gamma_inverse' (Gamma, inverse link: R's default).",
       "type": "string",
       "label": "Model Kind",
       "required": false,
       "enum": [
         "ols",
-        "logistic"
+        "logistic",
+        "glm_logistic",
+        "glm_poisson",
+        "glm_gamma",
+        "glm_gamma_inverse"
       ],
       "ui:widget": "select"
     },

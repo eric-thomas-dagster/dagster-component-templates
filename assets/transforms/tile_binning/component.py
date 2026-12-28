@@ -289,6 +289,122 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+_ALTERYX_TILE_METHODS = ("equal_records", "equal_sum", "smart_tile", "unique_value", "manual")
+
+
+def _alteryx_tile(df: "pd.DataFrame", *, method: str, column, n_bins: int, cutoffs=None,
+                  group_by=None, sort_column=None, do_not_split_column=None,
+                  leave_unsorted: bool = False, tile_column: str = "Tile_Num",
+                  sequence_column: Optional[str] = "Tile_SequenceNum") -> "pd.DataFrame":
+    """The Alteryx Tile tool's methods, per group, appending a tile and a sequence number.
+
+    - equal_records: row i (0-based) of k gets min(floor(i * n / k) + 1, n).
+    - equal_sum: a row's tile is min(floor(n * S / T) + 1, n), S the sum of `column` over the
+      rows before it in the group, T the group's total (equal to equal_records when every value
+      is the same). Nulls count as 0.
+    - smart_tile: z = (x - mean) / sd (sample sd); tile = floor(z + 0.5) (0 is mean +/- 0.5 sd).
+    - unique_value: one tile per distinct value (Null is a value), numbered in sorted order with
+      the rows sorted, or in order of first appearance with leave_unsorted.
+    - manual: tile = 1 + the index of the first cutoff >= value, len(cutoffs) + 1 above them all;
+      a Null value gets a Null tile.
+    The sequence number counts 1.. within each tile (and group), in output order.
+    """
+    import math
+
+    if method not in _ALTERYX_TILE_METHODS:
+        raise ValueError(f"unknown Alteryx tile method {method!r}; use one of {_ALTERYX_TILE_METHODS}")
+    if method in ("equal_records", "equal_sum") and (not isinstance(n_bins, int) or n_bins < 1):
+        raise ValueError(f"n_bins must be a positive integer for method={method!r}, got {n_bins!r}")
+    if method == "manual" and not cutoffs:
+        raise ValueError("method='manual' needs bin_edges (the upper cutoffs, ascending)")
+    keys = list(group_by or [])
+    data = df.reset_index(drop=True)
+    if keys:
+        # Null keys form their own group, as in Alteryx; groups keep input order.
+        codes = data[keys].astype(object).where(data[keys].notna(), "\0null").apply(tuple, axis=1)
+        blocks = [list(idx) for idx in pd.Series(range(len(data))).groupby(codes, sort=False).groups.values()]
+    else:
+        blocks = [list(range(len(data)))]
+
+    out_rows: List[int] = []
+    tiles: List[Any] = []
+    for block in blocks:
+        part = data.iloc[block]
+        order = list(range(len(part)))
+        if method in ("equal_records", "equal_sum") and sort_column:
+            s = part[sort_column]
+            if pd.api.types.is_numeric_dtype(s):  # numbers descending
+                order = sorted(order, key=lambda j: (pd.isna(s.iloc[j]), -float(s.iloc[j]) if pd.notna(s.iloc[j]) else 0.0))
+            else:  # text ascending
+                order = sorted(order, key=lambda j: (pd.isna(s.iloc[j]), str(s.iloc[j]) if pd.notna(s.iloc[j]) else ""))
+        k = len(order)
+        t: List[Any] = []
+        if method == "equal_records":
+            t = [min(i * n_bins // k + 1, n_bins) for i in range(k)]
+            if do_not_split_column:
+                vals = part[do_not_split_column].iloc[order].tolist()
+                for i in range(1, k):
+                    same = (pd.isna(vals[i]) and pd.isna(vals[i - 1])) or vals[i] == vals[i - 1]
+                    if same:
+                        t[i] = t[i - 1]
+        elif method == "equal_sum":
+            vals = pd.to_numeric(part[column].iloc[order], errors="coerce").fillna(0.0).tolist()
+            total = float(sum(vals))
+            before = 0.0
+            for v in vals:
+                t.append(min(int(math.floor(n_bins * before / total)) + 1, n_bins) if total > 0 else 1)
+                before += float(v)
+        elif method == "smart_tile":
+            x = pd.to_numeric(part[column], errors="coerce")
+            mean, sd = x.mean(), x.std(ddof=1)
+            for v in x.iloc[order]:
+                if pd.isna(v):
+                    t.append(None)
+                elif not sd or pd.isna(sd):
+                    t.append(0)
+                else:
+                    t.append(int(math.floor((float(v) - mean) / sd + 0.5)))
+        elif method == "unique_value":
+            vals = part[column]
+            if not leave_unsorted:
+                order = sorted(order, key=lambda j: (pd.isna(vals.iloc[j]),
+                                                     vals.iloc[j] if pd.notna(vals.iloc[j]) else 0))
+            seen: Dict[Any, int] = {}
+            for j in order:
+                v = vals.iloc[j]
+                key = "\0null" if pd.isna(v) else v
+                if key not in seen:
+                    seen[key] = len(seen) + 1
+                t.append(seen[key])
+        else:  # manual
+            cuts = [float(c) for c in cutoffs]
+            for v in pd.to_numeric(part[column], errors="coerce").iloc[order]:
+                if pd.isna(v):
+                    t.append(None)
+                else:
+                    t.append(next((i + 1 for i, c in enumerate(cuts) if float(v) <= c), len(cuts) + 1))
+        out_rows.extend(block[j] for j in order)
+        tiles.extend(t)
+
+    reordered = (method in ("equal_records", "equal_sum") and bool(sort_column)) or (
+        method == "unique_value" and not leave_unsorted)
+    if reordered:  # output in the sorted order, group by group
+        result = data.iloc[out_rows].reset_index(drop=True)
+        tile_series = pd.Series(tiles, dtype="Int64")
+    else:  # input order kept
+        result = data.copy()
+        pos = pd.Series(range(len(out_rows)), index=out_rows)
+        tile_series = pd.Series(tiles, dtype="Int64").iloc[pos.sort_index().values].reset_index(drop=True)
+    result[tile_column] = tile_series.values
+    if sequence_column:
+        tile_key = tile_series.astype(object).where(tile_series.notna(), "\0null")
+        frame = pd.DataFrame({"_t": tile_key.values})
+        if keys:
+            frame["_g"] = result[keys].astype(object).where(result[keys].notna(), "\0null").apply(tuple, axis=1).values
+        result[sequence_column] = (frame.groupby(list(frame.columns), sort=False).cumcount() + 1).astype("Int64").values
+    return result
+
+
 class TileBinningComponent(Component, Model, Resolvable):
     """Assign records to bins based on a numeric column's value range.
 
@@ -314,7 +430,15 @@ class TileBinningComponent(Component, Model, Resolvable):
     n_bins: int = Field(default=10, description="Number of bins")
     method: str = Field(
         default="equal_width",
-        description="Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges)",
+        description=(
+            "Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges); "
+            "or one of the Alteryx Tile tool's methods, which append `tile_column` and `sequence_column` "
+            "instead of '{column}_bin': 'equal_records' (n_bins tiles of equal row counts), 'equal_sum' "
+            "(n_bins tiles of near-equal sums of `column`, rows never split), 'smart_tile' (standard-"
+            "deviation bands: 0 for mean +/- 0.5 sd, then 1, -1, 2, ...), 'unique_value' (one tile per "
+            "distinct value) or 'manual' (bin_edges are upper cutoffs: tile = first cutoff >= value, "
+            "else len(bin_edges) + 1)."
+        ),
     )
     bin_edges: Optional[List[float]] = Field(
         default=None,
@@ -331,6 +455,45 @@ class TileBinningComponent(Component, Model, Resolvable):
     include_numeric_label: bool = Field(
         default=False,
         description="Also add '{column}_bin_num' column with 0-indexed bin number",
+    )
+    group_by: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Tile each group separately (Alteryx Tile's Group By). Only for the Alteryx-style methods "
+            "(equal_records, equal_sum, smart_tile, unique_value, manual)."
+        ),
+    )
+    sort_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "equal_records / equal_sum: sort each group by this column first (numbers descending, "
+            "text ascending, as Alteryx's Tile tool does); the output keeps that order. Unset: input order."
+        ),
+    )
+    do_not_split_column: Optional[str] = Field(
+        default=None,
+        description=(
+            "equal_records: rows next to each other with the same value in this column stay in one tile "
+            "(the tile of the first of them), Alteryx's 'Do not split tile on column'."
+        ),
+    )
+    unique_leave_unsorted: bool = Field(
+        default=False,
+        description=(
+            "unique_value: number the tiles in order of first appearance and keep the input order "
+            "(Alteryx's 'Leave Unsorted'). Default: rows sorted by the value, tiles numbered in that order."
+        ),
+    )
+    tile_column: str = Field(
+        default="Tile_Num",
+        description="Alteryx-style methods: name of the tile number column (Alteryx: Tile_Num).",
+    )
+    sequence_column: Optional[str] = Field(
+        default="Tile_SequenceNum",
+        description=(
+            "Alteryx-style methods: name of the 1-based position-within-tile column (Alteryx: "
+            "Tile_SequenceNum). Set to null to leave it out."
+        ),
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -662,7 +825,16 @@ group_name=group_name,
             df = upstream.copy()
             out_col = output_column or f"{column}_bin"
 
-            if method == "equal_width":
+            if method in _ALTERYX_TILE_METHODS:
+                df = _alteryx_tile(
+                    df, method=method, column=column, n_bins=n_bins, cutoffs=bin_edges,
+                    group_by=self.group_by, sort_column=self.sort_column,
+                    do_not_split_column=self.do_not_split_column,
+                    leave_unsorted=self.unique_leave_unsorted, tile_column=self.tile_column,
+                    sequence_column=self.sequence_column,
+                )
+                out_col = self.tile_column
+            elif method == "equal_width":
                 df[out_col] = pd.cut(df[column], bins=n_bins, labels=labels)
             elif method == "equal_freq":
                 df[out_col] = pd.qcut(df[column], q=n_bins, labels=labels, duplicates="drop")
@@ -671,9 +843,12 @@ group_name=group_name,
                     raise ValueError("bin_edges must be provided when method='custom'")
                 df[out_col] = pd.cut(df[column], bins=bin_edges, labels=labels)
             else:
-                raise ValueError(f"Unknown method '{method}'. Use 'equal_width', 'equal_freq', or 'custom'.")
+                raise ValueError(
+                    f"Unknown method '{method}'. Use 'equal_width', 'equal_freq', 'custom', or one of "
+                    f"{', '.join(_ALTERYX_TILE_METHODS)}."
+                )
 
-            if include_numeric_label:
+            if include_numeric_label and method not in _ALTERYX_TILE_METHODS:
                 df[f"{column}_bin_num"] = pd.cut(df[column], bins=n_bins, labels=False)
 
             context.log.info(

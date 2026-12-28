@@ -13,7 +13,7 @@ Fits an sklearn linear or logistic regression and emits a tidy DataFrame of coef
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
 | `target_column` | `Union[str, int]` | Target column. |
-| `feature_columns` | `List[str]` | Feature columns. |
+| `feature_columns` | `_StrList` | Feature columns. |
 
 ### Catalog metadata
 
@@ -62,7 +62,7 @@ Fits an sklearn linear or logistic regression and emits a tidy DataFrame of coef
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model_kind` | `str` | `"ols"` | 'ols' or 'logistic' |
+| `model_kind` | `str` | `"ols"` | 'ols' (statsmodels OLS: R lm's coefficients, standard errors and p-values), 'logistic' (sklearn LogisticRegression, L2-penalized, no standard errors), or an unpenalized GLM fitted by statsmodels with R glm's estimates, s… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -73,6 +73,10 @@ Fits an sklearn linear or logistic regression and emits a tidy DataFrame of coef
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
+
+## GLM kinds
+
+`model_kind: glm_logistic`, `glm_poisson`, `glm_gamma` (log link) and `glm_gamma_inverse` (R's default Gamma link) fit an unpenalized statsmodels GLM. They report R `glm`'s estimates, standard errors and p-values. `logistic` is unchanged: sklearn's L2-penalized fit, with no standard errors.
 
 ## Example YAML
 ```yaml

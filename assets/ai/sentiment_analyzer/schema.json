@@ -25,7 +25,7 @@
     "method": {
       "type": "string",
       "label": "Method",
-      "description": "Analysis method: llm (GPT/Claude), transformer (local models)",
+      "description": "Analysis method: llm (GPT/Claude), transformer (local models), or vader (the VADER lexicon from the vaderSentiment package: deterministic, no model download; score = the compound score in [-1, 1], label positive at >= 0.05, negative at <= -0.05, else neutral. Alteryx Intelligence Suite's Sentiment Analysis tool is VADER-based).",
       "required": false,
       "default": "transformer"
     },

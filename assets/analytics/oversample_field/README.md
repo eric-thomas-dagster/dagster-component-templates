@@ -58,14 +58,21 @@ Balance imbalanced datasets by oversampling the minority class using SMOTE, rand
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `target_value` | `Union[str, int, float, bool]` | — | method='alteryx': the value to oversample (compared as text, so 1 and "1" match). |
+| `target_percent` | `float` | `50.0` | method='alteryx': percent of the output rows that should have `target_value` (Alteryx's default 50). Others kept = round(n_value * (100 - p) / p), or all of them when fewer exist. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `method` | `str` | `"smote"` | Oversampling method: 'smote', 'random', or 'adasyn' |
+| `method` | `str` | `"smote"` | Oversampling method: 'smote', 'random', or 'adasyn' (imbalanced-learn, synthesise or repeat minority rows), or 'alteryx' (Alteryx's Oversample Field: keep every row whose target equals `target_value` and a seeded random… _(full docs in schema.json + component README)_ |
 | `sampling_strategy` | `Union[str, float]` | `"auto"` | Sampling strategy: 'auto', 'minority', 'majority', or a float ratio |
 | `random_state` | `int` | `42` | Random seed for reproducibility |
-| `feature_columns` | `List[str]` | — | Feature columns to use for resampling (None = all columns except target) |
+| `feature_columns` | `_StrList` | — | Feature columns to use for resampling (None = all columns except target) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 25 rows or a sample) for builder UIs. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata. For long DataFrames (>10x preview_rows), a random sample is used; otherwise head(). |
@@ -89,6 +96,22 @@ Balance imbalanced datasets by oversampling the minority class using SMOTE, rand
 | `"minority"` | Resample only the minority class |
 | `"majority"` | Resample all classes except the majority |
 | `0.5` (float) | Ratio of minority to majority after resampling |
+
+## Alteryx Oversample Field (`method: alteryx`)
+
+Alteryx's Oversample Field keeps every row whose field equals a value, and samples the other rows until the value makes up a set share of the output. It does not invent rows. `method: alteryx` with `target_value` and `target_percent` (default 50) does the same. It keeps every column and the input order. The other rows are drawn with `random_state`, so the row counts match Alteryx exactly, but which rows are kept does not.
+
+```yaml
+type: dagster_community_components.OversampleFieldComponent
+attributes:
+  asset_name: training_balanced
+  upstream_asset_key: training
+  target_column: responded
+  method: alteryx
+  target_value: "Yes"
+  target_percent: 50
+  random_state: 1
+```
 
 ## Example YAML
 

@@ -52,9 +52,19 @@
     "method": {
       "type": "string",
       "label": "Method",
-      "description": "Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges)",
+      "description": "Binning method: 'equal_width' (pd.cut), 'equal_freq' (pd.qcut), or 'custom' (use bin_edges); or one of the Alteryx Tile tool's methods, which append `tile_column` and `sequence_column` instead of '{column}_bin': 'equal_records' (n_bins tiles of equal row counts), 'equal_sum' (n_bins tiles of near-equal sums of `column`, rows never split), 'smart_tile' (standard-deviation bands: 0 for mean +/- 0.5 sd, then 1, -1, 2, ...), 'unique_value' (one tile per distinct value) or 'manual' (bin_edges are upper cutoffs: tile = first cutoff >= value, else len(bin_edges) + 1).",
       "required": false,
-      "default": "equal_width"
+      "default": "equal_width",
+      "enum": [
+        "equal_width",
+        "equal_freq",
+        "custom",
+        "equal_records",
+        "equal_sum",
+        "smart_tile",
+        "unique_value",
+        "manual"
+      ]
     },
     "bin_edges": {
       "type": "array",
@@ -319,6 +329,51 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "group_by": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Group By",
+      "description": "Tile each group separately (Alteryx Tile's Group By). Only for the Alteryx-style methods (equal_records, equal_sum, smart_tile, unique_value, manual).",
+      "required": false,
+      "default": null
+    },
+    "sort_column": {
+      "type": "string",
+      "label": "Sort Column",
+      "description": "equal_records / equal_sum: sort each group by this column first (numbers descending, text ascending, as Alteryx's Tile tool does); the output keeps that order. Unset: input order.",
+      "required": false,
+      "default": null
+    },
+    "do_not_split_column": {
+      "type": "string",
+      "label": "Do Not Split Column",
+      "description": "equal_records: rows next to each other with the same value in this column stay in one tile (the tile of the first of them), Alteryx's 'Do not split tile on column'.",
+      "required": false,
+      "default": null
+    },
+    "unique_leave_unsorted": {
+      "type": "boolean",
+      "label": "Unique Leave Unsorted",
+      "description": "unique_value: number the tiles in order of first appearance and keep the input order (Alteryx's 'Leave Unsorted'). Default: rows sorted by the value, tiles numbered in that order.",
+      "required": false,
+      "default": false
+    },
+    "tile_column": {
+      "type": "string",
+      "label": "Tile Column",
+      "description": "Alteryx-style methods: name of the tile number column (Alteryx: Tile_Num).",
+      "required": false,
+      "default": "Tile_Num"
+    },
+    "sequence_column": {
+      "type": "string",
+      "label": "Sequence Column",
+      "description": "Alteryx-style methods: name of the 1-based position-within-tile column (Alteryx: Tile_SequenceNum). Set to null to leave it out.",
+      "required": false,
+      "default": "Tile_SequenceNum"
     }
   },
   "tags": [

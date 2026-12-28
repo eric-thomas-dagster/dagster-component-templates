@@ -68,6 +68,16 @@ def test_an_agent_reads_a_saved_duckdb_connection(server, tmp_path):
     assert "hidden" in hidden and "Defined: sales.orders" in other and "not allowed" in write
 
 
+def test_the_agent_is_told_what_there_is_before_it_asks(mod):
+    pytest.importorskip("sqlglot")
+    told = mod.ContextSqlTools(tables=TABLES, sql_dialect="postgres").told_up_front()
+    assert "PostgreSQL" in told
+    assert told.endswith('- sales.orders: One row per order. Columns: id integer, status, "Total Paid" double') and "card" not in told
+    many = mod.ContextSqlTools(tables=[{"table": f"t{n}", "columns": {f"column_{c}": {} for c in range(30)}} for n in range(100)]).told_up_front()
+    assert len(many) < 6100 and "list_tables" in many
+    assert mod.ContextSqlTools(context_local_dir="x").told_up_front() == ""
+
+
 def test_postgres_settings_travel_and_the_password_does_not(server, monkeypatch):
     monkeypatch.setenv("SHOP_PG_PASSWORD", "made-up")
     resource = server("PostgresResourceComponent", host="db.example.com", port=5433, database="shop", username="reader", password_env_var="SHOP_PG_PASSWORD", sslmode="require")

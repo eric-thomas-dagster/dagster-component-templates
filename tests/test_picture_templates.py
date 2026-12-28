@@ -2,6 +2,7 @@
 import base64
 import io
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ ffmpeg = pytest.importorskip("imageio_ffmpeg")
 Image = pytest.importorskip("PIL.Image")
 import dagster as dg  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).parent))
 from test_designer_pipelines import FILE, build, component_class, ways  # noqa: E402
 
 FOR = {t["id"]: t for t in FILE["templates"]}

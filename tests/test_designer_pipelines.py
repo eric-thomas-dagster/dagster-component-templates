@@ -175,7 +175,7 @@ LOADED = {}
 
 
 def ways(template):
-    """The suggested answers, once for every ending the form offers."""
+    """The suggested answers, once for every ending the form offers, and once for every app the rows can come from."""
     form, _ = parts_of(template)
     fields = [f for s in form for f in s["fields"]]
     sample = {}
@@ -186,7 +186,9 @@ def ways(template):
         if v is not None:
             sample[f["id"]] = v
     ending = next((f for f in fields if f["id"] in ("send_to", "save_to")), None)
-    return [{**sample, ending["id"]: o["value"]} for o in ending["options"]] if ending else [sample]
+    app = next((f for f in fields if f["id"] == "app"), None)
+    apps = [{**sample, "app": o["value"]} for o in app["options"]] if app else []
+    return ([{**sample, ending["id"]: o["value"]} for o in ending["options"]] if ending else [] if apps else [sample]) + apps
 
 
 CONNECTIONS = """type: dagster_community_components.SMTPResourceComponent
@@ -197,10 +199,26 @@ attributes: {resource_key: my_inbox, service: 'Email inbox (IMAP)', base_url: lo
 """
 
 
+def saved_connection(component_id, wanted, project):
+    """A connection of the kind this component takes, with every detail that kind has."""
+    kind = wanted["x-dagster-resource-type"][0]
+    made = next(c for c in MANIFEST.values() if c["component_type"].endswith(f".{kind}Component"))
+    fields = json.loads((ROOT / made["path"] / "schema.json").read_text(encoding="utf-8"))["attributes"]
+    key = f"{component_id}_connection"
+    given = {k: "MY_KEY" if k.endswith("_env_var") else "https://acme.test" if "url" in k else "acme"
+             for k, v in fields.items() if v.get("type") == "string" and not v.get("enum") and (k.endswith("_env_var") or v.get("default") is None)}
+    given.update({"service": wanted["x-dagster-resource-service"]} if "x-dagster-resource-service" in wanted else {}, resource_key=key)
+    folder = project / key
+    folder.mkdir(exist_ok=True)
+    (folder / "defs.yaml").write_text(json.dumps({"type": made["component_type"], "attributes": given}), encoding="utf-8")
+    return key
+
+
 @pytest.mark.parametrize("template", FILE["templates"], ids=lambda t: t["id"])
 def test_loads(template, tmp_path, monkeypatch):
     import dagster as dg
     monkeypatch.setenv("MAIL_PASSWORD", "x")
+    monkeypatch.setenv("MY_KEY", "x")
     (tmp_path / "defs" / "connections").mkdir(parents=True)
     (tmp_path / "defs" / "connections" / "defs.yaml").write_text(CONNECTIONS, encoding="utf-8")
     context = SimpleNamespace(path=tmp_path / "defs")
@@ -232,6 +250,8 @@ def test_loads(template, tmp_path, monkeypatch):
             assert not unknown, f"{step['id']}: {unknown}"
             missing = [k for k, v in schema.items() if v.get("required") is True and k not in attributes]
             assert not missing, f"{step['id']}: {missing}"
+            if step["component"].endswith("_ingestion") and "resource_key" in attributes:
+                attributes["resource_key"] = saved_connection(step["component"], schema["resource_key"], context.path)
             if step["component"] == "imap_inbox_source":
                 attributes = {**attributes, "resource_key": "my_inbox"}
             defs = cls(**attributes).build_defs(context)

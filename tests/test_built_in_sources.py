@@ -40,7 +40,7 @@ def answers(asked):
             body = {"results": [{"name": "region", "hubspotDefined": False}, {"name": "hs_x", "hubspotDefined": True}]}
         elif host == "api.hubapi.com":
             assert "region" in q["properties"] and "hs_x" not in q["properties"]
-            body = {"results": [{"id": "2" if second("after") else "1", "properties": {"dealname": "Big", "amount": "10"}, "createdAt": "2026-12-01T10:00:00Z"}],
+            body = {"results": [{"id": "2" if second("after") else "1", "properties": {"dealname": "Big", "amount": "10", "createdate": "2026-12-01T10:00:00Z"}, "createdAt": "2026-12-01T10:00:00Z"}],
                     **({} if second("after") else {"paging": {"next": {"after": "1"}}})}
         elif host == "api.stripe.com":
             body = {"data": [{"id": "ch_2" if second("starting_after") else "ch_1", "amount": 500, "created": 1764583200, "status": "failed"}],
@@ -54,7 +54,7 @@ def answers(asked):
             links = {} if second("page") else {"Link": '<https://api.github.com/repos/acme/shop/issues?page=2>; rel="next"'}
         elif host == "acme.atlassian.net":
             assert "created" in q["jql"]
-            body = {"issues": [{"id": "2" if second("nextPageToken") else "1", "key": "A-1", "fields": {"summary": "Broken", "created": "2026-12-01T10:00:00.000+0000", "status": {"name": "Open"}}}],
+            body = {"issues": [{"id": "2" if second("nextPageToken") else "1", "key": "A-1", "fields": {"summary": "Broken", "created": "2026-12-01T10:00:00.000+0000", "status": {"name": "Open", "statusCategory": {"key": "new"}}}}],
                     **({} if second("nextPageToken") else {"nextPageToken": "x"})}
         elif host == "slack.com" and path.endswith("conversations.list"):
             body = {"ok": False, "error": "missing_scope", "needed": "groups:read"} if "private" in q["types"] else {
@@ -133,6 +133,34 @@ def test_it_reads_every_page_without_dlt_init(vendor, shape, service):
     assert len(df) == 2, df
     for column, value in SAYS[vendor].items():
         assert set(df[column]) == {value}
+
+
+@pytest.mark.parametrize("template,app,column", [
+    ("support_themes", "zendesk", "subject"), ("support_themes", "freshdesk", "description_text"), ("support_themes", "jira", "fields__summary"),
+    ("deals_recap", "hubspot", "dealname"), ("deals_recap", "pipedrive", "title"), ("payments_recap", "stripe", "status"),
+    ("orders_recap", "shopify", "ordered_items"), ("issue_triage", "github", "title"), ("issue_triage", "jira", "title"), ("slack_catchup", None, "user_name"),
+])
+def test_a_template_gets_the_newest_rows_in_few_columns(template, app, column, service, monkeypatch):
+    """The steps up to the AI, with what the service answers: the columns the template names are really there."""
+    from dagster import materialize
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_designer_pipelines as designer
+
+    chosen = next(t for t in designer.FILE["templates"] if t["id"] == template)
+    given = {**designer.ways(chosen)[0], **({"app": app} if app else {}), "rows": 1}
+    assets, name = [], None
+    for step in designer.build(chosen, given):
+        if step["component"] in ("agentic_pipeline", "data_enricher"):
+            break
+        settings = {k: v for k, v in step["attributes"].items() if k != "resource_key"}
+        if step["component"].endswith("_ingestion"):
+            vendor = step["component"].removesuffix("_ingestion")
+            settings.update({k: v for k, v in SETTINGS[vendor].items() if k not in ("resources", "newer_than_days")})
+        assets += designer.component_class(step["component"])[0](**settings).build_defs(None).assets
+        name = step["attributes"]["asset_name"]
+    df = materialize(assets).asset_value(name)
+    assert len(df) == 1 and df[column].notna().all() and len(df.columns) <= 10, df
 
 
 def test_a_refused_sign_in_is_said_in_words(monkeypatch, service):

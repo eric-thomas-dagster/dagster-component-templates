@@ -66,6 +66,9 @@
       "default": "lyria-4"
     },
     "resource_key": {
+      "x-dagster-resource-type": [
+        "GeminiResource"
+      ],
       "type": "string",
       "label": "Resource Key",
       "description": "Name (resource_key) of the Gemini connection to use, set up once in this project. Its key is used instead of api_key_env_var.",

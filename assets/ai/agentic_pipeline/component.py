@@ -9022,7 +9022,35 @@ def _find_claude(command: Optional[str]) -> str:
     )
 
 
-def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: List[str]) -> List[str]:
+def _claude_code_servers(step: dict, context) -> Dict[str, Dict[str, Any]]:
+    """The step's own `mcp_servers`, as Claude Code's --mcp-config wants them."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for entry in step.get("mcp_servers") or []:
+        cfg = _resolve_mcp_server_cfg(entry, context, where=f"claude_code:{step.get('id', '?')}")
+        name = re.sub(r"[^A-Za-z0-9_-]", "_", str(cfg.get("name") or entry.get("server_resource_key")))
+        if name in out:
+            raise ValueError(f"claude_code: two tool servers are called {name!r}. Give each its own name.")
+        kind = cfg.get("type") or "stdio"
+        if kind == "stdio":
+            command = cfg.get("command")
+            if not command or isinstance(command, str):
+                raise ValueError(f"claude_code: tool server {name!r} needs `command` as a list, such as [npx, -y, some-server].")
+            out[name] = {"type": "stdio", "command": command[0], "args": [str(a) for a in command[1:]],
+                         "env": {str(k): str(v) for k, v in (cfg.get("env") or {}).items()}}
+            continue
+        url = cfg.get("url")
+        if not url:
+            raise ValueError(f"claude_code: tool server {name!r} needs a `url`.")
+        _pol_url(url)
+        headers = _resolve_mcp_headers(cfg, name)
+        if cfg.get("bearer_env"):
+            headers["Authorization"] = f"Bearer {_require_env(cfg['bearer_env'])}"
+        sse = kind == "sse" or (kind == "fastmcp" and url.split("?", 1)[0].rstrip("/").endswith("/sse"))
+        out[name] = {"type": "sse" if sse else "http", "url": url, "headers": headers}
+    return out
+
+
+def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: List[str], own: Tuple[str, ...] = ()) -> List[str]:
     """The command line. Only the tools in `allowed` exist for it: some built-in ones (such as the one that starts and deletes
     scheduled tasks) never ask for permission, so leaving them out of --allowedTools would not be enough."""
     built_in = []
@@ -9030,9 +9058,10 @@ def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: Li
         name = rule.split("(", 1)[0].strip()
         if name and not name.startswith("mcp__") and name not in built_in:
             built_in.append(name)
-    uses_connectors = any(r.startswith("mcp__") for r in allowed)
-    if uses_connectors:
-        built_in.append("ToolSearch")  # connectors' tools are looked up through it
+    servers = {r[len("mcp__"):].split("__", 1)[0] for r in allowed if r.startswith("mcp__")}
+    uses_connectors = bool(servers - set(own))
+    if servers:
+        built_in.append("ToolSearch")  # their tools are looked up through it
     cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
            "--setting-sources", "project" if step.get("use_project_settings") else "", "--tools", ",".join(built_in)]
     if allowed:
@@ -9047,7 +9076,7 @@ def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: Li
     return cmd
 
 
-def _connector_problem(servers: List[Any], allowed: List[str]) -> Optional[str]:
+def _connector_problem(servers: List[Any], allowed: List[str], own: Tuple[str, ...] = ()) -> Optional[str]:
     """Which connector it needs but doesn't have, from what Claude Code reports when it starts."""
     slug = lambda name: re.sub(r"[^A-Za-z0-9_-]", "_", str(name))
     ready = {slug(m.get("name")) for m in servers if isinstance(m, dict) and m.get("status") == "connected"}
@@ -9055,9 +9084,24 @@ def _connector_problem(servers: List[Any], allowed: List[str]) -> Optional[str]:
     missing = sorted(n for n in needed if n not in ready and not any(c in n for c in "*?["))
     if not missing:
         return None
+    if set(missing) & set(own):
+        return (f"claude_code: no connection to the tool server(s) {', '.join(n for n in missing if n in own)}. Check the address or command, "
+                "and that its sign-in still works.")
     names = ", ".join(n[len("claude_ai_"):].replace("_", " ") if n.startswith("claude_ai_") else n for n in missing)
     return (f"claude_code: not connected: {names}. Connect it in Claude (Settings, Connectors) with the account this machine is signed in to; "
-            "`claude mcp list` shows what it has. Connectors are not available with an API key.")
+            "`claude mcp list` shows what it has. Connectors are not available with an API key or a token.")
+
+
+class _ConnectorsLate(RuntimeError):
+    """A connector that is signed in but wasn't there when Claude Code started."""
+
+
+def _may_come(servers: List[Any], allowed: List[str]) -> bool:
+    """Whether starting again can help: now and then a connector that is signed in isn't ready in time."""
+    slug = lambda name: re.sub(r"[^A-Za-z0-9_-]", "_", str(name))
+    needed = {r[len("mcp__"):].split("__", 1)[0] for r in allowed if r.startswith("mcp__")}
+    missing = [m for m in servers if isinstance(m, dict) and m.get("status") != "connected" and slug(m.get("name")) in needed]
+    return bool(missing) and all(m.get("status") != "needs-auth" for m in missing)
 
 
 def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
@@ -9078,6 +9122,8 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         raise ValueError("claude_code requires something to do: `system_prompt`, `prompt_template` or a source with text.")
 
     allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["WebSearch", "WebFetch"])]
+    own = _claude_code_servers(step, context)
+    allowed += [f"mcp__{n}" for n in own if not any(t == f"mcp__{n}" or t.startswith(f"mcp__{n}__") for t in allowed)]
     denied = [str(t) for t in step.get("disallowed_tools") or []]
     policy = _pol()
     if policy is not None:
@@ -9097,6 +9143,13 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         if not os.environ.get(key_var):
             raise ValueError(f"claude_code: environment variable {key_var} is not set.")
         env["ANTHROPIC_API_KEY"] = os.environ[key_var]
+    token_var = step.get("claude_token_env_var")
+    if token_var:
+        if key_var:
+            raise ValueError("claude_code: set `api_key_env_var` or `claude_token_env_var`, not both.")
+        if not os.environ.get(token_var):
+            raise ValueError(f"claude_code: environment variable {token_var} is not set. Make a token with `claude setup-token` and save it there.")
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ[token_var]
     # Without this it starts before its connectors are there, and answers that it has none.
     env["MCP_CONNECTION_NONBLOCKING"] = "0"
 
@@ -9105,7 +9158,7 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         raise ValueError(f"claude_code: working_directory {folder!r} doesn't exist on this machine.")
     if folder:
         _pol_path(folder, "read")
-    cmd = _claude_code_command(step, _find_claude(step.get("claude_command")), allowed, denied)
+    cmd = _claude_code_command(step, _find_claude(step.get("claude_command")), allowed, denied, tuple(own))
     timeout = float(step.get("timeout_seconds") or 1800)
 
     trajectory: List[Dict[str, Any]] = []
@@ -9114,67 +9167,78 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     model, on_plan, n_llm_calls, message_ids = step.get("model"), not key_var, 0, set()
     late = threading.Event()
     t0 = time.time()
-    with tempfile.TemporaryDirectory(prefix="claude_code_") as empty, tempfile.TemporaryFile() as errors:
-        proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    with tempfile.TemporaryDirectory(prefix="claude_code_") as empty, tempfile.TemporaryDirectory(prefix="claude_code_") as private, tempfile.TemporaryFile() as errors:
+        if own:  # in a file only this user can read: sign-ins don't belong on a command line
+            settings = os.path.join(private, "servers.json")
+            with open(settings, "w", encoding="utf-8") as f:
+                json.dump({"mcpServers": own}, f)
+            cmd += ["--mcp-config", settings]
+        for starts_left in (2, 1, 0):
+            proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
-        def _stop():
-            late.set()
-            proc.kill()
-
-        timer = threading.Timer(timeout, _stop)
-        timer.daemon = True
-        timer.start()
-        try:
-            try:
-                proc.stdin.write(message.encode("utf-8"))
-                proc.stdin.close()
-            except OSError:  # it stopped early; its own error is reported below
-                pass
-            for raw in proc.stdout:
-                try:
-                    event = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                kind = event.get("type")
-                if kind == "system" and event.get("subtype") == "init":
-                    model = event.get("model") or model
-                    on_plan = event.get("apiKeySource") in (None, "none")
-                    problem = _connector_problem(event.get("mcp_servers") or [], allowed)
-                    if problem:
-                        raise RuntimeError(problem)
-                elif kind in ("assistant", "user"):
-                    body = event.get("message") or {}
-                    if kind == "assistant" and body.get("id") not in message_ids:
-                        message_ids.add(body.get("id"))
-                        n_llm_calls += 1
-                    for block in body.get("content") if isinstance(body.get("content"), list) else []:
-                        if not isinstance(block, dict):
-                            continue
-                        if block.get("type") == "tool_use":
-                            entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
-                            waiting[block.get("id")] = entry
-                            trajectory.append(entry)
-                            _note_tool_call()
-                            context.log.info(f"[{label}] {block.get('name')}")
-                        elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
-                            entry, content = waiting.pop(block["tool_use_id"]), block.get("content")
-                            text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict))
-                            if block.get("is_error"):
-                                entry.update(phase="tool_call_error", error=text[:600])
-                            else:
-                                entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
-                elif kind == "result":
-                    answer = event
-            proc.wait()
-        finally:
-            timer.cancel()
-            if proc.poll() is None:
+            def _stop():
+                late.set()
                 proc.kill()
-            proc.wait()
-            proc.stdout.close()
+
+            timer = threading.Timer(timeout, _stop)
+            timer.daemon = True
+            timer.start()
+            try:
+                try:
+                    proc.stdin.write(message.encode("utf-8"))
+                    proc.stdin.close()
+                except OSError:  # it stopped early; its own error is reported below
+                    pass
+                for raw in proc.stdout:
+                    try:
+                        event = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    kind = event.get("type")
+                    if kind == "system" and event.get("subtype") == "init":
+                        model = event.get("model") or model
+                        on_plan = event.get("apiKeySource") in (None, "none")
+                        problem = _connector_problem(event.get("mcp_servers") or [], allowed, tuple(own))
+                        if problem:
+                            raise (_ConnectorsLate if _may_come(event.get("mcp_servers") or [], allowed) else RuntimeError)(problem)
+                    elif kind in ("assistant", "user"):
+                        body = event.get("message") or {}
+                        if kind == "assistant" and body.get("id") not in message_ids:
+                            message_ids.add(body.get("id"))
+                            n_llm_calls += 1
+                        for block in body.get("content") if isinstance(body.get("content"), list) else []:
+                            if not isinstance(block, dict):
+                                continue
+                            if block.get("type") == "tool_use":
+                                entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
+                                waiting[block.get("id")] = entry
+                                trajectory.append(entry)
+                                _note_tool_call()
+                                context.log.info(f"[{label}] {block.get('name')}")
+                            elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
+                                entry, content = waiting.pop(block["tool_use_id"]), block.get("content")
+                                text = content if isinstance(content, str) else "\n".join(c.get("text", "") for c in content or [] if isinstance(c, dict))
+                                if block.get("is_error"):
+                                    entry.update(phase="tool_call_error", error=text[:600])
+                                else:
+                                    entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
+                    elif kind == "result":
+                        answer = event
+                proc.wait()
+                break
+            except _ConnectorsLate as e:  # it has done nothing yet, so it can start again
+                if not starts_left:
+                    raise
+                context.log.info(f"[{label}] {str(e).split('.')[0]}. Starting it again.")
+            finally:
+                timer.cancel()
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                proc.stdout.close()
         errors.seek(0)
         stderr = errors.read().decode("utf-8", "replace").strip()
 
@@ -10598,6 +10662,7 @@ class ClaudeCodeStep(_StepBase):
     system_prompt: Optional[str] = Field(default=None, description="What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
     prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
     allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it has. Built-in: WebSearch, WebFetch, Read, Write, Edit, Glob, Grep, or Bash(git *) for some commands. A connector: mcp__claude_ai_Google_Calendar for all of it, mcp__claude_ai_Gmail__create_draft for one tool. Default: WebSearch and WebFetch.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one, such as a hosted_mcp_server whose sign-in is kept in Dagster's storage. They work without the account's connectors, so also with a token or an API key. All of a server's tools are allowed, unless allowed_tools names some of them (mcp__<server>__<tool>).")
     disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as one tool of a connector that is otherwise allowed.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
@@ -10608,6 +10673,7 @@ class ClaudeCodeStep(_StepBase):
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan.")
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
+    claude_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
     claude_command: Optional[str] = Field(default=None, description="Full path of the claude program, when it isn't found by itself.")
 
 

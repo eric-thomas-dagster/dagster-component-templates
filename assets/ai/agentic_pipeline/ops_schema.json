@@ -3324,6 +3324,170 @@
           "title": "_InputPort",
           "type": "object"
         },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
         "_PolicyConfig": {
           "additionalProperties": true,
           "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
@@ -3684,6 +3848,20 @@
           "description": "Full path of the claude program, when it isn't found by itself.",
           "title": "Claude Command"
         },
+        "claude_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then.",
+          "title": "Claude Token Env Var",
+          "ui:widget": "env_var"
+        },
         "description": {
           "anyOf": [
             {
@@ -3779,6 +3957,22 @@
           "default": null,
           "description": "Stop, and fail, after this many turns.",
           "title": "Max Turns"
+        },
+        "mcp_servers": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/_MCPServerSpec"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one, such as a hosted_mcp_server whose sign-in is kept in Dagster's storage. They work without the account's connectors, so also with a token or an API key. All of a server's tools are allowed, unless allowed_tools names some of them (mcp__<server>__<tool>).",
+          "title": "Mcp Servers"
         },
         "model": {
           "anyOf": [

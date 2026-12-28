@@ -9,9 +9,10 @@ FAKE = '''
 import json, os, sys, time
 plan = json.load(open(sys.argv[1], encoding="utf-8"))
 seen = {"argv": sys.argv[2:], "stdin": sys.stdin.buffer.read().decode("utf-8"), "cwd": os.getcwd(),
-        "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}}
+        "env": {k: os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "MCP_CONNECTION_NONBLOCKING")}}
+again = os.path.exists(sys.argv[1] + ".seen")
 json.dump(seen, open(sys.argv[1] + ".seen", "w", encoding="utf-8"))
-for e in plan["events"]:
+for e in plan.get("first") if plan.get("first") and not again else plan["events"]:
     sys.stdout.buffer.write(json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\\n"); sys.stdout.flush()
 time.sleep(plan.get("sleep", 0))
 sys.stderr.write(plan.get("stderr", "")); sys.exit(plan.get("exit", 0))
@@ -59,10 +60,11 @@ def _materializations(result):
 def test_it_does_the_step_with_the_persons_sign_in(claude, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     result, words, _, seen = claude([INIT, CALL, GOT, DONE])
     assert result.success, words
     assert seen["stdin"] == "Écris a brief about {this}.\n\nToday is 2026-12-28."
-    assert seen["env"] == {"ANTHROPIC_API_KEY": None, "CLAUDECODE": None, "MCP_CONNECTION_NONBLOCKING": "0"}
+    assert seen["env"] == {"ANTHROPIC_API_KEY": None, "CLAUDE_CODE_OAUTH_TOKEN": None, "CLAUDECODE": None, "MCP_CONNECTION_NONBLOCKING": "0"}
     argv = seen["argv"]
     assert argv[argv.index("--tools") + 1] == "WebSearch,ToolSearch"
     assert argv[argv.index("--allowedTools") + 1] == f"WebSearch,{CALENDAR}"
@@ -79,6 +81,39 @@ def test_a_key_pays_when_it_is_asked_to(claude, monkeypatch):
     assert result.success, words
     assert seen["env"]["ANTHROPIC_API_KEY"] == "made-up" and "--strict-mcp-config" in seen["argv"]
     assert _materializations(result)["cost_usd"] == 0.42
+
+
+def test_a_token_signs_in_where_nobody_does(claude, monkeypatch):
+    monkeypatch.setenv("MY_TOKEN", "made-up")
+    result, words, _, seen = claude([INIT, DONE], claude_token_env_var="MY_TOKEN", allowed_tools=["WebSearch"])
+    assert result.success, words
+    assert seen["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "made-up" and seen["env"]["ANTHROPIC_API_KEY"] is None
+    assert _materializations(result)["cost_usd"] == 0
+    monkeypatch.delenv("MY_TOKEN")
+    assert "claude setup-token" in claude([], claude_token_env_var="MY_TOKEN")[1]
+
+
+def test_the_projects_own_tool_servers(claude, mod, monkeypatch):
+    monkeypatch.setenv("SHOP_KEY", "made-up")
+    servers = [{"name": "my shop", "type": "http", "url": "https://example.com/mcp", "headers_env": {"X-Key": "SHOP_KEY"}},
+               {"name": "files", "command": ["npx", "-y", "files"], "env": {"A": "1"}}]
+    kept = {}
+    real = json.dump
+    monkeypatch.setattr(mod.json, "dump", lambda value, f, **k: (kept.update(value), real(value, f, **k)))
+    ready = {**INIT, "mcp_servers": [{"name": "my_shop", "status": "connected"}, {"name": "files", "status": "connected"}]}
+    result, words, _, seen = claude([ready, DONE], mcp_servers=servers, allowed_tools=["mcp__files__read"])
+    assert result.success, words
+    argv = seen["argv"]
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__files__read,mcp__my_shop"
+    # Only these: the person's connectors stay out, and the key is not on the command line.
+    assert "--strict-mcp-config" in argv and "--mcp-config" in argv and "made-up" not in " ".join(argv)
+    assert kept["mcpServers"] == {"my_shop": {"type": "http", "url": "https://example.com/mcp", "headers": {"X-Key": "made-up"}},
+                                  "files": {"type": "stdio", "command": "npx", "args": ["-y", "files"], "env": {"A": "1"}}}
+    down = {**INIT, "mcp_servers": [{"name": "my_shop", "status": "failed"}]}
+    assert "no connection to the tool server(s) my_shop" in claude([down, DONE], mcp_servers=servers[:1], allowed_tools=[])[1]
+    # With a connector as well, those of the account have to load too.
+    both = {**INIT, "mcp_servers": INIT["mcp_servers"] + [{"name": "my_shop", "status": "connected"}]}
+    assert "--strict-mcp-config" not in claude([both, DONE], mcp_servers=servers[:1])[3]["argv"]
 
 
 def test_no_tools_means_none(claude):
@@ -101,6 +136,14 @@ def test_no_tools_means_none(claude):
 def test_it_says_why_it_failed(claude, events, settings, says):
     result, words, *_ = claude(events, **settings)
     assert not result.success and says in words, words
+
+
+def test_a_connector_that_was_not_ready_gets_another_chance(claude, tmp_path):
+    slow = [{**INIT, "mcp_servers": [{"name": "claude.ai Google Calendar", "status": "failed"}]}, DONE]
+    result, words, *_ = claude([INIT, CALL, GOT, DONE], _program={"first": slow})
+    assert result.success, words
+    result, words, *_ = claude(slow)  # three times, and then it says so
+    assert not result.success and "not connected: Google Calendar" in words, words
 
 
 def test_the_policy_takes_tools_away(claude):

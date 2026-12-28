@@ -1264,7 +1264,7 @@ steps:
 outputs: {assets: [brief]}
 ```
 
-**Where it runs.** Only on a machine where Claude Code is installed and signed in (`claude auth login`): your own computer, or a server or a Dagster+ Hybrid agent you set up that way. Dagster+ Serverless has no signed-in Claude Code; use `tool_use_loop` with an API key there.
+**Where it runs.** Only on a machine where Claude Code is installed and signed in (`claude auth login`): your own computer, or a server or a Dagster+ Hybrid agent you set up that way. On a machine nobody signs in on, such as Dagster+ Serverless published with a Docker image that has Claude Code, make a one-year token with `claude setup-token`, save it as a secret and name it in `claude_token_env_var`. It runs on the same plan, but without the account's connectors. For services such as Google Calendar, list the project's own tool servers in `mcp_servers`: a `hosted_mcp_server` with `token_store: state` keeps its sign-in in Dagster's storage and `mcp_token_refresher` renews it.
 
 **What it may do.** Only the tools in `allowed_tools` exist for it. It never asks, so a tool that isn't listed is refused and named in `tools_refused`. Your own Claude settings, hooks and plugins are not loaded. A connector that is listed but not connected fails the step before anything runs.
 
@@ -1273,6 +1273,7 @@ outputs: {assets: [brief]}
 | `system_prompt` |  | — | What it should do, such as the prompt of a scheduled Claude task. Sent first, followed by `prompt_template`. |
 | `prompt_template` |  | `"{text}"` | What it works on this run. `{text}` is the source. |
 | `allowed_tools` |  | `[WebSearch, WebFetch]` | The only tools it has. Built-in: `WebSearch`, `WebFetch`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, or `Bash(git *)` for some commands. A connector: `mcp__claude_ai_Google_Calendar` for all of it, `mcp__claude_ai_Gmail__create_draft` for one tool. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one, such as a hosted_mcp_server whose sign-in is kept in Dagster's storage. They work without the account's connectors, so also with a token or an API key. All of a server's tools are allowed, unless allowed_tools names some of them (mcp__<server>__<tool>). |
 | `disallowed_tools` |  | — | Taken away again, such as one tool of a connector that is otherwise allowed. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | an empty temporary folder | Folder it works in, such as a cloned repository. |
@@ -1283,6 +1284,7 @@ outputs: {assets: [brief]}
 | `max_budget_usd` |  | — | Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan. |
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then. |
+| `claude_token_env_var` |  | — | Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then. |
 | `claude_command` |  | found by itself | Full path of the `claude` program. |
 
 Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.

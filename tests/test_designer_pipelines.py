@@ -209,5 +209,11 @@ def test_loads(template, tmp_path, monkeypatch):
         assert needed <= have, f"nothing makes {needed - have}"
 
 
+def test_library_versions_are_of_components_that_are_used():
+    used = {s["component"] for t in FILE["templates"] for s in t["steps"]} | {s["component"] for p in FILE["parts"].values() for s in p["steps"]}
+    assert set(FILE["library"]) <= used
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in FILE["library"].values())
+
+
 def test_ids_are_unique():
     assert len({t["id"] for t in FILE["templates"]}) == len(FILE["templates"])

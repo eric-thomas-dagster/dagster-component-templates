@@ -85,6 +85,7 @@ sentiment, classification, summarization, entity extraction.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `model` | `str` | `"gpt-4o-mini"` | LLM model to use for enrichment |
+| `keep_columns` | `List[str]` | — | Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last. |
 | `output_prefix` | `str` | — | Prefix to add to all new enrichment column names |
 
 ### Other

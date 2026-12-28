@@ -190,6 +190,16 @@
       "required": true,
       "ui:widget": "key-value"
     },
+    "keep_columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Columns to Keep",
+      "description": "Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last.",
+      "required": false,
+      "default": null
+    },
     "model": {
       "type": "string",
       "label": "Model",

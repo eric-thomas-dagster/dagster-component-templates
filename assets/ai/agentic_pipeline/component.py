@@ -11195,7 +11195,7 @@ class ClaudeCloudTaskStep(_StepBase):
     github_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a GitHub token that may read that repository. Needed for a private one.", json_schema_extra={"ui:widget": "env_var"})
     github_resource_key: Optional[str] = Field(default=None, description="Use a GitHub connection of this project (its resource_key) instead of a token.")
     on_no_result: Literal["fail", "continue"] = Field(default="fail", description="When there is no new file in time. continue: go on with an empty answer, for a task that now and then has nothing to do.")
-    poll_seconds: int = Field(default=60, ge=5, description="How often to look for the file. At least 120 without a GitHub token.")
+    poll_seconds: int = Field(default=60, description="How often to look for the file. At least 5, and at least 120 without a GitHub token.")
     timeout_seconds: int = Field(default=3600, description="How long to wait for the file.")
 
 

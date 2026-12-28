@@ -3744,8 +3744,7 @@
         },
         "poll_seconds": {
           "default": 60,
-          "description": "How often to look for the file. At least 120 without a GitHub token.",
-          "minimum": 5,
+          "description": "How often to look for the file. At least 5, and at least 120 without a GitHub token.",
           "title": "Poll Seconds",
           "type": "integer"
         },

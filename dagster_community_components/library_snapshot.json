@@ -103028,9 +103028,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when the HEAD SHA moves.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -103060,6 +103063,18 @@
           "default": "GITHUB_TOKEN",
           "title": "Github Token Env Var",
           "ui:widget": "env_var"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -103130,7 +103145,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "github_repo"
       ],
       "title": "Commit Watch Sensor",
@@ -103138,6 +103152,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "github_repo",
         "github_ref",
         "resource_key",
@@ -282551,9 +282566,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -282575,6 +282593,18 @@
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Event Types"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -282620,7 +282650,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "repo"
       ],
       "title": "Github Event Sensor",
@@ -282628,6 +282657,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "repo",
@@ -284294,9 +284324,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "base_url": {
@@ -284308,6 +284341,18 @@
           "default": "STOPPED",
           "title": "Default Status",
           "type": "string"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -284353,7 +284398,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "project_id"
       ],
       "title": "Gitlab Event Sensor",
@@ -284361,6 +284405,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "project_id",
@@ -313670,9 +313715,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Asset keys to materialize when the response changes.",
+          "default": null,
           "title": "Asset Keys"
         },
         "css_selector": {
@@ -313721,6 +313769,18 @@
           ],
           "default": null,
           "title": "Headers"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "json_path": {
           "anyOf": [
@@ -313818,7 +313878,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "url"
       ],
       "title": "Http Poll Sensor",
@@ -313826,6 +313885,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "url",
@@ -338966,9 +339026,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "base_url": {
@@ -339063,6 +339126,18 @@
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Fields"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "jql": {
           "description": "Base JQL query (e.g. 'project = OPS AND status != Done').",
@@ -339159,7 +339234,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "jql"
       ],
       "title": "Jira Issue Sensor",
@@ -339167,6 +339241,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "base_url",
@@ -369011,15 +369086,30 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
           "default": "STOPPED",
           "title": "Default Status",
           "type": "string"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -369080,14 +369170,14 @@
         }
       },
       "required": [
-        "sensor_name",
-        "asset_keys"
+        "sensor_name"
       ],
       "title": "Linear Issue Sensor",
       "type": "object",
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "resource_key",
@@ -425871,9 +425961,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "database_id": {
@@ -425885,6 +425978,18 @@
           "default": "STOPPED",
           "title": "Default Status",
           "type": "string"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -425931,7 +426036,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "database_id"
       ],
       "title": "Notion Database Sensor",
@@ -425939,6 +426043,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "database_id",
@@ -451652,9 +451757,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -451685,6 +451793,18 @@
           ],
           "default": false,
           "title": "Incident Tags"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -451748,14 +451868,14 @@
         }
       },
       "required": [
-        "sensor_name",
-        "asset_keys"
+        "sensor_name"
       ],
       "title": "Pager Duty Incident Sensor",
       "type": "object",
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "resource_key",
@@ -524685,9 +524805,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -524699,6 +524822,18 @@
           "description": "RSS or Atom feed URL.",
           "title": "Feed Url",
           "type": "string"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_entries_per_tick": {
           "anyOf": [
@@ -524732,7 +524867,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "feed_url"
       ],
       "title": "Rss Feed Sensor",
@@ -524740,6 +524874,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "feed_url",
@@ -538925,9 +539060,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when a record matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "consumer_key": {
@@ -538978,6 +539116,18 @@
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Fields"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "minimum_interval_seconds": {
           "anyOf": [
@@ -539064,7 +539214,6 @@
       },
       "required": [
         "sensor_name",
-        "asset_keys",
         "sobject"
       ],
       "title": "Salesforce Record Sensor",
@@ -539072,6 +539221,7 @@
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "sobject",
@@ -612621,9 +612771,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -612645,6 +612798,18 @@
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Event Types"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "limit_per_tick": {
           "anyOf": [
@@ -612690,14 +612855,14 @@
         }
       },
       "required": [
-        "sensor_name",
-        "asset_keys"
+        "sensor_name"
       ],
       "title": "Stripe Event Sensor",
       "type": "object",
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "resource_key",
@@ -696672,9 +696837,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Slash-separated asset keys to materialize when an event matches.",
+          "default": null,
           "title": "Asset Keys"
         },
         "default_status": {
@@ -696742,6 +696910,18 @@
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Event Payload Target"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
         },
         "max_payload_tag_chars": {
           "anyOf": [
@@ -696862,14 +697042,14 @@
         }
       },
       "required": [
-        "sensor_name",
-        "asset_keys"
+        "sensor_name"
       ],
       "title": "Zendesk Ticket Sensor",
       "type": "object",
       "ui:order": [
         "sensor_name",
         "asset_keys",
+        "job_name",
         "minimum_interval_seconds",
         "default_status",
         "subdomain",

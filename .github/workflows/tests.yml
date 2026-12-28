@@ -21,6 +21,13 @@ env:
     resources/context_receipt_store/tests
     assets/ai/context_receipt_sync/tests
     assets/ai/context_engineering_pipeline/tests
+    integrations/superset_workspace/tests
+    integrations/quicksight_workspace/tests
+    integrations/gooddata_workspace/tests
+    integrations/thoughtspot_workspace/tests
+    integrations/cloudflare_basin_workspace/tests
+    assets/data-warehouse/basin_sql_model/tests
+    assets/sinks/dataframe_to_basin_stream/tests
     assets/ai/rag_pipeline/tests
     assets/ai/agentic_pipeline/tests
     assets/ai/agent_review_queue/tests

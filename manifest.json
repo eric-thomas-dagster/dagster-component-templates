@@ -95819,6 +95819,499 @@
       "validation": {
         "level": "code"
       }
+    },
+    {
+      "id": "superset_workspace",
+      "name": "Superset / Preset Workspace",
+      "category": "integration",
+      "description": "Apache Superset or Preset datasets, charts and dashboards as assets, linked to the warehouse tables behind them. Running a dataset has Superset read its columns again and reload its charts, with a check that every chart loads. Can also give a chart's rows to other steps and note edits made in Superset.",
+      "path": "integrations/superset_workspace",
+      "tags": [
+        "superset",
+        "preset",
+        "bi",
+        "dashboard",
+        "workspace"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/superset_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/superset_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/superset_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/superset_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/superset_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "sqlglot",
+          "pandas"
+        ]
+      },
+      "component_type": "dagster_community_components.SupersetWorkspaceComponent",
+      "icon": "LayoutDashboard",
+      "validation": {
+        "level": "unit",
+        "evidence": "integrations/superset_workspace/tests/test_superset_workspace.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": [
+          "dataset_assets_that_reload_charts",
+          "dashboard_lineage",
+          "chart_data_tables"
+        ],
+        "requires_pip": [
+          "requests",
+          "sqlglot",
+          "pandas"
+        ],
+        "chains_with": [
+          "sql_asset",
+          "quicksight_workspace"
+        ]
+      },
+      "produces": [
+        "asset",
+        "asset_check",
+        "sensor"
+      ],
+      "keywords": [
+        "apache superset",
+        "preset.io",
+        "dashboard",
+        "chart",
+        "warm cache",
+        "lineage",
+        "business intelligence",
+        "bi"
+      ],
+      "vendor": "Apache Superset",
+      "summary": "Show Superset or Preset dashboards on your map, and reload their charts when new data lands.",
+      "first_added": "2026-12-28T20:00:00+00:00",
+      "stateful": true
+    },
+    {
+      "id": "quicksight_workspace",
+      "name": "QuickSight Workspace",
+      "category": "integration",
+      "description": "Amazon QuickSight datasets and dashboards as assets, linked to the warehouse tables behind them. SPICE datasets are refreshed and waited for, in the right order, with a check for dropped rows. A sensor can record refreshes QuickSight ran itself.",
+      "path": "integrations/quicksight_workspace",
+      "tags": [
+        "quicksight",
+        "aws",
+        "bi",
+        "dashboard",
+        "spice",
+        "workspace"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/quicksight_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/quicksight_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/quicksight_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/quicksight_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/quicksight_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "boto3",
+          "sqlglot"
+        ]
+      },
+      "component_type": "dagster_community_components.QuickSightWorkspaceComponent",
+      "icon": "si:amazonwebservices",
+      "validation": {
+        "level": "unit",
+        "evidence": "integrations/quicksight_workspace/tests/test_quicksight_workspace.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": [
+          "spice_refresh_assets",
+          "dashboard_lineage",
+          "rows_dropped_check"
+        ],
+        "requires_pip": [
+          "boto3",
+          "sqlglot"
+        ],
+        "chains_with": [
+          "sql_asset",
+          "superset_workspace"
+        ]
+      },
+      "produces": [
+        "asset",
+        "asset_check",
+        "sensor"
+      ],
+      "keywords": [
+        "amazon quicksight",
+        "quick suite",
+        "spice",
+        "ingestion",
+        "refresh",
+        "dashboard",
+        "lineage",
+        "business intelligence",
+        "bi"
+      ],
+      "vendor": "AWS",
+      "summary": "Show QuickSight dashboards on your map, and refresh their data when your tables are ready.",
+      "first_added": "2026-12-28T20:00:00+00:00",
+      "stateful": true
+    },
+    {
+      "id": "gooddata_workspace",
+      "name": "GoodData Workspace",
+      "category": "integration",
+      "description": "GoodData datasets, charts and dashboards as assets, linked to the warehouse tables behind them. Running a dataset clears GoodData's stored results so dashboards show the new data, and can then start scheduled emails and alerts. Can save dashboards and charts as PDF, Excel or CSV.",
+      "path": "integrations/gooddata_workspace",
+      "tags": [
+        "gooddata",
+        "bi",
+        "dashboard",
+        "workspace",
+        "export"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/gooddata_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/gooddata_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/gooddata_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/gooddata_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/gooddata_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "sqlglot",
+          "fsspec"
+        ]
+      },
+      "component_type": "dagster_community_components.GoodDataWorkspaceComponent",
+      "icon": "LayoutDashboard",
+      "validation": {
+        "level": "unit",
+        "evidence": "integrations/gooddata_workspace/tests/test_gooddata_workspace.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": [
+          "dataset_assets_that_clear_cached_results",
+          "dashboard_lineage",
+          "exported_files"
+        ],
+        "requires_pip": [
+          "requests",
+          "sqlglot",
+          "fsspec"
+        ],
+        "chains_with": [
+          "sql_asset",
+          "email_send_asset"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "gooddata",
+        "gooddata cloud",
+        "gooddata.ai",
+        "semantic layer",
+        "dashboard",
+        "cache",
+        "export",
+        "lineage",
+        "business intelligence",
+        "bi"
+      ],
+      "vendor": "GoodData",
+      "summary": "Show GoodData dashboards on your map, and tell GoodData when new data is ready.",
+      "first_added": "2026-12-28T20:00:00+00:00",
+      "stateful": true
+    },
+    {
+      "id": "thoughtspot_workspace",
+      "name": "ThoughtSpot Workspace",
+      "category": "integration",
+      "description": "ThoughtSpot models, Liveboards and saved answers as assets, linked to the warehouse tables behind them. Gives a saved answer's rows to other steps, saves Liveboards as PDF, PNG, CSV or Excel, and can note edits made in ThoughtSpot. ThoughtSpot reads the warehouse live, so there is nothing to refresh.",
+      "path": "integrations/thoughtspot_workspace",
+      "tags": [
+        "thoughtspot",
+        "bi",
+        "liveboard",
+        "workspace",
+        "export"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/thoughtspot_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/thoughtspot_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/thoughtspot_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/thoughtspot_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/thoughtspot_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "pandas",
+          "fsspec"
+        ]
+      },
+      "component_type": "dagster_community_components.ThoughtSpotWorkspaceComponent",
+      "icon": "LayoutDashboard",
+      "validation": {
+        "level": "unit",
+        "evidence": "integrations/thoughtspot_workspace/tests/test_thoughtspot_workspace.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": [
+          "liveboard_and_model_lineage",
+          "answer_tables",
+          "exported_files"
+        ],
+        "requires_pip": [
+          "requests",
+          "pandas",
+          "fsspec"
+        ],
+        "chains_with": [
+          "sql_asset",
+          "email_send_asset"
+        ]
+      },
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "keywords": [
+        "thoughtspot",
+        "liveboard",
+        "answer",
+        "worksheet",
+        "model",
+        "export",
+        "lineage",
+        "business intelligence",
+        "bi"
+      ],
+      "vendor": "ThoughtSpot",
+      "summary": "Show ThoughtSpot Liveboards on your map, and use their answers and files in other steps.",
+      "first_added": "2026-12-28T20:00:00+00:00",
+      "stateful": true
+    },
+    {
+      "id": "cloudflare_basin_workspace",
+      "name": "Cloudflare Basin Workspace",
+      "category": "integration",
+      "description": "Cloudflare Basin streams, pipelines and Iceberg tables as linked assets. A sensor records each new version of a table with its row counts, checks catch stopped pipelines, dropped events and failed upkeep, and a job runs table upkeep on demand.",
+      "path": "integrations/cloudflare_basin_workspace",
+      "tags": [
+        "cloudflare",
+        "basin",
+        "iceberg",
+        "r2",
+        "streaming",
+        "pipelines",
+        "workspace"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/cloudflare_basin_workspace/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/cloudflare_basin_workspace/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/cloudflare_basin_workspace/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/cloudflare_basin_workspace/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/cloudflare_basin_workspace/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests"
+        ]
+      },
+      "component_type": "dagster_community_components.CloudflareBasinWorkspaceComponent",
+      "icon": "si:cloudflare",
+      "validation": {
+        "level": "unit",
+        "evidence": "integrations/cloudflare_basin_workspace/tests/test_cloudflare_basin_workspace.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": [
+          "stream_pipeline_table_lineage",
+          "new_data_sensor",
+          "pipeline_and_table_checks",
+          "maintenance_job"
+        ],
+        "requires_pip": [
+          "requests"
+        ],
+        "chains_with": [
+          "basin_sql_model",
+          "dataframe_to_basin_stream",
+          "iceberg_catalog_resource"
+        ]
+      },
+      "produces": [
+        "asset",
+        "asset_check",
+        "sensor",
+        "job",
+        "schedule"
+      ],
+      "keywords": [
+        "cloudflare basin",
+        "r2 data catalog",
+        "cloudflare pipelines",
+        "r2 sql",
+        "iceberg",
+        "streaming",
+        "event ingestion",
+        "compaction",
+        "dropped events",
+        "data platform"
+      ],
+      "vendor": "Cloudflare",
+      "summary": "Show Cloudflare Basin streams, pipelines and tables on your map, and start work when data lands.",
+      "first_added": "2026-12-28T20:00:00+00:00",
+      "stateful": true
+    },
+    {
+      "id": "basin_sql_model",
+      "name": "Basin SQL Model",
+      "category": "transformation",
+      "description": "Runs a query on Cloudflare Basin's Iceberg tables and gives the rows to the next step as a table. Can also save the result as a Basin table: replaced, added to, or replaced one partition at a time. Never passes on a result Basin cut off.",
+      "path": "assets/data-warehouse/basin_sql_model",
+      "tags": [
+        "cloudflare",
+        "basin",
+        "iceberg",
+        "sql",
+        "transform"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/basin_sql_model/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/basin_sql_model/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/basin_sql_model/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/basin_sql_model/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/data-warehouse/basin_sql_model/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "pandas",
+          "sqlglot",
+          "pyiceberg[pyarrow]"
+        ]
+      },
+      "component_type": "dagster_community_components.BasinSqlModelComponent",
+      "icon": "si:cloudflare",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/data-warehouse/basin_sql_model/tests/test_basin_sql_model.py",
+        "last_validated": "2026-12-28",
+        "notes": "Queries are tested against made-up answers in Cloudflare's shape. Saving is tested for real with PyIceberg, on a local catalog instead of Basin's. It hasn't been run against a real Cloudflare account yet."
+      },
+      "agent_hints": {
+        "outputs": "pd.DataFrame",
+        "requires_pip": [
+          "requests",
+          "pandas",
+          "sqlglot",
+          "pyiceberg[pyarrow]"
+        ],
+        "chains_with": [
+          "cloudflare_basin_workspace",
+          "dataframe_to_basin_stream"
+        ],
+        "output_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "cloudflare basin",
+        "basin sql",
+        "r2 sql",
+        "iceberg",
+        "pyiceberg",
+        "sql model",
+        "incremental"
+      ],
+      "vendor": "Cloudflare",
+      "summary": "Run SQL on Cloudflare Basin tables, and save the result as a new table if you like.",
+      "first_added": "2026-12-28T20:00:00+00:00"
+    },
+    {
+      "id": "dataframe_to_basin_stream",
+      "name": "Send to a Basin Stream",
+      "category": "sink",
+      "description": "Sends a table's rows as events to a Cloudflare Basin stream. Reads the stream's schema and checks every row before sending, because Basin accepts events that don't match and then leaves them out without an error.",
+      "path": "assets/sinks/dataframe_to_basin_stream",
+      "tags": [
+        "cloudflare",
+        "basin",
+        "streaming",
+        "sink",
+        "events"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_basin_stream/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_basin_stream/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_basin_stream/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_basin_stream/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/dataframe_to_basin_stream/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "pandas"
+        ]
+      },
+      "component_type": "dagster_community_components.DataframeToBasinStreamComponent",
+      "icon": "si:cloudflare",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/sinks/dataframe_to_basin_stream/tests/test_dataframe_to_basin_stream.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against made-up answers in the shapes the vendor documents. It hasn't been run against a real account yet, so try it on a small selection first."
+      },
+      "agent_hints": {
+        "outputs": "None (sink)",
+        "requires_pip": [
+          "requests",
+          "pandas"
+        ],
+        "chains_with": [
+          "cloudflare_basin_workspace",
+          "basin_sql_model"
+        ],
+        "input_type": "pd.DataFrame"
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "cloudflare basin",
+        "cloudflare pipelines",
+        "stream",
+        "event ingestion",
+        "iceberg",
+        "r2"
+      ],
+      "vendor": "Cloudflare",
+      "summary": "Send rows to a Cloudflare Basin stream, checked first so none are lost along the way.",
+      "first_added": "2026-12-28T20:00:00+00:00"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

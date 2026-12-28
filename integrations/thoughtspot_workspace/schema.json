@@ -1,0 +1,239 @@
+{
+  "component_type": "dagster_community_components.ThoughtSpotWorkspaceComponent",
+  "name": "ThoughtSpot Workspace",
+  "description": "ThoughtSpot models, Liveboards and saved answers as assets, linked to the warehouse tables behind them. Gives a saved answer's rows to other steps, saves Liveboards as PDF, PNG, CSV or Excel, and can note edits made in ThoughtSpot. ThoughtSpot reads the warehouse live, so there is nothing to refresh.",
+  "summary": "Show ThoughtSpot Liveboards on your map, and use their answers and files in other steps.",
+  "category": "integration",
+  "icon": "LayoutDashboard",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Show ThoughtSpot Liveboards on your map, and use their answers and files in other steps."
+    }
+  },
+  "attributes": {
+    "base_url": {
+      "type": "string",
+      "label": "Base URL",
+      "description": "Address of your ThoughtSpot, such as https://acme.thoughtspot.cloud.",
+      "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var with the user name.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var with the user's password. Not needed with a secret key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "secret_key_env_var": {
+      "type": "string",
+      "label": "Secret Key Env Var",
+      "description": "Env var with the secret key from trusted authentication, for a login without a password.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "org": {
+      "type": "string",
+      "label": "Org",
+      "description": "Org to work in, by name or id. Empty uses the user's own.",
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a ThoughtSpot login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, username_env_var, password_env_var, secret_key_env_var, org.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "ThoughtSpot"
+    },
+    "include_liveboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Liveboards",
+      "description": "Only Liveboards whose name matches one of these patterns, such as 'Sales*'. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_liveboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Liveboards",
+      "description": "Leave out Liveboards whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Models",
+      "description": "Only models and tables whose name matches one of these patterns. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Models",
+      "description": "Leave out models and tables whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_answers": {
+      "type": "boolean",
+      "label": "Include Answers",
+      "description": "Also show every saved answer.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "include_tables": {
+      "type": "boolean",
+      "label": "Include Tables",
+      "description": "Also show ThoughtSpot's own entry for each warehouse table. Left out, models link straight to the warehouse tables.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Answers",
+      "description": "Saved answers (name or id) whose numbers other steps need. Each becomes an asset that gives the answer's rows as a table.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "answer_row_limit": {
+      "type": "integer",
+      "label": "Answer Row Limit",
+      "description": "Stop with an error when an answer has more rows than this.",
+      "required": false
+    },
+    "exports": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Exports",
+      "description": "Liveboards to save as files, each its own asset. An entry names a liveboard and maybe a format (PDF, PNG, CSV or XLSX; PDF when left out) and visualizations (names or ids): {'liveboard': 'Sales overview', 'format': 'PDF'}.",
+      "required": false,
+      "default": null
+    },
+    "export_folder": {
+      "type": "string",
+      "label": "Export Folder",
+      "description": "Where the files go: a local folder, or a cloud one such as s3://bucket/reports.",
+      "required": false
+    },
+    "export_file_name": {
+      "type": "string",
+      "label": "Export File Name",
+      "description": "File name without its ending. Can use {name}, {date}, {partition_key} and {run_id}.",
+      "required": false
+    },
+    "change_sensor": {
+      "type": "boolean",
+      "label": "Change Sensor",
+      "description": "Add a sensor that notes when someone edits a model, Liveboard or answer in ThoughtSpot.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "change_sensor_interval_seconds": {
+      "type": "integer",
+      "label": "Change Sensor Interval Seconds",
+      "description": "Seconds between looks for changes.",
+      "required": false
+    },
+    "table_key_template": {
+      "type": "string",
+      "label": "Table Key Template",
+      "description": "How a warehouse table's name becomes the asset key of the step that builds it. Can use {database}, {schema} and {table}, with / between the parts.",
+      "required": false
+    },
+    "lowercase_table_keys": {
+      "type": "boolean",
+      "label": "Lowercase Table Keys",
+      "description": "Write the keys made by table_key_template in lower case, the way dbt names its models.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "table_keys": {
+      "type": "object",
+      "label": "Table Keys",
+      "description": "Asset keys for tables that don't follow the template: {'ANALYTICS.ORDERS': 'marts/orders'}. The table can be written as table, schema.table or database.schema.table.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "assets_by_name": {
+      "type": "object",
+      "label": "Assets By Name",
+      "description": "Changes for single assets, by their exact name (or id) in ThoughtSpot. Each entry can set key, group_name, description, kinds and owners, and add deps, metadata and tags.",
+      "required": false
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Key Prefix",
+      "description": "First part of every asset key this makes. Give each workspace its own when you connect several.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Use a small made-up workspace instead of calling ThoughtSpot. Shows what you get without an account.",
+      "required": false,
+      "ui:widget": "checkbox"
+    }
+  },
+  "tags": [
+    "thoughtspot",
+    "bi",
+    "liveboard",
+    "workspace",
+    "export"
+  ]
+}

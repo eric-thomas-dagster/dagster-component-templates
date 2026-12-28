@@ -1,0 +1,225 @@
+{
+  "component_type": "dagster_community_components.CloudflareBasinWorkspaceComponent",
+  "name": "Cloudflare Basin Workspace",
+  "description": "Cloudflare Basin streams, pipelines and Iceberg tables as linked assets. A sensor records each new version of a table with its row counts, checks catch stopped pipelines, dropped events and failed upkeep, and a job runs table upkeep on demand.",
+  "summary": "Show Cloudflare Basin streams, pipelines and tables on your map, and start work when data lands.",
+  "category": "integration",
+  "icon": "si:cloudflare",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Show Cloudflare Basin streams, pipelines and tables on your map, and start work when data lands."
+    }
+  },
+  "attributes": {
+    "account_id": {
+      "type": "string",
+      "label": "Account ID",
+      "description": "Cloudflare account id.",
+      "required": false
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "API Token Env Var",
+      "description": "Env var with a Cloudflare API token that can read Basin Pipelines, Basin Catalog and Account Analytics. Upkeep needs write on Basin Catalog.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Cloudflare login in this project (a service_login_resource component). It fills in whichever of these are left empty: account_id, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Cloudflare"
+    },
+    "buckets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Buckets",
+      "description": "R2 buckets whose tables to show. Empty means every bucket with a Basin catalog.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_tables": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Tables",
+      "description": "Only tables whose namespace.table matches one of these patterns, such as 'default.*'. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_tables": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Tables",
+      "description": "Leave out tables whose namespace.table matches one of these patterns. Leave out tables another step in this project writes under the same asset key.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_pipelines": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Pipelines",
+      "description": "Only pipelines whose name matches one of these patterns, with their streams. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "table_key_template": {
+      "type": "string",
+      "label": "Table Key Template",
+      "description": "Asset key of a table. Can use {bucket}, {namespace} and {table}, with / between the parts.",
+      "required": false
+    },
+    "assets_by_name": {
+      "type": "object",
+      "label": "Assets By Name",
+      "description": "Changes for single assets, by stream or pipeline name, or a table's namespace.table. Each entry can set key, group_name, description, kinds and owners, and add deps, metadata and tags. Use deps on a stream to say what sends to it.",
+      "required": false
+    },
+    "table_sensor": {
+      "type": "boolean",
+      "label": "Table Sensor",
+      "description": "Add a sensor that records each new version of a table, with its row counts, so later steps can run when data has landed.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "table_sensor_interval_seconds": {
+      "type": "integer",
+      "label": "Table Sensor Interval Seconds",
+      "description": "Seconds between looks. Each look is one API call per table.",
+      "required": false
+    },
+    "pipeline_checks": {
+      "type": "boolean",
+      "label": "Pipeline Checks",
+      "description": "Add checks that each pipeline is running and hasn't dropped events that don't match its stream's schema.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "dropped_events_hours": {
+      "type": "number",
+      "label": "Dropped Events Hours",
+      "description": "How far back the dropped events check looks.",
+      "required": false
+    },
+    "dropped_events_allowed": {
+      "type": "integer",
+      "label": "Dropped Events Allowed",
+      "description": "How many dropped events in that time are fine.",
+      "required": false
+    },
+    "maintenance_checks": {
+      "type": "boolean",
+      "label": "Maintenance Checks",
+      "description": "Add a check on each table that Basin's own upkeep (merging small files, removing old versions) is working.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "check_cron": {
+      "type": "string",
+      "label": "Check Cron",
+      "description": "When to run the checks, as a cron schedule. Empty leaves them to be run by hand or by your own schedule.",
+      "required": false
+    },
+    "maintenance": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Maintenance",
+      "description": "Add a job that runs upkeep on the tables now instead of waiting for Basin: 'compaction' merges small files, 'snapshot_expiration' removes old versions.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "maintenance_tables": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Maintenance Tables",
+      "description": "Only run upkeep on tables whose namespace.table matches one of these patterns. Empty means all shown tables.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "maintenance_cron": {
+      "type": "string",
+      "label": "Maintenance Cron",
+      "description": "When to run the upkeep job, as a cron schedule. Basin already does its own upkeep, so most projects don't need this.",
+      "required": false
+    },
+    "maintenance_timeout_minutes": {
+      "type": "number",
+      "label": "Maintenance Timeout Minutes",
+      "description": "How long to wait for upkeep to finish.",
+      "required": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between looks at upkeep that is running.",
+      "required": false
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Key Prefix",
+      "description": "First part of the asset keys of streams and pipelines, and of the names of the sensor and jobs.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Use a small made-up account instead of calling Cloudflare. Shows what you get without an account.",
+      "required": false,
+      "ui:widget": "checkbox"
+    }
+  },
+  "tags": [
+    "cloudflare",
+    "basin",
+    "iceberg",
+    "r2",
+    "streaming",
+    "pipelines",
+    "workspace"
+  ]
+}

@@ -1,0 +1,222 @@
+{
+  "component_type": "dagster_community_components.QuickSightWorkspaceComponent",
+  "name": "QuickSight Workspace",
+  "description": "Amazon QuickSight datasets and dashboards as assets, linked to the warehouse tables behind them. SPICE datasets are refreshed and waited for, in the right order, with a check for dropped rows. A sensor can record refreshes QuickSight ran itself.",
+  "summary": "Show QuickSight dashboards on your map, and refresh their data when your tables are ready.",
+  "category": "integration",
+  "icon": "si:amazonwebservices",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Show QuickSight dashboards on your map, and refresh their data when your tables are ready."
+    }
+  },
+  "attributes": {
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "description": "AWS region of the QuickSight datasets, such as us-east-1. Empty uses the machine's default region.",
+      "required": false
+    },
+    "aws_account_id": {
+      "type": "string",
+      "label": "AWS Account ID",
+      "description": "AWS account number. Empty uses the account of the login.",
+      "required": false
+    },
+    "aws_access_key_id_env_var": {
+      "type": "string",
+      "label": "AWS Access Key ID Env Var",
+      "description": "Env var with the AWS access key id. Empty uses the machine's own AWS login (a role or a profile).",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "aws_secret_access_key_env_var": {
+      "type": "string",
+      "label": "AWS Secret Access Key Env Var",
+      "description": "Env var with the AWS secret access key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "aws_session_token_env_var": {
+      "type": "string",
+      "label": "AWS Session Token Env Var",
+      "description": "Env var with the AWS session token, for temporary keys.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "role_arn": {
+      "type": "string",
+      "label": "Role ARN",
+      "description": "Role to switch to first, for a QuickSight account that isn't the login's own.",
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of an AWS access key login in this project (a service_login_resource component). It fills in whichever of these are left empty: aws_access_key_id_env_var, aws_secret_access_key_env_var, region.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "AWS access key"
+    },
+    "include_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Datasets",
+      "description": "Only datasets whose name matches one of these patterns, such as 'Sales*'. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Datasets",
+      "description": "Leave out datasets whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Dashboards",
+      "description": "Only dashboards whose name matches one of these patterns. Datasets no chosen dashboard uses are then left out too.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Dashboards",
+      "description": "Leave out dashboards whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "incremental_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Incremental Datasets",
+      "description": "Datasets (name patterns) to refresh with only the new rows. Incremental refresh has to be set up on them in QuickSight. The rest reload in full.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "max_parallel_refreshes": {
+      "type": "integer",
+      "label": "Max Parallel Refreshes",
+      "description": "How many SPICE refreshes to have running at once.",
+      "required": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between looks at a running refresh.",
+      "required": false
+    },
+    "refresh_timeout_minutes": {
+      "type": "number",
+      "label": "Refresh Timeout Minutes",
+      "description": "Stop waiting for a refresh after this long. The refresh is cancelled.",
+      "required": false
+    },
+    "refresh_sensor": {
+      "type": "boolean",
+      "label": "Refresh Sensor",
+      "description": "Add a sensor that records refreshes Dagster didn't start: QuickSight's own schedule, or someone pressing Refresh.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "refresh_sensor_interval_seconds": {
+      "type": "integer",
+      "label": "Refresh Sensor Interval Seconds",
+      "description": "Seconds between looks for such refreshes.",
+      "required": false
+    },
+    "table_key_template": {
+      "type": "string",
+      "label": "Table Key Template",
+      "description": "How a warehouse table's name becomes the asset key of the step that builds it. Can use {database}, {schema} and {table}, with / between the parts.",
+      "required": false
+    },
+    "lowercase_table_keys": {
+      "type": "boolean",
+      "label": "Lowercase Table Keys",
+      "description": "Write the keys made by table_key_template in lower case, the way dbt names its models.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "table_keys": {
+      "type": "object",
+      "label": "Table Keys",
+      "description": "Asset keys for tables that don't follow the template: {'ANALYTICS.ORDERS': 'marts/orders'}. The table can be written as table, schema.table or database.schema.table.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "assets_by_name": {
+      "type": "object",
+      "label": "Assets By Name",
+      "description": "Changes for single assets, by their exact name (or id) in QuickSight. Each entry can set key, group_name, description, kinds and owners, and add deps, metadata and tags.",
+      "required": false
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Key Prefix",
+      "description": "First part of every asset key this makes. Give each workspace its own when you connect several.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Use a small made-up workspace instead of calling QuickSight. Shows what you get without an account.",
+      "required": false,
+      "ui:widget": "checkbox"
+    }
+  },
+  "tags": [
+    "quicksight",
+    "aws",
+    "bi",
+    "dashboard",
+    "spice",
+    "workspace"
+  ]
+}

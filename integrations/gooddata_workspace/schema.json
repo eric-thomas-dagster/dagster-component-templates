@@ -1,0 +1,222 @@
+{
+  "component_type": "dagster_community_components.GoodDataWorkspaceComponent",
+  "name": "GoodData Workspace",
+  "description": "GoodData datasets, charts and dashboards as assets, linked to the warehouse tables behind them. Running a dataset clears GoodData's stored results so dashboards show the new data, and can then start scheduled emails and alerts. Can save dashboards and charts as PDF, Excel or CSV.",
+  "summary": "Show GoodData dashboards on your map, and tell GoodData when new data is ready.",
+  "category": "integration",
+  "icon": "LayoutDashboard",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Show GoodData dashboards on your map, and tell GoodData when new data is ready."
+    }
+  },
+  "attributes": {
+    "base_url": {
+      "type": "string",
+      "label": "Base URL",
+      "description": "Address of your GoodData, such as https://acme.cloud.gooddata.com.",
+      "required": false
+    },
+    "workspace_id": {
+      "type": "string",
+      "label": "Workspace ID",
+      "description": "Id of the workspace. It's in the address bar when the workspace is open.",
+      "required": true
+    },
+    "api_token_env_var": {
+      "type": "string",
+      "label": "API Token Env Var",
+      "description": "Env var with a GoodData API token.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a GoodData login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, api_token_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "GoodData"
+    },
+    "include_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Datasets",
+      "description": "Only datasets whose name matches one of these patterns, such as 'Sales*'. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Datasets",
+      "description": "Leave out datasets whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Dashboards",
+      "description": "Only dashboards whose name matches one of these patterns. Datasets no chosen dashboard uses are then left out too.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Dashboards",
+      "description": "Leave out dashboards whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_charts": {
+      "type": "boolean",
+      "label": "Include Charts",
+      "description": "Also show each chart, between its datasets and its dashboards.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "clear_scope": {
+      "type": "string",
+      "label": "Clear Scope",
+      "description": "What GoodData reloads when a dataset runs. 'data_source' is everything on the dataset's data source, in every workspace. 'workspace' is this workspace only; GoodData has to have turned that on for your account.",
+      "required": false,
+      "enum": [
+        "data_source",
+        "workspace"
+      ],
+      "ui:widget": "select"
+    },
+    "automations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Automations",
+      "description": "GoodData automations (scheduled emails and alerts, by name or id) to start once the datasets have run, instead of at a guessed time.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exports": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Exports",
+      "description": "Files to save, each its own asset. An entry names a dashboard (saved as PDF) or a chart (format CSV, XLSX, HTML or PDF; CSV when left out): {'chart': 'Revenue trend', 'format': 'XLSX'}.",
+      "required": false,
+      "default": null
+    },
+    "export_folder": {
+      "type": "string",
+      "label": "Export Folder",
+      "description": "Where the files go: a local folder, or a cloud one such as s3://bucket/reports.",
+      "required": false
+    },
+    "export_file_name": {
+      "type": "string",
+      "label": "Export File Name",
+      "description": "File name without its ending. Can use {name}, {date}, {partition_key} and {run_id}.",
+      "required": false
+    },
+    "export_timeout_seconds": {
+      "type": "number",
+      "label": "Export Timeout Seconds",
+      "description": "How long to wait for GoodData to make a file.",
+      "required": false
+    },
+    "poll_interval_seconds": {
+      "type": "number",
+      "label": "Poll Interval Seconds",
+      "description": "Seconds between looks at a file that is being made.",
+      "required": false
+    },
+    "table_key_template": {
+      "type": "string",
+      "label": "Table Key Template",
+      "description": "How a warehouse table's name becomes the asset key of the step that builds it. Can use {database}, {schema} and {table}, with / between the parts.",
+      "required": false
+    },
+    "lowercase_table_keys": {
+      "type": "boolean",
+      "label": "Lowercase Table Keys",
+      "description": "Write the keys made by table_key_template in lower case, the way dbt names its models.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "table_keys": {
+      "type": "object",
+      "label": "Table Keys",
+      "description": "Asset keys for tables that don't follow the template: {'ANALYTICS.ORDERS': 'marts/orders'}. The table can be written as table, schema.table or database.schema.table.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "assets_by_name": {
+      "type": "object",
+      "label": "Assets By Name",
+      "description": "Changes for single assets, by their exact name (or id) in GoodData. Each entry can set key, group_name, description, kinds and owners, and add deps, metadata and tags.",
+      "required": false
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Key Prefix",
+      "description": "First part of every asset key this makes. Give each workspace its own when you connect several.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Use a small made-up workspace instead of calling GoodData. Shows what you get without an account.",
+      "required": false,
+      "ui:widget": "checkbox"
+    }
+  },
+  "tags": [
+    "gooddata",
+    "bi",
+    "dashboard",
+    "workspace",
+    "export"
+  ]
+}

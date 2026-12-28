@@ -1,0 +1,15 @@
+# GoodData datasets and dashboards on the asset graph. Demo mode makes up a small workspace, so this loads without an account.
+type: dagster_community_components.GoodDataWorkspaceComponent
+attributes:
+  demo_mode: true   # remove once the settings below are yours
+  base_url: https://acme.cloud.gooddata.com
+  workspace_id: sales
+  api_token_env_var: GOODDATA_API_TOKEN
+
+  include_dashboards: ["Sales*"]
+  automations: ["Monday email"]    # sent once the data is in, not at a guessed time
+  exports:
+    - dashboard: Sales overview    # PDF
+    - chart: Revenue trend
+      format: XLSX
+  export_folder: exports/gooddata  # or s3://bucket/folder

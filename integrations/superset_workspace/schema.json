@@ -1,0 +1,230 @@
+{
+  "component_type": "dagster_community_components.SupersetWorkspaceComponent",
+  "name": "Superset / Preset Workspace",
+  "description": "Apache Superset or Preset datasets, charts and dashboards as assets, linked to the warehouse tables behind them. Running a dataset has Superset read its columns again and reload its charts, with a check that every chart loads. Can also give a chart's rows to other steps and note edits made in Superset.",
+  "summary": "Show Superset or Preset dashboards on your map, and reload their charts when new data lands.",
+  "category": "integration",
+  "icon": "LayoutDashboard",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetSpec",
+      "description": "Show Superset or Preset dashboards on your map, and reload their charts when new data lands."
+    }
+  },
+  "attributes": {
+    "base_url": {
+      "type": "string",
+      "label": "Base URL",
+      "description": "Address of the workspace, such as https://superset.acme.com or https://abc123.us1a.app.preset.io.",
+      "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Env var with the Superset user name. Leave empty for Preset.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "password_env_var": {
+      "type": "string",
+      "label": "Password Env Var",
+      "description": "Env var with the Superset password. Leave empty for Preset.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "auth_provider": {
+      "type": "string",
+      "label": "Auth Provider",
+      "description": "How Superset checks the password: 'db' for its own users, 'ldap' for LDAP users.",
+      "required": false,
+      "enum": [
+        "db",
+        "ldap"
+      ],
+      "ui:widget": "select"
+    },
+    "preset_token_env_var": {
+      "type": "string",
+      "label": "Preset Token Env Var",
+      "description": "Preset only: env var with the API token's name part.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "preset_secret_env_var": {
+      "type": "string",
+      "label": "Preset Secret Env Var",
+      "description": "Preset only: env var with the API token's secret part.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Superset / Preset login in this project (a service_login_resource component). It fills in whichever of these are left empty: base_url, username_env_var, password_env_var, preset_token_env_var, preset_secret_env_var.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ServiceLoginResource"
+      ],
+      "x-dagster-resource-service": "Superset / Preset"
+    },
+    "include_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Datasets",
+      "description": "Only datasets whose name matches one of these patterns, such as 'sales_*'. Empty means all.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_datasets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Datasets",
+      "description": "Leave out datasets whose name matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Include Dashboards",
+      "description": "Only dashboards whose title matches one of these patterns. Datasets no chosen dashboard uses are then left out too.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "exclude_dashboards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Exclude Dashboards",
+      "description": "Leave out dashboards whose title matches one of these patterns.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "include_charts": {
+      "type": "boolean",
+      "label": "Include Charts",
+      "description": "Also show each chart, between its dataset and its dashboards.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "sync_columns": {
+      "type": "boolean",
+      "label": "Sync Columns",
+      "description": "When a dataset runs, have Superset read the table's columns again. The login needs to be allowed to edit the dataset.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "warm_charts": {
+      "type": "boolean",
+      "label": "Warm Charts",
+      "description": "When a dataset runs, reload its charts so dashboards open on the new data. Also adds the check that every chart loads.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "chart_data": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Chart Data",
+      "description": "Charts (name or id) whose numbers other steps need. Each becomes an asset that gives the chart's rows as a table.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "change_sensor": {
+      "type": "boolean",
+      "label": "Change Sensor",
+      "description": "Add a sensor that notes when someone edits a dataset, chart or dashboard in Superset.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "change_sensor_interval_seconds": {
+      "type": "integer",
+      "label": "Change Sensor Interval Seconds",
+      "description": "Seconds between looks for changes.",
+      "required": false
+    },
+    "table_key_template": {
+      "type": "string",
+      "label": "Table Key Template",
+      "description": "How a warehouse table's name becomes the asset key of the step that builds it. Can use {database}, {schema} and {table}, with / between the parts.",
+      "required": false
+    },
+    "lowercase_table_keys": {
+      "type": "boolean",
+      "label": "Lowercase Table Keys",
+      "description": "Write the keys made by table_key_template in lower case, the way dbt names its models.",
+      "required": false,
+      "ui:widget": "checkbox"
+    },
+    "table_keys": {
+      "type": "object",
+      "label": "Table Keys",
+      "description": "Asset keys for tables that don't follow the template: {'ANALYTICS.ORDERS': 'marts/orders'}. The table can be written as table, schema.table or database.schema.table.",
+      "required": false,
+      "ui:widget": "key-value"
+    },
+    "assets_by_name": {
+      "type": "object",
+      "label": "Assets By Name",
+      "description": "Changes for single assets, by their exact name (or id) in Superset. Each entry can set key, group_name, description, kinds and owners, and add deps, metadata and tags.",
+      "required": false
+    },
+    "asset_key_prefix": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Asset Key Prefix",
+      "description": "First part of every asset key this makes. Give each workspace its own when you connect several.",
+      "required": false,
+      "ui:widget": "list"
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false
+    },
+    "owners": {
+      "description": "Asset owners — team names (team:analytics) or email addresses.",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "required": false,
+      "type": "array",
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "description": "Key-value tags applied to the asset in the Dagster catalog, e.g. {\"domain\": \"finance\"}.",
+      "label": "Asset Tags",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "demo_mode": {
+      "type": "boolean",
+      "label": "Demo Mode",
+      "description": "Use a small made-up workspace instead of calling Superset. Shows what you get without an account.",
+      "required": false,
+      "ui:widget": "checkbox"
+    }
+  },
+  "tags": [
+    "superset",
+    "preset",
+    "bi",
+    "dashboard",
+    "workspace"
+  ]
+}

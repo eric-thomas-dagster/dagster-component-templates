@@ -25,6 +25,8 @@ create_*.py
 fix_*.py
 generate_*.py
 create_*.sh
+# ...but tools/ is part of the repo: tests import from it
+!/tools/*.py
 
 # Dagster
 .dagster/

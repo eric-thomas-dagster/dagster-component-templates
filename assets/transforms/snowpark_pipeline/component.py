@@ -1089,7 +1089,7 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
         if op not in _REQUIRED:
             raise ValueError(f"{where}: unknown op {st.get('op')!r}; ops are {sorted(CONTROL_OPS)} and {sorted(DATA_OPS)}")
         if str(name).lower() in seen:
-            raise ValueError(f"{where}: step names must be unique across the whole pipeline (as in ADF)")
+            raise ValueError(f"{where}: step names must be unique across the whole pipeline")
         seen.add(str(name).lower())
         missing = [f for f in _REQUIRED[op] if st.get(f) in (None, "", [])]
         if missing:
@@ -2060,7 +2060,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
         default=None,
         description=(
             "Named steps. Each: {id, source: {kind: table|sql|ref, ...}, operations: [...]}."
-            " Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, "
+            " Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, "
             "if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, "
             "invoke_component, call_resource, call_python), and any step takes depends_on, retry, timeout_seconds "
             "and state: inactive. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
@@ -2071,7 +2071,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
         description="Sinks. Each: {from: <step_id>, kind: table|none, table: 'DB.SCH.T', mode}.",
     )
 
-    # Pipeline mode (ADF-style control flow). Setting any of these, or giving a step `op:` / `depends_on:` /
+    # Pipeline mode (control flow). Setting any of these, or giving a step `op:` / `depends_on:` /
     # `retry:` / `timeout_seconds:` / `state:`, runs `steps:` through the pipeline interpreter --------------
     parameters: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -2087,7 +2087,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
     )
     outputs: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+        description="Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata.",
     )
     pipelines: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,

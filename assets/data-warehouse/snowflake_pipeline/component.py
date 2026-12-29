@@ -1,5 +1,5 @@
 """SnowflakePipelineComponent: chain Snowflake work (SQL, stored procedures, tasks, dynamic tables, COPY INTO) in
-one Dagster asset, with Azure Data Factory-style control flow.
+one Dagster asset, with control flow.
 
 The steps run in order through the same pipeline interpreter as the `*_pipeline` components (pandas, polars,
 warehouse, pyspark, snowpark): parameters from run config, variables, foreach / if / switch / until /
@@ -677,7 +677,7 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
         if op not in _REQUIRED:
             raise ValueError(f"{where}: unknown op {st.get('op')!r}; ops are {sorted(CONTROL_OPS)} and {sorted(DATA_OPS)}")
         if str(name).lower() in seen:
-            raise ValueError(f"{where}: step names must be unique across the whole pipeline (as in ADF)")
+            raise ValueError(f"{where}: step names must be unique across the whole pipeline")
         seen.add(str(name).lower())
         missing = [f for f in _REQUIRED[op] if st.get(f) in (None, "", [])]
         if missing:
@@ -1839,7 +1839,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class SnowflakePipelineComponent(Component, Model, Resolvable):
-    """Chain Snowflake work in one asset with ADF-style control flow: `sql`, `call_procedure`, `execute_task` (waits
+    """Chain Snowflake work in one asset with control flow: `sql`, `call_procedure`, `execute_task` (waits
     for the run), `refresh_dynamic_table` and `copy_into` steps, plus data steps (SQL relations), `lookup` / `write`,
     and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /
     invoke_component. Parameters become run config."""
@@ -1873,7 +1873,7 @@ class SnowflakePipelineComponent(Component, Model, Resolvable):
     )
     outputs: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+        description="Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata.",
     )
     pipelines: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
@@ -1947,7 +1947,7 @@ class SnowflakePipelineComponent(Component, Model, Resolvable):
 
     @classmethod
     def get_description(cls) -> str:
-        return "Chain Snowflake SQL, stored procedures, tasks, dynamic tables and COPY INTO in one asset, with ADF-style control flow."
+        return "Chain Snowflake SQL, stored procedures, tasks, dynamic tables and COPY INTO in one asset, with control flow."
 
     @classmethod
     def get_form_config(cls):

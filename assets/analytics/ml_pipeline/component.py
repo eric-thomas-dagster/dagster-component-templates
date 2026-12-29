@@ -2466,7 +2466,7 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
         if op not in _REQUIRED:
             raise ValueError(f"{where}: unknown op {st.get('op')!r}; ops are {sorted(CONTROL_OPS)} and {sorted(DATA_OPS)}")
         if str(name).lower() in seen:
-            raise ValueError(f"{where}: step names must be unique across the whole pipeline (as in ADF)")
+            raise ValueError(f"{where}: step names must be unique across the whole pipeline")
         seen.add(str(name).lower())
         missing = [f for f in _REQUIRED[op] if st.get(f) in (None, "", [])]
         if missing:
@@ -3581,7 +3581,7 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     pipeline_outputs: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata.",
+        description="Pipeline mode: values recorded when the pipeline finishes, {name: '@expression'}; shown in metadata.",
     )
     experiment_tracking: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -4136,7 +4136,7 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         return dg.Definitions(assets=[_pipeline])
 
     def _build_pipeline_defs(self) -> dg.Definitions:
-        """Pipeline mode: one asset runs the steps through the shared interpreter (ADF-style control flow and run-config
+        """Pipeline mode: one asset runs the steps through the shared interpreter (control flow and run-config
         parameters around the ML ops). outputs.assets (step ids at the top level) become their own assets, and
         outputs.csv_sinks / parquet_sinks still write; table and encrypted sinks are write steps here."""
         component = self

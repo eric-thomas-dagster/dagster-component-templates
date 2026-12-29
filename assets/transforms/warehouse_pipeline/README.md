@@ -83,7 +83,7 @@ Think of it as a YAML-defined view-building or stored-procedure-shape — analog
 | `database_url` | `str` | — | — |
 | `source` | `Dict[str, Any]` | — | Single-source sugar: {upstream_table: 'schema.table'} or {kind: table\|sql, ...} |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to 'source'. Compiles to one anonymous step. |
-| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: table\|ref\|sql, ...}, operations: [...]}. Required when using the multi-step form. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, forea… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: table\|ref\|sql, ...}, operations: [...]}. Required when using the multi-step form. Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, if, sw… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Output sinks. Each: {from: <step_id>, table: 'schema.table', mode: replace\|create_if_not_exists\|append\|view\|incremental\|truncate_insert\|merge}. 'append' is a plain unconditional INSERT (no truncate, no watermark fi… _(full docs in schema.json + component README)_ |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
@@ -91,7 +91,7 @@ Think of it as a YAML-defined view-building or stored-procedure-shape — analog
 | `preview_rows` | `int` | `25` | — |
 | `dry_run` | `bool` | `false` | Log the compiled SQL each sink would run and skip the real database connection entirely -- same convention as sql_to_database_asset, adls_to_database_asset, fabric_workspace, and azure_synapse's own dry_run flag. A sink… _(full docs in schema.json + component README)_ |
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
@@ -135,7 +135,7 @@ attributes:
 | `drop` | `columns: [a, b]` — needs a column-exclusion wildcard (DuckDB / BigQuery / Snowflake / Databricks): `SELECT * EXCLUDE()` on DuckDB/Snowflake, `SELECT * EXCEPT()` on BigQuery/Databricks (confirmed per-platform — DuckDB's and Snowflake's parsers reject `EXCEPT` for this; it's their set-operator keyword) |
 | `with_columns` | `expressions: {out_col: <SQL expr>}`. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` |
-| `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first, matching ADF's own Sort transform default) |
+| `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first) |
 | `limit` | `n: int` |
 | `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true). Random rows via `ORDER BY RANDOM()` (`RAND()` on BigQuery/Databricks/MySQL, `NEWID()` with `TOP` on SQL Server); a fraction is an exact count. `seed` is ignored (no portable seeded random in SQL); MySQL and Redshift support `n` only. Same fields as `pandas_pipeline`/`polars_pipeline` |
 | `text_case` | `columns`, `case: upper \| lower \| title \| sentence`, `suffix` (optional). In place on DuckDB/Snowflake/BigQuery (`* REPLACE`, order kept) and Databricks (`* EXCEPT`, changed columns move to the end); on other dialects set `suffix` to write `<col><suffix>` columns. Title case uses `INITCAP` (a list-function equivalent on DuckDB, splitting words on spaces) and isn't available on MySQL/SQL Server |
@@ -145,22 +145,22 @@ attributes:
 | `distinct` | `SELECT DISTINCT *` |
 | `union` | `other: <table_name>`, `distinct: bool`, optional `select_cols` |
 | `join` | `right: <table>`, `how:` (`inner`/`left`/`right`/`outer`/`cross`/`semi`/`anti`), `on_columns:` or `left_on`/`right_on`, optional `select_cols` |
-| `pivot` | ADF's Pivot transform — see below |
-| `lookup` | ADF's Lookup transform — see below |
-| `window_calculation` | ADF's Rank/Window transforms, narrowed to `ntile`/`cume_dist` — see below |
-| `unpivot` | ADF's Unpivot transform — see below |
-| `rank` | ADF's Rank transform, real SQL window functions (`RANK`/`DENSE_RANK`/`ROW_NUMBER`/`NTILE`/`CUME_DIST`) — see below |
-| `surrogate_key` | ADF's Surrogate Key: `start + (ROW_NUMBER() - 1) * step` into `column`; `order_by` gives a stable numbering (Redshift needs it) |
-| `window` | ADF's Window: real window functions, the same `columns:` shape as `pandas_pipeline` — see below |
-| `alter_row` | ADF's Alter Row: a CASE writing `_row_action`; a `merge` sink with `row_action_column` applies it — see below |
-| `assert` | ADF's Assert: `record` adds flag columns, `fail` runs the checks before any sink writes — see below |
-| `flatten` | ADF's Flatten: `column`, `output_column?`, `keep_empty?` (default `true`), `fields?`. UNNEST (DuckDB, Postgres, BigQuery), LATERAL FLATTEN (Snowflake), LATERAL VIEW explode (Databricks). SQL Server, MySQL and Redshift keep arrays as JSON text: use `op: sql` with OPENJSON / JSON_TABLE |
-| `parse` | ADF's Parse: `column`, `fields: {out: path}` read with the dialect's JSON functions (values come back as text; `cast` them after). `output_column` keeps the parsed document on DuckDB, Postgres, Snowflake, BigQuery and MySQL. Text that is not JSON gives NULL, except on Postgres, which errors |
-| `stringify` | ADF's Stringify: `columns` + `output_column` builds a JSON object (json_object, json_build_object, OBJECT_CONSTRUCT_KEEP_NULL, TO_JSON_STRING(STRUCT), to_json(named_struct), JSON_OBJECT, FOR JSON PATH); `column` writes one value on DuckDB, Postgres, Snowflake, BigQuery and Databricks. Not on Redshift |
+| `pivot` | Rows to columns. See below |
+| `lookup` | Add columns from another step's rows, by key. See below |
+| `window_calculation` | `ntile` buckets and `cume_dist` shares. See below |
+| `unpivot` | Columns to rows. See below |
+| `rank` | Rank rows with SQL window functions (`RANK`/`DENSE_RANK`/`ROW_NUMBER`/`NTILE`/`CUME_DIST`) — see below |
+| `surrogate_key` | A running number: `start + (ROW_NUMBER() - 1) * step` into `column`; `order_by` gives a stable numbering (Redshift needs it) |
+| `window` | Window functions, with the same `columns:` shape as `pandas_pipeline` — see below |
+| `alter_row` | Tags each row for a keyed write: a CASE writing `_row_action`; a `merge` sink with `row_action_column` applies it — see below |
+| `assert` | Data checks: `record` adds flag columns, `fail` runs the checks before any sink writes — see below |
+| `flatten` | One row per array item: `column`, `output_column?`, `keep_empty?` (default `true`), `fields?`. UNNEST (DuckDB, Postgres, BigQuery), LATERAL FLATTEN (Snowflake), LATERAL VIEW explode (Databricks). SQL Server, MySQL and Redshift keep arrays as JSON text: use `op: sql` with OPENJSON / JSON_TABLE |
+| `parse` | Read fields out of JSON text: `column`, `fields: {out: path}` read with the dialect's JSON functions (values come back as text; `cast` them after). `output_column` keeps the parsed document on DuckDB, Postgres, Snowflake, BigQuery and MySQL. Text that is not JSON gives NULL, except on Postgres, which errors |
+| `stringify` | Build JSON text: `columns` + `output_column` builds a JSON object (json_object, json_build_object, OBJECT_CONSTRUCT_KEEP_NULL, TO_JSON_STRING(STRUCT), to_json(named_struct), JSON_OBJECT, FOR JSON PATH); `column` writes one value on DuckDB, Postgres, Snowflake, BigQuery and Databricks. Not on Redshift |
 
 `agg` values: `sum / mean / avg / min / max / count / nunique / median / stddev / variance`.
 
-## `join` how='semi' / 'anti' (ADF's Exists transform)
+## `join` how='semi' / 'anti'
 
 ```yaml
 - op: join
@@ -170,13 +170,13 @@ attributes:
 ```
 
 Filters the left side to rows that do (`semi`) / don't (`anti`) have a matching right-side
-row — same concept as ADF's Exists transform. Compiles to a portable correlated
+row. Compiles to a portable correlated
 `WHERE [NOT] EXISTS (SELECT 1 FROM <right> WHERE ...)` subquery, **not** `SEMI JOIN`/
 `ANTI JOIN` keywords (not standard across this component's target dialects). Output is
 left-side columns only (`_l.*` by default, or `select_cols` to project explicitly) —
 semi/anti never pull right-side columns in.
 
-## `pivot` (ADF's Pivot transform)
+## `pivot`
 
 ```yaml
 - op: pivot
@@ -207,7 +207,7 @@ upfront. If you don't know the values ahead of time, run a
 `'` → `''` doubling convention the sibling `warehouse_*` components already use for their
 own IN-list literals) — safe against a pivot value containing a quote or arbitrary text.
 
-## `lookup` (ADF's Lookup transform)
+## `lookup`
 
 ```yaml
 - op: lookup
@@ -233,7 +233,7 @@ the internal row-ranking column (`_lookup_rn`) leaks into a `match_sort_by` look
 result when using `_r.*` — same known limitation as `top_n_per_group`'s own fallback. Use
 explicit `select_cols` to avoid it on those dialects.
 
-## `window_calculation` (ADF's Rank/Window transforms — `ntile` / `cume_dist` only)
+## `window_calculation`
 
 ```yaml
 - op: window_calculation
@@ -244,7 +244,7 @@ explicit `select_cols` to avoid it on those dialects.
   output_column: quartile
 ```
 
-Scoped narrowly to `NTILE`/`CUME_DIST` — rank-equivalent concepts (ADF's Rank transform)
+Scoped narrowly to `NTILE`/`CUME_DIST` — ranking
 are already covered by this component's own `top_n`/`top_n_per_group` ops. Both compile
 to near-literal standard SQL window functions
 (`NTILE(n) OVER (PARTITION BY ... ORDER BY ...)` /
@@ -252,7 +252,7 @@ to near-literal standard SQL window functions
 dialect this component targets (Postgres, DuckDB, Snowflake, BigQuery, SQL Server,
 MySQL 8+, Oracle, Redshift, Databricks) — no portability workaround needed.
 
-## `unpivot` (ADF's Unpivot transform)
+## `unpivot`
 
 ```yaml
 - op: unpivot
@@ -270,7 +270,7 @@ one `SELECT` per `value_columns` entry instead:
 quarter, q2 AS revenue FROM ...`. `drop_null_values` adds a `WHERE <col> IS NOT NULL` to
 each branch.
 
-## `rank` (ADF's Rank transform — real SQL window functions)
+## `rank`
 
 ```yaml
 - op: rank
@@ -292,7 +292,7 @@ use the `pandas_pipeline`/`polars_pipeline` sibling for that tie-breaking style 
 touching its already-tested behavior) — `rank` is the superset, adding `rank`/`dense_rank`/
 `row_number`.
 
-## ADF Mapping Data Flow ops in SQL
+## Keyed tables, checks and nested data in SQL
 
 `surrogate_key`, `window`, `alter_row`, `assert`, `flatten`, `parse` and `stringify` take the same fields as the
 `pandas_pipeline` / `polars_pipeline` ops of the same names and compile into the same single CTE plan. Conditions
@@ -336,7 +336,7 @@ sinks:
 
 - **`window`** functions: `row_number`, `rank`, `dense_rank`, `lag`, `lead`, `first` (FIRST_VALUE), `last`
   (LAST_VALUE), `sum`, `mean`, `min`, `max`, `count`. With `order_by`, an aggregate gets an explicit
-  `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` (the whole partition, as in ADF) unless
+  `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` (the whole partition) unless
   `rows_between` is `[null, 0]` (running) or `[-k, 0]`. On SQL Server `mean` casts to FLOAT first.
 - **`alter_row` + `merge`**: `MERGE ... WHEN MATCHED AND _row_action = 'delete' THEN DELETE WHEN MATCHED AND
   _row_action IN ('update', 'upsert') THEN UPDATE ... WHEN NOT MATCHED AND _row_action IN ('insert', 'upsert') THEN
@@ -413,11 +413,10 @@ dry_run: true
 
 One real limitation: `mode: merge` needs a live connection to probe its SELECT's real output columns (no portable `UPDATE SET *` wildcard exists across every dialect this component targets), so a merge sink's dry-run logs the compiled SELECT with a note instead of the full MERGE/UPSERT statement.
 
-## Pipeline mode: ADF-style control flow
+## Pipeline mode: parameters, branches, loops and retries
 
 Set `parameters:`, `variables:`, `outputs:`, `pipelines:` or `global_parameters:`, or give any step an `op:`,
-`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through a pipeline interpreter with Azure
-Data Factory's semantics, with the data kept in the warehouse. `sinks:` become optional, and the flat
+`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through the pipeline interpreter, with the data kept in the warehouse. `sinks:` become optional, and the flat
 `source`/`operations`/`output_table` shape and `dry_run` are not used in this mode. The step list mixes two kinds of steps:
 
 - **Data steps** are this component's own `{id, source, operations}` steps, unchanged: `table` / `ref` / `sql`
@@ -430,9 +429,9 @@ Data Factory's semantics, with the data kept in the warehouse. `sinks:` become o
   `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `lookup`, `write`, `invoke_component`,
   `call_resource` and `call_python`.
 
-A config that uses none of this runs exactly as before (the original runner, the same metadata).
+A config that uses none of this runs exactly as before.
 
-Microsoft's Filter + ForEach sample, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
+A filter and a loop, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
 
 ```yaml
 type: dagster_community_components.WarehousePipelineComponent
@@ -466,14 +465,14 @@ group_by → sort → a table written as its own asset) is in [example_orders_pi
 
 | Field | Meaning |
 |---|---|
-| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
+| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
-| `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
-| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
+| `retry`, `retry_interval_seconds` | How often to try the step again after a failure, and how long to wait in between. A `fail` step is never retried. |
+| `timeout_seconds` | The step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | `state: inactive` switches a step off. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
 Steps run in list order, and a step runs only if its `depends_on` conditions hold (otherwise it is **Skipped**). A
-step list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**: every leaf (a
+step list (the top level, a foreach body, an if branch) then succeeds or fails by its **leaves**: every leaf (a
 step nothing depends on) is judged, and a skipped leaf is judged by its parents. So a lone `{X: Failed}` handler is a
 try/catch, and the run succeeds.
 
@@ -484,7 +483,7 @@ try/catch, and the run succeeds.
 | `filter` | `items`, `condition` (`item()` is each element) | `{ItemsCount, FilteredItemsCount, Value}` |
 | `foreach` | `items`, `steps`, `sequential` (default false), `batch_count` (default 20, max 50 threads) | `{ItemsCount}` |
 | `if` | `condition`, `if_true`, `if_false` | `{branch}` |
-| `switch` | `expression` (ADF's `on`; an unquoted `on:` key, which YAML reads as `true`, is accepted), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
+| `switch` | `expression` (or `on:`), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
 | `until` | `condition` (checked after each pass), `steps`, `max_iterations` (1000), `timeout_seconds` (3600), `interval_seconds`, `fail_on_error` | `{Iterations}` |
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
@@ -494,21 +493,21 @@ try/catch, and the run succeeds.
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`table`, `mode`, `merge_keys`, `incremental_key`, ...). A missing schema is created. `asset_key` makes the write its own asset. | `{table, mode, rowsWritten, tableRowCount}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
-| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). For anything that has no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
-A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
+A foreach iteration's steps see that iteration's outputs and datasets; steps inside a foreach or if are not
 visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
 runs, then a failed iteration fails the foreach. A failed until pass is logged and the loop goes on, unless
 `fail_on_error: true`. Top-level `sinks:` run after the steps succeed and name top-level datasets.
 
 ### Expressions
 
-Any field of a step can be an ADF expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
+Any field of a step can be an expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
 inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
 `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
 `.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
-`?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
+`?.prop` and `[i]` access (case-insensitive), and about 80 functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
 `formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
 supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
@@ -531,10 +530,6 @@ assets or ops, so you cannot re-execute from a failed step.
 
 A DataFrame returned by `call_resource`, `call_python` or `invoke_component` (pandas or polars) is uploaded to a
 scratch table (`_dagster_pipeline_<id>`) so later steps can join it; scratch tables are dropped when the run ends.
-
-The interpreter is the same engine-neutral block `pandas_pipeline` and `polars_pipeline` carry (between `BEGIN/END
-pipeline-engine interpreter` markers in `component.py`); `polars_pipeline/tests/test_interpreter_in_sync.py` fails if
-the copies drift.
 
 ## Limitations
 

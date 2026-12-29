@@ -1,6 +1,6 @@
 # Databricks Pipeline
 
-Chain Databricks work in **one Dagster asset**: existing jobs, one-off notebook runs, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse. Azure Data Factory-style control flow goes around them. Pipeline parameters become the asset's run config, so one definition can be launched for any date, region or tenant from the Launchpad, a schedule, a sensor or the GraphQL API.
+Chain Databricks work in **one Dagster asset**: existing jobs, one-off notebook runs, Lakeflow Declarative Pipelines (DLT) updates and SQL on a SQL warehouse. Control flow goes around them. Pipeline parameters become the asset's run config, so one definition can be launched for any date, region or tenant from the Launchpad, a schedule, a sensor or the GraphQL API.
 
 It runs on the same pipeline interpreter as `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline`, `snowpark_pipeline` and `snowflake_pipeline`, so the control-flow steps and `@expressions` work the same way in all of them.
 
@@ -71,7 +71,7 @@ This component fits when **Dagster is the orchestrator**:
 ```
 
 - **Asset checks.** Every `check` step, wherever it sits (inside `foreach` / `if` / child pipelines too), is declared as an asset check. It then shows up as a pass/fail badge in the Dagster UI, and `blocking: true` holds downstream assets until it passes.
-- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and ADF's leaf rule applies.
+- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and the leaf rule applies.
 - **Inside a `foreach`.** Each iteration counts as one evaluation. The check passes only when all of them pass, and its metadata lists the failures.
 - **When the step never runs** (a branch not taken, a skipped step, an earlier failure), the check still reports, as set by `if_not_run`:
   - `warn` (default): a WARN saying it was not evaluated
@@ -178,7 +178,7 @@ Tested against a stand-in `WorkspaceClient` that returns the databricks-sdk's ow
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |

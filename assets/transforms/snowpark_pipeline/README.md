@@ -66,10 +66,10 @@ The simpler, single-step counterpart is `warehouse_summarize` (or the rest of th
 | `source` | `Dict[str, Any]` | — | Flat shape: {kind: table\|sql, ...} |
 | `operations` | `List[Dict[str, Any]]` | — | — |
 | `sink` | `Dict[str, Any]` | — | Flat shape: {kind: table\|none, ...} |
-| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: table\|sql\|ref, ...}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, appe… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: table\|sql\|ref, ...}, operations: [...]}. Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variabl… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Sinks. Each: {from: <step_id>, kind: table\|none, table: 'DB.SCH.T', mode}. |
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
@@ -142,11 +142,10 @@ Aggregations: `sum / mean (avg) / min / max / count / count_distinct / stddev / 
 
 `join` reads the right side from a Snowflake table: `{op: join, right_table: RAW.CUSTOMERS, on: [CUSTOMER_ID], how: left}`.
 
-## Pipeline mode: ADF-style control flow
+## Pipeline mode: parameters, branches, loops and retries
 
 Set `parameters:`, `variables:`, `outputs:`, `pipelines:` or `global_parameters:`, or give any step an `op:`,
-`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through a pipeline interpreter with Azure
-Data Factory's semantics, with the data kept in Snowflake. `sinks:` become optional and the flat `source`/`operations`/`sink` shape is not used. The step list mixes two kinds of steps:
+`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through the pipeline interpreter, with the data kept in Snowflake. `sinks:` become optional and the flat `source`/`operations`/`sink` shape is not used. The step list mixes two kinds of steps:
 
 - **Data steps** are this component's own `{id, source, operations}` steps, unchanged: `table` / `sql` / `ref`
   sources, the same ops (`ml` included), `<<partition_key>>` chevrons. Each one is a **dataset**: a lazy Snowpark
@@ -156,9 +155,9 @@ Data Factory's semantics, with the data kept in Snowflake. `sinks:` become optio
   `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `lookup`, `write`, `invoke_component`,
   `call_resource` and `call_python`.
 
-A config that uses none of this runs exactly as before (the original runner, the same metadata).
+A config that uses none of this runs exactly as before.
 
-Microsoft's Filter + ForEach sample, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
+A filter and a loop, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
 
 ```yaml
 type: dagster_community_components.SnowparkPipelineComponent
@@ -197,14 +196,14 @@ attributes:
 
 | Field | Meaning |
 |---|---|
-| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
+| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
-| `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
-| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
+| `retry`, `retry_interval_seconds` | How often to try the step again after a failure, and how long to wait in between. A `fail` step is never retried. |
+| `timeout_seconds` | The step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | `state: inactive` switches a step off. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
 Steps run in list order, and a step runs only if its `depends_on` conditions hold (otherwise it is **Skipped**). A
-step list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**: every leaf (a
+step list (the top level, a foreach body, an if branch) then succeeds or fails by its **leaves**: every leaf (a
 step nothing depends on) is judged, and a skipped leaf is judged by its parents. So a lone `{X: Failed}` handler is a
 try/catch, and the run succeeds.
 
@@ -215,7 +214,7 @@ try/catch, and the run succeeds.
 | `filter` | `items`, `condition` (`item()` is each element) | `{ItemsCount, FilteredItemsCount, Value}` |
 | `foreach` | `items`, `steps`, `sequential` (default false), `batch_count` (default 20, max 50 threads) | `{ItemsCount}` |
 | `if` | `condition`, `if_true`, `if_false` | `{branch}` |
-| `switch` | `expression` (ADF's `on`; an unquoted `on:` key, which YAML reads as `true`, is accepted), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
+| `switch` | `expression` (or `on:`), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
 | `until` | `condition` (checked after each pass), `steps`, `max_iterations` (1000), `timeout_seconds` (3600), `interval_seconds`, `fail_on_error` | `{Iterations}` |
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
@@ -225,21 +224,21 @@ try/catch, and the run succeeds.
 | `write` | `from` (or `input`): a dataset; then `table` and `mode` (`overwrite`, `append`, `errorifexists`, `ignore`), as under `sinks:`. `asset_key` makes the write its own asset. | `{table, mode, rowsWritten, tableRowCount}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
-| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). For anything that has no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
-A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
+A foreach iteration's steps see that iteration's outputs and datasets; steps inside a foreach or if are not
 visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
 runs, then a failed iteration fails the foreach. A failed until pass is logged and the loop goes on, unless
 `fail_on_error: true`. Top-level `sinks:` run after the steps succeed and name top-level datasets.
 
 ### Expressions
 
-Any field of a step can be an ADF expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
+Any field of a step can be an expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
 inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
 `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
 `.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
-`?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
+`?.prop` and `[i]` access (case-insensitive), and about 80 functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
 `formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
 supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
@@ -264,10 +263,6 @@ views (`self` and every dataset) that Snowflake resolves only when a query runs,
 foreach iteration, would otherwise repoint them. A DataFrame returned by `call_resource`, `call_python` or
 `invoke_component` (pandas or polars) is uploaded with `create_dataframe`. The tests run on Snowpark's local testing
 session (`connection: {local_testing: true}`), which needs no account but cannot run SQL text.
-
-The interpreter is the same engine-neutral block that `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`,
-`pyspark_pipeline` and `snowpark_pipeline` carry (between `BEGIN/END pipeline-engine interpreter` markers in
-`component.py`); `polars_pipeline/tests/test_interpreter_in_sync.py` fails if the copies drift.
 
 ## `ml` op — in-warehouse ML via snowflake-ml-python
 

@@ -2,7 +2,7 @@
 
 Run a multi-step polars LazyFrame chain inside a **single** Dagster asset. Polars's query planner fuses filters, eliminates intermediate columns, and parallelizes the whole sequence — but only **within** one lazy chain.
 
-## Why this exists
+## When to use it
 
 `summarize(backend=polars)` / `filter(backend=polars)` / etc. each run one operation per Dagster asset. Spread across separate assets, the asset boundary forces materialization at every step — the lazy chain is broken, and there's no fusion or pushdown across steps.
 
@@ -74,17 +74,21 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Top-level single-source shape: Dagster upstream asset key (pandas or polars DataFrame). Mutually exclusive with `source:`. |
 | `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, file_name_field?, has_header?, quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, file_name_field?, has_header?, quo… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
-| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variab… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
 | `primary_step` | `str` | — | Step id whose frame is returned as the asset's output (default: last step). |
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pool` | `str` | — | Dagster concurrency pool this asset's step takes a slot in, shared by every asset with the same pool name. The number of slots is set on the deployment (dagster instance concurrency set <pool> <n>), not here. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. Must match the sensor's `dynamic_partitions_name`. |
+| `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `polars/step_previews` metadata and in the run's log. The sample rows are stored in Dagster'… _(full docs in schema.json + component README)_ |
+| `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
+| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. Slower… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that stores the data between steps. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | — |
 | `preview_rows` | `int` | `25` | — |
 
@@ -125,10 +129,10 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | op | Params | Notes |
 |---|---|---|
 | `filter` | `predicate: "<sql>"` | SQL predicate via polars's SQLContext |
-| `with_columns` | `expressions: {name: <sql_expr>}`, `python_expressions: {name: <py_expr>}`, `bulk_python_expressions: [<py_expr>, ...]` | Add/replace columns from SQL expressions, or Python (`pl`/`cs` bound — `cs` is `polars.selectors`). `bulk_python_expressions` applies ONE expression across several columns at once (e.g. `"pl.col(pl.String).str.to_uppercase()"` or `"cs.matches('^raw_') * 2"`) — each entry must NOT call `.alias(...)`: aliasing a selector-expanded expression to one fixed name collides (polars raises "the name '<name>' is duplicate"); with no alias, each matched column keeps its own name. Use this for a StreamSets Field Mapper-style "transform every field matching a selector" step that `python_expressions`' `{name: expr}` shape can't express. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
+| `with_columns` | `expressions: {name: <sql_expr>}`, `python_expressions: {name: <py_expr>}`, `bulk_python_expressions: [<py_expr>, ...]` | Add/replace columns from SQL expressions, or Python (`pl`/`cs` bound — `cs` is `polars.selectors`). `bulk_python_expressions` applies ONE expression across several columns at once (e.g. `"pl.col(pl.String).str.to_uppercase()"` or `"cs.matches('^raw_') * 2"`) — each entry must NOT call `.alias(...)`: aliasing a selector-expanded expression to one fixed name collides (polars raises "the name '<name>' is duplicate"); with no alias, each matched column keeps its own name. Use it to change every column that matches a selector. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `select` | `columns: [a, b]` | Keep only these columns. A name with `/` or `.` (e.g. `a/b`) is a nested struct-field path — extracted and aliased to a flat top-level column (`a__b`). |
 | `drop` | `columns: [a, b]` | Drop these columns (top-level only — not nested struct paths) |
-| `rename` | `mapping: {old: new}` or `name_expression: <py_expr>` | Rename columns (top-level only — not nested struct paths; use `select` to extract + alias a nested field to a new name instead). `name_expression` renames EVERY column by an expression evaluated against its own current name (`name`/`re` bound) — e.g. `"name.lower()"` — for a StreamSets Field Mapper-style bulk rename that an explicit `mapping` would need one entry per column to express. |
+| `rename` | `mapping: {old: new}` or `name_expression: <py_expr>` | Rename columns (top-level only — not nested struct paths; use `select` to extract + alias a nested field to a new name instead). `name_expression` renames EVERY column by an expression evaluated against its own current name (`name`/`re` bound) — e.g. `"name.lower()"`. |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` | Same agg shape as `summarize` |
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` | Stable sort. A list gives one value per `by` column. Nulls go first unless you say otherwise; `na_position: first/last` and `na_position_per_column` are other spellings of `nulls_last`. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
@@ -139,29 +143,29 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `drop_nulls` | `subset: [cols]` (optional) | Drop rows with null in subset |
 | `fill_null` | `value: <any>` | Fill nulls |
 | `cast` | `mapping: {col: 'Int64'}` | Type cast |
-| `join` | `right: {ref: <step_id>}`, `how`, `on_columns`/`left_on`+`right_on`, `suffix` (default `_right`) | Join against another step's output (multi-step form only). `how: semi`/`how: anti` are ADF's **Exists** transform — `semi` keeps left rows WITH a match (no right-side columns in the output), `anti` keeps left rows WITHOUT one. |
+| `join` | `right: {ref: <step_id>}`, `how`, `on_columns`/`left_on`+`right_on`, `suffix` (default `_right`) | Join against another step's output (multi-step form only). `how: semi`/`how: anti` test whether a match exists: `semi` keeps left rows WITH a match (no right-side columns in the output), `anti` keeps left rows WITHOUT one. |
 | `union` | `other: {ref: <step_id>}`, `mode: by_name\|by_position` (default `by_name`), `distinct: bool` | Stack another step's rows on top (multi-step form only). `by_name` matches columns by name, filling missing ones with null (`dataframe_union`'s own default); `by_position` takes column order from this step and stacks positionally. |
 | `sql` | `sql: "<query>"` | Escape hatch via polars' SQLContext (`self` = current chain; prior steps usable by id) |
 | `explode` | `column: <name>` (or `columns: [...]`) | Explode a list/array column into one row per element |
-| `to_datetime` | `column`, `pattern`, `output_column?`, `pattern_style?` (`java` default \| `polars`), `type?` (`datetime` default \| `date`) | Parse a string column into a datetime. `pattern` is a JAVA SimpleDateFormat/DateTimeFormatter string by default (StreamSets' convention) and is translated to polars' own format automatically — pass `pattern_style: polars` to use a native polars/chrono format as-is. Known limitation: chrono's `%z` needs an explicit numeric offset, not a bare `Z`. |
+| `to_datetime` | `column`, `pattern`, `output_column?`, `pattern_style?` (`java` default \| `polars`), `type?` (`datetime` default \| `date`) | Parse a string column into a datetime. `pattern` is a JAVA SimpleDateFormat/DateTimeFormatter string by default and is translated to polars' own format automatically — pass `pattern_style: polars` to use a native polars/chrono format as-is. Known limitation: chrono's `%z` needs an explicit numeric offset, not a bare `Z`. |
 | `coalesce` | `columns: [a, b]`, `output_column` | First non-null across the listed columns |
-| `route` | `routes: [{name, predicate}]`, `default?` | Fan one step out into several named lanes by predicate (same SQL dialect as `filter`), with an optional catch-all `default` lane. Reference a lane from a later step via `source: {kind: ref, ref: "<step_id>.<lane>"}` or a sink's `from:`. If `default` is set, the bare step id also resolves to that lane. The `default` lane is null-safe: a row whose predicate is NULL (neither true nor false) lands here too, same as a row that matched no predicate's `false` path — matching how StreamSets' own Stream Selector treats an unknown predicate. |
-| `pivot` | `index: [cols]`, `pivot_column`, `value_columns: [cols]` (one name without brackets gives bare column names, `Q1` and not `revenue_Q1`), `agg_func` (default `sum`), `pivot_values?`, `fill_value?` (default `0`) | ADF's **Pivot** transform — see below. |
-| `lookup` | `right: {ref: <step_id>}`, `on_columns`/`left_on`+`right_on`, `multiple_match?` (`first`\|`last`\|`all`\|`all_as_list`, default `first`), `on_no_match?` (`pass`\|`error`, default `pass`), `match_sort_by?`, `match_sort_ascending?`, `output_mode`, `output_column?`, `columns_to_add?`, `rename?`, `match_flag_column?` | ADF's **Lookup** transform — see below. Same field shape as the standalone `assets/transforms/lookup` `LookupComponent` and `pandas_pipeline`/`pyspark_pipeline`'s own `lookup` ops. |
-| `window_calculation` | `function: ntile\|cume_dist`, `order_by: [cols]`, `group_by?: [cols]`, `n?` (ntile only), `output_column` | ADF's **Window** transform's `ntile`/`cume_dist` statistical functions — see below. Rank-equivalent functions are already covered by the standalone `rank` component. |
-| `unpivot` | `id_columns: [cols]`, `value_columns?: [cols]` (default: all non-`id_columns`), `var_name?` (default `variable`), `value_name?` (default `value`), `drop_null_values?: bool` (default `false`) | ADF's **Unpivot** transform — see below. |
-| `rank` | `order_by: col\|[cols]`, `method?` (`average`\|`min`\|`max`\|`first`\|`dense`\|`ntile`\|`cume_dist`, default `average`), `ascending?: bool\|[bool, ...]` (default `true`), `group_by?: [cols]`, `ntile_buckets?: int` (required for `ntile`), `output_column?` (default `{order_by}_rank`) | ADF's **Rank** transform, full tie-breaking method set — see below. |
-| `surrogate_key` | `column`, `start` (default `1`), `step` (default `1`), `order_by?`, `ascending?`, `nulls_first?` | ADF's **Surrogate Key**: a running number per row, in row order or in `order_by` order (row order is kept either way). |
-| `window` | `columns: {out: {function, column?, offset?, default?, rows_between?}}`, `group_by?`, `order_by?`, `ascending?`, `nulls_first?` (default `false`) | ADF's **Window**. Functions: `row_number`, `rank`, `dense_rank`, `lag`/`lead` (`offset` default 1, `default` for rows past the edge), `first`, `last`, `sum`, `mean` (or `avg`), `min`, `max`, `count` (no `column` counts rows). An aggregate covers the whole partition unless `rows_between` is `[null, 0]` (running) or `[-k, 0]` (the k rows before plus the current one). See below. |
-| `alter_row` | `policies: [{action: insert\|update\|delete\|upsert, condition}]`, `column?` (default `_row_action`), `default_action?` (default `insert`) | ADF's **Alter Row**: tags each row with the first policy whose condition (SQL) is true; a row that matches none gets `default_action`. A `kind: table` sink with `row_action_column` + `match` applies the tags. See below. |
-| `assert` | `checks: [{id, expect: true\|unique\|exists, condition \| columns \| right + on_columns, ignore_nulls?, filter?, description?}]`, `on_failure?: fail\|record` (default `fail`), `error_column?` (default `_is_error`), `check_column_prefix?` (default `_assert_`) | ADF's **Assert**. `fail` raises, naming the check and its first failing row. `record` adds a boolean `_assert_<id>` per check plus `_is_error` (ADF's `hasError('<id>')` / `isError()`). `unique` flags the second and later rows of a key. See below. |
-| `flatten` | `column`, `output_column?` (default: replace `column`), `keep_empty?` (default `true`), `fields?: {out: path}` | ADF's **Flatten**: one row per array item. A null or empty array keeps one row with a null item unless `keep_empty: false`. `fields` reads dotted paths inside each item. |
-| `parse` | `column`, `fields?: {out: path}`, `output_column?` | ADF's **Parse** (JSON): `fields` pulls dotted paths out of a JSON text column (keys match case-insensitively when there is no exact match); `output_column` keeps the whole parsed document. Text that is not JSON gives null. The text column is read once to learn the result's type. |
-| `stringify` | `columns: [cols]` + `output_column`, or `column` (+ `output_column?`) | ADF's **Stringify**: a JSON object of several columns, or one value (a struct or list) as compact JSON text. |
+| `route` | `routes: [{name, predicate}]`, `default?` | Fan one step out into several named lanes by predicate (same SQL dialect as `filter`), with an optional catch-all `default` lane. Reference a lane from a later step via `source: {kind: ref, ref: "<step_id>.<lane>"}` or a sink's `from:`. If `default` is set, the bare step id also resolves to that lane. The `default` lane is null-safe: a row whose predicate is NULL (neither true nor false) lands here too, same as a row that matched no predicate's `false` path. |
+| `pivot` | `index: [cols]`, `pivot_column`, `value_columns: [cols]` (one name without brackets gives bare column names, `Q1` and not `revenue_Q1`), `agg_func` (default `sum`), `pivot_values?`, `fill_value?` (default `0`) | Rows to columns. See below. |
+| `lookup` | `right: {ref: <step_id>}`, `on_columns`/`left_on`+`right_on`, `multiple_match?` (`first`\|`last`\|`all`\|`all_as_list`, default `first`), `on_no_match?` (`pass`\|`error`, default `pass`), `match_sort_by?`, `match_sort_ascending?`, `output_mode`, `output_column?`, `columns_to_add?`, `rename?`, `match_flag_column?` | Add columns from another step's rows, by key. See below. |
+| `window_calculation` | `function: ntile\|cume_dist`, `order_by: [cols]`, `group_by?: [cols]`, `n?` (ntile only), `output_column` | Split rows into equal buckets, or give each row its cumulative share. See below. |
+| `unpivot` | `id_columns: [cols]`, `value_columns?: [cols]` (default: all non-`id_columns`), `var_name?` (default `variable`), `value_name?` (default `value`), `drop_null_values?: bool` (default `false`) | Columns to rows (wide to long). See below. |
+| `rank` | `order_by: col\|[cols]`, `method?` (`average`\|`min`\|`max`\|`first`\|`dense`\|`ntile`\|`cume_dist`, default `average`), `ascending?: bool\|[bool, ...]` (default `true`), `group_by?: [cols]`, `ntile_buckets?: int` (required for `ntile`), `output_column?` (default `{order_by}_rank`) | Rank rows, with a choice of how ties are handled. See below. |
+| `surrogate_key` | `column`, `start` (default `1`), `step` (default `1`), `order_by?`, `ascending?`, `nulls_first?` | A running number per row, in row order or in `order_by` order (row order is kept either way). |
+| `window` | `columns: {out: {function, column?, offset?, default?, rows_between?}}`, `group_by?`, `order_by?`, `ascending?`, `nulls_first?` (default `false`) | Window functions: `row_number`, `rank`, `dense_rank`, `lag`/`lead` (`offset` default 1, `default` for rows past the edge), `first`, `last`, `sum`, `mean` (or `avg`), `min`, `max`, `count` (no `column` counts rows). An aggregate covers the whole partition unless `rows_between` is `[null, 0]` (running) or `[-k, 0]` (the k rows before plus the current one). See below. |
+| `alter_row` | `policies: [{action: insert\|update\|delete\|upsert, condition}]`, `column?` (default `_row_action`), `default_action?` (default `insert`) | Tags each row with the first policy whose condition (SQL) is true; a row that matches none gets `default_action`. A `kind: table` sink with `row_action_column` + `match` applies the tags. See below. |
+| `assert` | `checks: [{id, expect: true\|unique\|exists, condition \| columns \| right + on_columns, ignore_nulls?, filter?, description?}]`, `on_failure?: fail\|record` (default `fail`), `error_column?` (default `_is_error`), `check_column_prefix?` (default `_assert_`) | Data checks inside the chain. `fail` raises, naming the check and its first failing row. `record` adds a boolean `_assert_<id>` per check plus `_is_error`. `unique` flags the second and later rows of a key. See below. |
+| `flatten` | `column`, `output_column?` (default: replace `column`), `keep_empty?` (default `true`), `fields?: {out: path}` | One row per array item. A null or empty array keeps one row with a null item unless `keep_empty: false`. `fields` reads dotted paths inside each item. |
+| `parse` | `column`, `fields?: {out: path}`, `output_column?` | `fields` pulls dotted paths out of a JSON text column (keys match case-insensitively when there is no exact match); `output_column` keeps the whole parsed document. Text that is not JSON gives null. The text column is read once to learn the result's type. |
+| `stringify` | `columns: [cols]` + `output_column`, or `column` (+ `output_column?`) | A JSON object of several columns, or one value (a struct or list) as compact JSON text. |
 
 Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / count_all / median / std / var / first / last / nunique`. `count` skips nulls; `count_all` counts rows and needs no column: `Products: {agg: count_all}`.
 
-### `pivot` (ADF's Pivot transform)
+### `pivot`
 
 ```yaml
 - op: pivot
@@ -172,17 +176,16 @@ Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / co
   pivot_values: [Q1, Q2, Q3, Q4]    # optional: restrict + declare the exact output
                                     # columns -- a value absent from the data still
                                     # produces a fill_value column instead of being
-                                    # silently missing (ADF's declared-schema Pivot)
+                                    # silently missing
   fill_value: 0                    # fill null cells after pivoting (default 0)
 ```
 
-Built on polars' own `DataFrame.pivot` (`on`/`index`/`values`/`aggregate_function` — NOT
-pandas `pivot_table`'s `columns`/`index`/`values` names). A single `value_columns` entry
+A single `value_columns` entry
 produces bare pivot-value column names (`Q1`, `Q2`, ...); more than one produces
 `<value_column>_<pivot_value>` names (`revenue_Q1`, `cost_Q1`, ...) so the columns stay
 disambiguated.
 
-### `lookup` (ADF's Lookup transform)
+### `lookup`
 
 ```yaml
 - op: lookup
@@ -223,7 +226,7 @@ with no right-side columns attached.
   on_no_match: error            # raise instead of silently passing unmatched rows through
 ```
 
-### `window_calculation` (ADF's Window transform — ntile / cume_dist)
+### `window_calculation`
 
 ```yaml
 - op: window_calculation
@@ -239,12 +242,8 @@ groups ordered by `order_by`, using the standard SQL `NTILE` rule: extra rows go
 earliest buckets (e.g. 10 rows into 4 buckets → sizes `[3, 3, 2, 2]`). `cume_dist`
 computes each row's cumulative distribution — the fraction of rows in its partition with
 an `order_by` value less than or equal to its own (standard SQL `CUME_DIST` semantics).
-Polars has no built-in `ntile`/`cume_dist` expression, so both are built from
-`rank`/`cum_count` + arithmetic. Rank-equivalent window functions are already covered by
-the standalone `rank` component and this component's own `sort`/`group_by`, so this op is
-scoped to just these two statistical functions.
 
-### `unpivot` (ADF's Unpivot transform)
+### `unpivot`
 
 ```yaml
 - op: unpivot
@@ -254,10 +253,8 @@ scoped to just these two statistical functions.
   value_name: revenue
 ```
 
-Built on polars' own `.unpivot()` (the current polars 2.0 method name — `.melt()` no
-longer exists). `on`/`index` map to `value_columns`/`id_columns`.
 
-### `rank` (ADF's Rank transform — full tie-breaking method set)
+### `rank`
 
 ```yaml
 - op: rank
@@ -267,18 +264,13 @@ longer exists). `on`/`index` map to `value_columns`/`id_columns`.
   output_column: score_rank
 ```
 
-Unlike `window_calculation` (scoped to just `ntile`/`cume_dist`), `rank` covers the full
-tie-breaking method set: `average`/`min`/`max`/`first`/`dense` (polars' own `Expr.rank()`
-vocabulary, `first` aliased to polars' `ordinal`), plus `ntile`/`cume_dist`. A single-column
-`order_by` uses polars' native `Expr.rank()` directly; a multi-column `order_by` (ADF: several
-sort keys, like a SQL `ORDER BY` with several columns, each with its own `ascending`
-direction) is built from `sort()` + `shift()`/`cum_sum()`/`.over()` primitives, since polars'
-own `rank()` only ranks by a single expression.
+`method` decides what ties get: `average`, `min`, `max`, `first` (in row order) or `dense` (no gaps). `ntile` and `cume_dist` work as in
+`window_calculation`. `order_by` can list several columns, each with its own `ascending` direction.
 
-## ADF Mapping Data Flow ops
+## Keyed tables, checks and nested data
 
-`surrogate_key`, `window`, `alter_row`, `assert`, `flatten`, `parse` and `stringify` cover the Mapping Data Flow
-transformations of the same names. They have the same names and fields in `pandas_pipeline` and `polars_pipeline`,
+`surrogate_key`, `window`, `alter_row`, `assert`, `flatten`, `parse` and `stringify` number rows, compare rows, tag rows for a
+keyed write, check data and work with nested JSON. They have the same names and fields in `pandas_pipeline` and `polars_pipeline`,
 and a SQL form in `warehouse_pipeline`. A typical keyed-dimension flow:
 
 ```yaml
@@ -357,7 +349,7 @@ A null condition fails the check unless `ignore_nulls: true`. `filter` limits wh
 
 ## `inline` and `sql` sources
 
-`source: {kind: inline, rows: [...]}` or `{kind: inline, text: "...", format: csv|ndjson}` embeds rows or raw delimited text directly in the YAML — no external file, for a StreamSets raw-data/dev-origin-style pipeline.
+`source: {kind: inline, rows: [...]}` or `{kind: inline, text: "...", format: csv|ndjson}` embeds rows or raw delimited text directly in the YAML with no external file: handy for small tables and tests.
 
 `source: {kind: sql, resource_key?, url_env_var?, query?, table?, incremental?, offset_column?, initial_offset?}` reads from a SQL database via a Dagster resource exposing `.get_engine()`/`.get_connection()` (`resource_key`) or a raw connection URL in an env var (`url_env_var`). Plain mode runs `query:` once, or reads all of `table:`. `incremental: true` gives a resumable `WHERE offset_column > <last stored value> ORDER BY offset_column` read against `table:` (or a base `query:`), with the new high-water mark persisted via this asset's own output metadata (`dagster_community_components/last_offset/<step_id>`) — the same mechanism `mongodb_reader`/`elasticsearch_reader` use, no separate state file. `jdbc` is accepted as an alias for `sql`.
 
@@ -372,8 +364,7 @@ source:
   schema_overrides:
     account_code: Utf8       # pin a column's type -- without this, a zero-padded code
     customer_id: Utf8        # column like "001" silently becomes the integer 1 under
-                              # polars' own schema inference, same failure an Azure Data
-                              # Factory Copy activity's declared-type source read avoids
+                              # polars' own schema inference
 ```
 
 `schema_overrides` values are polars dtype NAMES as plain strings (`Utf8`/`String`, `Int8`...`Int64`,
@@ -407,16 +398,13 @@ rounds to about 15). With `escape_char` the whole file is read into memory. A ro
 `null_value` replaces the reader's own list. With `read_as_text` and no `null_value` nothing is null: an empty field
 is `""`. Columns in `schema_overrides` keep the type given there. `pandas_pipeline` and `polars_pipeline` take the same options.
 
-## New sink capabilities
+## Sink options
 
-`sinks:` entries of `kind: parquet`/`csv`/`avro`/`ndjson` additionally take:
+`sinks:` entries of `kind: parquet`/`csv`/`avro`/`ndjson` take:
 - `mode: overwrite` (default) \| `append` — append reads the existing file, concatenates, and rewrites (single-writer, not concurrent-write-safe).
 - `partition_by: [col, ...]` (kind: parquet only) — writes a Hive-style directory of part-files via polars' native `write_parquet(partition_by=...)`, instead of one file.
 
-`kind: ndjson` (newline-delimited JSON, via polars' native `write_ndjson`) closes a real gap:
-until now, writing JSON output needed a second asset (`dataframe_to_json`) even though
-`kind: encrypted_file` already supported `format: ndjson` for the encrypted path -- the plain
-(unencrypted) file sink just never got the same format.
+`kind: ndjson` writes newline-delimited JSON.
 
 ### One file per value, and reloading a table
 
@@ -470,36 +458,81 @@ sinks:
 | `key_id` | Logical wrapping-key identifier for `raw_key` mode — must match between the writer and reader. |
 | `encryption_context` | Optional AAD. A `path: <resolved path>` entry is always added on top, so ciphertext can't be silently swapped between files or partitions. |
 
-This is a real AWS Encryption SDK integration, not a toy cipher — same provider construction as `FieldEncryptionComponent`, round-trip-tested against the actual library. It is **not** verified to be byte-compatible with any other tool's AWS-ESDK ciphertext (e.g. StreamSets' "Encrypt and Decrypt Fields" stage) — the wire format is a standard envelope, but what gets encrypted (this component writes the serialized file bytes directly, with no per-field wrapping) is this component's own scheme.
+The whole file is encrypted with the AWS Encryption SDK, so another tool can read it only if it also encrypts whole files that way, not field by field.
 
 ## Streaming
 
 Set `streaming: true` to use polars's streaming engine on the final `.collect()`. Works for out-of-core frames (larger than memory). No syntactic change to operations.
 
-Polars 2.0 made the streaming engine the default for `.collect()` regardless of this flag, and that engine doesn't guarantee row order for `group_by`/`join` unless `maintain_order` is set -- a silent reordering, not an error. `group_by` and `join` ops in this component always pass `maintain_order` (confirmed against a real, installed polars 2.0.0), so results stay deterministic either way.
+`group_by` and `join` always keep the row order, with or without streaming.
 
 ## Output
 
 `output_type: polars` (default) returns a polars DataFrame so downstream polars-aware components can chain. `output_type: pandas` converts at the boundary for pandas-only downstream consumers. In pipeline mode (below) it returns the `primary_step`'s frame, or by default the last top-level data step that produced one, and `None` when no data step ran.
 
-## Pipeline mode: ADF-style control flow
+## See what each step does
+
+By default the whole pipeline runs as one op, and the metadata has the finished table. Two options show more.
+
+### Step previews
+
+```yaml
+step_previews: true
+step_preview_rows: 5      # 0 shows only counts and columns
+steps:
+  - id: orders
+    source: {kind: file, path: data/orders.csv}
+    operations:
+      - {op: filter, predicate: "status = 'paid'", label: Keep paid orders}
+```
+
+The asset's `polars/step_previews` metadata then has a section per step: the row count after the source and after every operation, the columns
+each operation added or removed, and a few sample rows. The run's log gets a line per step as it finishes. `label:` names an operation in
+the preview. A failed pipeline-mode run keeps the previews of the steps that finished. The sample rows are stored in Dagster's event log,
+so for sensitive data leave previews off or set `step_preview_rows: 0`. With previews on, polars runs the
+operations one by one instead of as one plan, so use them while you build or check a pipeline, not for the largest runs.
+
+### One op per step
+
+```yaml
+step_execution: op_per_step
+```
+
+Each top-level step becomes its own op inside the same asset. The run then shows a box per step with its own log, time, row count and
+preview, and:
+
+- **Re-execute from failure** starts at the step that failed. The earlier steps' data is read back, not computed again.
+- A step's `retry:` and `retry_interval_seconds:` become Dagster retries, which show in the run.
+- Steps that don't need each other can run at the same time. A step waits for the steps it names, for `depends_on`, for variables set
+  before it, and, when it reads or writes a file or table, for the writes before it. For a database that takes one connection
+  at a time, such as a DuckDB file, set `pool:` and give that pool a limit of 1.
+
+Good to know:
+
+- The data between steps goes through an IO manager, so this is slower than one op. That IO manager must store any Python object, as
+  Dagster's default does. Name one with `step_io_manager_key` if your `io_manager` only takes tables. If steps or re-executions can run on
+  another machine, it needs shared storage such as S3.
+- `foreach`, `if`, `switch` and `until` stay one op each, with everything inside them.
+- `depends_on` with `Failed`, `Skipped` or `Completed` alone is refused, because a failed op stops the ops after it. Use `single_op` for those.
+- The steps run in pipeline mode (below), so a value that starts with `@` is an expression; `@@` writes a plain `@`.
+
+## Pipeline mode: parameters, branches, loops and retries
 
 Set `parameters:`, `variables:`, `outputs:`, `pipelines:` or `global_parameters:`, or give any step an `op:`,
-`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through a pipeline interpreter with Azure
-Data Factory's semantics. The step list mixes two kinds of steps:
+`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through the pipeline interpreter. The step list mixes two kinds of steps:
 
 - **Data steps** are this component's own `{id, source, operations}` steps, unchanged: same sources, same ops, same
   polars SQL. Each one's frame is a **dataset** named after its `id` (or its `as:`). Its output
-  (`activity('<id>').output`) is `{rowCount, columns}`. A step's ops still run as one lazy plan, but in pipeline mode
+  (`activity('<id>').output`) is `{rowCount, columns}`. A step's ops still run as one lazy plan, and in pipeline mode
   each data step is collected when it finishes (with `streaming:` if set), so its row count is known and later steps
   see a fixed result. A `route` op makes one dataset per lane, `<id>.<lane>`.
 - **Control steps** are `{name, op, ...}`: `filter`, `foreach`, `if`, `switch`, `until`, `set_variable`,
   `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `copy`, `get_metadata`, `lookup`, `write`, `invoke_component`,
   `call_resource` and `call_python`.
 
-A config that uses none of this runs exactly as before (the original runner, the same metadata).
+A config that uses none of this runs exactly as before.
 
-Microsoft's Filter + ForEach sample, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
+A filter and a loop, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
 
 ```yaml
 type: dagster_community_components.PolarsPipelineComponent
@@ -531,14 +564,14 @@ group_by → sort → Parquet written as its own asset) is in [example_orders_pi
 
 | Field | Meaning |
 |---|---|
-| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
+| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried, nor is a step that timed out: its work can't be stopped, so a second try could run beside the first. |
-| `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
-| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
+| `retry`, `retry_interval_seconds` | How often to try the step again after a failure, and how long to wait in between. A `fail` step is never retried, nor is a step that timed out: its work can't be stopped, so a second try could run beside the first. |
+| `timeout_seconds` | The step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | `state: inactive` switches a step off. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
 Steps run in list order, and a step runs only if its `depends_on` conditions hold (otherwise it is **Skipped**). A
-step list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**: every leaf (a
+step list (the top level, a foreach body, an if branch) then succeeds or fails by its **leaves**: every leaf (a
 step nothing depends on) is judged, and a skipped leaf is judged by its parents. So a lone `{X: Failed}` handler is a
 try/catch, and the run succeeds.
 
@@ -549,40 +582,72 @@ try/catch, and the run succeeds.
 | `filter` | `items`, `condition` (`item()` is each element) | `{ItemsCount, FilteredItemsCount, Value}` |
 | `foreach` | `items`, `steps`, `sequential` (default false), `batch_count` (default 20, max 50 threads) | `{ItemsCount}` |
 | `if` | `condition`, `if_true`, `if_false` | `{branch}` |
-| `switch` | `expression` (ADF's `on`; an unquoted `on:` key, which YAML reads as `true`, is accepted), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
+| `switch` | `expression` (or `on:`), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
 | `until` | `condition` (checked after each pass), `steps`, `max_iterations` (1000), `timeout_seconds` (3600), `interval_seconds`, `fail_on_error` | `{Iterations}` |
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
 | `wait` | `seconds` | `{seconds}` |
 | `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}` (the child's `outputs`). A child failure fails the step, and `retry` does not apply to it (set `retry` on the child's steps); the child's steps are in the same step log as `Caller>step`. |
 | `lookup` | `input` (a dataset), or `source:` (a file/URL source, as on a data step), or `query` + `resource_key`; `first_row_only` (default true) | `{count, firstRow}` or `{count, value}`: the bridge from data to control flow (`foreach` over `@activity('L').output.value`) |
-| `copy` | `source` and `operations` (as on a data step), `sink` (as under `sinks:`, no `from`), `pre_copy_script` (SQL run on the sink's database after the read, before the write), `asset_key` | ADF's Copy as one step, so one status and one retry cover the read and the write: `{rowsRead, rowsCopied, rowsWritten, path` or `table}` |
+| `copy` | `source` and `operations` (as on a data step), `sink` (as under `sinks:`, no `from`), `pre_copy_script` (SQL run on the sink's database after the read, before the write), `asset_key` | Reads and writes in one step, so one status and one retry cover the read and the write: `{rowsRead, rowsCopied, rowsWritten, path` or `table}` |
 | `get_metadata` | `path` (local, or an fsspec URL; cloud credentials from the environment), `field_list` (default: all) | `{exists, itemName, itemType, size, lastModified, childItems: [{name, type}]}`. A missing path gives `{exists: false}`, and fails when `field_list` leaves out `exists` |
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs`, `asset_key` (the table a stored procedure fills, as its own asset) | a DataFrame result becomes a dataset; else `{value}` |
-| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `asset_key` (the table the function fills, as its own asset), `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `asset_key` (the table the function fills, as its own asset), `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). For anything that has no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
-A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
+A foreach iteration's steps see that iteration's outputs and datasets; steps inside a foreach or if are not
 visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
 runs, then a failed iteration fails the foreach. A failed until pass is logged and the loop goes on, unless
 `fail_on_error: true`. Top-level `sinks:` run after the steps succeed and name top-level datasets.
 
+### Repeat until done
+
+A step inside `until` can replace a dataset from outside the loop: give it that dataset's name with `as:`. Each pass then works on the
+result of the one before it. This follows a parts list down to its lowest level:
+
+```yaml
+variables:
+  open_rows: 1
+steps:
+  - {id: found, source: {kind: file, path: data/top_parts.csv}}          # part, level
+  - {id: parts, source: {kind: file, path: data/parts.csv}}              # parent, part
+  - {id: current, source: {kind: ref, ref: found}}
+  - name: walk_down
+    op: until
+    condition: "@equals(variables('open_rows'), 0)"
+    max_iterations: 50          # the step fails if the condition is still false then
+    fail_on_error: true         # without it, a failed pass is logged and the loop goes on
+    steps:
+      - id: next_level
+        as: current             # replaces `current` for the next pass
+        source: {kind: ref, ref: current}
+        operations:
+          - {op: sql, sql: "SELECT p.part, c.level + 1 AS level FROM self c JOIN parts p ON p.parent = c.part"}
+      - id: all_found
+        as: found               # collects the rows of every pass
+        source: {kind: ref, ref: found}
+        operations:
+          - {op: union, other: {ref: current}}
+      - {name: count_open, op: set_variable, variable: open_rows, value: "@activity('next_level').output.rowCount"}
+primary_step: found
+```
+
 ### Expressions
 
-Any field of a step can be an ADF expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
+Any field of a step can be an expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
 inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
 `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
 `.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')` (or `env('NAME', 'default')`, for unset or empty), with `.prop`,
-`?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
+`?.prop` and `[i]` access (case-insensitive), and about 80 functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
 `formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
 supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
 
 In SQL text (a `filter` predicate, `with_columns.expressions`, `op: sql`, `route` predicates, a lookup `query`) each `@{...}` becomes a
 **SQL literal** (strings quoted, arrays as a comma list for `IN (...)`), so a run-config value cannot inject SQL.
-ADF's quoted spelling works unchanged: in `Region = '@{pipeline().parameters.Region}'` or `LIKE '%@{...}%'` the value is
+Quotes around it are fine too: in `Region = '@{pipeline().parameters.Region}'` or `LIKE '%@{...}%'` the value is
 escaped and the quotes around it stay.
 `python_expressions`, `bulk_python_expressions` and `name_expression` are never resolved, since they are Python
 run by `eval`. Every expression is parsed when the
@@ -595,9 +660,7 @@ step and foreach iteration, with status, duration, rows and error), `polars/step
 `_skipped`, `polars/parameters` (as run), final `polars/variables`, `polars/outputs`, `polars/writes` and
 `polars/datasets`, plus the usual row count and schema of the returned frame (polars, or pandas with
 `output_type: pandas`). A failed run raises `dg.Failure` with
-the same metadata; write targets written before the failure still materialize. The steps are not separate Dagster
-assets or ops, so you cannot re-execute from a failed step.
+the same metadata; write targets written before the failure still materialize. To see and re-run the steps
+one by one, see [See what each step does](#see-what-each-step-does).
 
-The interpreter is the same engine-neutral block `pandas_pipeline` carries (between `BEGIN/END pipeline-engine
-interpreter` markers in `component.py`); `tests/test_interpreter_in_sync.py` fails if the copies drift. A
-`call_resource` / `call_python` / `invoke_component` result that is a pandas frame is converted to polars.
+A `call_resource` / `call_python` / `invoke_component` result that is a pandas frame is converted to polars.

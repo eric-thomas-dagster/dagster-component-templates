@@ -138687,6 +138687,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "collapse_whitespace": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Collapse Whitespace"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -138755,6 +138767,30 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "drop_null_columns": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Drop Null Columns"
+        },
+        "drop_null_rows": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Drop Null Rows"
         },
         "dynamic_partition_name": {
           "anyOf": [
@@ -138848,6 +138884,23 @@
           ],
           "default": null,
           "title": "Normalize Case"
+        },
+        "null_fill_scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "all",
+                "text",
+                "numeric"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "all",
+          "title": "Null Fill Scope"
         },
         "null_fill_value": {
           "anyOf": [
@@ -139051,6 +139104,42 @@
           "le": 500,
           "title": "Preview Rows"
         },
+        "remove_all_whitespace": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Remove All Whitespace"
+        },
+        "remove_digits": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Remove Digits"
+        },
+        "remove_letters": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Remove Letters"
+        },
         "remove_punctuation": {
           "anyOf": [
             {
@@ -139156,9 +139245,16 @@
         "source",
         "null_handling",
         "null_fill_value",
+        "null_fill_scope",
+        "drop_null_rows",
+        "drop_null_columns",
         "trim_whitespace",
         "normalize_case",
         "remove_punctuation",
+        "remove_letters",
+        "remove_digits",
+        "collapse_whitespace",
+        "remove_all_whitespace",
         "columns",
         "group_name",
         "partition_type",

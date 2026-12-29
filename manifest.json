@@ -97186,6 +97186,72 @@
       "vendor": null,
       "summary": "Clear old copies from Fastly, Akamai, CloudFront or Cloudflare once new pages or data are out.",
       "first_added": "2026-12-28T20:00:00+00:00"
+    },
+    {
+      "id": "calendar_sync",
+      "name": "Keep Calendars in Step",
+      "category": "sink",
+      "description": "Keeps Google calendars in step, each with its own sign-in, such as a personal and a work account. What is on one shows up on the others as \"Busy\" (or with its title or details), and moves and disappears along with it. Copies both ways without copying a copy, never touches events it didn't make, and never invites or emails anyone.",
+      "path": "assets/sinks/calendar_sync",
+      "tags": [
+        "calendar",
+        "google",
+        "google-calendar",
+        "sync",
+        "busy",
+        "productivity"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/calendar_sync/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/calendar_sync/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/calendar_sync/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/calendar_sync/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/calendar_sync/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "google-auth"
+        ]
+      },
+      "component_type": "dagster_community_components.CalendarSyncComponent",
+      "icon": "CalendarDays",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/sinks/calendar_sync/tests/test_calendar_sync.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against a made-up Google Calendar that answers in the shapes Google documents. It hasn't been run against real calendars yet, so start with demo_mode, which only looks."
+      },
+      "agent_hints": {
+        "outputs": "None (sink)",
+        "requires_pip": [
+          "requests",
+          "google-auth"
+        ],
+        "chains_with": [
+          "hosted_mcp_server",
+          "cron_schedule"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "calendar",
+        "google calendar",
+        "sync",
+        "copy events",
+        "busy",
+        "block time",
+        "two calendars",
+        "work and personal",
+        "double booking",
+        "availability"
+      ],
+      "vendor": "Google",
+      "summary": "Show what is on one Google calendar on the others, so nobody books over it.",
+      "first_added": "2026-12-28T23:55:00+00:00"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

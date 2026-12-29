@@ -313,6 +313,20 @@ def test_inline_source(mod):
         get({})
 
 
+def test_call_python_takes_datasets(mod, monkeypatch):
+    import sys
+    import types
+    helper = types.ModuleType("frames_demo")
+    helper.add = lambda df, n, other=None: df.assign(x=df["x"] + n + (0 if other is None else len(other)))
+    monkeypatch.setitem(sys.modules, "frames_demo", helper)
+    data = {"id": "a", "source": {"kind": "inline", "rows": [{"x": 1}, {"x": 2}]}, "operations": []}
+    out = {"id": "out", "source": {"kind": "ref", "ref": "b"}, "operations": []}
+    for step, want in (({"input": "a", "args": [5]}, [6, 7]), ({"input": "a", "kwargs": {"n": 5}, "inputs": {"other": "a"}}, [8, 9])):
+        got = _frame(run(_c(mod, steps=[data, {"name": "b", "op": "call_python", "function": "frames_demo:add", **step}, out])))
+        assert [r["x"] for r in got] == want
+    assert "nope" in str(pytest.raises(Exception, lambda: run(_c(mod, steps=[data, {"name": "b", "op": "call_python", "function": "frames_demo:add", "input": "nope", "args": [1]}, out]))).value)
+
+
 def test_same_file_in_both_components():
     from pathlib import Path
     here = Path(__file__).resolve()

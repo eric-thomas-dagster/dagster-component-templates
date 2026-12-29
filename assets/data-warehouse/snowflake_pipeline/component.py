@@ -1225,6 +1225,7 @@ def _op_call_resource(run, scope, st):
 def _op_call_python(run, scope, st):
     """Call a Python function in the user's project (`function: pkg.module:name` or `pkg.module.name`) with resolved `args`
     / `kwargs`, plus `context` ({parameters, variables, run_id, pipeline, log, resources}) when `pass_context: true`.
+    `input: <step>` passes that step's rows as the first argument, `inputs: {arg: <step>}` by name, as pandas DataFrames.
     For activities with no step of their own (a converter's generated helper): a DataFrame result becomes a dataset,
     anything else is output.value, and a dict result is also merged into the output (so activity('x').output.<k> works)."""
     import importlib
@@ -1236,10 +1237,12 @@ def _op_call_python(run, scope, st):
     if not callable(fn):
         raise PipelineExprError(f"{ref!r} is not a callable")
     kwargs = dict(_resolve(st.get("kwargs") or {}, run, scope))
+    frames = [run.engine.to_pandas(scope.dataset(_resolve(st["input"], run, scope)))] if st.get("input") else []
+    kwargs.update({k: run.engine.to_pandas(scope.dataset(v)) for k, v in _resolve(st.get("inputs") or {}, run, scope).items()})
     if _truthy(st.get("pass_context", False)):
         kwargs["context"] = {"parameters": run.params, "variables": dict(run.vars), "run_id": run.run_id, "pipeline": run.name,
                              "log": run.log, "resources": run.resources}
-    v = fn(*(_resolve(st.get("args") or [], run, scope)), **kwargs)
+    v = fn(*frames, *(_resolve(st.get("args") or [], run, scope)), **kwargs)
     _record_asset(run, scope, st)
     if run.engine.is_frame(v):
         return _frame_out(run, scope, st, v)

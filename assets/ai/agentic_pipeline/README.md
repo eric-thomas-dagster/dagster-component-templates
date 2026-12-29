@@ -1283,7 +1283,8 @@ outputs: {assets: [brief]}
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | an empty temporary folder | Folder it works in, such as a cloned repository. |
 | `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
-| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. Only this branch is saved then. |
+| `repository_pull_requests` |  | — | `open` lets it open a pull request for its branch, `merge` also lets it merge that one. Needs a GitHub connection or token. |
 | `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
 | `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Also load the folder's own `CLAUDE.md`, `.claude/settings.json` and `.mcp.json`. Those can give it more tools and run commands, so only for a folder you trust. |
@@ -1318,11 +1319,24 @@ steps:
 
 - Every run gets a fresh copy. It needs `git` on the machine.
 - What the step changed is committed and saved to GitHub when the step has worked. When it fails, nothing is saved.
-- With `Bash(git *)` it can make commits of its own and push them, also to other branches. Those pushes go to a copy on the machine, and from there to GitHub at the end.
-- The step never gets the token. It can't open pull requests or delete branches.
+- With `Bash(git *)` it can make commits of its own and push them. Those pushes go to a copy on the machine, and from there to GitHub at the end.
+- With `repository_branch` set, only that branch goes to GitHub, whatever else the step pushed. Without it, every branch it pushed goes there, the main one included.
+- The step never gets the token. It can't delete branches, and `gh` and GitHub's API aren't signed in for it.
+- With `repository_pull_requests: open` it gets one tool, `open_pull_request`: that saves its branch right away, opens a pull request against the main branch and answers with the address. With `merge` it also gets `merge_pull_request`, for the pull request it opened and no other. The branch rules of the repository still count: when GitHub refuses the merge, the pull request stays open and the agent is told why. A pull request it opened stays when the step fails later on. The token needs to write the repository's contents and its pull requests. In that folder git doesn't use a sign-in of the machine; `gh` does when it is signed in, so allow the agent `gh` only where it isn't, or where that is fine.
 - When somebody else saved in the meantime, its commits are put on top of theirs. When both changed the same lines, the step fails and says so.
 
-Metadata: `repository`, `result_branch`, `result_commit`, `result_url`, `result_branches`.
+```yaml
+steps:
+  - id: build
+    op: claude_code
+    system_prompt: Build the demo on a branch of its own, open a pull request, and merge it once every check has passed.
+    allowed_tools: [Read, Glob, Grep, Write, Edit, "Bash(git *)", "Bash(uv *)"]
+    repository: my-company/demos
+    github_resource_key: github
+    repository_pull_requests: merge
+```
+
+Metadata: `repository`, `result_branch`, `result_commit`, `result_url`, `result_branches`, `pull_request_url`, `pull_request_state`.
 
 ### An agent's environment
 
@@ -1424,7 +1438,8 @@ outputs: {assets: [docs_check]}
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder. |
 | `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
-| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. Only this branch is saved then. |
+| `repository_pull_requests` |  | — | `open` lets it open a pull request for its branch, `merge` also lets it merge that one. Needs a GitHub connection or token. |
 | `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
 | `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust. |
@@ -1488,7 +1503,8 @@ outputs: {assets: [morning_news]}
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
 | `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
-| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. Only this branch is saved then. |
+| `repository_pull_requests` |  | — | `open` lets it open a pull request for its branch, `merge` also lets it merge that one. Needs a GitHub connection or token. |
 | `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
 | `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `file_access` |  | `"read"` | read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings). |
@@ -1533,7 +1549,8 @@ outputs: {assets: [morning_news]}
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
 | `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
-| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. Only this branch is saved then. |
+| `repository_pull_requests` |  | — | `open` lets it open a pull request for its branch, `merge` also lets it merge that one. Needs a GitHub connection or token. |
 | `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
 | `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust. |

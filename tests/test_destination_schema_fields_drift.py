@@ -53,7 +53,7 @@ def test_destination_enum_covers_canonical_set():
     canon = _canonical_enum()
     for p, attrs in _schemas_with_destination():
         enum = set(attrs["destination"].get("enum") or [])
-        rel = str(p.relative_to(ROOT))
+        rel = p.relative_to(ROOT).as_posix()
         assert enum, f"{rel}: destination has no enum"
         if rel in EXTRA_DESTINATION_ALLOWED:
             assert enum >= canon, f"{rel}: missing canonical destinations {canon - enum}"
@@ -65,7 +65,7 @@ def test_destination_credentials_url_has_canonical_fields():
     canon = _canonical_destination_fields()
     canon_options = set(canon["options"])
     for p, attrs in _schemas_with_destination():
-        rel = str(p.relative_to(ROOT))
+        rel = p.relative_to(ROOT).as_posix()
         cred = attrs.get("destination_credentials_url") or {}
         fields = cred.get("x-dagster-destination-fields")
         assert fields, f"{rel}: destination_credentials_url missing x-dagster-destination-fields"
@@ -80,7 +80,7 @@ def test_destination_credentials_url_has_canonical_fields():
 
 def test_bucket_url_visible_when_matches_canonical():
     for p, attrs in _schemas_with_destination():
-        rel = str(p.relative_to(ROOT))
+        rel = p.relative_to(ROOT).as_posix()
         bucket = attrs.get("bucket_url") or {}
         assert bucket.get("x-dagster-visible-when") == VISIBLE_WHEN_CANONICAL, (
             f"{rel}: bucket_url's x-dagster-visible-when drifted from canonical"
@@ -89,7 +89,7 @@ def test_bucket_url_visible_when_matches_canonical():
 
 def test_athena_query_result_bucket_visible_when_matches_canonical():
     for p, attrs in _schemas_with_destination():
-        rel = str(p.relative_to(ROOT))
+        rel = p.relative_to(ROOT).as_posix()
         athena = attrs.get("athena_query_result_bucket") or {}
         assert athena.get("x-dagster-visible-when") == ATHENA_VISIBLE_WHEN_CANONICAL, (
             f"{rel}: athena_query_result_bucket's x-dagster-visible-when drifted from canonical"

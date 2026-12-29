@@ -56,13 +56,21 @@ STEPS = [
 TOTALS = [{"region": "a", "total": 10}, {"region": "b", "total": 5}]
 
 
-def test_the_shared_block_is_identical():
-    begin, end = "# BEGIN step visibility", "# END step visibility"
-    blocks = []
-    for e in CLASSES:
-        text = _path(e).read_text(encoding="utf-8")
-        blocks.append(text[text.index(begin):text.index(end)])
-    assert blocks[0] == blocks[1]
+LAZY = ["transforms/warehouse", "transforms/pyspark", "transforms/snowpark", "data-warehouse/snowflake", "data-warehouse/databricks"]
+SHARED = {
+    "step previews": ["transforms/pandas", "transforms/polars", *LAZY, "analytics/ml"],
+    "op per step": ["transforms/pandas", "transforms/polars", *LAZY],
+    "one op run": LAZY,
+}
+
+
+@pytest.mark.parametrize("block", SHARED)
+def test_the_shared_blocks_are_identical(block):
+    found = {}
+    for name in SHARED[block]:
+        text = (ROOT / "assets" / f"{name}_pipeline" / "component.py").read_text(encoding="utf-8")
+        found[name] = text[text.index(f"# BEGIN {block}"):text.index(f"# END {block}")]
+    assert len(set(found.values())) == 1, sorted(found)
 
 
 @pytest.mark.parametrize("extra", [{}, {"parameters": {"x": 1}}], ids=["plain", "pipeline"])

@@ -71,7 +71,11 @@ The simpler, single-step counterpart is `warehouse_summarize` (or the rest of th
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
-| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
+| `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `snowpark/step_previews` metadata and in the run's log. Each operation is counted with an ex… _(full docs in schema.json + component README)_ |
+| `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
+| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that passes each step's status, variables and dataset definition to the next. It must store any Python object, as Dagster's default does: set another key when your `io_man… _(full docs in schema.json + component README)_ |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
@@ -263,6 +267,34 @@ views (`self` and every dataset) that Snowflake resolves only when a query runs,
 foreach iteration, would otherwise repoint them. A DataFrame returned by `call_resource`, `call_python` or
 `invoke_component` (pandas or polars) is uploaded with `create_dataframe`. The tests run on Snowpark's local testing
 session (`connection: {local_testing: true}`), which needs no account but cannot run SQL text.
+
+## Watching the steps
+
+**`step_previews: true`** shows what every step did to the data, in the asset's `snowpark/step_previews` metadata and in the run's log.
+
+```yaml
+step_previews: true
+step_preview_rows: 5      # 0 shows only counts and columns
+```
+
+There is a section per step: the row count after the source and after every operation, the columns each operation added or removed, and the first rows of the result. Give an operation a `label:` to name it there. Each count is an extra query, so previews cost warehouse time. The sample rows are stored in Dagster's event log, so for sensitive data leave previews off or set `step_preview_rows: 0`.
+
+**`step_execution: op_per_step`** runs every top-level step as its own op of the same asset:
+
+```yaml
+step_execution: op_per_step
+```
+
+- Each step gets its own box, log, time and retries in the run. Steps that don't depend on each other can run at the same time.
+- "Re-execute from failure" starts at the step that failed. The steps before it are not run again.
+- The asset, its metadata and its checks stay the same. A loop or a branch, with the steps inside it, is one op.
+
+**The data stays in Snowflake.** A step hands on what its dataset is made from (the source and the operations), not its rows. Only a DataFrame made in Python (`call_python`) travels.
+
+- The IO manager named by `step_io_manager_key` (default `io_manager`) stores what passes between the ops: each step's status, variables and dataset definition. It must store any Python object, as Dagster's default does. If steps can run on different machines, use one that all of them can reach.
+- Each op opens its own Snowflake session, so a temporary table or session variable made in one step is not there in the next. Keep statements that share one in a single step, or use `single_op`.
+- A later op runs the earlier steps' operations again as part of its own, so random or current-time functions and an unseeded `sample` can give new values in each op.
+- After a failed step nothing else runs, so a step that depends on `Failed`, `Skipped` or `Completed` is refused. Put it and the step it watches inside one `if` or `foreach`, or use `single_op`.
 
 ## `ml` op — in-warehouse ML via snowflake-ml-python
 

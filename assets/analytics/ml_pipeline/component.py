@@ -3306,6 +3306,111 @@ def _templated(obj, partition_key):
     return obj
 
 
+# BEGIN step previews (engine-neutral; keep identical in every *_pipeline component that carries it)
+
+_PREVIEW_STEPS, _PREVIEW_COLUMNS, _PREVIEW_CELL = 60, 12, 60          # limits, so the metadata stays readable
+
+
+class StepPreviews:
+    """What each step did to the data: rows and columns after its source and after every operation, and sample rows."""
+
+    def __init__(self, engine, rows: int, log=None):
+        self.engine, self.rows, self.log = engine, rows, log
+        self.stages: Dict[str, List[tuple]] = {}
+        self.taken: Dict[str, tuple] = {}
+
+    def _shape(self, frame) -> tuple:
+        try:
+            return self.engine.count(frame), self.engine.columns(frame)
+        except Exception:                                   # noqa: BLE001 - a preview never fails the run
+            return None, []
+
+    def stage(self, step: str, label: str, frame, first: bool = False) -> None:
+        if first:                                           # a step in a loop runs again: show its last time
+            self.stages[step] = []
+        self.stages.setdefault(step, []).append((label, *self._shape(frame)))
+
+    def record(self, run, scope, st, stages: List[tuple], frame) -> None:
+        """For an engine whose dataset is a query: preview it when the step runs, because a later step can change the
+        tables it reads. Only for a dataset the pipeline's top level keeps."""
+        while scope.parent is not None and scope.datasets is scope.parent.datasets:
+            scope = scope.parent
+        if run.depth or scope.parent is not None:
+            return
+        step = st.get("as") or st["name"]
+        for i, (label, f) in enumerate(stages):
+            self.stage(step, label, f, first=i == 0)
+        self.taken[step] = (frame, self.entry(step, frame))
+
+    def entry(self, step: str, frame) -> dict:
+        if step in self.taken and self.taken[step][0] is frame:
+            return self.taken[step][1]
+        try:
+            sample = self.engine.to_records(frame, self.rows) if self.rows else []
+        except Exception as e:                              # noqa: BLE001 - a preview never fails the run
+            sample = [{"preview": f"not available: {e}"}]
+        stages = self.stages.get(step, [])
+        rows, columns = stages[-1][1:] if stages and stages[-1][1] is not None else self._shape(frame)
+        e = {"step": step, "rows": rows, "columns": columns, "stages": stages, "sample": sample}
+        if self.log:
+            before = f", from {stages[0][1]}" if len(stages) > 1 else ""
+            self.log(f"{step}: {rows} rows{before}, {len(columns)} columns")
+        return e
+
+
+def _md_cell(v) -> str:
+    text = "" if v is None else str(v)
+    text = text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+    return text if len(text) <= _PREVIEW_CELL else text[:_PREVIEW_CELL - 3] + "..."
+
+
+def _md_table(header: list, rows: list) -> List[str]:
+    return ["| " + " | ".join(_md_cell(h) for h in header) + " |", "|" + "---|" * len(header),
+            *["| " + " | ".join(_md_cell(v) for v in r) + " |" for r in rows]]
+
+
+def step_previews_markdown(entries: List[dict]) -> str:
+    out: List[str] = []
+    for e in entries[:_PREVIEW_STEPS]:
+        if "note" in e:                                     # a result that isn't a table, such as a trained model
+            out += [f"**{e['step']}**: {e['note']}", ""]
+            continue
+        out += [f"**{e['step']}**: {'unknown' if e['rows'] is None else e['rows']} rows, {len(e['columns'])} columns", ""]
+        if len(e["stages"]) > 1:
+            rows, before = [], None
+            for label, count, columns in e["stages"]:
+                if before is None:
+                    change = ""
+                else:
+                    added, gone = [c for c in columns if c not in before], [c for c in before if c not in columns]
+                    change = "; ".join(x for x in ("added " + ", ".join(added) if added else "", "removed " + ", ".join(gone) if gone else "") if x)
+                rows.append([label, "unknown" if count is None else count, change])
+                before = columns
+            out += [*_md_table(["operation", "rows", "columns changed"], rows), ""]
+        if e["sample"]:
+            shown = list(e["sample"][0])[:_PREVIEW_COLUMNS]
+            out += _md_table(shown, [[r.get(c) for c in shown] for r in e["sample"]])
+            if len(e["sample"][0]) > len(shown):
+                out.append(f"\n{len(e['sample'][0]) - len(shown)} more columns")
+            out.append("")
+    if len(entries) > _PREVIEW_STEPS:
+        out.append(f"{len(entries) - _PREVIEW_STEPS} more steps")
+    return "\n".join(out)
+
+
+# END step previews
+
+
+def _ml_preview(previews, step: str, result, metrics: Optional[dict] = None) -> dict:
+    """A step's preview: its rows for a DataFrame, else what it made (a model) and its numbers."""
+    if type(result).__name__ == "DataFrame":
+        return previews.entry(step, result)
+    numbers = ", ".join(f"{k} {v:.4g}" for k, v in (metrics or {}).items() if isinstance(v, (int, float)) and not isinstance(v, bool))
+    entry = {"step": step, "note": type(result).__name__ + (f" ({numbers})" if numbers else "")}
+    previews.log(f"{step}: {entry['note']}")
+    return entry
+
+
 class _MLEngine:
     """What the interpreter calls for data. Datasets are pandas DataFrames; trained models live beside them in the same
     step scope, so a foreach iteration's model stays in that iteration (one model per segment)."""
@@ -3318,6 +3423,7 @@ class _MLEngine:
         self.step_meta: Dict[str, Dict[str, Any]] = {}
         self.model_frames: Dict[int, Any] = {}              # id(model) -> the frame it was trained on (register_model)
         self.tracker_lock = threading.Lock()
+        self.previews: Optional["StepPreviews"] = None
 
     def is_frame(self, v):
         return type(v).__name__ == "DataFrame"
@@ -3571,9 +3677,18 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}.",
     )
+    step_previews: bool = Field(
+        default=False,
+        description=(
+            "Show what every step did to the data: rows and columns after its source and after each operation, and a few "
+            "sample rows, as the `ml/step_previews` metadata and in the run's log. The sample rows are stored in Dagster's "
+            "event log, so leave it off for sensitive data or set step_preview_rows: 0."
+        ),
+    )
+    step_preview_rows: int = Field(default=5, ge=0, le=50, description="Sample rows per step with step_previews. 0 shows only counts and columns.")
     pipeline_name: Optional[str] = Field(
         default=None,
-        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column.",
     )
     global_parameters: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -4110,11 +4225,17 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
 
             # Emit per-step MetadataValue only for assets we're returning.
             step_meta = state.get("__step_metadata__") or {}
+            entries: Dict[str, dict] = {}
+            if _self.step_previews:
+                previews = StepPreviews(_MLEngine(context, partition_key, target, features, None), _self.step_preview_rows, context.log.info)
+                entries = {sid: _ml_preview(previews, sid, state[sid], step_meta.get(sid)) for sid in ["source", *steps_to_run_ids] if sid in state}
             for aid in outputs_to_emit:
                 meta = step_meta.get(aid) or {}
-                if not meta:
+                if not meta and not entries:
                     continue
                 mv: Dict[str, Any] = {}
+                if entries:                                 # this asset's own steps, from the source on
+                    mv["ml/step_previews"] = dg.MetadataValue.md(step_previews_markdown([entries[s] for s in ["source", *_closure([aid])] if s in entries]))
                 for k, v in meta.items():
                     if isinstance(v, bool):
                         mv[k] = dg.MetadataValue.bool(v)
@@ -4229,6 +4350,7 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 tracker.end()
             counts = {s: sum(1 for r in run.records if r["status"].split(" ")[0] == s) for s in ("Succeeded", "Failed", "Skipped")}
             datasets = {k: v for k, v in top.datasets.items() if not k.startswith("__")}
+            previews = StepPreviews(engine, component.step_preview_rows, context.log.info) if component.step_previews else None
             metadata: Dict[str, Any] = {
                 "ml/duration_ms": MetadataValue.int(int((time.monotonic() - t0) * 1000)),
                 "ml/steps_succeeded": MetadataValue.int(counts["Succeeded"]),
@@ -4242,6 +4364,9 @@ class MLPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 "ml/writes": MetadataValue.json(_jsonable(run.writes[:200])),
                 "ml/datasets": MetadataValue.json(sorted(datasets)),
             }
+            if previews:
+                metadata["ml/step_previews"] = MetadataValue.md(step_previews_markdown(
+                    [_ml_preview(previews, k, v, engine.step_meta.get(k)) for k, v in datasets.items()]))
             metadata.update(engine.sink_metadata)
             if error is None:
                 for kind in ("csv_sinks", "parquet_sinks"):

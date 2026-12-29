@@ -375,7 +375,18 @@ When a downstream step fails or you only need to re-run one output, materialize 
 dg launch --assets mldemo_predictions
 ```
 
-Under the hood: `MLPipelineComponent` builds a step-dep DAG at load time from each step's `source` / `input` / `model` references (plus the implicit `_last_frame_id` fallback for FRAME/APPLY ops without an explicit source). At runtime, `context.selected_output_names` triggers closure computation — only the needed subset runs; sinks whose upstream step was skipped are silently dropped from that run. Same dbt-style per-model resume without splitting the pipeline into N `@asset` decorators.
+Under the hood: `MLPipelineComponent` builds a step-dep DAG at load time from each step's `source` / `input` / `model` references (plus the implicit `_last_frame_id` fallback for FRAME/APPLY ops without an explicit source). At runtime, `context.selected_output_names` triggers closure computation — only the needed subset runs; sinks whose upstream step was skipped are silently dropped from that run. You can resume any step without splitting the pipeline into N `@asset` decorators.
+
+## Watching the steps
+
+**`step_previews: true`** shows what every step did to the data, in each asset's `ml/step_previews` metadata and in the run's log.
+
+```yaml
+step_previews: true
+step_preview_rows: 5      # 0 shows only counts and columns
+```
+
+There is a section per step: a dataset's row count, columns and first rows, or a model's class with the numbers its training step reported. Every asset in `outputs.assets` shows the steps it was made from; in pipeline mode the pipeline's asset shows them all. The sample rows are stored in Dagster's event log, so for sensitive data leave previews off or set `step_preview_rows: 0`.
 
 ## Pipeline mode: control flow and run-config parameters (optional)
 
@@ -522,7 +533,9 @@ Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`,
 | `outputs` | `Dict[str, Any]` | — | Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [{from: <step_id>, path: <path>}]}. `assets:` step outputs become first-class Dagster assets; `csv_sinks:` writes side-outputs to disk without creating assets. |
 | `variables` | `Dict[str, Any]` | — | Pipeline mode: variables, {name: {type, default}} or {name: default}; set_variable / append_variable change them, @variables('<name>') reads them. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}. |
-| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
+| `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `ml/step_previews` metadata and in the run's log. The sample rows are stored in Dagster's ev… _(full docs in schema.json + component README)_ |
+| `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Pipeline mode: factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `pipeline_outputs` | `Dict[str, Any]` | — | Pipeline mode: values recorded when the pipeline finishes, {name: '@expression'}; shown in metadata. |
 | `experiment_tracking` | `Dict[str, Any]` | — | Experiment-tracker config. Auto-logged from train / evaluate / cross_validate / grid_search / random_search / bayesian_search steps. Two backends (either OR both): `mlflow:` — `{tracking_uri_env_var, experiment_name, run… _(full docs in schema.json + component README)_ |

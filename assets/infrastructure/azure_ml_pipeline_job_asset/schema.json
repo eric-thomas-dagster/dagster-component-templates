@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.AzureMLPipelineJobAssetComponent",
-  "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml: the ADF / Synapse Machine Learning Execute Pipeline (AzureMLExecutePipeline) activity.",
+  "description": "Submit a run of an Azure Machine Learning published pipeline or pipeline endpoint (POST to its REST endpoint with an Entra ID token: ExperimentName, ParameterAssignments, DataPathAssignments) and wait for it to complete via azure-ai-ml.",
   "summary": "Submit an Azure ML pipeline run and wait for it to complete.",
   "category": "infrastructure",
   "icon": "Cpu",
@@ -8,9 +8,7 @@
     "azure",
     "azureml",
     "machine-learning",
-    "pipeline",
-    "adf",
-    "synapse"
+    "pipeline"
   ],
   "name": "Run Azure ML Pipeline",
   "attributes": {
@@ -55,41 +53,41 @@
     "published_pipeline_id": {
       "type": "string",
       "label": "Published Pipeline Id",
-      "description": "Published pipeline id (ADF mlPipelineId), with region.",
+      "description": "Published pipeline id, with region.",
       "required": false,
       "default": null
     },
     "pipeline_endpoint_id": {
       "type": "string",
       "label": "Pipeline Endpoint Id",
-      "description": "Pipeline endpoint id (ADF mlPipelineEndpointId), with region.",
+      "description": "Pipeline endpoint id, with region.",
       "required": false,
       "default": null
     },
     "pipeline_version": {
       "type": "string",
       "label": "Pipeline Version",
-      "description": "Pipeline endpoint version (ADF version); sent as the pipelineVersion query parameter on a derived endpoint URL. Unset: the endpoint's default.",
+      "description": "Pipeline endpoint version; sent as the pipelineVersion query parameter on a derived endpoint URL. Unset: the endpoint's default.",
       "required": false,
       "default": null
     },
     "experiment_name": {
       "type": "string",
       "label": "Experiment Name",
-      "description": "Experiment the run is recorded under (ADF experimentName).",
+      "description": "Experiment the run is recorded under.",
       "required": true
     },
     "parameters": {
       "type": "object",
       "label": "Parameters",
-      "description": "Pipeline parameters (ADF mlPipelineParameters), sent as ParameterAssignments.",
+      "description": "Pipeline parameters, sent as ParameterAssignments.",
       "required": false,
       "default": null
     },
     "data_path_assignments": {
       "type": "object",
       "label": "Data Path Assignments",
-      "description": "ADF dataPathAssignments, sent as DataPathAssignments.",
+      "description": "Data path values for the pipeline's datapath parameters, sent as DataPathAssignments.",
       "required": false,
       "default": null
     },
@@ -131,7 +129,7 @@
     "timeout_seconds": {
       "type": "number",
       "label": "Timeout Seconds",
-      "description": "Give up waiting after this many seconds (ADF's activity default is 7 days).",
+      "description": "Give up waiting after this many seconds.",
       "required": false,
       "default": 604800
     },

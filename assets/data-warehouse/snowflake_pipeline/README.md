@@ -38,14 +38,11 @@ See [`example.yaml`](example.yaml). It lands files, dedupes them with a procedur
 - Stage paths may not contain spaces, quotes or semicolons.
 - Procedure arguments are rendered as SQL values, never pasted in as text.
 
-## Snowflake pipeline or dbt?
+## When to use it
 
-They do different jobs and work well side by side in one Dagster project (via `dagster-dbt`).
+Use it to operate Snowflake objects that already exist: load with COPY INTO, call procedures, run tasks and wait for them, refresh dynamic tables. Steps branch on each other's results (`rowsLoaded`, a procedure's return value, a task's state), loop over lookups, retry, and run failure-path steps, and each launch takes typed parameters. The step log and every statement's query id land in the asset's metadata.
 
-- **dbt** is built for modeling: transformations written as SQL models, with ref-based lineage, tests, docs and incremental builds. dbt can also run arbitrary SQL and call procedures (hooks, `run-operation` macros), and dbt-snowflake can build dynamic tables.
-- **snowflake_pipeline** is built for operating Snowflake objects that already exist: loading with COPY INTO, calling procedures, running tasks and waiting for them, and refreshing dynamic tables. Its steps branch on each other's results (`rowsLoaded`, a procedure's return value, a task's state), loop over lookups, retry, and run failure-path steps, and each launch takes typed parameters. The step log and every statement's query id land in the asset's metadata.
-
-A common split: dbt owns the models; a Snowflake pipeline owns the load → procedure → task chain around them. The pipeline can `deps:` on the dbt assets, or the dbt assets can depend on the pipeline.
+Assets that build models on the loaded tables can depend on the pipeline, and the pipeline can `deps:` on other assets.
 
 ## Connection
 
@@ -56,6 +53,34 @@ Set `resource_key` to a `dagster-snowflake` `SnowflakeResource` (its `get_connec
 - or key-pair auth (`private_key_path_env_var` and an optional passphrase)
 
 All steps share one connection, and statements run one at a time on it. A parallel `foreach`'s iterations take turns on the connection, and a task's polling sleep does not hold it.
+
+## Watching the steps
+
+**`step_previews: true`** shows what every step did to the data, in the asset's `snowflake/step_previews` metadata and in the run's log.
+
+```yaml
+step_previews: true
+step_preview_rows: 5      # 0 shows only counts and columns
+```
+
+There is a section per data step: its row count, its columns and its first rows. Each one is an extra query, so previews cost warehouse time. The sample rows are stored in Dagster's event log, so for sensitive data leave previews off or set `step_preview_rows: 0`.
+
+**`step_execution: op_per_step`** runs every top-level step as its own op of the same asset:
+
+```yaml
+step_execution: op_per_step
+```
+
+- Each step gets its own box, log, time and retries in the run. Steps that don't depend on each other can run at the same time.
+- "Re-execute from failure" starts at the step that failed. The steps before it are not run again.
+- The asset, its metadata and its checks stay the same. A loop or a branch, with the steps inside it, is one op.
+
+**The data stays in Snowflake.** A step hands on its query, not its rows. Only a DataFrame made in Python (`call_python`) travels, and each op that uses it uploads it again.
+
+- The IO manager named by `step_io_manager_key` (default `io_manager`) stores what passes between the ops: each step's status, variables and query. It must store any Python object, as Dagster's default does. If steps can run on different machines, use one that all of them can reach.
+- Each op opens its own connection, so a temporary table or session variable made in one step is not there in the next. Keep statements that share one in a single step, or use `single_op`.
+- A later op runs the earlier steps' query again as part of its own, so random or current-time functions can give new values in each op.
+- After a failed step nothing else runs, so a step that depends on `Failed`, `Skipped` or `Completed` is refused. Put it and the step it watches inside one `if` or `foreach`, or use `single_op`.
 
 ## Status
 
@@ -130,7 +155,11 @@ Tested against a stand-in connection: DuckDB for ordinary SQL, with scripted ans
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
-| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
+| `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `snowflake/step_previews` metadata and in the run's log. Each data step is counted with an e… _(full docs in schema.json + component README)_ |
+| `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
+| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only ta… _(full docs in schema.json + component README)_ |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `pat_env_var` | `str` | — | Env var with a Snowflake Programmatic Access Token. |
 | `private_key_path_env_var` | `str` | — | Env var with the path to an RSA private key (key-pair auth). |

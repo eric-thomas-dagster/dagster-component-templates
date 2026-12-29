@@ -146266,6 +146266,18 @@
           "default": null,
           "title": "Persist Variables"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -146452,6 +146464,7 @@
         "variables",
         "outputs",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "resource_key",
         "workspace_host",
@@ -388999,6 +389012,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipeline_outputs": {
           "anyOf": [
             {
@@ -389133,6 +389158,7 @@
         "parameters",
         "variables",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "pipeline_outputs",
         "experiment_tracking",
@@ -459380,6 +459406,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -459398,6 +459436,18 @@
           ],
           "default": null,
           "title": "Pipelines"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
         },
         "preview_rows": {
           "anyOf": [
@@ -459546,6 +459596,8 @@
         "variables",
         "outputs",
         "pipelines",
+        "pool",
+        "pipeline_name",
         "global_parameters",
         "key_source",
         "raw_key_env_var",
@@ -483180,6 +483232,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -483198,6 +483262,18 @@
           ],
           "default": null,
           "title": "Pipelines"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
         },
         "preview_rows": {
           "anyOf": [
@@ -483345,6 +483421,8 @@
         "variables",
         "outputs",
         "pipelines",
+        "pool",
+        "pipeline_name",
         "global_parameters",
         "partition_type",
         "partition_cron_schedule",
@@ -500430,6 +500508,18 @@
           "default": null,
           "title": "Persist Variables"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -500618,6 +500708,7 @@
         "parameters",
         "outputs",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "spark_remote",
         "spark_remote_env_var",
@@ -586352,6 +586443,18 @@
           "title": "Pat Env Var",
           "ui:widget": "env_var"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -586541,6 +586644,7 @@
         "variables",
         "outputs",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "resource_key",
         "account_env_var",
@@ -591218,6 +591322,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -591377,6 +591493,7 @@
         "variables",
         "outputs",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "group_name",
         "description",
@@ -687707,6 +687824,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pipeline_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline Name"
+        },
         "pipelines": {
           "anyOf": [
             {
@@ -687917,6 +688046,7 @@
         "variables",
         "outputs",
         "pipelines",
+        "pipeline_name",
         "global_parameters",
         "return_dataframe"
       ],

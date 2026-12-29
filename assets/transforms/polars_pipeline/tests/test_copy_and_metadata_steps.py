@@ -134,6 +134,34 @@ def test_looked_up_timestamps_keep_every_digit(mod):
     assert f(datetime(2026, 1, 3, 1, 0, 0, 500000, tzinfo=timezone.utc)) == "2026-01-03T01:00:00.5+00:00" and f(date(2026, 1, 3)) == "2026-01-03"
 
 
+def test_pipeline_name_and_a_procedure_that_is_an_asset(mod, db):
+    res, rows = db
+    call = {"name": "merge", "op": "call_resource", "resource_key": "db", "method": "execute", "asset_key": "log",
+            "kwargs": {"query": "INSERT INTO log VALUES (:p, 1, 'x')", "params": {"p": "@pipeline().Pipeline"}}}
+    r = run(_c(mod, pipeline_name="LoadSales", steps=[call]), resources={"db": res})
+    assert rows("SELECT name FROM log") == [("LoadSales",)]
+    (event,) = [e for e in r.get_asset_materialization_events() if e.asset_key == dg.AssetKey("log")]
+    assert "rows_written" not in event.materialization.metadata
+    run(_c(mod, steps=[call]), resources={"db": res})
+    assert rows("SELECT name FROM log") == [("LoadSales",), ("p",)]
+
+
+def test_a_failed_procedure_does_not_materialize_its_asset(mod, db):
+    call = {"name": "merge", "op": "call_resource", "resource_key": "db", "method": "execute", "asset_key": "log", "kwargs": {"query": "INSERT INTO nope VALUES (1)"}}
+    r = run(_c(mod, steps=[call]), resources={"db": db[0]}, raise_on_error=False)
+    assert not r.success and not r.get_asset_materialization_events()
+
+
+def test_a_copy_keeps_big_integers_and_late_values(mod, db):
+    """A column that is NULL for its first 200 rows, then holds an integer float64 can't."""
+    res, rows = db
+    big = 2 ** 60 + 1
+    query = f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 201) SELECT CASE WHEN i = 201 THEN {big} END AS id, i * 1.0 AS total FROM n"
+    run(_c(mod, steps=[{"name": "c", "op": "copy", "source": {"kind": "sql", "resource_key": "db", "query": query}, "operations": [],
+                        "pre_copy_script": "DELETE FROM dst", "sink": {"kind": "table", "resource_key": "db", "table": "dst"}}]), resources={"db": res})
+    assert rows("SELECT COUNT(*), COUNT(id), MAX(id) FROM dst") == [(201, 1, big)]
+
+
 def test_same_file_in_both_components():
     from pathlib import Path
     here = Path(__file__).resolve()

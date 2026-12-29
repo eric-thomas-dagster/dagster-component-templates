@@ -43,6 +43,12 @@
       "type": "object",
       "label": "Pipelines"
     },
+    "pipeline_name": {
+      "type": "string",
+      "label": "Pipeline Name",
+      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+      "required": false
+    },
     "global_parameters": {
       "description": "Factory-wide values, read as @pipeline().globalParameters.<name>.",
       "type": "object",

@@ -80,6 +80,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. Must match the sensor's `dynamic_partitions_name`. |
@@ -508,7 +509,7 @@ group_by → sort → Parquet written as its own asset) is in [example_orders_pi
 |---|---|
 | `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
+| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried, nor is a step that timed out: its work can't be stopped, so a second try could run beside the first. |
 | `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
 | `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
@@ -535,7 +536,7 @@ try/catch, and the run succeeds.
 | `get_metadata` | `path` (local, or an fsspec URL; cloud credentials from the environment), `field_list` (default: all) | `{exists, itemName, itemType, size, lastModified, childItems: [{name, type}]}`. A missing path gives `{exists: false}`, and fails when `field_list` leaves out `exists` |
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
-| `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
+| `call_resource` | `resource_key`, `method`, `args`, `kwargs`, `asset_key` (the table a stored procedure fills, as its own asset) | a DataFrame result becomes a dataset; else `{value}` |
 | `call_python` | `function` (`pkg.module:name`), `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
 A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not

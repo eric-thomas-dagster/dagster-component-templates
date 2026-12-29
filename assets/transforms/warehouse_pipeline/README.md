@@ -93,6 +93,7 @@ Think of it as a YAML-defined view-building or stored-procedure-shape — analog
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `return_dataframe` | `bool` | `false` | When true, after running the CTAS the asset SELECTs from the primary sink table and returns the result as a pandas DataFrame so downstream pandas-consuming assets can read it via Dagster's IO manager. the boundary where… _(full docs in schema.json + component README)_ |
 

@@ -67,6 +67,7 @@ For small frames or single-machine work, `polars_pipeline` is lighter weight. Fo
 | `variables` | `Dict[str, Any]` | — | Feed-level constants available at run time via {{ vars.<key> }} in condition when: / for_each over: / SQL where relevant. Merged with prior-run `checkpoint.*` values (see checkpoint_dir). In pipeline mode these are the p… _(full docs in schema.json + component README)_ |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `spark_remote` | `str` | — | Spark Connect URL (sc://host:port/;token=...) to run on a remote Spark cluster instead of a local session. Use spark_remote_env_var to keep it out of YAML. |
 | `spark_remote_env_var` | `str` | — | Environment variable holding the Spark Connect URL. |

@@ -155,6 +155,12 @@
       "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
       "required": false
     },
+    "pipeline_name": {
+      "type": "string",
+      "label": "Pipeline Name",
+      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+      "required": false
+    },
     "global_parameters": {
       "type": "object",
       "label": "Global Parameters",

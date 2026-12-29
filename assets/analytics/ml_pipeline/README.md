@@ -523,6 +523,7 @@ Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`,
 | `outputs` | `Dict[str, Any]` | — | Output declaration. Shape: {assets: [<step_ids>], csv_sinks: [{from: <step_id>, path: <path>}]}. `assets:` step outputs become first-class Dagster assets; `csv_sinks:` writes side-outputs to disk without creating assets. |
 | `variables` | `Dict[str, Any]` | — | Pipeline mode: variables, {name: {type, default}} or {name: default}; set_variable / append_variable change them, @variables('<name>') reads them. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Pipeline mode: factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `pipeline_outputs` | `Dict[str, Any]` | — | Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata. |
 | `experiment_tracking` | `Dict[str, Any]` | — | Experiment-tracker config. Auto-logged from train / evaluate / cross_validate / grid_search / random_search / bayesian_search steps. Two backends (either OR both): `mlflow:` — `{tracking_uri_env_var, experiment_name, run… _(full docs in schema.json + component README)_ |

@@ -48,6 +48,7 @@ Two YAML shapes, both run inside a single Dagster asset:
 """
 import base64
 import base64 as _b64
+import contextlib
 import json
 import json as _json
 import os
@@ -280,7 +281,36 @@ def _read_sql_source(src: Dict[str, Any], context) -> pd.DataFrame:
     with _sql_source_connection(src, context, "pandas_pipeline") as conn:
         if hasattr(conn, "execute") and hasattr(conn, "register"):          # a DuckDB connection
             return conn.execute(query).df()
-        return pd.read_sql(query, conn)
+        if src.get("exact_numbers"):
+            return _read_exact(query, conn)
+        return pd.read_sql_query(query, conn)
+
+
+def _read_exact(query: str, conn) -> pd.DataFrame:
+    """The rows as pandas reads them, with exact numbers (see _exact_numbers). `conn`: an engine, or a SQLAlchemy or
+    DB-API connection."""
+    if hasattr(conn, "dialect"):
+        with (conn.connect() if not hasattr(conn, "exec_driver_sql") else contextlib.nullcontext(conn)) as c:
+            result = c.exec_driver_sql(query)
+            return _exact_numbers([tuple(r) for r in result.fetchall()], list(result.keys()))
+    cursor = conn.cursor()
+    cursor.execute(query)
+    return _exact_numbers([tuple(r) for r in cursor.fetchall()], [d[0] for d in cursor.description])
+
+
+def _exact_numbers(rows: List[tuple], columns: List[str]) -> pd.DataFrame:
+    """pandas makes a DECIMAL column, and an integer column with a NULL, float64, which keeps about 15 digits. Leaves a
+    column so only when that changes none of its values; otherwise the column holds the values the driver returned."""
+    from decimal import Decimal
+    df = pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
+
+    def same(v, f):
+        return v is None or (Decimal(repr(f)) == v if isinstance(v, Decimal) else int(f) == v if isinstance(v, int) else True)
+
+    for i, dtype in enumerate(df.dtypes):
+        if dtype == "float64" and not all(same(r[i], f) for r, f in zip(rows, df.iloc[:, i].tolist())):
+            df.isetitem(i, pd.Series([r[i] for r in rows], index=df.index, dtype=object))
+    return df
 
 
 def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partition_map: Optional[Dict[str, str]]) -> pd.DataFrame:
@@ -2449,6 +2479,7 @@ def _resolve_sql(value, run, scope, style=None):
 CONDITIONS = {"succeeded": "Succeeded", "failed": "Failed", "completed": "Completed", "skipped": "Skipped"}
 CONTROL_OPS = {"filter", "foreach", "if", "switch", "until", "set_variable", "append_variable", "fail", "wait", "execute_pipeline"}
 DATA_OPS = {"data", "copy", "write", "lookup", "get_metadata", "invoke_component", "call_resource", "call_python"}
+ASSET_KEY_OPS = {"copy", "write", "invoke_component", "call_resource", "call_python"}      # steps whose asset_key becomes an asset
 MARKS = {"succeeded": "Succeeded", "failed": "Failed", "skipped": "Skipped"}
 _REQUIRED = {
     "filter": ("items", "condition"), "foreach": ("items", "steps"), "if": ("condition",), "switch": ("expression",),
@@ -3048,6 +3079,12 @@ def _jsonable(v):
         return str(v)
 
 
+def _record_asset(run, scope, st):
+    """A call with an asset_key (a stored procedure that fills a table) materializes that asset."""
+    if st.get("asset_key"):
+        run.writes.append({"step": scope.path + st["name"], "asset_key": st["asset_key"]})
+
+
 def _op_call_resource(run, scope, st):
     """Call a method of a Dagster resource (a registry *_resource component, a warehouse client...). A DataFrame result
     becomes a dataset; anything else is the output's `value`."""
@@ -3058,6 +3095,7 @@ def _op_call_resource(run, scope, st):
     if not callable(fn):
         raise PipelineExprError(f"resource {st['resource_key']!r} has no method {st['method']!r}")
     v = fn(*(_resolve(st.get("args") or [], run, scope)), **(_resolve(st.get("kwargs") or {}, run, scope)))
+    _record_asset(run, scope, st)
     if run.engine.is_frame(v):
         return _frame_out(run, scope, st, v)
     return {"value": _jsonable(v)}
@@ -3081,6 +3119,7 @@ def _op_call_python(run, scope, st):
         kwargs["context"] = {"parameters": run.params, "variables": dict(run.vars), "run_id": run.run_id, "pipeline": run.name,
                              "log": run.log, "resources": run.resources}
     v = fn(*(_resolve(st.get("args") or [], run, scope)), **kwargs)
+    _record_asset(run, scope, st)
     if run.engine.is_frame(v):
         return _frame_out(run, scope, st, v)
     out = {"value": _jsonable(v)}
@@ -3218,7 +3257,7 @@ def compile_pipeline(component: str, asset_name: str, steps, parameters, variabl
     for k, v in (outputs or {}).items():
         _check_px(v, f"outputs.{k}")
     every = steps + [s for c in children.values() for s in c["steps"]]
-    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")]:
+    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ASSET_KEY_OPS]:
         raise ValueError(f"{component}: a write step's asset_key must differ from asset_name")
     calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
     graph: Dict[str, set] = {}
@@ -3369,7 +3408,10 @@ class _PandasStepEngine:
 
     def data_step(self, run, scope, st):
         datasets = scope.visible_datasets()
-        df = self._source_frame(st["id"], _resolve_source(st.get("source") or {}, run, scope), datasets)
+        source = _resolve_source(st.get("source") or {}, run, scope)
+        if st["op"] == "copy":                              # a copy moves values as they are
+            source = {"exact_numbers": True, **source}
+        df = self._source_frame(st["id"], source, datasets)
         for op in st.get("operations") or []:
             sql_fields = _SQL_OP_FIELDS.get(str(op.get("op", "")).lower(), ())
             op = {k: (v if k in _LITERAL_OP_FIELDS else _resolve_sql(v, run, scope) if k in sql_fields else _resolve(v, run, scope))
@@ -3635,6 +3677,10 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         default=None,
         description="Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
     )
+    pipeline_name: Optional[str] = Field(
+        default=None,
+        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+    )
     global_parameters: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Factory-wide values, read as @pipeline().globalParameters.<name>.",
@@ -3869,7 +3915,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         if self.key_source not in ("raw_key", "kms"):
             raise ValueError(f"key_source must be 'raw_key' or 'kms', got {self.key_source!r}")
 
-        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")))
+        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ASSET_KEY_OPS))
         resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
         resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         resource_keys |= {s["resource_key"] for s in sinks if s.get("resource_key")}
@@ -3931,7 +3977,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             cfg = dict(context.op_execution_context.op_config or {})
             run_params = {name: coerce_param(cfg.get(name, d["default"]), d["type"]) for name, d in params.items()}
             engine = _PandasStepEngine(context, upstreams, upstream_arg_names, partition_key, partition_map, enc)
-            run = Run(component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, engine,
+            run = Run(component.pipeline_name or component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, engine,
                       context.log.info, context.run_id, resources=context.resources)
             run.pipelines, run.global_params = children, dict(component.global_parameters or {})
             if partition_key is not None:
@@ -3968,7 +4014,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
                 done = [w for w in run.writes if w.get("asset_key") == key]
                 if done:
                     yield dg.Output(None, output_name=out_names[key], metadata={
-                        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
+                        **({"rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done))} if any("rowsWritten" in w for w in done) else {}),
                         "writes": MetadataValue.int(len(done)),
                         "targets": MetadataValue.json([w.get("path") or w.get("table") for w in done][:100]),
                     })

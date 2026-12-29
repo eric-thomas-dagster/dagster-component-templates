@@ -169,3 +169,10 @@ def test_plain_steps_keep_the_original_behaviour(mod, orders_csv):
     result = run(c)
     md = metadata(result)
     assert "mode" not in md and md["step_count"] == 1 and md["dagster/row_count"] == 6
+
+
+def test_exact_numbers_keeps_a_decimal_only_where_a_float_would_change_it(mod):
+    from decimal import Decimal
+    f = mod._exact_numbers([(Decimal("345.6700"), Decimal("123456789012345.6789"), 2 ** 60 + 1, "x", 3), (None, None, None, None, None)], list("abcde"))
+    assert f["a"].dtype == "float64" and f["a"][0] == 345.67
+    assert f["b"][0] == Decimal("123456789012345.6789") and f["c"][0] == 2 ** 60 + 1 and f["d"][0] == "x" and f["e"].dtype == "float64"

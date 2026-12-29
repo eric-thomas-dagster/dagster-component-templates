@@ -258,6 +258,7 @@ _CLASS_PATHS: dict[str, str] = {
     "CRMDataStandardizerComponent": "assets/analytics/crm_data_standardizer/component.py",
     "CacheInvalidationJobComponent": "jobs/cache_invalidation_job/component.py",
     "CachedAssetComponent": "assets/infrastructure/cached_asset/component.py",
+    "CalendarSyncComponent": "assets/sinks/calendar_sync/component.py",
     "CalendlyIngestionComponent": "assets/ingestion/calendly_ingestion/component.py",
     "CallerContext": "resources/context_receipt_store/component.py",
     "CampaignPerformanceComponent": "assets/analytics/campaign_performance/component.py",

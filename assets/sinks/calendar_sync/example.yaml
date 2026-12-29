@@ -1,0 +1,7 @@
+# Your work calendar shows when you're busy privately, and the other way round.
+type: dagster_community_components.CalendarSyncComponent
+attributes:
+  asset_name: calendars_in_step
+  connections: [personal_calendar, work_calendar]   # two Google Calendar sign-ins (hosted_mcp_server)
+  show: busy                                        # or title, details
+  days_ahead: 30

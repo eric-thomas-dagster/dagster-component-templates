@@ -1,0 +1,154 @@
+{
+  "component_type": "dagster_community_components.CalendarSyncComponent",
+  "name": "Keep Calendars in Step",
+  "description": "Keeps Google calendars in step, each with its own sign-in, such as a personal and a work account. What is on one shows up on the others as \"Busy\" (or with its title or details), and moves and disappears along with it. Copies both ways without copying a copy, never touches events it didn't make, and never invites or emails anyone.",
+  "summary": "Show what is on one Google calendar on the others, so nobody books over it.",
+  "category": "sink",
+  "icon": "CalendarDays",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "How many copies were added, changed and removed on each calendar"
+    }
+  },
+  "tags": [
+    "calendar",
+    "google",
+    "google-calendar",
+    "sync",
+    "busy",
+    "productivity"
+  ],
+  "attributes": {
+    "asset_name": {
+      "label": "Asset Name",
+      "description": "Asset key, with / between its parts. It also marks the copies as this sync's: under another name, it leaves the copies made before.",
+      "required": true,
+      "type": "string"
+    },
+    "connections": {
+      "label": "Calendars",
+      "description": "The calendars to keep in step, two or more: the names (resource_key) of this project's Google Calendar sign-ins (hosted_mcp_server), one for each account.",
+      "required": true,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "calendar_ids": {
+      "label": "Calendar IDs",
+      "description": "Which calendar of an account, as its name in connections and the calendar's ID. Empty is each account's main calendar.",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "key_files": {
+      "label": "Key Files",
+      "description": "Instead of a sign-in: a name in connections, and the path of a Google service account key file. Share the calendar with that account, and give the calendar in calendar_ids.",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    },
+    "copy_into": {
+      "label": "Copy Into",
+      "description": "Only put copies on these, by their name in connections. Empty puts them on all, so every calendar shows what is on the others.",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "show": {
+      "label": "Show",
+      "description": "What a copy tells: 'busy' only that the time is taken, 'title' the event's title, 'details' also its description and place. Never who was invited.",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "busy",
+        "title",
+        "details"
+      ],
+      "default": "busy",
+      "ui:widget": "select"
+    },
+    "busy_title": {
+      "label": "Busy Title",
+      "description": "Title of a copy when it only says that the time is taken, or when the event has no title.",
+      "required": false,
+      "type": "string",
+      "default": "Busy"
+    },
+    "days_ahead": {
+      "label": "Days Ahead",
+      "description": "How many days ahead to keep in step, 1 to 365.",
+      "required": false,
+      "type": "integer",
+      "default": 30
+    },
+    "include_all_day": {
+      "label": "Include All-Day Events",
+      "description": "Copy all-day events too, such as birthdays and holidays that take a whole day.",
+      "required": false,
+      "type": "boolean",
+      "ui:widget": "checkbox",
+      "default": false
+    },
+    "include_free": {
+      "label": "Include Free Time",
+      "description": "Copy events that don't take up time (shown as Free) too.",
+      "required": false,
+      "type": "boolean",
+      "ui:widget": "checkbox",
+      "default": false
+    },
+    "demo_mode": {
+      "label": "Demo Mode",
+      "description": "Only look: work out what would be added, changed and removed, and change nothing.",
+      "required": false,
+      "type": "boolean",
+      "ui:widget": "checkbox",
+      "default": false
+    },
+    "group_name": {
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "type": "string"
+    },
+    "description": {
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "type": "string"
+    },
+    "deps": {
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "owners": {
+      "label": "Owners",
+      "description": "Asset owners: team names (team:analytics) or email addresses.",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "label": "Asset Tags",
+      "description": "Key-value tags applied to the asset in the Dagster catalog.",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    }
+  }
+}

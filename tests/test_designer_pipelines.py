@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FILE = json.loads((ROOT / "designer_templates" / "pipelines.json").read_text(encoding="utf-8"))
 MANIFEST = {c["id"]: c for c in json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]}
-TYPES = {"text", "long_text", "number", "yes_no", "choice", "list", "file", "folder", "key", "connection"}
+TYPES = {"text", "long_text", "number", "yes_no", "choice", "list", "file", "folder", "key", "connection", "accounts"}
 HOLE = re.compile(r"\{\{(\$?\w+)(?::(\w+))?(?:\|([^{}]*))?\}\}")
 
 
@@ -182,7 +182,7 @@ def ways(template):
     for f in fields:
         v = f.get("example") if empty(f.get("default")) else None
         if v is None and empty(f.get("default")) and f.get("required"):
-            v = {"file": "C:/files/one.csv", "folder": "C:/files"}.get(f.get("type"), "my_connection")
+            v = {"file": "C:/files/one.csv", "folder": "C:/files", "accounts": ["home_account", "work_account"]}.get(f.get("type"), "my_connection")
         if v is not None:
             sample[f["id"]] = v
     ending = next((f for f in fields if f["id"] in ("send_to", "save_to", "put_online")), None)

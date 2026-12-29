@@ -33,4 +33,4 @@ def test_inlined_blocks_are_identical():
             blocks.setdefault(_block(text), []).append(str(p.relative_to(ROOT)))
     assert len(blocks) == 1, {k[:60]: v for k, v in blocks.items()}
     all_paths = [v for vs in blocks.values() for v in vs]
-    assert len(all_paths) == 2, all_paths
+    assert len(all_paths) == 3, all_paths

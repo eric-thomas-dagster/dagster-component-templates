@@ -37,6 +37,13 @@ class _Cursor:
     def close(self):
         pass
 
+    @property
+    def description(self):
+        return self._cur.description
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
 
 class _Conn:
     def __init__(self, db, log):
@@ -109,3 +116,39 @@ def test_insert_rows_quote_identifiers_quotes_every_name_and_keeps_case(res):
 def test_insert_rows_default_leaves_plain_names_unquoted(res):
     res.insert_rows(None, "Orders", [{"CustomerId": 1}], create_table=True)
     assert res._log[0] == "CREATE TABLE Orders (CustomerId NUMBER(19))"
+
+def test_execute_returns_rows_with_the_drivers_column_names(res, monkeypatch):
+    res.insert_rows(None, "orders", [{"ID": 1, "NAME": "a"}, {"ID": 2, "NAME": "b"}], create_table=True)
+    sql = "SELECT ID AS ORDER_ID, NAME FROM orders WHERE ID > :1"
+    assert res.execute(sql, [1]) == [{"ORDER_ID": 2, "NAME": "b"}]
+    assert res.execute(sql, [1], fetch_dicts=False) == [(2, "b")]
+    assert res.execute(sql, [9], none_if_no_result_set=True) == []
+
+
+def test_execute_commits_and_tells_no_result_set_apart(res):
+    res.insert_rows(None, "t", [{"A": 1}], create_table=True)
+    assert res.execute("UPDATE t SET A = 5") == []
+    assert res.execute("UPDATE t SET A = A + :1", [1], none_if_no_result_set=True) is None
+    assert _select(res, "SELECT A FROM t") == [(6,)]
+
+
+def test_execute_reads_lobs_while_the_connection_is_open(res, monkeypatch):
+    state = {"open": True}
+
+    class Lob:
+        def read(self):
+            assert state["open"]
+            return "long text"
+
+    class Cur:
+        description = [("BODY",)]
+        execute = close = lambda self, *a: None
+        fetchall = lambda self: [(Lob(),)]
+
+    class Conn:
+        cursor = lambda self: Cur()
+        commit = lambda self: None
+        close = lambda self: state.update(open=False)
+
+    monkeypatch.setattr(sys.modules["oracledb"], "connect", lambda **kw: Conn())
+    assert res.execute("SELECT BODY FROM t") == [{"BODY": "long text"}]

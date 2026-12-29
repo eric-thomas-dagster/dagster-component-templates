@@ -6,8 +6,11 @@ system. Works against on-prem SQL Server and Azure SQL Database (serverless
 or provisioned). Uses pymssql by default for pure-Python install simplicity;
 can be swapped to pyodbc by setting `driver: pyodbc`.
 """
+import datetime as _dt
+import decimal as _decimal
+import json as _json
 import urllib.parse
-from typing import Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import dagster as dg
 from pydantic import Field
@@ -29,6 +32,60 @@ def _raise_late_errors(engine):
             while cursor.description is None and cursor.nextset():
                 pass
     return engine
+
+
+def _quote_ident(name: str) -> str:
+    """A bracketed name, with embedded `]` doubled. Brackets do not change how SQL Server compares names."""
+    return "[" + name.replace("]", "]]") + "]"
+
+
+def _column_type(value: Any) -> str:
+    """SQL Server column type for a Python value (create_table=True infers types from the rows)."""
+    if isinstance(value, bool):
+        return "BIT"
+    if isinstance(value, int):
+        return "BIGINT"
+    if isinstance(value, float):
+        return "FLOAT"
+    if isinstance(value, _decimal.Decimal):
+        return "DECIMAL(38, 10)"
+    if isinstance(value, _dt.datetime):
+        return "DATETIMEOFFSET" if value.tzinfo else "DATETIME2"
+    if isinstance(value, _dt.date):
+        return "DATE"
+    if isinstance(value, (bytes, bytearray)):
+        return "VARBINARY(MAX)"
+    return "NVARCHAR(MAX)"
+
+
+def _bind_value(value: Any) -> Any:
+    """Objects and arrays as JSON text; everything else as-is."""
+    return _json.dumps(value, default=str) if isinstance(value, (dict, list)) else value
+
+
+def _row_dicts(rows: Any) -> List[Dict[str, Any]]:
+    """Accept a list of dicts or a pandas DataFrame."""
+    if hasattr(rows, "to_dict") and hasattr(rows, "columns"):
+        rows = rows.to_dict(orient="records")
+    return [dict(r) for r in rows]
+
+
+def _columns_of(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Every key, in first-seen order (a key missing from a row is bound as NULL)."""
+    cols: List[str] = []
+    for r in rows:
+        for k in r:
+            if k not in cols:
+                cols.append(k)
+    return cols
+
+
+def _first_value(rows: Sequence[Dict[str, Any]], col: str) -> Any:
+    """The first row's value, or the first non-null value further down when the first row has NULL."""
+    for r in rows:
+        if r.get(col) is not None:
+            return r[col]
+    return None
 
 
 class MssqlResource(dg.ConfigurableResource):
@@ -84,6 +141,74 @@ class MssqlResource(dg.ConfigurableResource):
             server=self.host, port=self.port,
             database=self.database, user=self.username, password=self.password,
         )
+
+    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True,
+                none_if_no_result_set: bool = False) -> Optional[list]:
+        """Run one statement, batch or procedure call with driver binding and commit. Markers are the driver's:
+        `%s` / `%(name)s` for pymssql, `?` for pyodbc. Returns the first result set as a list of
+        {column: value} dicts (`fetch_dicts=False`: tuples), and `[]` when no rows come back. The results after
+        it are read too, so an error in a later statement of a procedure or batch raises.
+        `none_if_no_result_set=True` returns `None` when no statement produced a result set, and keeps `[]`
+        for a query that matched zero rows."""
+        conn = self.get_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                if params is None:
+                    cur.execute(sql)
+                else:
+                    cur.execute(sql, params if isinstance(params, dict) else tuple(params))
+                rows = None
+                while True:
+                    if cur.description is not None:
+                        found = [tuple(r) for r in cur.fetchall()]
+                        if rows is None:
+                            names = [d[0] for d in cur.description]
+                            rows = [dict(zip(names, r)) for r in found] if fetch_dicts else found
+                    if not cur.nextset():
+                        break
+            finally:
+                cur.close()
+            conn.commit()
+        finally:
+            conn.close()
+        return [] if rows is None and not none_if_no_result_set else rows
+
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
+                    quote_identifiers: bool = False) -> int:
+        """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding
+        (`executemany`, one transaction). Columns are the rows' keys in first-seen order; a key missing from a
+        row is NULL; dicts and lists are bound as JSON text. `create_table=True` creates the table first when
+        it is missing, with column types inferred from the first row's values (a NULL looks further down).
+        Returns the number of rows inserted (0 for no rows: nothing runs). Names are always bracketed, which
+        does not change how SQL Server matches them, so `quote_identifiers` has no effect; it is accepted so
+        that the same call works on every database resource."""
+        records = _row_dicts(rows)
+        if not records:
+            return 0
+        cols = _columns_of(records)
+        target = (_quote_ident(schema) + "." if schema else "") + _quote_ident(table)
+        marker, col_list = "?" if self.driver == "pyodbc" else "%s", ", ".join(_quote_ident(c) for c in cols)
+        if marker == "%s":
+            col_list, insert_target = col_list.replace("%", "%%"), target.replace("%", "%%")
+        else:
+            insert_target = target
+        conn = self.get_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                if create_table:
+                    col_defs = ", ".join(f"{_quote_ident(c)} {_column_type(_first_value(records, c))}" for c in cols)
+                    name = target.replace("'", "''")
+                    cur.execute(f"IF OBJECT_ID(N'{name}', N'U') IS NULL CREATE TABLE {target} ({col_defs})")
+                cur.executemany(f"INSERT INTO {insert_target} ({col_list}) VALUES ({', '.join([marker] * len(cols))})",
+                                [tuple(_bind_value(r.get(c)) for c in cols) for r in records])
+            finally:
+                cur.close()
+            conn.commit()
+        finally:
+            conn.close()
+        return len(records)
 
 
 class MssqlResourceComponent(dg.Component, dg.Model, dg.Resolvable):

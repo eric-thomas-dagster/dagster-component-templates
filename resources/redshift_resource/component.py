@@ -1,8 +1,71 @@
 """AWS Redshift Resource component."""
-from typing import Any, Optional, Union
+import datetime as _dt
+import decimal as _decimal
+import json as _json
+import re as _re
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import dagster as dg
 from pydantic import Field
+
+
+_PLAIN_IDENT_RE = _re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
+
+
+def _quote_ident(name: str, force: bool = False) -> str:
+    """Plain names stay bare; others (and every name with force=True) are double-quoted, embedded quotes doubled."""
+    if not force and _PLAIN_IDENT_RE.match(name):
+        return name
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _column_type(value: Any) -> str:
+    """Redshift column type for a Python value (create_table=True infers types from the rows)."""
+    if isinstance(value, bool):
+        return "BOOLEAN"
+    if isinstance(value, int):
+        return "BIGINT"
+    if isinstance(value, float):
+        return "DOUBLE PRECISION"
+    if isinstance(value, _decimal.Decimal):
+        return "NUMERIC(38, 10)"
+    if isinstance(value, _dt.datetime):
+        return "TIMESTAMPTZ" if value.tzinfo else "TIMESTAMP"
+    if isinstance(value, _dt.date):
+        return "DATE"
+    if isinstance(value, (bytes, bytearray)):
+        return "VARBYTE"
+    return "VARCHAR(65535)"
+
+
+def _bind_value(value: Any) -> Any:
+    """Objects and arrays as JSON text; everything else as-is."""
+    return _json.dumps(value, default=str) if isinstance(value, (dict, list)) else value
+
+
+def _row_dicts(rows: Any) -> List[Dict[str, Any]]:
+    """Accept a list of dicts or a pandas DataFrame."""
+    if hasattr(rows, "to_dict") and hasattr(rows, "columns"):
+        rows = rows.to_dict(orient="records")
+    return [dict(r) for r in rows]
+
+
+def _columns_of(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Every key, in first-seen order (a key missing from a row is bound as NULL)."""
+    cols: List[str] = []
+    for r in rows:
+        for k in r:
+            if k not in cols:
+                cols.append(k)
+    return cols
+
+
+def _first_value(rows: Sequence[Dict[str, Any]], col: str) -> Any:
+    """The first row's value, or the first non-null value further down when the first row has NULL."""
+    for r in rows:
+        if r.get(col) is not None:
+            return r[col]
+    return None
 
 
 class _LazyRedshiftClientResource(dg.ConfigurableResource):
@@ -84,6 +147,37 @@ class _LazyRedshiftClientResource(dg.ConfigurableResource):
                 if fetch_results and cursor.rowcount > 0:
                     return cursor.fetchall()
                 return None
+
+    def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
+                    quote_identifiers: bool = False, page_size: int = 1000) -> int:
+        """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding, `page_size`
+        rows per INSERT statement, in one transaction (unless the resource has `autocommit`). Columns are the
+        rows' keys in first-seen order; a key missing from a row is NULL; dicts and lists are bound as JSON
+        text. `create_table=True` runs `CREATE TABLE IF NOT EXISTS` first, with column types inferred from the
+        first row's values (a NULL looks further down). Returns the number of rows inserted (0 for no rows:
+        nothing runs). For millions of rows, load files from S3 with COPY instead.
+
+        `quote_identifiers=True` double-quotes every schema, table and column name (embedded `"` doubled).
+        Redshift still folds quoted names to lower case unless `enable_case_sensitive_identifier` is on."""
+        records = _row_dicts(rows)
+        if not records:
+            return 0
+        cols = _columns_of(records)
+        q = quote_identifiers
+        target = (_quote_ident(schema, q) + "." if schema else "") + _quote_ident(table, q)
+        client = self.get_client()
+        from psycopg2.extras import execute_values
+
+        with client._get_conn() as conn:
+            with client._get_cursor(conn) as cursor:
+                if create_table:
+                    col_defs = ", ".join(f"{_quote_ident(c, q)} {_column_type(_first_value(records, c))}" for c in cols)
+                    cursor.execute(f"CREATE TABLE IF NOT EXISTS {target} ({col_defs})")
+                # `%` is a marker to psycopg2, so one in a name is doubled
+                head = f"INSERT INTO {target} ({', '.join(_quote_ident(c, q) for c in cols)})".replace("%", "%%")
+                execute_values(cursor, f"{head} VALUES %s",
+                               [tuple(_bind_value(r.get(c)) for c in cols) for r in records], page_size=page_size)
+        return len(records)
 
     def get_connection(self):
         """The raw psycopg2 connection (via the client's own `_get_conn`), for callers who want

@@ -18,6 +18,19 @@ resource.execute_query("SELECT * FROM orders WHERE customer_id = %s", params=(cu
 dicts and `[]` (not `None`) when there are none; `cursor_factory=` (e.g. psycopg2's
 `RealDictCursor`) is passed to the cursor.
 
+## Inserting from an op
+
+```python
+resource.insert_rows("public", "orders_copy", [{"id": 1, "name": "a"}], create_table=True)
+```
+
+`insert_rows(schema, table, rows, create_table=False)` inserts a list of dicts (or a DataFrame) with driver binding,
+`page_size` rows (default 1000) per INSERT statement, in one transaction. Columns are the dicts' keys in first-seen
+order (a missing key is NULL); dicts and lists are bound as JSON text. `create_table=True` creates the table first if
+it is missing, with column types inferred from the first row's values. Returns the number of rows inserted. The same
+keyword call works on the Postgres, Snowflake, Databricks SQL, Oracle, SQL Server and SQL URL resources. For millions
+of rows, load files from S3 with COPY instead.
+
 ## Installation
 
 `pip install dagster-aws psycopg2-binary`

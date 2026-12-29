@@ -129,6 +129,34 @@ class OracleResource(dg.ConfigurableResource):
             dsn = oracledb.makedsn(self.host, self.port, sid=self.sid)
         return oracledb.connect(user=self.username, password=self.password, dsn=dsn)
 
+    def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True,
+                none_if_no_result_set: bool = False) -> Optional[list]:
+        """Run one statement with driver binding (`:name` with a dict, `:1, :2` with a sequence) and commit.
+        Returns the rows as a list of {column: value} dicts (`fetch_dicts=False`: tuples), and `[]` when the
+        statement returns no rows. Column names keep the case Oracle reports: `ORDER_ID` for an unquoted
+        `order_id`. (Rows read through `get_engine()` have those names lower-cased by SQLAlchemy.)
+        CLOB and BLOB values are read into text / bytes.
+        `none_if_no_result_set=True` returns `None` for a statement that produced no result set (DDL, DML,
+        PL/SQL) and keeps `[]` for a query that matched zero rows."""
+        conn = self.get_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, params if params is not None else [])
+                if cur.description is None:
+                    rows = None if none_if_no_result_set else []
+                else:
+                    names = [d[0] for d in cur.description]
+                    # A LOB can only be read while its connection is open.
+                    raw = [tuple(v.read() if hasattr(v, "read") else v for v in r) for r in cur.fetchall()]
+                    rows = [dict(zip(names, r)) for r in raw] if fetch_dicts else raw
+            finally:
+                cur.close()
+            conn.commit()
+        finally:
+            conn.close()
+        return rows
+
     def insert_rows(self, schema: Optional[str], table: str, rows: Any, create_table: bool = False,
                     quote_identifiers: bool = False) -> int:
         """Insert `rows` (a list of dicts, or a DataFrame) into `schema.table` with driver binding

@@ -14,6 +14,18 @@ Targets the full Oracle family unchanged — only `host` / `port` / `service_nam
 - `sqlalchemy>=2.0.0`
 - `oracledb>=2.0.0` — pure-Python thin mode by default; no Oracle Instant Client install needed
 
+## Running SQL from an op
+
+```python
+rows = oracle_resource.execute("SELECT id, name FROM orders WHERE id > :low", {"low": 100})  # [{"ID": 101, "NAME": ...}, ...]
+```
+
+`execute(sql, params=None, fetch_dicts=True)` runs one statement with driver binding (`:name` with a dict, `:1, :2`
+with a list), commits, and returns the rows as dicts (tuples with `fetch_dicts=False`), or `[]` when there are none.
+Column names keep the case Oracle reports, which is upper case for unquoted names; rows read through `get_engine()`
+have them lower-cased by SQLAlchemy. CLOB and BLOB values come back as text and bytes. `none_if_no_result_set=True`
+returns `None` for a statement with no result set, so it can be told apart from a query that matched nothing.
+
 ## Inserting from an op
 
 ```python
@@ -25,7 +37,7 @@ binding, in one transaction. Columns are the dicts' keys in first-seen order (a 
 are bound as JSON text; plain identifiers stay unquoted and others are quoted. `create_table=True` creates the table
 first if it is missing, with column types inferred from the first row's values (a NULL looks further down). Returns
 the number of rows inserted. The same keyword call, `insert_rows(schema=..., table=..., rows=..., create_table=...)`,
-works on the Postgres, Snowflake, Databricks SQL, Oracle and SQL URL resources.
+works on the Postgres, Redshift, Snowflake, Databricks SQL, Oracle, SQL Server and SQL URL resources.
 Markers are `:1, :2, ...` with `executemany`; booleans are bound as 1 / 0. Plain identifiers are left unquoted, so
 Oracle folds them to upper case. Types: NUMBER(1), NUMBER(19), BINARY_DOUBLE, NUMBER, TIMESTAMP, DATE, BLOB, CLOB
 (dicts and lists), VARCHAR2(4000). `create_table=True` runs `CREATE TABLE` and carries on when the table already

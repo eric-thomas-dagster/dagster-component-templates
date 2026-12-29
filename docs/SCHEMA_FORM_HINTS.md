@@ -38,6 +38,12 @@ Examples: `assets/sinks/static_site_publish/schema.json` (fields per `target`, `
 
 The component passes the same name to `_use_connection(..., service="Zoom")`, which refuses a login for another service. Run `python tools/gen_service_login_schema.py` after adding a service.
 
+A setting that takes several connections says it on the items of its list. A form then shows the ones the project has to tick, with a way to add another. For a sign-in (`hosted_mcp_server`), the service is the one it signs in to, and `x-dagster-resource-access: change` says that only looking is not enough:
+
+```json
+"connections": {"type": "array", "items": {"type": "string", "x-dagster-resource-type": ["HostedMcpServer"], "x-dagster-resource-service": "Google Calendar", "x-dagster-resource-access": "change"}}
+```
+
 ## Objects and maps
 
 - An object with `properties` renders as nested fields (recursively; `enum`, booleans, numbers and `ui:widget: env_var`

@@ -507,7 +507,7 @@ def _read_sql_source(pl_module, src: Dict[str, Any], context, asset_name: str, s
     if not src.get("incremental"):
         query = src.get("query") or f"SELECT * FROM {src['table']}"
         with _sql_source_connection(src, context, "polars_pipeline") as conn:
-            return pl_module.read_database(query, conn).lazy()
+            return pl_module.read_database(query, conn, infer_schema_length=None).lazy()
 
     offset_column = src.get("offset_column")
     if not offset_column:
@@ -536,7 +536,7 @@ def _read_sql_source(pl_module, src: Dict[str, Any], context, asset_name: str, s
             max_row = conn.execute(sqlalchemy.text(max_query), params).fetchone()
         new_offset = max_row[0] if max_row else None
         offset_sink[step_id] = new_offset if new_offset is not None else current_offset
-        df = pl_module.read_database(sqlalchemy.text(full_query), engine_or_conn, execute_options={"parameters": params} if params else None)
+        df = pl_module.read_database(sqlalchemy.text(full_query), engine_or_conn, execute_options={"parameters": params} if params else None, infer_schema_length=None)
     return df.lazy()
 
 
@@ -1329,6 +1329,17 @@ def _sa_transaction(conn):
     else:
         with conn.begin():
             yield conn
+
+
+def _to_pandas_exact(df):
+    """to_pandas() for writing to a table: an integer column with nulls would become float64, which keeps about 15 digits,
+    so a column with bigger values than that is handed over as Python integers."""
+    import pandas as pd
+    pdf = df.to_pandas()
+    for col, dtype in df.schema.items():
+        if dtype.is_integer() and df[col].null_count() and max(abs(df[col].min() or 0), abs(df[col].max() or 0)) > 2 ** 53:
+            pdf[col] = pd.Series(df[col].to_list(), index=pdf.index, dtype=object)
+    return pdf
 
 
 def _key_filters(keys, columns: List[str]):
@@ -2321,7 +2332,7 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
         with _acquire() as conn:
             if row_action_col:
                 # alter_row: delete / update / upsert / insert per row, keyed by `match`.
-                counts = _write_row_actions(conn, qualified, table, schema, df.to_pandas(), row_action_col, match_cols,
+                counts = _write_row_actions(conn, qualified, table, schema, _to_pandas_exact(df), row_action_col, match_cols,
                                             "_polars_sink_batch")
                 sink_metadata[f"polars/sink/{from_id}/mode"] = MetadataValue.text(f"row_actions({','.join(match_cols)})")
                 sink_metadata[f"polars/sink/{from_id}/row_actions"] = MetadataValue.json(counts)
@@ -2390,7 +2401,7 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                 # Fallback: SQLAlchemy path. `mode: upsert_on_match` runs
                 # DELETE + to_sql(append) in a single transaction.
                 if mode == "upsert_on_match":
-                    pdf = df.to_pandas()
+                    pdf = _to_pandas_exact(df)
                     from sqlalchemy import text as _sa_text
                     with _sa_transaction(conn) as c:
                         for where, params in _key_filters(pdf[match_cols].drop_duplicates(), match_cols):
@@ -2400,7 +2411,7 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                         f"upsert_on_match({','.join(match_cols)})"
                     )
                 else:
-                    df.to_pandas().to_sql(
+                    _to_pandas_exact(df).to_sql(
                         table, conn, schema=schema, if_exists=if_exists, index=False,
                     )
                 sink_metadata[f"polars/sink/{from_id}/fast_path"] = MetadataValue.text(
@@ -2934,6 +2945,7 @@ def _resolve_sql(value, run, scope, style=None):
 CONDITIONS = {"succeeded": "Succeeded", "failed": "Failed", "completed": "Completed", "skipped": "Skipped"}
 CONTROL_OPS = {"filter", "foreach", "if", "switch", "until", "set_variable", "append_variable", "fail", "wait", "execute_pipeline"}
 DATA_OPS = {"data", "copy", "write", "lookup", "get_metadata", "invoke_component", "call_resource", "call_python"}
+ASSET_KEY_OPS = {"copy", "write", "invoke_component", "call_resource", "call_python"}      # steps whose asset_key becomes an asset
 MARKS = {"succeeded": "Succeeded", "failed": "Failed", "skipped": "Skipped"}
 _REQUIRED = {
     "filter": ("items", "condition"), "foreach": ("items", "steps"), "if": ("condition",), "switch": ("expression",),
@@ -3533,6 +3545,12 @@ def _jsonable(v):
         return str(v)
 
 
+def _record_asset(run, scope, st):
+    """A call with an asset_key (a stored procedure that fills a table) materializes that asset."""
+    if st.get("asset_key"):
+        run.writes.append({"step": scope.path + st["name"], "asset_key": st["asset_key"]})
+
+
 def _op_call_resource(run, scope, st):
     """Call a method of a Dagster resource (a registry *_resource component, a warehouse client...). A DataFrame result
     becomes a dataset; anything else is the output's `value`."""
@@ -3543,6 +3561,7 @@ def _op_call_resource(run, scope, st):
     if not callable(fn):
         raise PipelineExprError(f"resource {st['resource_key']!r} has no method {st['method']!r}")
     v = fn(*(_resolve(st.get("args") or [], run, scope)), **(_resolve(st.get("kwargs") or {}, run, scope)))
+    _record_asset(run, scope, st)
     if run.engine.is_frame(v):
         return _frame_out(run, scope, st, v)
     return {"value": _jsonable(v)}
@@ -3566,6 +3585,7 @@ def _op_call_python(run, scope, st):
         kwargs["context"] = {"parameters": run.params, "variables": dict(run.vars), "run_id": run.run_id, "pipeline": run.name,
                              "log": run.log, "resources": run.resources}
     v = fn(*(_resolve(st.get("args") or [], run, scope)), **kwargs)
+    _record_asset(run, scope, st)
     if run.engine.is_frame(v):
         return _frame_out(run, scope, st, v)
     out = {"value": _jsonable(v)}
@@ -3703,7 +3723,7 @@ def compile_pipeline(component: str, asset_name: str, steps, parameters, variabl
     for k, v in (outputs or {}).items():
         _check_px(v, f"outputs.{k}")
     every = steps + [s for c in children.values() for s in c["steps"]]
-    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")]:
+    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ASSET_KEY_OPS]:
         raise ValueError(f"{component}: a write step's asset_key must differ from asset_name")
     calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
     graph: Dict[str, set] = {}
@@ -3887,7 +3907,7 @@ class _PolarsStepEngine:
         with _acquire_connection(getattr(run.resources, resource_key), resource_key) as conn:
             if hasattr(conn, "execute") and hasattr(conn, "register"):          # a DuckDB connection
                 return self.pl.from_pandas(conn.execute(spec["query"]).df())
-            return self.pl.read_database(spec["query"], conn)
+            return self.pl.read_database(spec["query"], conn, infer_schema_length=None)
 
     def write(self, f, spec, run):
         name = spec.get("name") or "write"
@@ -4213,6 +4233,10 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         default=None,
         description="Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
     )
+    pipeline_name: Optional[str] = Field(
+        default=None,
+        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+    )
     global_parameters: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Factory-wide values, read as @pipeline().globalParameters.<name>.",
@@ -4463,7 +4487,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         if output_type not in ("polars", "pandas"):
             raise ValueError(f"output_type must be 'polars' or 'pandas', got {self.output_type!r}")
 
-        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")))
+        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ASSET_KEY_OPS))
         resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
         resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         resource_keys |= {s["resource_key"] for s in sinks if s.get("resource_key")}
@@ -4528,7 +4552,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             incremental_offsets: Dict[str, Any] = {}
             engine = _PolarsStepEngine(pl, context, upstreams, upstream_arg_names, partition_key, partition_map,
                                        component.asset_name, incremental_offsets, streaming)
-            run = Run(component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, engine,
+            run = Run(component.pipeline_name or component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, engine,
                       context.log.info, context.run_id, resources=context.resources)
             run.pipelines, run.global_params = children, dict(component.global_parameters or {})
             if partition_key is not None:
@@ -4568,7 +4592,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
                 done = [w for w in run.writes if w.get("asset_key") == key]
                 if done:
                     yield dg.Output(None, output_name=out_names[key], metadata={
-                        "rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done)),
+                        **({"rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done))} if any("rowsWritten" in w for w in done) else {}),
                         "writes": MetadataValue.int(len(done)),
                         "targets": MetadataValue.json([w.get("path") or w.get("table") for w in done][:100]),
                     })

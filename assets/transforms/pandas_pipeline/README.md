@@ -70,6 +70,7 @@ Both components share the exact same YAML shape for everything except engine-int
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `key_source` | `str` | `"raw_key"` | 'raw_key' (a user-supplied symmetric key via AWS ESDK's RawMasterKeyProvider) or 'kms' (an AWS KMS CMK via AWS ESDK's StrictAwsKmsMasterKeyProvider). Only used when a source or sink kind is 'encrypted_file'. |
 | `raw_key_env_var` | `str` | — | Env var holding a base64-encoded 256-bit (32-byte) symmetric key. Required when key_source='raw_key' and an encrypted_file source/sink is used. Generate one with: python3 -c "import os,base64; print(base64.b64encode(os.u… _(full docs in schema.json + component README)_ |
@@ -310,7 +311,7 @@ A null condition fails the check unless `ignore_nulls: true`. `filter` limits wh
 
 - `{kind: file, path, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` / `{kind: url, url, format?, delimiter?, has_header?, quote_char?, dtype_overrides?}` — csv/json/ndjson/parquet, format inferred from extension when unset. Cloud URLs (`s3://`, `gs://`, `az://`, `http(s)://`) are pre-fetched via `fsspec` into a temp file first. The three trailing options are CSV-only — see "CSV declared-type reads" below.
 - `{kind: upstream_asset, upstream_asset_key}` / top-level `upstream_asset_key:` — read an upstream Dagster asset (accepts a pandas OR polars upstream; polars frames are converted automatically).
-- `{kind: sql, query, resource_key}` (alias `jdbc`) — rows from a SQL database. `table: name` reads a whole table instead of `query`; `url_env_var` (an environment variable holding a SQLAlchemy URL) can replace `resource_key` (a resource with `.get_connection()` or `.get_engine()`). In pipeline mode `@{...}` in the query becomes a SQL literal. For resumable incremental reads use `polars_pipeline`.
+- `{kind: sql, query, resource_key}` (alias `jdbc`) — rows from a SQL database. `table: name` reads a whole table instead of `query`; `url_env_var` (an environment variable holding a SQLAlchemy URL) can replace `resource_key` (a resource with `.get_connection()` or `.get_engine()`). In pipeline mode `@{...}` in the query becomes a SQL literal. For resumable incremental reads use `polars_pipeline`. A `DECIMAL`, or an integer column with NULLs, is read as float64 (about 15 digits); `exact_numbers: true`, the default in a `copy` step, keeps the exact values of a column float64 would change (not on a DuckDB connection).
 - `{kind: ref, ref: <step_id>}` — read another step's output (multi-step form only).
 - `{kind: encrypted_file, path, format?, has_header?, quote_char?, dtype_overrides?}` — decrypt a file's raw bytes (AWS Encryption SDK, `key_source`/`raw_key_env_var`/`kms_key_ids`/`key_id`/`encryption_context` fields, same names as [`FieldEncryptionComponent`](../field_encryption/README.md)) then parse into a DataFrame. See that component's README for the encryption mechanism and its StreamSets-ciphertext-interop caveat — it applies here too, at the file level instead of the cell level. Same CSV-only declared-type options as the plain file source.
 
@@ -424,7 +425,7 @@ group_by → sort → Parquet written as its own asset) is in [example_orders_pi
 |---|---|
 | `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
+| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried, nor is a step that timed out: its work can't be stopped, so a second try could run beside the first. |
 | `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
 | `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
@@ -451,7 +452,7 @@ try/catch, and the run succeeds.
 | `get_metadata` | `path` (local, or an fsspec URL; cloud credentials from the environment), `field_list` (default: all) | `{exists, itemName, itemType, size, lastModified, childItems: [{name, type}]}`. A missing path gives `{exists: false}`, and fails when `field_list` leaves out `exists` |
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
-| `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
+| `call_resource` | `resource_key`, `method`, `args`, `kwargs`, `asset_key` (the table a stored procedure fills, as its own asset) | a DataFrame result becomes a dataset; else `{value}` |
 | `call_python` | `function` (`pkg.module:name`), `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
 A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not

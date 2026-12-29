@@ -253,6 +253,12 @@
       "description": "Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
       "required": false
     },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster concurrency pool this asset's step takes a slot in, shared by every asset with the same pool name. The number of slots is set on the deployment (dagster instance concurrency set <pool> <n>), not here.",
+      "required": false
+    },
     "pipeline_name": {
       "type": "string",
       "label": "Pipeline Name",

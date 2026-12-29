@@ -176,3 +176,10 @@ def test_exact_numbers_keeps_a_decimal_only_where_a_float_would_change_it(mod):
     f = mod._exact_numbers([(Decimal("345.6700"), Decimal("123456789012345.6789"), 2 ** 60 + 1, "x", 3), (None, None, None, None, None)], list("abcde"))
     assert f["a"].dtype == "float64" and f["a"][0] == 345.67
     assert f["b"][0] == Decimal("123456789012345.6789") and f["c"][0] == 2 ** 60 + 1 and f["d"][0] == "x" and f["e"].dtype == "float64"
+
+
+def test_a_group_key_with_only_nulls_keeps_its_type(mod):
+    f = pd.DataFrame({"id": [1, 2], "region": pd.Series([None, None], dtype=object), "x": [1.0, 2.0]})
+    out = mod._apply_op(f, {"op": "group_by", "group_by": ["id", "region"], "aggregations": {"t": {"col": "x", "agg": "sum"}}}, {})
+    assert out["region"].dtype == object
+    assert len(mod._apply_op(out, {"op": "filter", "predicate": "region = 'CLOSED'"}, {})) == 0

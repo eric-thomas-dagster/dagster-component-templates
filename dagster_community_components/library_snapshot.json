@@ -16249,6 +16249,22 @@
           "additionalProperties": true,
           "description": "One step done by the Claude Code installed on the machine that runs it, with that person's Claude sign-in and connectors (Gmail, Google Calendar, Google Drive, ...). No API key. Only runs where Claude Code is installed and signed in.",
           "properties": {
+            "allowed_domains": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The only websites it can reach, such as pypi.org or *.dagster.cloud: with WebFetch, and with the commands it runs. For commands this uses Claude Code's own sandbox: macOS, or Linux with bubblewrap and socat installed. Where that isn't there, the step fails. WebSearch and tool servers aren't limited by it. Default: any website.",
+              "title": "Allowed Domains"
+            },
             "allowed_tools": {
               "anyOf": [
                 {
@@ -16368,6 +16384,49 @@
               "description": "How long it thinks.",
               "title": "Effort"
             },
+            "env_vars": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.",
+              "title": "Env Vars"
+            },
+            "github_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+              "title": "Github Resource Key"
+            },
+            "github_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+              "title": "Github Token Env Var",
+              "ui:widget": "env_var"
+            },
             "id": {
               "description": "Step identifier, referenced by other steps' source/sources/inputs.",
               "title": "Id",
@@ -16480,6 +16539,32 @@
               "title": "Prompt Template",
               "type": "string"
             },
+            "repository": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+              "title": "Repository"
+            },
+            "repository_branch": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "title": "Repository Branch"
+            },
             "required_tool_calls": {
               "anyOf": [
                 {
@@ -16505,6 +16590,20 @@
               "default": null,
               "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
               "title": "Required Tool Calls"
+            },
+            "setup_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.",
+              "title": "Setup Command",
+              "ui:widget": "textarea"
             },
             "source": {
               "anyOf": [
@@ -16664,6 +16763,22 @@
               "description": "How long it thinks, such as low, medium or high. Default: the model's own.",
               "title": "Effort"
             },
+            "env_vars": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.",
+              "title": "Env Vars"
+            },
             "file_access": {
               "default": "read",
               "description": "read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).",
@@ -16673,6 +16788,33 @@
               ],
               "title": "File Access",
               "type": "string"
+            },
+            "github_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+              "title": "Github Resource Key"
+            },
+            "github_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+              "title": "Github Token Env Var",
+              "ui:widget": "env_var"
             },
             "id": {
               "description": "Step identifier, referenced by other steps' source/sources/inputs.",
@@ -16766,6 +16908,32 @@
               "title": "Prompt Template",
               "type": "string"
             },
+            "repository": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+              "title": "Repository"
+            },
+            "repository_branch": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "title": "Repository Branch"
+            },
             "required_tool_calls": {
               "anyOf": [
                 {
@@ -16791,6 +16959,20 @@
               "default": null,
               "description": "Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.",
               "title": "Required Tool Calls"
+            },
+            "setup_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.",
+              "title": "Setup Command",
+              "ui:widget": "textarea"
             },
             "source": {
               "anyOf": [
@@ -19458,6 +19640,49 @@
               "description": "Taken away again, such as shell(git push *) when shell(git *) is allowed.",
               "title": "Disallowed Tools"
             },
+            "env_vars": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.",
+              "title": "Env Vars"
+            },
+            "github_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+              "title": "Github Resource Key"
+            },
+            "github_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+              "title": "Github Token Env Var",
+              "ui:widget": "env_var"
+            },
             "id": {
               "description": "Step identifier, referenced by other steps' source/sources/inputs.",
               "title": "Id",
@@ -19575,6 +19800,32 @@
               "title": "Prompt Template",
               "type": "string"
             },
+            "repository": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+              "title": "Repository"
+            },
+            "repository_branch": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "title": "Repository Branch"
+            },
             "required_tool_calls": {
               "anyOf": [
                 {
@@ -19600,6 +19851,20 @@
               "default": null,
               "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
               "title": "Required Tool Calls"
+            },
+            "setup_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.",
+              "title": "Setup Command",
+              "ui:widget": "textarea"
             },
             "source": {
               "anyOf": [
@@ -21532,6 +21797,49 @@
               "description": "How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own.",
               "title": "Effort"
             },
+            "env_vars": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.",
+              "title": "Env Vars"
+            },
+            "github_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+              "title": "Github Resource Key"
+            },
+            "github_token_env_var": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+              "title": "Github Token Env Var",
+              "ui:widget": "env_var"
+            },
             "id": {
               "description": "Step identifier, referenced by other steps' source/sources/inputs.",
               "title": "Id",
@@ -21644,6 +21952,32 @@
               "title": "Prompt Template",
               "type": "string"
             },
+            "repository": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+              "title": "Repository"
+            },
+            "repository_branch": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "title": "Repository Branch"
+            },
             "required_tool_calls": {
               "anyOf": [
                 {
@@ -21669,6 +22003,20 @@
               "default": null,
               "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
               "title": "Required Tool Calls"
+            },
+            "setup_command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.",
+              "title": "Setup Command",
+              "ui:widget": "textarea"
             },
             "source": {
               "anyOf": [
@@ -631713,9 +632061,19 @@
           "type": "string"
         },
         "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
           "description": "The table to write about.",
-          "title": "Upstream Asset Key",
-          "type": "string"
+          "title": "Upstream Asset Key"
         }
       },
       "required": [

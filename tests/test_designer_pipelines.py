@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FILE = json.loads((ROOT / "designer_templates" / "pipelines.json").read_text(encoding="utf-8"))
 MANIFEST = {c["id"]: c for c in json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]}
-TYPES = {"text", "long_text", "number", "yes_no", "choice", "list", "file", "folder", "key", "connection", "accounts"}
+TYPES = {"text", "long_text", "number", "yes_no", "choice", "list", "file", "folder", "key", "connection", "accounts", "one_way"}
 HOLE = re.compile(r"\{\{(\$?\w+)(?::(\w+))?(?:\|([^{}]*))?\}\}")
 
 
@@ -188,7 +188,8 @@ def ways(template):
     ending = next((f for f in fields if f["id"] in ("send_to", "save_to", "put_online")), None)
     app = next((f for f in fields if f["id"] == "app"), None)
     apps = [{**sample, "app": o["value"]} for o in app["options"]] if app else []
-    return ([{**sample, ending["id"]: o["value"]} for o in ending["options"]] if ending else [] if apps else [sample]) + apps
+    one_way = [{**sample, f["id"]: [sample[f["of"]][0]]} for f in fields if f.get("type") == "one_way"]
+    return one_way + ([{**sample, ending["id"]: o["value"]} for o in ending["options"]] if ending else [] if apps else [sample]) + apps
 
 
 CONNECTIONS = """type: dagster_community_components.SMTPResourceComponent

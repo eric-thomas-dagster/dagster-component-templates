@@ -38,12 +38,13 @@ A template in `pipelines.json` is a short form and the steps its answers go into
 |---|---|
 | `id`, `label` | `id` is how the steps refer to the answer. |
 | `setting` | `"step.setting"`: the answer goes into that step's setting. What to show (a list, a number, a choice, a connection picker) and the help come from that component's own `schema.json`, so they aren't written twice. |
-| `type` | For an answer that isn't one setting: `text`, `long_text`, `number`, `yes_no`, `choice`, `list`, `file`, `folder`, `key`, `connection` or `accounts`. It also replaces what `setting` would show. |
+| `type` | For an answer that isn't one setting: `text`, `long_text`, `number`, `yes_no`, `choice`, `list`, `file`, `folder`, `key`, `connection`, `accounts` or `one_way`. It also replaces what `setting` would show. |
 | `help` | Replaces the component's. `""` shows none. |
 | `default`, `example` | `default` is filled in; `example` is only shown in grey. |
 | `required`, `options` | `options` is `[{"value", "label"}]`. |
 | `when` | `{"send_to": "slack"}`: only asked for that answer. |
 | `sign_in`, `at_least`, `changes` | For `accounts`, which gives a list of names: the sign-in they are (`gmail_sign_in`, `google_calendar_sign_in`), how many it takes, and whether it has to be allowed to change things. |
+| `of` | For `one_way`, which asks where copies go: the `accounts` question it is about. The answer is a list with the one name picked, and empty for both ways. |
 | `find` | A pattern that takes the ID out of a pasted link. |
 
 **`steps`** are `{"id", "component", "settings"}`, with `when` for a step that is only added for some answers, and

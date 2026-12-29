@@ -4806,6 +4806,14 @@
        "changes": true,
        "required": true,
        "help": "Sign in once for each account, and let it make changes: it has to add the copies."
+      },
+      {
+       "id": "way",
+       "label": "Which way?",
+       "setting": "in_step.copy_into",
+       "type": "one_way",
+       "of": "accounts",
+       "help": "Both ways puts copies on every calendar. One way only adds them to the calendar you pick."
       }
      ]
     },

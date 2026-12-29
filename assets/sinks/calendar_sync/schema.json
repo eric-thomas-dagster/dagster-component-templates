@@ -32,7 +32,12 @@
       "required": true,
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "string",
+        "x-dagster-resource-type": [
+          "HostedMcpServer"
+        ],
+        "x-dagster-resource-service": "Google Calendar",
+        "x-dagster-resource-access": "change"
       },
       "ui:widget": "list"
     },

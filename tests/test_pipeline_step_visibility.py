@@ -158,7 +158,7 @@ def test_retries_are_dagster_retries(engine, tmp_path):
         assert _md(result, engine)["outputs"] == {"n": 3}
         counter.unlink()
         result = _run(engine, steps=[{**step, "retry": 1}], step_execution="op_per_step", raise_on_error=False)
-        assert not result.success and counter.read_text() == "2"
+        assert not result.success and counter.read_text(encoding="utf-8") == "2"
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop("flaky_step_mod", None)

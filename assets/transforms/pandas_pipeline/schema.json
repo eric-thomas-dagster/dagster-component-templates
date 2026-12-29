@@ -40,7 +40,7 @@
       "items": {
         "type": "object"
       },
-      "description": "Multi-step form. Each step: {id, source: {kind: upstream|ref|file|url|encrypted_file, ...}, operations: [...]}. Use 'op: sql' to drop into an in-memory DuckDB connection (current frame = 'self'; prior steps usable by id). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
+      "description": "Multi-step form. Each step: {id, source: {kind: upstream|ref|file|url|encrypted_file, ...}, operations: [...]}. Use 'op: sql' to drop into an in-memory DuckDB connection (current frame = 'self'; prior steps usable by id). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, copy, get_metadata, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
     },
     "sinks": {
       "label": "Sinks",

@@ -1433,6 +1433,24 @@ def _engine_scope(engine, dispose: bool):
             engine.dispose()
 
 
+def _raise_late_errors(engine):
+    """SQL Server drivers report an error in a later statement of a procedure or batch only when the cursor is read past
+    the results before it; otherwise a procedure that failed half-way looks like a success. Reads each call's cursor up to
+    its first result set, so those errors raise. Does nothing on other databases."""
+    if getattr(getattr(engine, "dialect", None), "name", "") == "mssql":
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def _read_on(conn, cursor, statement, parameters, context, executemany):
+            if executemany or cursor.description is not None or not hasattr(cursor, "nextset"):
+                return
+            if context is not None and getattr(context, "_rowcount", 0) is None:
+                context._rowcount = cursor.rowcount        # keep the first statement's count
+            while cursor.description is None and cursor.nextset():
+                pass
+    return engine
+
+
 @contextlib.contextmanager
 def _table_connection(context, component):
     """The database the table destination writes to: table_resource_key's resource (its get_engine(), else
@@ -1446,12 +1464,12 @@ def _table_connection(context, component):
         if resource is None:
             raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: resource {key!r} is not registered in this project's Definitions.")
         if hasattr(resource, "get_engine"):
-            with _engine_scope(resource.get_engine(), dispose=True) as engine:
+            with _engine_scope(_raise_late_errors(resource.get_engine()), dispose=True) as engine:
                 yield engine
             return
         url = getattr(resource, "connection_string", None)
         if url:
-            with _engine_scope(create_engine(url), dispose=True) as engine:
+            with _engine_scope(_raise_late_errors(create_engine(url)), dispose=True) as engine:
                 yield engine
             return
         if hasattr(resource, "get_connection"):
@@ -1471,7 +1489,7 @@ def _table_connection(context, component):
     url = os.environ.get(component.table_url_env_var)
     if not url:
         raise dg.Failure(description=f"ObjectStoreCopyAssetComponent: table_url_env_var names env var {component.table_url_env_var!r}, which is not set.")
-    with _engine_scope(create_engine(url), dispose=True) as engine:
+    with _engine_scope(_raise_late_errors(create_engine(url)), dispose=True) as engine:
         yield engine
 
 

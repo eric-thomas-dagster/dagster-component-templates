@@ -13,6 +13,24 @@ import dagster as dg
 from pydantic import Field
 
 
+def _raise_late_errors(engine):
+    """SQL Server drivers report an error in a later statement of a procedure or batch only when the cursor is read past
+    the results before it; otherwise a procedure that failed half-way looks like a success. Reads each call's cursor up to
+    its first result set, so those errors raise. Does nothing on other databases."""
+    if getattr(getattr(engine, "dialect", None), "name", "") == "mssql":
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def _read_on(conn, cursor, statement, parameters, context, executemany):
+            if executemany or cursor.description is not None or not hasattr(cursor, "nextset"):
+                return
+            if context is not None and getattr(context, "_rowcount", 0) is None:
+                context._rowcount = cursor.rowcount        # keep the first statement's count
+            while cursor.description is None and cursor.nextset():
+                pass
+    return engine
+
+
 class MssqlResource(dg.ConfigurableResource):
     """Provides a SQL Server / Azure SQL connection string and connection factory."""
 
@@ -48,7 +66,7 @@ class MssqlResource(dg.ConfigurableResource):
     def get_engine(self):
         """Return a SQLAlchemy engine using the configured connection string."""
         from sqlalchemy import create_engine
-        return create_engine(self.connection_string)
+        return _raise_late_errors(create_engine(self.connection_string))
 
     def get_connection(self):
         """Return a raw DB-API connection (pymssql or pyodbc, by driver)."""

@@ -226,6 +226,24 @@ class SqlServerProcedureSelector(dg.Model):
     exclude: Optional[List[str]] = Field(default=None, description="fnmatch pattern(s) that veto a procedure regardless of include.")
 
 
+def _raise_late_errors(engine):
+    """SQL Server drivers report an error in a later statement of a procedure or batch only when the cursor is read past
+    the results before it; otherwise a procedure that failed half-way looks like a success. Reads each call's cursor up to
+    its first result set, so those errors raise. Does nothing on other databases."""
+    if getattr(getattr(engine, "dialect", None), "name", "") == "mssql":
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def _read_on(conn, cursor, statement, parameters, context, executemany):
+            if executemany or cursor.description is not None or not hasattr(cursor, "nextset"):
+                return
+            if context is not None and getattr(context, "_rowcount", 0) is None:
+                context._rowcount = cursor.rowcount        # keep the first statement's count
+            while cursor.description is None and cursor.nextset():
+                pass
+    return engine
+
+
 class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model, dg.Resolvable):
     """Plain T-SQL stored procedures on SQL Server as Dagster assets.
 
@@ -430,7 +448,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         cfg = self.connection
         url = self._resolve_connection_url(context)
         if url:
-            return create_engine(url)
+            return _raise_late_errors(create_engine(url))
         if not (cfg.server and cfg.user and cfg.password):
             raise ValueError("connection: supply either connection_string_env_var OR the {server, user, password} flat fields.")
         from urllib.parse import quote_plus
@@ -439,7 +457,7 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
         params = f"driver={driver}"
         if cfg.trust_server_certificate:
             params += "&TrustServerCertificate=yes"
-        return create_engine(f"mssql+pyodbc://{cfg.user}:{quote_plus(cfg.password)}@{cfg.server}/{cfg.database}?{params}")
+        return _raise_late_errors(create_engine(f"mssql+pyodbc://{cfg.user}:{quote_plus(cfg.password)}@{cfg.server}/{cfg.database}?{params}"))
 
     def _demo_procedures(self) -> List[Dict[str, Any]]:
         return [
@@ -582,7 +600,10 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
             try:
                 has_more = raw_cursor.nextset()
             except Exception:
-                # Some drivers raise (rather than return falsy) once there's truly nothing left.
+                # pyodbc and pymssql raise here for an error in a later statement of the procedure: that is a failure.
+                # Some other drivers raise (rather than return falsy) once there's truly nothing left.
+                if type(raw_cursor).__module__.split(".")[0] in ("pyodbc", "pymssql"):
+                    raise
                 break
             if not has_more:
                 break
@@ -620,6 +641,8 @@ class SqlServerStoredProcedureWorkspaceComponent(StateBackedComponent, dg.Model,
                 # _walk_all_result_sets's docstring for why the order here matters.
                 result_sets = self._walk_all_result_sets(result.cursor)
                 result_set = result_sets[0] if result_sets else None
+            elif result.returns_rows:                       # not captured: still run the procedure to its end
+                self._walk_all_result_sets(result.cursor)
             conn.commit()
         return {
             "status": "Succeeded", "rows_affected": rows_affected,

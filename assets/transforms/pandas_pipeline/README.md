@@ -385,7 +385,7 @@ Data Factory's semantics. The step list mixes two kinds of steps:
   DuckDB SQL. Each one's frame is a **dataset** named after its `id` (or its `as:`). Its output
   (`activity('<id>').output`) is `{rowCount, columns}`.
 - **Control steps** are `{name, op, ...}`: `filter`, `foreach`, `if`, `switch`, `until`, `set_variable`,
-  `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `lookup`, `write`, `invoke_component`,
+  `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `copy`, `get_metadata`, `lookup`, `write`, `invoke_component`,
   `call_resource` and `call_python`.
 
 A config that uses none of this runs exactly as before (the original runner, the same metadata).
@@ -447,6 +447,8 @@ try/catch, and the run succeeds.
 | `wait` | `seconds` | `{seconds}` |
 | `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}` (the child's `outputs`). A child failure fails the step; the child's steps are in the same step log as `Caller>step`. |
 | `lookup` | `input` (a dataset), or `source:` (a file/URL source, as on a data step), or `query` + `resource_key`; `first_row_only` (default true) | `{count, firstRow}` or `{count, value}`: the bridge from data to control flow (`foreach` over `@activity('L').output.value`) |
+| `copy` | `source` and `operations` (as on a data step), `sink` (as under `sinks:`, no `from`), `pre_copy_script` (SQL run on the sink's database after the read, before the write), `asset_key` | ADF's Copy as one step, so one status and one retry cover the read and the write: `{rowsRead, rowsCopied, rowsWritten, path` or `table}` |
+| `get_metadata` | `path` (local, or an fsspec URL; cloud credentials from the environment), `field_list` (default: all) | `{exists, itemName, itemType, size, lastModified, childItems: [{name, type}]}`. A missing path gives `{exists: false}`, and fails when `field_list` leaves out `exists` |
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
@@ -471,6 +473,8 @@ supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
 
 In SQL text (a `filter` predicate, `with_columns.expressions`, `op: sql`, a lookup `query`) each `@{...}` becomes a
 **SQL literal** (strings quoted, arrays as a comma list for `IN (...)`), so a run-config value cannot inject SQL.
+ADF's quoted spelling works unchanged: in `Region = '@{pipeline().parameters.Region}'` or `LIKE '%@{...}%'` the value is
+escaped and the quotes around it stay.
 `python_expressions` are never resolved, since they are Python run by `eval`. Every expression is parsed when the
 definitions load, so a typo fails `dg check defs`, not a run.
 

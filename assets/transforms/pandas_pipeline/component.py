@@ -1117,6 +1117,34 @@ def _pd_stringify(df: pd.DataFrame, op: Dict[str, Any]) -> pd.DataFrame:
     return out
 
 
+@contextmanager
+def _sa_transaction(conn):
+    """One transaction on a SQLAlchemy engine or connection."""
+    if hasattr(conn, "connect") and not hasattr(conn, "in_transaction"):          # an Engine
+        with conn.begin() as c:
+            yield c
+    elif conn.in_transaction():
+        yield conn
+        conn.commit()
+    else:
+        with conn.begin():
+            yield conn
+
+
+def _key_filters(keys, columns: List[str]):
+    """(WHERE text, params) in batches that select the rows with these keys. Several key columns are spelled with AND and
+    OR, as SQL Server has no (a, b) IN (...); a batch stays under its limit of 2,100 parameters."""
+    rows = list(keys[columns].itertuples(index=False, name=None))
+    size = min(400, 1800 // len(columns))
+    for start in range(0, len(rows), size):
+        params, parts = {}, []
+        for i, row in enumerate(rows[start:start + size]):
+            for j, v in enumerate(row):
+                params[f"k{i}_{j}"] = v.item() if hasattr(v, "item") else v
+            parts.append(f":k{i}_0" if len(columns) == 1 else "(" + " AND ".join(f"{c} = :k{i}_{j}" for j, c in enumerate(columns)) + ")")
+        yield (f"{columns[0]} IN ({', '.join(parts)})" if len(columns) == 1 else " OR ".join(parts)), params
+
+
 def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col: str, match_cols: List[str],
                        batch_name: str) -> Dict[str, int]:
     """Write a frame tagged by an `alter_row` op to a keyed table: delete rows act on an existing key, update rows
@@ -1125,7 +1153,6 @@ def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col
     those WHEN clauses would. Works on a DuckDB-style connection (.register) or a SQLAlchemy connection/engine.
     Returns the row counts per action written."""
     import pandas as _pd
-    from contextlib import contextmanager
     if action_col not in sdf.columns:
         raise ValueError(f"row_action_column {action_col!r} is not a column of the frame; add an alter_row op first")
     if not match_cols:
@@ -1175,41 +1202,14 @@ def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col
 
     from sqlalchemy import text as _sa_text
 
-    @contextmanager
-    def _tx():
-        if hasattr(conn, "connect") and not hasattr(conn, "in_transaction"):  # an Engine
-            with conn.begin() as c:
-                yield c
-        elif conn.in_transaction():
-            yield conn
-            conn.commit()
-        else:
-            with conn.begin():
-                yield conn
-
-    def _in_clause(frame, offset_name: str):
-        rows = list(frame.itertuples(index=False, name=None))
-        params, groups = {}, []
-        for i, row in enumerate(rows):
-            names = []
-            for j, v in enumerate(row):
-                params[f"{offset_name}{i}_{j}"] = v.item() if hasattr(v, "item") else v
-                names.append(f":{offset_name}{i}_{j}")
-            groups.append("(" + ", ".join(names) + ")")
-        return ", ".join(groups), params
-
-    with _tx() as c:
+    with _sa_transaction(conn) as c:
         data.head(0).to_sql(table, c, schema=schema, if_exists="append", index=False)
         found: set = set()
-        for start in range(0, len(keys), 500):
-            clause, params = _in_clause(keys.iloc[start:start + 500], "k")
-            if clause:
-                found |= {tuple(r) for r in c.execute(_sa_text(f"SELECT {key_list} FROM {qualified} WHERE ({key_list}) IN ({clause})"), params)}
+        for where, params in _key_filters(keys, match_cols):
+            found |= {tuple(r) for r in c.execute(_sa_text(f"SELECT {key_list} FROM {qualified} WHERE {where}"), params)}
         to_delete, to_insert, counts = _split(found)
-        for start in range(0, len(to_delete), 500):
-            clause, params = _in_clause(to_delete.iloc[start:start + 500], "d")
-            if clause:
-                c.execute(_sa_text(f"DELETE FROM {qualified} WHERE ({key_list}) IN ({clause})"), params)
+        for where, params in _key_filters(to_delete, match_cols):
+            c.execute(_sa_text(f"DELETE FROM {qualified} WHERE {where}"), params)
         if len(to_insert):
             to_insert.to_sql(table, c, schema=schema, if_exists="append", index=False)
     return counts
@@ -1918,24 +1918,11 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
                         pass
             else:
                 if mode == "upsert_on_match":
-                    match_tuple = ", ".join(match_cols)
-                    distinct = sdf[match_cols].drop_duplicates()
-                    if len(distinct) > 0:
-                        from sqlalchemy import text as _sa_text
-                        placeholders = ", ".join(
-                            "(" + ", ".join(f":v{i}_{j}" for j in range(len(match_cols))) + ")"
-                            for i in range(len(distinct))
-                        )
-                        params = {}
-                        for i, row in enumerate(distinct.itertuples(index=False)):
-                            for j, v in enumerate(row):
-                                params[f"v{i}_{j}"] = v
-                        tx = conn.begin() if hasattr(conn, "begin") else nullcontext()
-                        with tx:
-                            conn.execute(_sa_text(f"DELETE FROM {qualified} WHERE ({match_tuple}) IN ({placeholders})"), params)
-                            sdf.to_sql(table, conn, schema=schema, if_exists="append", index=False)
-                    else:
-                        sdf.to_sql(table, conn, schema=schema, if_exists="append", index=False)
+                    from sqlalchemy import text as _sa_text
+                    with _sa_transaction(conn) as c:
+                        for where, params in _key_filters(sdf[match_cols].drop_duplicates(), match_cols):
+                            c.execute(_sa_text(f"DELETE FROM {qualified} WHERE {where}"), params)
+                        sdf.to_sql(table, c, schema=schema, if_exists="append", index=False)
                     sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text(f"upsert_on_match({','.join(match_cols)})")
                 else:
                     sdf.to_sql(table, conn, schema=schema, if_exists=if_exists, index=False)
@@ -2392,14 +2379,64 @@ def _sql_literal(v, style: str = "safe") -> str:
     return "'" + (s.replace("'", "\\'") if style == "backslash" else s.replace("'", "''")) + "'"
 
 
+def _in_sql_string(text: str) -> bool:
+    """True when SQL text ends inside a '...' string literal, so a value spliced in there needs escaping but no quotes of
+    its own. Comments and "..." / [...] / `...` names are skipped. False when unsure (a backslash before a quote is an
+    escape in some dialects only): the value is then quoted, which can fail to parse but cannot inject."""
+    i, n, inside = 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if inside:
+            if ch == "\\" and text[i + 1:i + 2] == "'":
+                return False
+            if ch == "'":
+                inside = False
+        elif ch == "'":
+            inside = True
+        elif text.startswith("--", i):
+            j = text.find("\n", i)
+            if j < 0:
+                return False
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i)
+            if j < 0:
+                return False
+            i = j + 1
+        elif ch in '"[`':
+            j = text.find("]" if ch == "[" else ch, i + 1)
+            if j < 0:
+                return False
+            i = j
+        i += 1
+    return inside
+
+
+def _splice_sql(value: str, run, scope, style: str) -> str:
+    out, seen = [], ""                                    # seen: the text written so far, without the values
+    for k, t in _split_interp(value):
+        if k == "text":
+            out.append(t)
+            seen += t
+            continue
+        v = _px_eval(_px_compile(t), run, scope)
+        if _in_sql_string(seen):                          # ADF's own spelling: '@{x}' or '%@{x}%'
+            out.append(_sql_literal(_px_string(v), style)[1:-1] if v is not None else "")
+        else:
+            out.append(_sql_literal(v, style))
+            seen += "0"
+    return "".join(out)
+
+
 def _resolve_sql(value, run, scope, style=None):
     """Like _resolve, for fields that hold SQL text (a predicate, an expression, a query): each '@{...}' becomes a SQL
-    literal ('O''Brien', 42, NULL, a list for IN (...)), so a parameter cannot inject SQL. A whole-field '@expr' is
+    literal ('O''Brien', 42, NULL, a list for IN (...)), so a parameter cannot inject SQL; already inside quotes
+    ('@{x}', '%@{x}%') it is escaped and keeps those quotes. A whole-field '@expr' is
     evaluated as usual: that is SQL text you chose to compute. Strings are quoted in the engine's style
     (engine.sql_string_style, default "safe"; see _sql_literal)."""
     style = style or getattr(run.engine, "sql_string_style", "safe")
     if isinstance(value, str) and "@{" in value and not value.startswith("@@"):
-        return "".join(t if k == "text" else _sql_literal(_px_eval(_px_compile(t), run, scope), style) for k, t in _split_interp(value))
+        return _splice_sql(value, run, scope, style)
     if isinstance(value, list):
         return [_resolve_sql(v, run, scope, style) for v in value]
     if isinstance(value, dict):
@@ -2411,12 +2448,12 @@ def _resolve_sql(value, run, scope, style=None):
 
 CONDITIONS = {"succeeded": "Succeeded", "failed": "Failed", "completed": "Completed", "skipped": "Skipped"}
 CONTROL_OPS = {"filter", "foreach", "if", "switch", "until", "set_variable", "append_variable", "fail", "wait", "execute_pipeline"}
-DATA_OPS = {"data", "write", "lookup", "invoke_component", "call_resource", "call_python"}
+DATA_OPS = {"data", "copy", "write", "lookup", "get_metadata", "invoke_component", "call_resource", "call_python"}
 MARKS = {"succeeded": "Succeeded", "failed": "Failed", "skipped": "Skipped"}
 _REQUIRED = {
     "filter": ("items", "condition"), "foreach": ("items", "steps"), "if": ("condition",), "switch": ("expression",),
     "until": ("condition", "steps"), "set_variable": ("variable", "value"), "append_variable": ("variable", "value"),
-    "fail": ("message",), "wait": ("seconds",), "data": (), "write": ("input",), "lookup": (), "execute_pipeline": ("pipeline",),
+    "fail": ("message",), "wait": ("seconds",), "data": (), "copy": ("source", "sink"), "write": ("input",), "lookup": (), "get_metadata": ("path",), "execute_pipeline": ("pipeline",),
     "invoke_component": ("component_type",), "call_resource": ("resource_key", "method"), "call_python": ("function",),
 }
 _NESTED = {"foreach": ("steps",), "until": ("steps",), "if": ("if_true", "if_false"), "switch": ("default",)}
@@ -2509,6 +2546,14 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
             raise ValueError(f"{where}: variable {st['variable']!r} is not declared under variables:")
         if op == "lookup" and not (st.get("input") or st.get("source") or st.get("query")):
             raise ValueError(f"{where}: lookup needs input (a dataset), source (a file or URL) or query (with resource_key)")
+        if op == "copy":
+            sink = st["sink"]
+            if not globals().get("_COPY_STEPS"):
+                raise ValueError(f"{where}: copy steps are for pandas_pipeline and polars_pipeline; here use a data step and a write")
+            if not isinstance(st["source"], dict) or not isinstance(sink, dict) or not (sink.get("path") or sink.get("table")):
+                raise ValueError(f"{where}: copy needs source (as on a data step) and sink with path (a file) or table (a database)")
+            if st.get("pre_copy_script") and not sink.get("resource_key"):
+                raise ValueError(f"{where}: pre_copy_script runs on the sink's database, so the sink needs table and resource_key")
         if op == "write" and not (st.get("path") or st.get("table")):
             raise ValueError(f"{where}: write needs path (a file) or table (a database)")
         nested = {f: st.get(f) for f in _NESTED.get(op, ())}
@@ -2861,6 +2906,91 @@ def _op_write(run, scope, st):
     return info
 
 
+def _op_get_metadata(run, scope, st):
+    """ADF GetMetadata on a file or folder (a local path or an fsspec URL; cloud credentials come from the environment, as
+    for file sources). Output: exists, itemName, itemType (File | Folder), size, lastModified and childItems ([{name, type}],
+    sorted by name). A missing path gives {exists: false}, and fails when `field_list` is set without 'exists'."""
+    path = _px_string(_resolve(st["path"], run, scope))
+    fields = _resolve(st.get("field_list") or [], run, scope)
+    fields = [str(f).lower() for f in ([fields] if isinstance(fields, str) else fields)]
+
+    def item(name, folder):
+        return {"name": name, "type": "Folder" if folder else "File"}
+
+    def stamp(v):
+        if v is None:
+            return None
+        if isinstance(v, (int, float)):
+            v = datetime.fromtimestamp(v, timezone.utc)
+        return v.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(v, datetime) else str(v)
+
+    if "://" in path:
+        import fsspec
+        fs, root = fsspec.core.url_to_fs(path)
+        found = fs.exists(root)
+        folder = found and fs.isdir(root)
+        info = fs.info(root) if found and not folder else {}
+        size, changed = info.get("size"), next((info[k] for k in ("last_modified", "LastModified", "updated", "mtime") if info.get(k)), None)
+        base = root.rstrip("/")
+        kids = [item(str(k["name"]).rstrip("/").rsplit("/", 1)[-1], k["type"] == "directory")
+                for k in fs.ls(root, detail=True) if str(k["name"]).rstrip("/") != base] if folder else None
+    else:
+        found, folder = os.path.exists(path), os.path.isdir(path)
+        size = os.path.getsize(path) if found and not folder else None
+        changed = os.path.getmtime(path) if found else None
+        base = path.rstrip("/\\")
+        kids = [item(e.name, e.is_dir()) for e in os.scandir(path)] if folder else None
+    if not found:
+        if fields and "exists" not in fields:
+            raise PipelineFail(f"get_metadata: {path} does not exist (add 'exists' to field_list to test for it)", "PathNotFound")
+        return {"exists": False}
+    if "childitems" in fields and not folder:
+        raise PipelineFail(f"get_metadata: childItems needs a folder, and {path} is a file", "NotAFolder")
+    out = {"exists": True, "itemName": base.replace("\\", "/").rsplit("/", 1)[-1], "itemType": "Folder" if folder else "File",
+           "size": size, "lastModified": stamp(changed), "childItems": sorted(kids, key=lambda k: k["name"]) if kids is not None else None}
+    return {k: v for k, v in out.items() if (k.lower() in fields if fields else v is not None)}
+
+
+def _run_sql_on(resource, key: str, sql: str):
+    """Run one SQL text on a database resource (.get_engine(), or .get_connection(): DuckDB or DB-API) and commit."""
+    if hasattr(resource, "get_engine"):
+        with resource.get_engine().begin() as conn:
+            conn.exec_driver_sql(sql)
+        return
+    if not hasattr(resource, "get_connection"):
+        raise PipelineExprError(f"resource {key!r} must expose .get_connection() or .get_engine()")
+    got = resource.get_connection()
+    conn = got.__enter__() if hasattr(got, "__enter__") else got
+    try:
+        if hasattr(conn, "exec_driver_sql"):
+            conn.exec_driver_sql(sql)
+        elif hasattr(conn, "cursor") and not hasattr(conn, "register"):
+            conn.cursor().execute(sql)
+        else:
+            conn.execute(sql)
+        if hasattr(conn, "commit") and not hasattr(conn, "register"):
+            conn.commit()
+    finally:
+        if hasattr(got, "__exit__"):
+            got.__exit__(None, None, None)
+        elif hasattr(got, "close"):
+            got.close()
+
+
+def _op_copy(run, scope, st):
+    """ADF Copy as one step with one status: read `source`, apply `operations`, run `pre_copy_script` on the sink's
+    database, write `sink`. The source is read first, so a failed read leaves the target alone."""
+    frame = run.engine.data_step(run, scope, {**st, "id": st["name"]})
+    sink = _resolve(st["sink"], run, scope)
+    if st.get("pre_copy_script"):
+        key = sink["resource_key"]
+        _run_sql_on(getattr(run.resources, key), key, _resolve_sql(st["pre_copy_script"], run, scope, "safe"))
+    info = dict(run.engine.write(frame, {**sink, "name": st["name"]}, run))
+    info.setdefault("rowsWritten", run.engine.count(frame))
+    run.writes.append({"step": scope.path + st["name"], "asset_key": st.get("asset_key"), **info})
+    return {**info, "rowsRead": run.engine.count(frame), "rowsCopied": info["rowsWritten"]}
+
+
 def _op_lookup(run, scope, st):
     if st.get("input"):
         frame = scope.dataset(_resolve(st["input"], run, scope))
@@ -3038,7 +3168,7 @@ OPS = {
     "call_python": _op_call_python,
     "filter": _op_filter, "foreach": _op_foreach, "if": _op_if, "switch": _op_switch, "until": _op_until,
     "set_variable": _op_set_variable, "append_variable": _op_append_variable, "fail": _op_fail, "wait": _op_wait,
-    "data": _op_data, "write": _op_write, "lookup": _op_lookup,
+    "data": _op_data, "copy": _op_copy, "write": _op_write, "lookup": _op_lookup, "get_metadata": _op_get_metadata,
 }
 
 _PARAM_TYPES = {"string": "string", "str": "string", "securestring": "string", "int": "int", "integer": "int",
@@ -3088,7 +3218,7 @@ def compile_pipeline(component: str, asset_name: str, steps, parameters, variabl
     for k, v in (outputs or {}).items():
         _check_px(v, f"outputs.{k}")
     every = steps + [s for c in children.values() for s in c["steps"]]
-    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")]:
+    if asset_name in [st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")]:
         raise ValueError(f"{component}: a write step's asset_key must differ from asset_name")
     calls = {"<main>": steps, **{k: c["steps"] for k, c in children.items()}}
     graph: Dict[str, set] = {}
@@ -3174,6 +3304,19 @@ _ENGINE_FIELDS = ("parameters", "variables", "outputs", "pipelines", "global_par
 _ENVELOPE_KEYS = ("op", "depends_on", "retry", "retry_interval_seconds", "timeout_seconds", "state", "inactive", "on_inactive_mark_as")
 
 
+def _json_value(v):
+    """json.dumps default for looked-up rows: a datetime as ISO 8601 with every digit it has and no trailing zeros, which
+    SQL Server's DATETIME accepts back; anything else as text."""
+    if isinstance(v, datetime):
+        head, dot, rest = v.isoformat().partition(".")
+        digits = re.match(r"\d*", rest).group(0)
+        return head + ("." + digits.rstrip("0") if digits.rstrip("0") else "") + rest[len(digits):]
+    return v.isoformat() if isinstance(v, date) else str(v)
+
+
+_COPY_STEPS = True                                        # this component runs the interpreter's copy steps
+
+
 def _acquire_connection(resource, resource_key: str):
     from contextlib import nullcontext
     if hasattr(resource, "get_connection"):
@@ -3214,7 +3357,11 @@ class _PandasStepEngine:
         return [str(c) for c in f.columns]
 
     def to_records(self, f, n):
-        return json.loads(f.head(n).to_json(orient="records", date_format="iso"))
+        f = f.head(n)
+        for col in f.columns:                             # to_json would cut a timestamp to milliseconds
+            if pd.api.types.is_datetime64_any_dtype(f[col]):
+                f = f.assign(**{str(col): [None if pd.isna(v) else _json_value(v) for v in f[col]]})
+        return json.loads(f.to_json(orient="records", date_format="iso"))
 
     def _source_frame(self, name, source, datasets):
         return _read_step_source(self.context, {"id": name, "source": source}, datasets, self.upstreams,
@@ -3698,7 +3845,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         component = self
         params, variables, steps, children = self._compile(raw_steps)
         every = steps + [s for c in children.values() for s in c["steps"]]
-        data_steps = [st for st in _collect(every, "op") if st["op"] == "data"]
+        data_steps = [st for st in _collect(every, "op") if st["op"] in ("data", "copy")]
         upstream_keys: List[str] = []
         for st in data_steps:
             for i, op in enumerate(st.get("operations") or []):
@@ -3722,10 +3869,11 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         if self.key_source not in ("raw_key", "kms"):
             raise ValueError(f"key_source must be 'raw_key' or 'kms', got {self.key_source!r}")
 
-        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "invoke_component")))
+        write_keys = list(dict.fromkeys(st["asset_key"] for st in _collect(every, "asset_key") if st["op"] in ("write", "copy", "invoke_component")))
         resource_keys = {st["resource_key"] for st in _collect(every, "resource_key")}
         resource_keys |= {v for st in _collect(every, "resources") if st["op"] == "invoke_component" for v in st["resources"].values()}
         resource_keys |= {s["resource_key"] for s in sinks if s.get("resource_key")}
+        resource_keys |= {st["sink"]["resource_key"] for st in _collect(every, "sink") if st["op"] == "copy" and st["sink"].get("resource_key")}
         for st in _collect(every, "source"):
             _check_sql_source(f"step {st['name']!r}", st["source"])
             if isinstance(st["source"], dict) and st["source"].get("resource_key"):

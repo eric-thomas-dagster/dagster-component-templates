@@ -50,6 +50,8 @@ attributes:
   # severity_override: WARN  # optional, defaults to ERROR
 ```
 
+SQL Server and Oracle have no boolean result: write `SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END FROM ...`.
+
 ## Migrating from Airflow's `SQLCheckOperator`
 
 | Airflow | This component |

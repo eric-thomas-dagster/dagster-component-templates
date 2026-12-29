@@ -3619,7 +3619,7 @@ class _PandasStepEngine:
         if st["op"] == "copy":                              # a copy moves values as they are
             source = {"exact_numbers": True, **source}
         df = self._source_frame(st["id"], source, datasets)
-        self._stage(st, "source", df)
+        self._stage(st, "source", df, first=True)
         for op in st.get("operations") or []:
             sql_fields = _SQL_OP_FIELDS.get(str(op.get("op", "")).lower(), ())
             op = {k: (v if k in _LITERAL_OP_FIELDS else _resolve_sql(v, run, scope) if k in sql_fields else _resolve(v, run, scope))
@@ -3629,9 +3629,9 @@ class _PandasStepEngine:
             self._stage(st, label or op["op"], df)
         return df
 
-    def _stage(self, st, label, df):
+    def _stage(self, st, label, df, first=False):
         if self.previews:
-            self.previews.stage(st.get("as") or st["name"], label, df)
+            self.previews.stage(st.get("as") or st["name"], label, df, first)
 
     def read(self, spec, run):
         if spec.get("source"):
@@ -3653,7 +3653,7 @@ class _PandasStepEngine:
         return {**target, "rowsWritten": int(len(f))}
 
 
-# BEGIN step visibility (engine-neutral; keep identical in pandas_pipeline and polars_pipeline)
+# BEGIN step previews (engine-neutral; keep identical in every *_pipeline component that carries it)
 
 _PREVIEW_STEPS, _PREVIEW_COLUMNS, _PREVIEW_CELL = 60, 12, 60          # limits, so the metadata stays readable
 
@@ -3664,20 +3664,44 @@ class StepPreviews:
     def __init__(self, engine, rows: int, log=None):
         self.engine, self.rows, self.log = engine, rows, log
         self.stages: Dict[str, List[tuple]] = {}
+        self.taken: Dict[str, tuple] = {}
 
-    def stage(self, step: str, label: str, frame) -> None:
-        self.stages.setdefault(step, []).append((label, self.engine.count(frame), self.engine.columns(frame)))
+    def _shape(self, frame) -> tuple:
+        try:
+            return self.engine.count(frame), self.engine.columns(frame)
+        except Exception:                                   # noqa: BLE001 - a preview never fails the run
+            return None, []
+
+    def stage(self, step: str, label: str, frame, first: bool = False) -> None:
+        if first:                                           # a step in a loop runs again: show its last time
+            self.stages[step] = []
+        self.stages.setdefault(step, []).append((label, *self._shape(frame)))
+
+    def record(self, run, scope, st, stages: List[tuple], frame) -> None:
+        """For an engine whose dataset is a query: preview it when the step runs, because a later step can change the
+        tables it reads. Only for a dataset the pipeline's top level keeps."""
+        while scope.parent is not None and scope.datasets is scope.parent.datasets:
+            scope = scope.parent
+        if run.depth or scope.parent is not None:
+            return
+        step = st.get("as") or st["name"]
+        for i, (label, f) in enumerate(stages):
+            self.stage(step, label, f, first=i == 0)
+        self.taken[step] = (frame, self.entry(step, frame))
 
     def entry(self, step: str, frame) -> dict:
+        if step in self.taken and self.taken[step][0] is frame:
+            return self.taken[step][1]
         try:
             sample = self.engine.to_records(frame, self.rows) if self.rows else []
         except Exception as e:                              # noqa: BLE001 - a preview never fails the run
             sample = [{"preview": f"not available: {e}"}]
-        e = {"step": step, "rows": self.engine.count(frame), "columns": self.engine.columns(frame),
-             "stages": self.stages.get(step, []), "sample": sample}
+        stages = self.stages.get(step, [])
+        rows, columns = stages[-1][1:] if stages and stages[-1][1] is not None else self._shape(frame)
+        e = {"step": step, "rows": rows, "columns": columns, "stages": stages, "sample": sample}
         if self.log:
-            before = f", from {e['stages'][0][1]}" if len(e["stages"]) > 1 else ""
-            self.log(f"{step}: {e['rows']} rows{before}, {len(e['columns'])} columns")
+            before = f", from {stages[0][1]}" if len(stages) > 1 else ""
+            self.log(f"{step}: {rows} rows{before}, {len(columns)} columns")
         return e
 
 
@@ -3695,7 +3719,10 @@ def _md_table(header: list, rows: list) -> List[str]:
 def step_previews_markdown(entries: List[dict]) -> str:
     out: List[str] = []
     for e in entries[:_PREVIEW_STEPS]:
-        out += [f"**{e['step']}**: {e['rows']} rows, {len(e['columns'])} columns", ""]
+        if "note" in e:                                     # a result that isn't a table, such as a trained model
+            out += [f"**{e['step']}**: {e['note']}", ""]
+            continue
+        out += [f"**{e['step']}**: {'unknown' if e['rows'] is None else e['rows']} rows, {len(e['columns'])} columns", ""]
         if len(e["stages"]) > 1:
             rows, before = [], None
             for label, count, columns in e["stages"]:
@@ -3704,7 +3731,7 @@ def step_previews_markdown(entries: List[dict]) -> str:
                 else:
                     added, gone = [c for c in columns if c not in before], [c for c in before if c not in columns]
                     change = "; ".join(x for x in ("added " + ", ".join(added) if added else "", "removed " + ", ".join(gone) if gone else "") if x)
-                rows.append([label, count, change])
+                rows.append([label, "unknown" if count is None else count, change])
                 before = columns
             out += [*_md_table(["operation", "rows", "columns changed"], rows), ""]
         if e["sample"]:
@@ -3717,6 +3744,11 @@ def step_previews_markdown(entries: List[dict]) -> str:
         out.append(f"{len(entries) - _PREVIEW_STEPS} more steps")
     return "\n".join(out)
 
+
+# END step previews
+
+
+# BEGIN op per step (engine-neutral; keep identical in every *_pipeline component that carries it)
 
 def _texts(v):
     """Every string in a step's settings, nested ones too."""
@@ -3735,16 +3767,16 @@ def _nested(steps) -> list:
 
 
 _OUTSIDE_READS = ("lookup", "get_metadata")
-_NO_OUTSIDE = ("data", "set_variable", "append_variable", "filter", "fail", "foreach", "if", "switch", "until")
+_NO_OUTSIDE = ("data", "check", "set_variable", "append_variable", "filter", "fail", "foreach", "if", "switch", "until")
 
 
-def _touches_outside(st, children: dict) -> str:
+def _touches_outside(st, lazy: bool = False) -> str:
     """'write', 'read' or '': what a step does to files, tables and services outside the pipeline. The step's order among
-    the others that do is kept."""
+    the others that do is kept. `lazy`: datasets are queries, so every data step reads its tables again."""
     kinds = set()
     for s in _nested([st]):
         if s["op"] == "data":
-            if str((s.get("source") or {}).get("kind", "upstream")) not in ("ref", "inline", "upstream", "upstream_asset"):
+            if lazy or str((s.get("source") or {}).get("kind", "upstream")) not in ("ref", "inline", "upstream", "upstream_asset"):
                 kinds.add("read")
         elif s["op"] in _OUTSIDE_READS:
             kinds.add("write" if s["op"] != "get_metadata" and not (s.get("input") or s.get("source")) else "read")
@@ -3753,7 +3785,7 @@ def _touches_outside(st, children: dict) -> str:
     return "write" if "write" in kinds else "read" if "read" in kinds else ""
 
 
-def step_links(steps: list, children: dict) -> List[Dict[int, bool]]:
+def step_links(steps: list, lazy: bool = False) -> List[Dict[int, bool]]:
     """For every step, the earlier steps it needs: {index: needs its data too}. A step needs one that it names anywhere (a
     ref, a join, SQL, activity('x')), one in its depends_on, the ones that set a variable it can read, and, when it
     touches something outside the pipeline, the ones that did so before it."""
@@ -3776,7 +3808,7 @@ def step_links(steps: list, children: dict) -> List[Dict[int, bool]]:
                 need.setdefault(j, False)
         if sets:
             setters.append(i)
-        outside = _touches_outside(st, children)
+        outside = _touches_outside(st, lazy)
         if outside:
             for j in ([last_write] if last_write is not None else []) + (readers if outside == "write" else []):
                 need.setdefault(j, False)
@@ -3810,14 +3842,63 @@ def check_op_per_step(component: str, steps: list) -> None:
                     "steps inside one `if` or `foreach` step.")
 
 
+class ReplayedDatasets:
+    """For an engine whose dataset is a session's DataFrame, which can't leave its process: a step hands on what the dataset
+    was made from (its source and operations, with their values filled in), and the next step builds the same DataFrame
+    from it. Rows only travel when a step made them in Python. The engine gives _source, _apply and from_pandas."""
+    hands_on = False                                        # set for step_execution: op_per_step
+
+    def remember(self, frame, recipe: dict):
+        if self.hands_on:
+            self.__dict__.setdefault("_recipes", {})[id(frame)] = (frame, recipe)
+        return frame
+
+    def remember_step(self, frame, st, source: dict, operations: list, datasets: dict):
+        if not self.hands_on:
+            return frame
+        texts = list(_texts([source, operations]))
+        named = {k: v for k, v in datasets.items() if any(re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", t, re.IGNORECASE) for t in texts)}
+        return self.remember(frame, {"step": st["name"], "source": source, "operations": operations,
+                                     "datasets": {k: self.pack(v) for k, v in named.items()}})
+
+    def pack(self, frame):
+        kept = self.__dict__.get("_recipes", {}).get(id(frame))
+        if kept is None:
+            raise PipelineExprError("a step returned this engine's own DataFrame, which can't go to the next op: return a pandas or "
+                                    "polars DataFrame, or write a table and read it with a data step, or use step_execution: single_op")
+        return kept[1]
+
+    def unpack(self, recipe: dict):
+        built = self.__dict__.setdefault("_built", {})
+        if id(recipe) not in built:
+            if "frame" in recipe:
+                frame = self.from_pandas(recipe["frame"])
+            else:
+                datasets = {k: self.unpack(r) for k, r in recipe["datasets"].items()}
+                frame = self._source(recipe["step"], recipe["source"], datasets)
+                for op in recipe["operations"]:
+                    frame = self._apply(frame, op, datasets)
+            built[id(recipe)] = (recipe, self.remember(frame, recipe))
+        return built[id(recipe)][1]
+
+
 def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
     """The pipeline as a graph-backed asset: one op per top-level step and a last op that makes the asset. A step hands on
     its state (status, output, variables, log) and its datasets, each through the IO manager, so a failed run can be
-    re-executed from the step that failed. `plan` has the component's own parts: start(context, upstreams) -> (engine,
-    run), finish(context, engine, run, top, outputs, primary, previews, counts) -> (value, metadata), write_sinks(...)."""
-    steps, children, links = plan["steps"], plan["children"], step_links(plan["steps"], plan["children"])
+    re-executed from the step that failed. An engine with pack / unpack hands on a dataset in its own form (a query, not
+    its rows); one with close() is closed at the end of each op. `plan` has the component's own parts:
+      start(context, upstreams) -> (engine, run); write_sinks(context, engine, run, top)
+      finish(context, engine, run, outputs, primary, previews, counts, ms) -> (value, metadata)
+    and optionally lazy (datasets are queries), returns_data (False: finish takes no dataset), prepare(context, step),
+    write_metadata(writes, engine), carried (engine lists / dicts that every op adds to), resource_keys (every op needs
+    them), retry_policy (for steps without retry:), check_specs + check_results, automation_condition."""
+    steps, children, lazy = plan["steps"], plan["children"], plan.get("lazy", False)
+    links = step_links(steps, lazy)
     asset_op, io_key, previews_on = plan["name"], plan["io_manager_key"], plan["preview_rows"] is not None
-    config, sinks = plan["config_schema"], plan["sinks"]
+    config, sinks, upstream_args = plan["config_schema"], plan["sinks"], plan.get("upstream_args") or {}
+    carried = plan.get("carried", ("sink_metadata", "incremental_offsets"))
+    always, policy = set(plan.get("resource_keys") or ()), plan.get("retry_policy")
+    prepare = plan.get("prepare") or (lambda context, x: x)
 
     def with_children(st):
         return [st] + ([s for c in children.values() for s in c["steps"]] if any(s["op"] == "execute_pipeline" for s in _nested([st])) else [])
@@ -3836,11 +3917,32 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
             if s["op"] in ASSET_KEY_OPS and i not in owners.setdefault(s["asset_key"], []):
                 owners[s["asset_key"]].append(i)
 
-    def write_output(key, writes, output_name):
-        done = [w for w in writes if w.get("asset_key") == key]
-        return dg.Output(None, output_name=output_name, metadata=write_asset_metadata(done)) if done else None
+    checks: Dict[int, list] = {i: [] for i in range(-1, len(steps))}        # top-level step (-1: the last op) -> its checks
+    for check in plan.get("check_specs") or []:
+        having = [i for i, st in enumerate(steps) if any(s is check[0] for s in _nested(with_children(st)))]
+        checks[having[0] if len(having) == 1 else -1].append(check)
 
-    def load(run, top, inputs, indexes):
+    def check_outs(i):
+        return {spec.get_python_identifier(): dg.Out(is_required=False) for _, spec in checks[i]}
+
+    def write_output(key, engine, writes, output_name):
+        done = [w for w in writes if w.get("asset_key") == key]
+        metadata = plan["write_metadata"](done, engine) if done and plan.get("write_metadata") else write_asset_metadata(done)
+        return dg.Output(None, output_name=output_name, metadata=metadata) if done else None
+
+    above: List[set] = []                                   # the steps whose sources a step reads when it runs
+    for i in range(len(steps)):
+        above.append({i}.union(*(above[j] for j, data in links[i].items() if data)) if lazy else {i})
+
+    def upstream_inputs(indexes):
+        used = {(s["source"] or {}).get("upstream_asset_key") for i in indexes for s in _collect(with_children(steps[i]), "source") if isinstance(s["source"], dict)}
+        return {arg: dg.In() for key, arg in upstream_args.items() if key in used}
+
+    def close(engine):
+        if hasattr(engine, "close"):
+            engine.close()
+
+    def load(engine, run, top, inputs, indexes):
         for j in sorted(indexes):
             state = inputs[f"state_{j}"]
             name = steps[j]["name"]
@@ -3849,10 +3951,12 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
                 top.errors[name] = state["error"]
             for k, v in state["variables"].items():
                 run.vars[_ci_key(run.vars, k)] = v
-            top.datasets.update(inputs.get(f"data_{j}") or {})
+            data = inputs.get(f"data_{j}") or {}
+            top.datasets.update({k: engine.unpack(v) for k, v in data.items()} if hasattr(engine, "unpack") else data)
 
     def begin(context, inputs):
         engine, run = plan["start"](context, {k: v for k, v in inputs.items() if k.startswith("upstream_")})
+        engine.hands_on = True
         try:                                                # one trigger time for the whole run, as in a single op
             run.trigger_time = _net_format(context.instance.get_run_record_by_id(context.run_id).create_timestamp, None)
         except Exception:                                   # noqa: BLE001 - this op's own start time will do
@@ -3861,63 +3965,71 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
 
     def step_op(i, st):
         need, mine = links[i], [k for k, own in owners.items() if own == [i]]
-        used = [arg for key, arg in plan["upstream_args"].items()
-                if any((s.get("source") or {}).get("upstream_asset_key") == key for s in _collect(with_children(st), "source") if isinstance(s["source"], dict))]
         retries = int(st.get("retry") or 0)
+        retry_policy = dg.RetryPolicy(max_retries=retries, delay=float(st.get("retry_interval_seconds", 30) or 0)) if retries else policy
         ins = {f"state_{j}": dg.In() for j in need}
         ins.update({f"data_{j}": dg.In() for j, data in need.items() if data})
-        ins.update({arg: dg.In() for arg in used})
+        ins.update(upstream_inputs(above[i]))
         if not need:
             ins.update({f"dep_{d}": dg.In(dg.Nothing) for d in range(len(plan["deps"]))})
         outs = {"state": dg.Out(io_manager_key=io_key), "data": dg.Out(io_manager_key=io_key, is_required=False)}
         outs.update({plan["write_outputs"][k]: dg.Out(is_required=False) for k in mine})
+        outs.update(check_outs(i))
 
         def compute(context, inputs):
             engine, run = begin(context, inputs)
-            top = Scope()
-            load(run, top, inputs, need)
-            before_vars, before_data = dict(run.vars), dict(top.datasets)
-            if previews_on:
-                engine.previews = StepPreviews(engine, plan["preview_rows"], context.log.info)
-            error = None
             try:
-                run_steps(run, top, [{**st, "retry": 0}])    # Dagster's retry policy does the retries, so they show in the run
-            except Exception as e:                          # noqa: BLE001 - raised below, after what was written is reported
-                error = e
-            for k in mine:
-                out = write_output(k, run.writes, plan["write_outputs"][k])
-                if out:
-                    yield out
-            if error is not None:
-                last = context.retry_number >= retries
-                raise dg.Failure(description=f"step {st['name']} failed: {error}", allow_retries=not isinstance(error, PipelineFail) and not last,
-                                 metadata={"step_log": MetadataValue.md(_steps_markdown(run.records))}) from error
-            data = {k: v for k, v in top.datasets.items() if k not in before_data or before_data[k] is not v}
-            entries = [engine.previews.entry(k, v) for k, v in data.items()] if previews_on else []
-            state = {"status": top.statuses[st["name"]], "output": top.outputs.get(st["name"], {}), "error": top.errors.get(st["name"], ""),
-                     "variables": {k: v for k, v in run.vars.items() if k not in before_vars or before_vars[k] != v},
-                     "records": run.records, "writes": run.writes, "previews": entries, "counts": {k: engine.count(v) for k, v in data.items()},
-                     "sink_metadata": engine.sink_metadata, "offsets": getattr(engine, "incremental_offsets", {})}
-            md: Dict[str, Any] = {"status": MetadataValue.text(state["status"])}
-            if data:
-                md["rows"] = MetadataValue.json(state["counts"])
-            if entries:
-                md["step_preview"] = MetadataValue.md(step_previews_markdown(entries))
-            if len(run.records) > 1:
-                md["step_log"] = MetadataValue.md(_steps_markdown(run.records))
-            yield dg.Output(state, output_name="state", metadata=md)
-            if "data" in context.selected_output_names:     # Dagster leaves out an output that no later step takes
-                yield dg.Output(data, output_name="data")
+                top = Scope()
+                load(engine, run, top, inputs, need)
+                before_vars, before_data = dict(run.vars), dict(top.datasets)
+                if previews_on:
+                    engine.previews = StepPreviews(engine, plan["preview_rows"], context.log.info)
+                error = None
+                try:
+                    run_steps(run, top, [{**prepare(context, st), "retry": 0}])    # Dagster's retry policy does the retries, so they show in the run
+                except Exception as e:                          # noqa: BLE001 - raised below, after what was written is reported
+                    error = e
+                for k in mine:
+                    out = write_output(k, engine, run.writes, plan["write_outputs"][k])
+                    if out:
+                        yield out
+                if checks[i]:
+                    yield from plan["check_results"](checks[i], run)
+                if error is not None:
+                    last = context.retry_number >= (retry_policy.max_retries if retry_policy else 0)
+                    raise dg.Failure(description=f"step {st['name']} failed: {error}", allow_retries=not isinstance(error, PipelineFail) and not last,
+                                     metadata={"step_log": MetadataValue.md(_steps_markdown(run.records))}) from error
+                data = {k: v for k, v in top.datasets.items() if k not in before_data or before_data[k] is not v}
+                entries = [engine.previews.entry(k, v) for k, v in data.items()] if previews_on else []
+                output = top.outputs.get(st["name"], {})
+                known = output.get("rowCount") if len(data) == 1 and isinstance(output, dict) else None      # counting again could cost a query
+                state = {"status": top.statuses[st["name"]], "output": output, "error": top.errors.get(st["name"], ""),
+                         "variables": {k: v for k, v in run.vars.items() if k not in before_vars or before_vars[k] != v},
+                         "records": run.records, "writes": run.writes, "previews": entries, "counts": {k: engine.count(v) if known is None else known for k, v in data.items()},
+                         "checks": run.__dict__.get("checks", {}), "engine": {a: getattr(engine, a) for a in carried if hasattr(engine, a)}}
+                md: Dict[str, Any] = {"status": MetadataValue.text(state["status"])}
+                if data:
+                    md["rows"] = MetadataValue.json(state["counts"])
+                if entries:
+                    md["step_preview"] = MetadataValue.md(step_previews_markdown(entries))
+                if len(run.records) > 1:
+                    md["step_log"] = MetadataValue.md(_steps_markdown(run.records))
+                yield dg.Output(state, output_name="state", metadata=md)
+                if "data" in context.selected_output_names:     # Dagster leaves out an output that no later step takes
+                    yield dg.Output({k: engine.pack(v) for k, v in data.items()} if hasattr(engine, "pack") else data, output_name="data")
+            finally:
+                close(engine)
 
         return dg.OpDefinition(
             compute_fn=compute, name=f"{asset_op}__{alias[i]}", ins=ins, outs=outs, config_schema=config or None,
             description=str(st.get("description") or f"{st['op']} step {st['name']}"),
-            required_resource_keys=step_resource_keys(with_children(st)) or None, pool=plan["pool"],
-            retry_policy=dg.RetryPolicy(max_retries=retries, delay=float(st.get("retry_interval_seconds", 30) or 0)) if retries else None)
+            required_resource_keys=(step_resource_keys(with_children(st)) | always) or None, pool=plan.get("pool"), retry_policy=retry_policy)
 
     makers = [i for i, st in enumerate(steps) if st["op"] in ("data", "invoke_component", "call_resource", "call_python")]
     dataset_of = {i: str(steps[i].get("as") or steps[i]["name"]) for i in makers}
-    if plan["primary_step"]:
+    if not plan.get("returns_data", True):
+        candidates = []
+    elif plan.get("primary_step"):
         candidates = [i for i in makers if dataset_of[i] == plan["primary_step"]]
     else:                                                   # the last step that made a dataset, known only at run time
         candidates = []
@@ -3933,33 +4045,41 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
 
     def result(context, inputs):
         engine, run = begin(context, inputs)
-        top = Scope()
-        load(run, top, inputs, range(len(steps)))
-        states = [inputs[f"state_{j}"] for j in range(len(steps))]
-        counts: Dict[str, int] = {}
-        for s in states:
-            run.records += s["records"]
-            run.writes += s["writes"]
-            counts.update(s["counts"])
-            engine.sink_metadata.update(s["sink_metadata"])
-            getattr(engine, "incremental_offsets", {}).update(s["offsets"])
-        outputs = {k: _resolve(v, run, top) for k, v in (plan["outputs"] or {}).items()}
-        plan["write_sinks"](context, engine, top)
-        primary = next((dataset_of[i] for i in candidates if _ci_key(top.datasets, dataset_of[i]) in top.datasets), None)
-        value, metadata = plan["finish"](context, engine, run, outputs, top.dataset(primary) if primary else None,
-                                         [e for s in states for e in s["previews"]], counts, sum(r["ms"] for r in run.records))
-        for k in shared:
-            out = write_output(k, run.writes, plan["write_outputs"][k])
-            if out:
-                yield out
-        yield dg.Output(value, output_name="result", metadata=metadata)
+        try:
+            top = Scope()
+            load(engine, run, top, inputs, range(len(steps)))
+            states = [inputs[f"state_{j}"] for j in range(len(steps))]
+            counts: Dict[str, int] = {}
+            for s in states:
+                run.records += s["records"]
+                run.writes += s["writes"]
+                counts.update(s["counts"])
+                for a, v in s["engine"].items():
+                    (getattr(engine, a).extend if isinstance(v, list) else getattr(engine, a).update)(v)
+                for name, evaluations in s["checks"].items():
+                    run.__dict__.setdefault("checks", {}).setdefault(name, []).extend(evaluations)
+            outputs = {k: _resolve(v, run, top) for k, v in (plan["outputs"] or {}).items()}
+            plan["write_sinks"](context, engine, run, top)
+            primary = next((dataset_of[i] for i in candidates if _ci_key(top.datasets, dataset_of[i]) in top.datasets), None)
+            value, metadata = plan["finish"](context, engine, run, outputs, top.dataset(primary) if primary else None,
+                                             [e for s in states for e in s["previews"]], counts, sum(r["ms"] for r in run.records))
+            for k in shared:
+                out = write_output(k, engine, run.writes, plan["write_outputs"][k])
+                if out:
+                    yield out
+            if checks[-1]:
+                yield from plan["check_results"](checks[-1], run)
+            yield dg.Output(value, output_name="result", metadata=metadata)
+        finally:
+            close(engine)
 
     ins = {f"state_{j}": dg.In() for j in range(len(steps))}
     ins.update({f"data_{j}": dg.In() for j in sorted(wanted)})
-    outs = {"result": dg.Out(), **{plan["write_outputs"][k]: dg.Out(is_required=False) for k in shared}}
+    ins.update(upstream_inputs(set().union(*(above[j] for j in wanted))) if lazy else {})
+    outs = {"result": dg.Out(), **{plan["write_outputs"][k]: dg.Out(is_required=False) for k in shared}, **check_outs(-1)}
     ops = [step_op(i, st) for i, st in enumerate(steps)]
     last = dg.OpDefinition(compute_fn=result, name=f"{asset_op}__result", ins=ins, outs=outs, config_schema=config or None,
-                           description="Makes the asset from the steps' results", required_resource_keys=step_resource_keys([], sinks) or None, pool=plan["pool"])
+                           description="Makes the asset from the steps' results", required_resource_keys=(step_resource_keys([], sinks) | always) or None, pool=plan.get("pool"), retry_policy=policy)
 
     def node_links(need):
         return {f"{part}_{j}": dg.DependencyDefinition(alias[j], part) for j, data in need.items() for part in (("state", "data") if data else ("state",))}
@@ -3968,20 +4088,24 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
     dependencies[dg.NodeInvocation(last.name, alias="result")] = node_links({j: j in wanted for j in range(len(steps))})
     input_mappings = [dg.InputMapping(graph_input_name=n, mapped_node_name=alias[i], mapped_node_input_name=n)
                       for i, op in enumerate(ops) for n in op.ins if n.startswith(("upstream_", "dep_"))]
+    input_mappings += [dg.InputMapping(graph_input_name=n, mapped_node_name="result", mapped_node_input_name=n) for n in ins if n.startswith("upstream_")]
     output_mappings = [dg.OutputMapping(graph_output_name="result", mapped_node_name="result", mapped_node_output_name="result")]
     output_mappings += [dg.OutputMapping(graph_output_name=plan["write_outputs"][k], mapped_node_output_name=plan["write_outputs"][k],
                                          mapped_node_name=alias[own[0]] if len(own) == 1 else "result") for k, own in owners.items()]
+    output_mappings += [dg.OutputMapping(graph_output_name=n, mapped_node_name="result" if i < 0 else alias[i], mapped_node_output_name=n)
+                        for i in checks for n in check_outs(i)]
     graph = dg.GraphDefinition(
         name=asset_op, node_defs=[*ops, last], dependencies=dependencies, input_mappings=input_mappings, output_mappings=output_mappings,
         config=dg.ConfigMapping(config_schema=config, config_fn=lambda cfg: {n: {"config": dict(cfg)} for n in [*alias, "result"]}) if config else None)
-    keys = {"result": AssetKey.from_user_string(plan["asset_name"]), **{plan["write_outputs"][k]: AssetKey.from_user_string(k) for k in owners}}
+    keys = {"result": dg.AssetKey.from_user_string(plan["asset_name"]), **{plan["write_outputs"][k]: dg.AssetKey.from_user_string(k) for k in owners}}
     mapped = {m.graph_input_name for m in input_mappings}
-    upstream = {**{arg: k for k, arg in plan["upstream_args"].items()}, **{f"dep_{d}": k for d, k in enumerate(plan["deps"])}}
+    upstream = {**{arg: k for k, arg in upstream_args.items()}, **{f"dep_{d}": k for d, k in enumerate(plan["deps"])}}
     return dg.AssetsDefinition.from_graph(
-        graph, keys_by_input_name={n: AssetKey.from_user_string(k) for n, k in upstream.items() if n in mapped}, keys_by_output_name=keys,
+        graph, keys_by_input_name={n: dg.AssetKey.from_user_string(k) for n, k in upstream.items() if n in mapped}, keys_by_output_name=keys,
         partitions_def=plan["partitions_def"], backfill_policy=plan["backfill_policy"], group_name=plan["group_name"], can_subset=False,
         descriptions_by_output_name={"result": plan["description"], **{plan["write_outputs"][k]: f"Written by pipeline {plan['asset_name']}" for k in owners}},
-        metadata_by_output_name={"result": plan["metadata"] or {}},
+        metadata_by_output_name={"result": plan.get("metadata") or {}}, check_specs=[spec for _, spec in plan.get("check_specs") or []] or None,
+        automation_conditions_by_output_name={"result": plan["automation_condition"]} if plan.get("automation_condition") is not None else None,
         tags_by_output_name={"result": plan["tags"], **{plan["write_outputs"][k]: {t: v for t, v in plan["tags"].items() if t.startswith("dagster/kind/")} for k in owners}},
         owners_by_output_name={n: list(plan["owners"] or []) for n in keys})
 
@@ -3990,7 +4114,7 @@ def write_asset_metadata(done: list) -> dict:
     return {**({"rows_written": MetadataValue.int(sum(int(w.get("rowsWritten") or 0) for w in done))} if any("rowsWritten" in w for w in done) else {}),
             "writes": MetadataValue.int(len(done)), "targets": MetadataValue.json([w.get("path") or w.get("table") for w in done][:100])}
 
-# END step visibility
+# END op per step
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -4145,11 +4269,9 @@ class PandasPipelineComponent(Component, Model, Resolvable):
     **`encrypted_file` source/sink**: file-level AWS Encryption SDK
     encrypt/decrypt (raw-key or KMS), same mechanism as
     `transforms/field_encryption`'s cell-level encryption but operating on
-    a whole file's bytes before/after it becomes a DataFrame. See that
-    component's module docstring for the same StreamSets-ciphertext-
-    interop caveat — it applies here too (this component's own ciphertext
-    round-trips correctly; reading ciphertext another tool already
-    produced is a different, unverified claim).
+    a whole file's bytes before/after it becomes a DataFrame. What
+    this component encrypts it can decrypt; files encrypted by other
+    software are not tested.
     """
 
     asset_name: str = Field(description="Output Dagster asset name")
@@ -4237,7 +4359,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
     )
     pipeline_name: Optional[str] = Field(
         default=None,
-        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+        description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column.",
     )
     global_parameters: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -4557,7 +4679,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
                 run.extra = {"partitionKey": str(partition_key), "partition": partition_map}
             return engine, run
 
-        def _write_sinks(context, engine, top):
+        def _write_sinks(context, engine, run, top):
             for sink in sinks:
                 engine.sink_metadata.update(_write_sink(context, sink, top.dataset(sink["from"]), sink["from"], engine.partition_key, engine.partition_map, enc))
 
@@ -4612,7 +4734,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             try:
                 run_steps(run, top, steps)
                 outputs = {k: _resolve(v, run, top) for k, v in (component.outputs or {}).items()}
-                _write_sinks(context, engine, top)
+                _write_sinks(context, engine, run, top)
                 primary = component.primary_step or next((st.get("as") or st["name"] for st in reversed(top_data)
                                                           if _ci_key(top.datasets, st.get("as") or st["name"]) in top.datasets), None)
                 result_df = top.dataset(primary) if primary else None

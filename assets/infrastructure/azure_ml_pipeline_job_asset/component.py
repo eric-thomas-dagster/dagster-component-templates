@@ -1,23 +1,22 @@
-"""Azure Machine Learning pipeline run as an asset (ADF / Synapse "Machine Learning Execute
-Pipeline" activity, AzureMLExecutePipeline).
+"""Azure Machine Learning pipeline run as an asset.
 
 Submits a run of a **published pipeline** or a **pipeline endpoint** by POSTing to its REST
 endpoint with an Entra ID token, then (by default) waits for the run to finish.
 
 - The endpoint URL: `pipeline_rest_endpoint` -- the "REST endpoint" Azure ML studio shows on the
   published pipeline / pipeline endpoint page (the SDK's `PublishedPipeline.endpoint` /
-  `PipelineEndpoint.endpoint`). Or give `region` + `published_pipeline_id` (ADF mlPipelineId) or
-  `pipeline_endpoint_id` (ADF mlPipelineEndpointId) and the URL is derived from the workspace; the
+  `PipelineEndpoint.endpoint`). Or give `region` + `published_pipeline_id` or
+  `pipeline_endpoint_id` and the URL is derived from the workspace; the
   derived form follows the published URL pattern but has NOT been checked against a live
   workspace, so prefer the URL from studio.
-- The body: `ExperimentName`, `ParameterAssignments` (ADF mlPipelineParameters),
-  `DataPathAssignments` (ADF dataPathAssignments), `Description`, `Tags`, `RunSource: API`, plus
+- The body: `ExperimentName`, `ParameterAssignments`,
+  `DataPathAssignments`, `Description`, `Tags`, `RunSource: API`, plus
   anything in `extra_body` (e.g. a pipeline version for an endpoint).
 - The run id comes from the response's `Id`. Waiting polls the run with azure-ai-ml
   (`MLClient.jobs.get(run_id).status`) until Completed, Failed, Canceled or NotResponding.
 
 Published pipelines are an Azure ML SDK v1 feature (v1 is past end of support); this component
-exists to run pipelines that ADF already triggers.
+keeps the ones you already have running.
 """
 import os
 import time
@@ -184,18 +183,18 @@ class AzureMLPipelineJobAssetComponent(Component, Model, Resolvable):
         description="The published pipeline's / pipeline endpoint's REST endpoint URL, as Azure ML studio shows it. Preferred over the derived URL.",
     )
     region: Optional[str] = Field(default=None, description="Workspace region (e.g. 'eastus'), to derive the URL when pipeline_rest_endpoint is unset.")
-    published_pipeline_id: Optional[str] = Field(default=None, description="Published pipeline id (ADF mlPipelineId), with region.")
-    pipeline_endpoint_id: Optional[str] = Field(default=None, description="Pipeline endpoint id (ADF mlPipelineEndpointId), with region.")
-    pipeline_version: Optional[str] = Field(default=None, description="Pipeline endpoint version (ADF version); sent as the pipelineVersion query parameter on a derived endpoint URL. Unset: the endpoint's default.")
-    experiment_name: str = Field(description="Experiment the run is recorded under (ADF experimentName).")
-    parameters: Optional[Dict[str, Any]] = Field(default=None, description="Pipeline parameters (ADF mlPipelineParameters), sent as ParameterAssignments.")
-    data_path_assignments: Optional[Dict[str, Any]] = Field(default=None, description="ADF dataPathAssignments, sent as DataPathAssignments.")
+    published_pipeline_id: Optional[str] = Field(default=None, description="Published pipeline id, with region.")
+    pipeline_endpoint_id: Optional[str] = Field(default=None, description="Pipeline endpoint id, with region.")
+    pipeline_version: Optional[str] = Field(default=None, description="Pipeline endpoint version; sent as the pipelineVersion query parameter on a derived endpoint URL. Unset: the endpoint's default.")
+    experiment_name: str = Field(description="Experiment the run is recorded under.")
+    parameters: Optional[Dict[str, Any]] = Field(default=None, description="Pipeline parameters, sent as ParameterAssignments.")
+    data_path_assignments: Optional[Dict[str, Any]] = Field(default=None, description="Data path values for the pipeline's datapath parameters, sent as DataPathAssignments.")
     run_description: Optional[str] = Field(default=None, description="Run description (Description).")
     run_tags: Optional[Dict[str, str]] = Field(default=None, description="Run tags (Tags).")
     extra_body: Optional[Dict[str, Any]] = Field(default=None, description="Other keys merged into the request body as is.")
     wait_for_completion: bool = Field(default=True, description="Wait for the run to finish; false returns once it is submitted.")
     poll_interval_seconds: float = Field(default=30.0, description="Seconds between status polls.")
-    timeout_seconds: float = Field(default=7 * 24 * 3600, description="Give up waiting after this many seconds (ADF's activity default is 7 days).")
+    timeout_seconds: float = Field(default=7 * 24 * 3600, description="Give up waiting after this many seconds.")
     token_scope: str = Field(default="https://management.azure.com/.default", description="Entra ID scope of the token sent to the endpoint.")
     resource_key: Optional[str] = Field(
         default=None,

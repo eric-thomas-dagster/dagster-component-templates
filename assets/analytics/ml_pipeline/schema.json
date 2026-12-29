@@ -182,10 +182,24 @@
       "description": "Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}.",
       "required": false
     },
+    "step_previews": {
+      "label": "Step Previews",
+      "type": "boolean",
+      "default": false,
+      "required": false,
+      "description": "Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `ml/step_previews` metadata and in the run's log. The sample rows are stored in Dagster's event log, so leave it off for sensitive data or set step_preview_rows: 0."
+    },
+    "step_preview_rows": {
+      "label": "Step Preview Rows",
+      "type": "integer",
+      "default": 5,
+      "required": false,
+      "description": "Sample rows per step with step_previews. 0 shows only counts and columns."
+    },
     "pipeline_name": {
       "type": "string",
       "label": "Pipeline Name",
-      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column.",
       "required": false
     },
     "global_parameters": {

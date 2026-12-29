@@ -71,7 +71,7 @@ Both components share the exact same YAML shape for everything except engine-int
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pool` | `str` | — | Dagster concurrency pool this asset's step takes a slot in, shared by every asset with the same pool name. The number of slots is set on the deployment (dagster instance concurrency set <pool> <n>), not here. |
-| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
+| `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `key_source` | `str` | `"raw_key"` | 'raw_key' (a user-supplied symmetric key via AWS ESDK's RawMasterKeyProvider) or 'kms' (an AWS KMS CMK via AWS ESDK's StrictAwsKmsMasterKeyProvider). Only used when a source or sink kind is 'encrypted_file'. |
 | `raw_key_env_var` | `str` | — | Env var holding a base64-encoded 256-bit (32-byte) symmetric key. Required when key_source='raw_key' and an encrypted_file source/sink is used. Generate one with: python3 -c "import os,base64; print(base64.b64encode(os.u… _(full docs in schema.json + component README)_ |

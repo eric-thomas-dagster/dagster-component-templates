@@ -43,10 +43,42 @@
       "type": "object",
       "label": "Pipelines"
     },
+    "step_previews": {
+      "label": "Step Previews",
+      "type": "boolean",
+      "default": false,
+      "required": false,
+      "description": "Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `databricks/step_previews` metadata and in the run's log. Each data step is counted with an extra statement, so it costs warehouse time. The sample rows are stored in Dagster's event log, so leave it off for sensitive data or set step_preview_rows: 0."
+    },
+    "step_preview_rows": {
+      "label": "Step Preview Rows",
+      "type": "integer",
+      "default": 5,
+      "required": false,
+      "description": "Sample rows per step with step_previews. 0 shows only counts and columns."
+    },
+    "step_execution": {
+      "label": "Step Execution",
+      "type": "string",
+      "enum": [
+        "single_op",
+        "op_per_step"
+      ],
+      "default": "single_op",
+      "required": false,
+      "description": "'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data stays in Databricks: a step hands on its query. Loops and branches stay one op."
+    },
+    "step_io_manager_key": {
+      "label": "Step IO Manager Key",
+      "type": "string",
+      "default": "io_manager",
+      "required": false,
+      "description": "With step_execution: op_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run on different machines."
+    },
     "pipeline_name": {
       "type": "string",
       "label": "Pipeline Name",
-      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
+      "description": "The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column.",
       "required": false
     },
     "global_parameters": {

@@ -9179,7 +9179,7 @@ def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: Li
         cmd += ["--allowedTools", ",".join(allowed)]
     if denied:
         cmd += ["--disallowedTools", ",".join(denied)]
-    if not uses_connectors and not step.get("use_project_settings"):
+    if not uses_connectors:  # else every tool of every connector is described to it on each call, which can fill a small model on its own
         cmd.append("--strict-mcp-config")
     for flag, key in (("--model", "model"), ("--effort", "effort"), ("--max-turns", "max_turns"), ("--max-budget-usd", "max_budget_usd")):
         if step.get(key):
@@ -9204,6 +9204,108 @@ def _connector_problem(servers: List[Any], allowed: List[str], own: Tuple[str, .
 
 
 # ── a GitHub repository for claude_code, opencode, codex and vibe ───────
+
+# What a program needs to start and to find its own sign-in. Everything else is a choice, once `env_vars` is set.
+_AGENT_ENV = {
+    *_SAFE_SUBPROCESS_ENV, "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+    "PROGRAMW6432", "SYSTEMDRIVE", "WINDIR", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "PSMODULEPATH", "LC_CTYPE", "LANGUAGE", "TZ",
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CODEX_HOME", "VIBE_HOME",
+}
+
+
+def _agent_env(step: dict) -> Dict[str, str]:
+    """The variables an agent's program starts with: all of the run's, or only the ones in `env_vars` and what any program needs."""
+    env, names = _mcp_subprocess_env(), step.get("env_vars")
+    if names is None:
+        return env
+    policy = _pol()
+    for name in names if policy is not None else []:
+        policy.check_env(name)
+    missing = [n for n in names if not os.environ.get(n)]
+    if missing:
+        raise ValueError(f"{step['op']}: {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} in `env_vars` and not set. Save the value, or take the name off the list.")
+    return {k: v for k, v in env.items() if k.upper() in _AGENT_ENV or k in names}
+
+
+def _shell_for(command: str) -> List[str]:
+    """How to run a command the way people write it: with bash, also on Windows when Git is there."""
+    import shutil
+
+    if os.name != "nt":
+        return [shutil.which("bash") or "/bin/sh", "-e", "-c", command]
+    git = shutil.which("git")  # its own bash: the one on the PATH may be the one of WSL
+    from pathlib import Path
+    above = [str(p) for p in Path(git).resolve().parents] if git else []  # it is in cmd, bin or mingw64/bin
+    places = [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"), *(os.path.join(p, "bin", "bash.exe") for p in above),
+              *(os.path.join(os.environ[v], *rest, "bin", "bash.exe") for v, rest in (("ProgramFiles", ["Git"]), ("LOCALAPPDATA", ["Programs", "Git"])) if os.environ.get(v))]
+    bash = next((p for p in places if p and os.path.isfile(p)), None)
+    if not bash:
+        raise RuntimeError("`setup_command` is run with bash, and Git for Windows, which has it, was not found on this machine.")
+    return [bash, "-e", "-c", command]
+
+
+_NO_WALL = re.compile(r"sandbox couldn't start|apply-seccomp:|^(?:Exit code \d+\s+)?bwrap: |sandbox required but unavailable|Sandbox is required", re.I | re.M)
+
+
+def _no_wall(said: str) -> None:
+    """Stops the step when this machine can't keep commands to `allowed_domains`: then none of them ran."""
+    if _NO_WALL.search(said):
+        raise RuntimeError(
+            "claude_code: this machine can't keep the agent's commands to `allowed_domains`, so none of them ran. On Linux that takes bubblewrap and "
+            "socat, and permission to make user namespaces, which Ubuntu and most containers withhold: "
+            "https://code.claude.com/docs/en/sandbox-troubleshooting. Set that up, limit websites with the network rules of your cluster instead "
+            f"and leave out `allowed_domains`, or give it no Bash. It said: {said.strip()[:300]}")
+
+
+def _prepare(step: dict, folder: str, context) -> None:
+    """Runs `setup_command` in the folder the agent is about to work in."""
+    import subprocess
+    import tempfile
+
+    command = (step.get("setup_command") or "").strip()
+    if not command:
+        return
+    label, limit, t0 = f"{step['op']}:{step.get('id', '?')}", float(step.get("timeout_seconds") or 1800), time.time()
+    context.log.info(f"[{label}] getting ready: {command.splitlines()[0][:120]}")
+    with tempfile.TemporaryFile() as said:  # not a pipe: something it leaves running would keep that open
+        try:
+            code = subprocess.run(_shell_for(command), cwd=folder, env=_agent_env(step), stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, timeout=limit,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{step['op']}: `setup_command` wasn't done after {limit:g} seconds (`timeout_seconds`), so the agent wasn't started.") from None
+        said.seek(0)
+        text = said.read().decode("utf-8", "replace").strip()
+    if code:
+        for name in step.get("env_vars") or []:
+            text = text.replace(os.environ.get(name) or "\0", "…")
+        raise RuntimeError(f"{step['op']}: `setup_command` didn't work (it ended with {code}), so the agent wasn't started. {text[-800:]}")
+    if step.get("_made_ready"):
+        step["_made_ready"]()
+    context.log.info(f"[{label}] ready after {time.time() - t0:.0f} s")
+
+
+def _claude_code_limits(step: dict, allowed: List[str]) -> Tuple[List[str], Optional[Dict[str, Any]]]:
+    """`allowed_domains` in Claude Code's own terms: what WebFetch may open, and what the commands it runs can reach."""
+    domains = step.get("allowed_domains")
+    if domains is None:
+        return allowed, None
+    domains = [re.sub(r"^https?://|[/:].*$", "", str(d).strip()).lower() for d in domains]
+    wrong = [str(d) for d, clean in zip(step["allowed_domains"], domains) if not re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*", clean)]
+    if wrong:
+        raise ValueError(f"claude_code: `allowed_domains` takes names like example.com or *.example.com, and not {wrong}.")
+    kept = [t for t in allowed if t != "WebFetch"]
+    if "WebFetch" in allowed:
+        kept += [f"WebFetch(domain:{d})" for d in domains]
+    if not any(t.split("(", 1)[0] == "Bash" for t in allowed):
+        return kept, None
+    if os.name == "nt":
+        raise ValueError("claude_code: on Windows nothing can keep the commands it runs to `allowed_domains`. Run this pipeline on Linux or a Mac, take the commands away, or take the list away.")
+    write = [p for p in (step.get("_origin"), *(os.path.expanduser(p) for p in ("~/.cache", "~/.npm"))) if p and os.path.isdir(p)]
+    # Without these, a command that is stopped is simply run again without the limits, or the limits are silently left out where they can't be set up.
+    return kept, {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+                              "network": {"allowedDomains": domains, "strictAllowlist": True}, "filesystem": {"allowWrite": write}}}
+
 
 class _GitHubCopy:
     """A fresh copy of a repository for one step. The step's `origin` is a second copy on this machine, so it can commit and push
@@ -9290,6 +9392,12 @@ class _GitHubCopy:
         with open(os.path.join(self.folder, ".git", "config"), "rb") as f:
             self._settings = f.read()
 
+    def made_ready(self) -> None:
+        """What `setup_command` put next to the files, such as installed packages, isn't work to save."""
+        new = self._run("ls-files", "-z", "--others", "--exclude-standard", "--directory", cwd=self.folder).stdout.split("\0")
+        with open(os.path.join(self.folder, ".git", "info", "exclude"), "a", encoding="utf-8", newline="\n") as f:
+            f.writelines("\n/" + re.sub(r"([\\*?\[\]!# ])", r"\\\1", name) for name in new if name)
+
     def save(self, text: str) -> Dict[str, Any]:
         """Puts what it changed on GitHub. Files it didn't commit itself are committed here."""
         with open(os.path.join(self.folder, ".git", "config"), "wb") as f:
@@ -9347,7 +9455,7 @@ def _in_repository(do):
             return do(step, state, context)
         copy = _GitHubCopy(step, context)
         try:
-            result = do({**step, "working_directory": copy.folder}, state, context)
+            result = do({**step, "working_directory": copy.folder, "_origin": copy.hub, "_made_ready": copy.made_ready}, state, context)
             return {**result, "repository": copy.repo, **copy.save(str(result.get("text") or ""))}
         finally:
             copy.close()
@@ -9400,7 +9508,10 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
             denied += [t for t in p._sec("tools").get("deny") or [] if str(t).startswith("mcp__") or str(t).isalpha()]
             p = p.parent
 
-    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _CLAUDE_KEYS + _CLAUDE_SESSION_ENV}
+    if step.get("use_project_settings") and "Skill" not in allowed and (policy is None or policy.tool_visible("Skill")):
+        allowed.append("Skill")  # the folder's skills are part of its settings
+    allowed, limits = _claude_code_limits(step, allowed)
+    env = {k: v for k, v in _agent_env(step).items() if k.upper() not in _CLAUDE_KEYS + _CLAUDE_SESSION_ENV}
     key_var = step.get("api_key_env_var")
     if key_var:
         if not os.environ.get(key_var):
@@ -9431,6 +9542,8 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     if folder and not step.get("repository"):
         _pol_path(folder, "read")
     cmd = _claude_code_command(step, _find_claude(step.get("claude_command")), allowed, denied, tuple(own))
+    if limits:
+        cmd += ["--settings", json.dumps(limits)]
     timeout = float(step.get("timeout_seconds") or 1800)
 
     trajectory: List[Dict[str, Any]] = []
@@ -9445,6 +9558,7 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
             with open(settings, "w", encoding="utf-8") as f:
                 json.dump({"mcpServers": own}, f)
             cmd += ["--mcp-config", settings]
+        _prepare(step, folder or empty, context)
         for starts_left in (2, 1, 0):
             proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -9528,8 +9642,12 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     if late.is_set() and answer is None:
         raise RuntimeError(f"claude_code: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
     if answer is None:
+        if limits:
+            _no_wall(stderr)
         raise RuntimeError(f"claude_code: Claude Code stopped without an answer (exit code {proc.returncode}). {stderr[-600:]}".strip())
-    text = str(answer.get("result") or "")
+    text = str(answer.get("result") or "") or "; ".join(str(e) for e in answer.get("errors") or [])
+    if limits:
+        _no_wall("\n".join([str(t.get("error") or t.get("tool_result_preview") or "") for t in trajectory if t.get("tool_name") == "Bash"] + ([text] if answer.get("is_error") else [])))
     if answer.get("is_error") or answer.get("subtype") != "success":
         why = {"error_max_turns": "it reached `max_turns`", "error_max_budget_usd": "it reached `max_budget_usd`"}.get(answer.get("subtype"))
         where = f", with CLAUDE_CONFIG_DIR set to {account}" if account else ""
@@ -9925,7 +10043,7 @@ def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
             _pol_path(folder, "write")
     before = _folder_files(folder) if folder and can_change else None
 
-    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _OPENCODE_ENV}
+    env = {k: v for k, v in _agent_env(step).items() if k.upper() not in _OPENCODE_ENV}
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(_opencode_config(step, allowed, denied, servers, login))
     if not step.get("use_project_settings"):
         env["OPENCODE_DISABLE_PROJECT_CONFIG"] = env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
@@ -9943,6 +10061,9 @@ def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
             tempfile.TemporaryDirectory(prefix="opencode_", ignore_cleanup_errors=True) as private, tempfile.TemporaryFile() as errors:
         if not step.get("use_own_settings"):
             env["OPENCODE_CONFIG_DIR"] = private  # the person's sign-ins are kept elsewhere, and still count
+        _prepare(step, folder or empty, context)
+        if before is not None and step.get("setup_command"):
+            before = _folder_files(folder)
         proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -10189,7 +10310,7 @@ def _do_codex(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         # Seen with Codex 0.180: its first command never ends, and the step would wait until its time is up.
         raise ValueError("codex: `file_access: change` doesn't work on Windows without setup. Set up Codex's own protection there and set `use_own_settings: true`, "
                          "run this pipeline on Linux or a Mac, or use claude_code, opencode or vibe for this step.")
-    env = _mcp_subprocess_env()
+    env = _agent_env(step)
     if step.get("api_key_env_var"):
         env["CODEX_API_KEY"] = _require_env(step["api_key_env_var"])
     servers = _claude_code_servers(step, context, "codex")
@@ -10233,7 +10354,7 @@ def _do_vibe(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         while p is not None:  # a whole tool server may be allowed while one of its tools is denied
             denied += [str(t) for t in p._sec("tools").get("deny") or []]
             p = p.parent
-    env = {k: v for k, v in _mcp_subprocess_env().items() if k.upper() not in _VIBE_ENV}
+    env = {k: v for k, v in _agent_env(step).items() if k.upper() not in _VIBE_ENV}
     if step.get("api_key_env_var"):
         env["MISTRAL_API_KEY"] = _require_env(step["api_key_env_var"])
     env["VIBE_MCP_SERVERS"] = json.dumps([
@@ -10303,6 +10424,9 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
     late = threading.Event()
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix=f"{op}_", ignore_cleanup_errors=True) as empty, tempfile.TemporaryFile() as errors:
+        _prepare(step, folder or empty, context)
+        if before is not None and step.get("setup_command"):
+            before = _folder_files(folder)
         proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -11779,6 +11903,9 @@ class ClaudeCodeStep(_StepBase):
     effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = Field(default=None, description="How long it thinks.")
     max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan.")
+    env_vars: Optional[List[str]] = Field(default=None, description="Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.")
+    setup_command: Optional[str] = Field(default=None, description="Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.", json_schema_extra={"ui:widget": "textarea"})
+    allowed_domains: Optional[List[str]] = Field(default=None, description="The only websites it can reach, such as pypi.org or *.dagster.cloud: with WebFetch, and with the commands it runs. For commands this uses Claude Code's own sandbox: macOS, or Linux with bubblewrap and socat installed. Where that isn't there, the step fails. WebSearch and tool servers aren't limited by it. Default: any website.")
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
     claude_token_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then.", json_schema_extra={"ui:widget": "env_var"})
@@ -11821,6 +11948,8 @@ class OpenCodeStep(_StepBase):
     use_own_settings: bool = Field(default=False, description="Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins.")
     max_turns: Optional[int] = Field(default=None, description="After this many turns it has to answer with what it has.")
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of.")
+    env_vars: Optional[List[str]] = Field(default=None, description="Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.")
+    setup_command: Optional[str] = Field(default=None, description="Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.", json_schema_extra={"ui:widget": "textarea"})
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY.", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the address of a model server of your own, in the format of OpenAI, such as http://my-server:8000/v1.", json_schema_extra={"ui:widget": "env_var"})
@@ -11846,6 +11975,8 @@ class CodexStep(_StepBase):
     file_access: Literal["read", "change"] = Field(default="read", description="read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).")
     network_access: bool = Field(default=False, description="With file_access change: its commands may use the network, such as git push.")
     use_own_settings: bool = Field(default=False, description="Also load the Codex settings of the person who is signed in on this machine, such as their tool servers.")
+    env_vars: Optional[List[str]] = Field(default=None, description="Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.")
+    setup_command: Optional[str] = Field(default=None, description="Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.", json_schema_extra={"ui:widget": "textarea"})
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`).", json_schema_extra={"ui:widget": "env_var"})
     codex_command: Optional[str] = Field(default=None, description="Full path of the codex program, when it isn't found by itself.")
@@ -11870,6 +12001,8 @@ class VibeStep(_StepBase):
     use_project_settings: bool = Field(default=False, description="Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.")
     max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of.")
+    env_vars: Optional[List[str]] = Field(default=None, description="Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run, so set this for an agent that runs commands; [] gives it none.")
+    setup_command: Optional[str] = Field(default=None, description="Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.", json_schema_extra={"ui:widget": "textarea"})
     timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
     api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine.", json_schema_extra={"ui:widget": "env_var"})
     vibe_command: Optional[str] = Field(default=None, description="Full path of the vibe program, when it isn't found by itself.")

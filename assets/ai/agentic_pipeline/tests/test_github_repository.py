@@ -151,3 +151,25 @@ def test_a_connection_of_the_project(mod, github, monkeypatch):
     copy = mod._GitHubCopy({"id": "b", "op": "vibe", "repository": "https://git.example.com/me/briefs.git", "github_resource_key": "work"}, context)
     assert (copy.repo, copy.site, copy.signed_in["GIT_CONFIG_KEY_0"]) == ("me/briefs", "https://git.example.com", "http.https://git.example.com/.extraheader")
     copy.close()
+
+
+def test_what_setup_made_is_not_saved(github, mod):
+    run, remote, _ = github
+    seen = []
+    real = mod._GitHubCopy.made_ready
+
+    def work(folder):
+        os.makedirs(os.path.join(folder, "node [1]", "x"))
+        for name in ("node [1]/x/a.js", "#made here"):
+            _write(name, "x")(folder)
+        real(seen[0])
+        _write("brief.md", "Café")(folder)
+        _write("made elsewhere", "x")(folder)
+
+    init = mod._GitHubCopy.__init__
+    mod._GitHubCopy.__init__ = lambda self, *a: (init(self, *a), seen.append(self))[0]
+    try:
+        run(work)
+    finally:
+        mod._GitHubCopy.__init__ = init
+    assert git(remote, "ls-tree", "-r", "--name-only", "main").split("\n") == ["brief.md", "ledger.txt", "made elsewhere"]

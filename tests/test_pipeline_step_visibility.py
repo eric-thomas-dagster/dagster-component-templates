@@ -147,7 +147,7 @@ def test_a_failed_run_continues_from_the_failed_step(engine, tmp_path, monkeypat
 def test_retries_are_dagster_retries(engine, tmp_path):
     counter = tmp_path / "n.txt"
     mod = tmp_path / "flaky_step_mod.py"
-    mod.write_text("import pathlib\n\ndef go(path):\n    p = pathlib.Path(path)\n    n = int(p.read_text()) + 1 if p.exists() else 1\n    p.write_text(str(n))\n"
+    mod.write_text("import pathlib\n\ndef go(path):\n    p = pathlib.Path(path)\n    n = int(p.read_text(encoding='utf-8')) + 1 if p.exists() else 1\n    p.write_text(str(n), encoding='utf-8')\n"
                    "    if n < 3:\n        raise RuntimeError('not yet')\n    return {'n': n}\n", encoding="utf-8")
     import sys
     sys.path.insert(0, str(tmp_path))

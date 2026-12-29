@@ -1168,6 +1168,8 @@ def _px_eval(node, run, scope):
     if name == "item":
         return scope.item()
     if name == "env":
+        if len(vals) > 1:                                 # env('NAME', default): the default when unset or empty
+            return os.environ.get(vals[0]) or vals[1]
         if vals[0] not in os.environ:
             raise PipelineExprError(f"environment variable {vals[0]!r} is not set")
         return os.environ[vals[0]]

@@ -1170,7 +1170,7 @@ def _key_filters(keys, columns: List[str]):
         params, parts = {}, []
         for i, row in enumerate(rows[start:start + size]):
             for j, v in enumerate(row):
-                params[f"k{i}_{j}"] = v.item() if hasattr(v, "item") else v
+                params[f"k{i}_{j}"] = None if v is None or v != v else v.item() if hasattr(v, "item") else v      # NaN is a null
             parts.append(f":k{i}_0" if len(columns) == 1 else "(" + " AND ".join(f"{c} = :k{i}_{j}" for j, c in enumerate(columns)) + ")")
         yield (f"{columns[0]} IN ({', '.join(parts)})" if len(columns) == 1 else " OR ".join(parts)), params
 
@@ -1198,7 +1198,7 @@ def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col
     duck = hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister")
 
     def _split(existing_keys: set):
-        exists = _pd.Series([tuple(k) in existing_keys for k in data[match_cols].itertuples(index=False, name=None)])
+        exists = _pd.Series([tuple(k) in existing_keys for k in data[match_cols].itertuples(index=False, name=None)], dtype=bool)
         delete_mask = acts.isin(["delete", "update", "upsert"]) & exists
         insert_mask = acts.eq("upsert") | (acts.eq("update") & exists) | (acts.eq("insert") & ~exists)
         counts = {a: int(((acts == a) & (insert_mask if a != "delete" else delete_mask)).sum()) for a in ("insert", "update", "upsert", "delete")}
@@ -1337,7 +1337,11 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         # head/limit right after group_by needs row order preserved.
         # dropna=False: a null group key is its own group, as in SQL, polars_pipeline and ADF's Aggregate (pandas'
         # default silently drops those rows).
-        return df.groupby(group_by, sort=False, as_index=False, dropna=False).agg(**agg_kwargs)
+        out = df.groupby(group_by, sort=False, as_index=False, dropna=False).agg(**agg_kwargs)
+        for key in [group_by] if isinstance(group_by, str) else group_by:
+            if df[key].dtype == object and out[key].dtype != object:      # a text key with only nulls comes back as a number
+                out[key] = out[key].astype(object).where(out[key].notna(), None)
+        return out
     if kind == "sort":
         by, descending, nulls_last = _sort_settings(op, default_nulls_last=True)
         return _sort_with_per_column_na_position(df, by, [not d for d in descending], ["last" if n else "first" for n in nulls_last])
@@ -2334,6 +2338,8 @@ def _px_eval(node, run, scope):
     if name == "item":
         return scope.item()
     if name == "env":
+        if len(vals) > 1:                                 # env('NAME', default): the default when unset or empty
+            return os.environ.get(vals[0]) or vals[1]
         if vals[0] not in os.environ:
             raise PipelineExprError(f"environment variable {vals[0]!r} is not set")
         return os.environ[vals[0]]
@@ -3677,6 +3683,10 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         default=None,
         description="Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}.",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description="Dagster concurrency pool this asset's step takes a slot in, shared by every asset with the same pool name. The number of slots is set on the deployment (dagster instance concurrency set <pool> <n>), not here.",
+    )
     pipeline_name: Optional[str] = Field(
         default=None,
         description="The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column.",
@@ -3722,7 +3732,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
     # Partitions ---------------------------------------------------------
     partition_type: Optional[str] = Field(
         default=None,
-        description="Partition type: 'daily' | 'weekly' | 'monthly' | 'hourly' | 'static' | 'dynamic' | None for unpartitioned.",
+        description="Partition type: 'daily' | 'weekly' | 'monthly' | 'hourly' | 'cron' | 'static' | 'dynamic' | None for unpartitioned.",
     )
     partition_cron_schedule: Optional[str] = Field(
         default=None,
@@ -3962,7 +3972,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             name=re.sub(r"\W", "_", self.asset_name),
             outs=outs, ins=ins, deps=[AssetKey.from_user_string(k) for k in (self.deps or [])], can_subset=False,
             config_schema=config_schema or None, required_resource_keys=resource_keys or None,
-            partitions_def=partitions_def, backfill_policy=backfill_policy,
+            partitions_def=partitions_def, backfill_policy=backfill_policy, pool=self.pool,
         )
         def _pipeline(context: AssetExecutionContext, **upstreams: Any):
             if context.has_partition_key:
@@ -4104,6 +4114,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             kinds=set(kinds),
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
+            pool=self.pool,
             required_resource_keys=required_resource_keys or None,
             metadata=self.metadata or {},
         )

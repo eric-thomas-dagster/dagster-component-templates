@@ -162,6 +162,41 @@ def test_a_copy_keeps_big_integers_and_late_values(mod, db):
     assert rows("SELECT COUNT(*), COUNT(id), MAX(id) FROM dst") == [(201, 1, big)]
 
 
+@pytest.mark.parametrize("match", [["id"], ["id", "region"]])
+def test_a_row_action_sink_takes_an_empty_window_and_null_keys(mod, db, match):
+    res, rows = db
+    before = rows("SELECT * FROM src ORDER BY id")
+    acts = [{"op": "alter_row", "policies": [{"action": "delete", "condition": "region = 'CLOSED'"}, {"action": "upsert", "condition": "TRUE"}]}]
+
+    def go(query, more=()):
+        steps = [{"id": "d", "source": {"kind": "sql", "resource_key": "db", "query": query}, "operations": [*more, *acts]},
+                 {"name": "w", "op": "write", "input": "d", "kind": "table", "resource_key": "db", "table": "src", "match": match, "row_action_column": "_row_action"}]
+        assert run(_c(mod, steps=steps), resources={"db": res}).success
+    go("SELECT * FROM src WHERE id > 100")
+    assert rows("SELECT * FROM src ORDER BY id") == before
+    go("SELECT CAST(NULL AS INT) AS id, 'EU' AS region, 1.0 AS amount UNION ALL SELECT 8, 'EU', 8.0")
+    assert rows("SELECT id FROM src ORDER BY id") == [(None,), (1,), (2,), (3,), (8,)]
+
+
+def test_a_text_group_key_with_only_nulls_stays_comparable_with_text(mod, db):
+    res, rows = db
+    steps = [{"id": "d", "source": {"kind": "sql", "resource_key": "db", "query": "SELECT id, NULL AS region, amount FROM src"}, "operations": [
+        {"op": "with_columns", "expressions": {"region": "CAST(region AS VARCHAR)"}}, {"op": "group_by", "group_by": ["id", "region"], "aggregations": {"total": {"col": "amount", "agg": "sum"}}},
+        {"op": "filter", "predicate": "COALESCE(region, '') <> 'CLOSED'"}, {"op": "select", "columns": ["id", "total"]}]},
+        {"name": "w", "op": "write", "input": "d", "kind": "table", "resource_key": "db", "table": "dst"}]
+    run(_c(mod, steps=steps), resources={"db": res})
+    assert rows("SELECT COUNT(*) FROM dst") == [(4,)]
+
+
+def test_env_default_and_pool(mod, monkeypatch):
+    c = _c(mod, pool="adf_x", steps=[{"name": "s", "op": "set_variable", "variable": "v", "value": "@env('NOT_SET_X', 'fallback')"}], variables={"v": ""}, outputs={"v": "@variables('v')"})
+    assert _outputs(run(c)) == {"v": "fallback"}
+    monkeypatch.setenv("NOT_SET_X", "set")
+    assert _outputs(run(c)) == {"v": "set"}
+    (asset,) = c.build_defs(None).assets
+    assert asset.op.pool == "adf_x"
+
+
 def test_same_file_in_both_components():
     from pathlib import Path
     here = Path(__file__).resolve()

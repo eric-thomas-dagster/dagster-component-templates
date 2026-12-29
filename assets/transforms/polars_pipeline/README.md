@@ -51,7 +51,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `partition_type` | `str` | — | Partition type: 'daily' \| 'weekly' \| 'monthly' \| 'hourly' \| 'static' \| 'dynamic' \| 'multi' \| None for unpartitioned. |
+| `partition_type` | `str` | — | Partition type: 'daily' \| 'weekly' \| 'monthly' \| 'hourly' \| 'cron' \| 'static' \| 'dynamic' \| 'multi' \| None for unpartitioned. |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
 | `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
@@ -80,6 +80,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
 | `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
+| `pool` | `str` | — | Dagster concurrency pool this asset's step takes a slot in, shared by every asset with the same pool name. The number of slots is set on the deployment (dagster instance concurrency set <pool> <n>), not here. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -530,7 +531,7 @@ try/catch, and the run succeeds.
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
 | `wait` | `seconds` | `{seconds}` |
-| `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}` (the child's `outputs`). A child failure fails the step; the child's steps are in the same step log as `Caller>step`. |
+| `execute_pipeline` | `pipeline` (a name under `pipelines:`), `parameters` (case-insensitive; a missing required one fails the step) | `{pipelineName, pipelineRunId, pipelineReturnValue}` (the child's `outputs`). A child failure fails the step, and `retry` does not apply to it (set `retry` on the child's steps); the child's steps are in the same step log as `Caller>step`. |
 | `lookup` | `input` (a dataset), or `source:` (a file/URL source, as on a data step), or `query` + `resource_key`; `first_row_only` (default true) | `{count, firstRow}` or `{count, value}`: the bridge from data to control flow (`foreach` over `@activity('L').output.value`) |
 | `copy` | `source` and `operations` (as on a data step), `sink` (as under `sinks:`, no `from`), `pre_copy_script` (SQL run on the sink's database after the read, before the write), `asset_key` | ADF's Copy as one step, so one status and one retry cover the read and the write: `{rowsRead, rowsCopied, rowsWritten, path` or `table}` |
 | `get_metadata` | `path` (local, or an fsspec URL; cloud credentials from the environment), `field_list` (default: all) | `{exists, itemName, itemType, size, lastModified, childItems: [{name, type}]}`. A missing path gives `{exists: false}`, and fails when `field_list` leaves out `exists` |
@@ -550,7 +551,7 @@ Any field of a step can be an ADF expression: a field that starts with `@` (`@gr
 inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
 `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
 `.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
-`activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
+`activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')` (or `env('NAME', 'default')`, for unset or empty), with `.prop`,
 `?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
 `formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not

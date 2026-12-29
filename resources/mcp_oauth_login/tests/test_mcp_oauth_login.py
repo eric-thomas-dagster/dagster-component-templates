@@ -174,6 +174,16 @@ def test_a_google_sign_in_that_cannot_be_renewed_is_refused(mod, monkeypatch, tm
     assert not (tmp_path / "g").exists()
 
 
+def test_a_google_sign_in_with_a_box_left_unticked_is_refused(mod, monkeypatch, tmp_path):
+    g = "https://www.googleapis.com/auth/"
+    monkeypatch.setattr(mod, "discover_oauth_metadata", lambda url: {"authorization_endpoint": GOOGLE, "token_endpoint": "https://oauth2.googleapis.com/token"})
+    monkeypatch.setattr(mod, "exchange_code_for_tokens", lambda *a, **k: {"access_token": "a", "refresh_token": "r", "scope": f"{g}gmail.readonly openid"})
+    done = lambda *a: type("Done", (), {"error": None, "code": "c"})()  # noqa: E731
+    with pytest.raises(RuntimeError, match="gmail.compose.*tick every box"):
+        mod.sign_in(GMAIL, str(tmp_path / "x"), client_id="cid", client_secret="s", scopes=[g + "gmail.readonly", g + "gmail.compose"], open_browser=done)
+    assert not (tmp_path / "x").exists()
+
+
 def test_exchange_code_for_tokens_posts_resource_and_optional_secret(mod, monkeypatch):
     captured = {}
 

@@ -1,0 +1,7 @@
+type: dagster_community_components.TableToNoteComponent
+attributes:
+  asset_name: late_orders_note
+  upstream_asset_key: late_orders
+  title: "{rows} orders are late"
+  group_by: country
+  line_template: "{customer}: order {order_id}, {days_late} days late"

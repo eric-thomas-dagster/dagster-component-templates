@@ -97252,6 +97252,133 @@
       "vendor": "Google",
       "summary": "Show what is on one Google calendar on the others, so nobody books over it.",
       "first_added": "2026-12-28T23:55:00+00:00"
+    },
+    {
+      "id": "website_security_check",
+      "name": "Check Your Website's Security",
+      "category": "security",
+      "description": "Looks at your own websites from the outside and lists what an attacker would notice first: missing protection, a certificate that runs out, leaking cookies, settings files or code history left open. Says what is new and what is fixed since the last run. Only looks, and only at sites you confirm are yours.",
+      "path": "assets/analytics/website_security_check",
+      "tags": [
+        "security",
+        "website",
+        "https",
+        "certificate",
+        "headers",
+        "monitoring"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/website_security_check/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/website_security_check/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/website_security_check/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/website_security_check/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/website_security_check/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "requests",
+          "pandas",
+          "tabulate"
+        ]
+      },
+      "component_type": "dagster_community_components.WebsiteSecurityCheckComponent",
+      "icon": "ShieldCheck",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/analytics/website_security_check/tests/test_website_security_check.py",
+        "last_validated": "2026-12-28",
+        "notes": "Tested against a made-up website on this computer. It hasn't been run against a public site."
+      },
+      "agent_hints": {
+        "outputs": "DataFrame",
+        "requires_pip": [
+          "requests",
+          "pandas",
+          "tabulate"
+        ],
+        "chains_with": [
+          "agentic_pipeline",
+          "cron_schedule",
+          "dataframe_to_table"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "security",
+        "website",
+        "vulnerability",
+        "scan",
+        "ssl certificate",
+        "https",
+        "hack",
+        "penetration test",
+        "headers",
+        "exposed files"
+      ],
+      "summary": "Look at your own websites from the outside, and list what an attacker would notice first.",
+      "first_added": "2026-12-29T01:00:00+00:00"
+    },
+    {
+      "id": "table_to_note",
+      "name": "Table to Note",
+      "category": "transformation",
+      "description": "Writes the rows of a table as a short text with headings, ready for Slack, Teams, email or Notion. Uses no AI, so it costs nothing and gives the same text for the same rows.",
+      "path": "assets/transforms/table_to_note",
+      "tags": [
+        "text",
+        "note",
+        "digest",
+        "message",
+        "table"
+      ],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/table_to_note/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/table_to_note/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/table_to_note/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/table_to_note/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/table_to_note/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pandas"
+        ]
+      },
+      "component_type": "dagster_community_components.TableToNoteComponent",
+      "icon": "FileText",
+      "validation": {
+        "level": "unit",
+        "evidence": "assets/transforms/table_to_note/tests/test_table_to_note.py",
+        "last_validated": "2026-12-28"
+      },
+      "agent_hints": {
+        "outputs": "dict",
+        "requires_pip": [
+          "pandas"
+        ],
+        "chains_with": [
+          "agent_result_to_dataframe",
+          "slack_message_send",
+          "smtp_send_asset"
+        ]
+      },
+      "produces": [
+        "asset"
+      ],
+      "keywords": [
+        "note",
+        "digest",
+        "summary without ai",
+        "table to text",
+        "message",
+        "report",
+        "format rows"
+      ],
+      "summary": "Write the rows of a table as a short text to send or read, without AI.",
+      "first_added": "2026-12-29T01:00:00+00:00"
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

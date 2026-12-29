@@ -259,6 +259,8 @@ _CLASS_PATHS: dict[str, str] = {
     "CacheInvalidationJobComponent": "jobs/cache_invalidation_job/component.py",
     "CachedAssetComponent": "assets/infrastructure/cached_asset/component.py",
     "CalendarSyncComponent": "assets/sinks/calendar_sync/component.py",
+    "WebsiteSecurityCheckComponent": "assets/analytics/website_security_check/component.py",
+    "TableToNoteComponent": "assets/transforms/table_to_note/component.py",
     "CalendlyIngestionComponent": "assets/ingestion/calendly_ingestion/component.py",
     "CallerContext": "resources/context_receipt_store/component.py",
     "CampaignPerformanceComponent": "assets/analytics/campaign_performance/component.py",

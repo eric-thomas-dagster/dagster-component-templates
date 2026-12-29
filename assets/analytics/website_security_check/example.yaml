@@ -1,0 +1,7 @@
+type: dagster_community_components.WebsiteSecurityCheckComponent
+attributes:
+  asset_name: website_check
+  sites:
+    - www.example.com
+  i_may_check_these: true
+  group_name: security

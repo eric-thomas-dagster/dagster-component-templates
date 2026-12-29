@@ -83,6 +83,10 @@ def test_a_key_pays_when_it_is_asked_to(claude, monkeypatch):
     assert _materializations(result)["cost_usd"] == 0.42
 
 
+def test_connectors_it_does_not_use_are_not_described_to_it(claude):
+    assert "--strict-mcp-config" in claude([INIT, DONE], allowed_tools=["Read"], use_project_settings=True)[3]["argv"]
+
+
 def test_a_token_signs_in_where_nobody_does(claude, monkeypatch):
     monkeypatch.setenv("MY_TOKEN", "made-up")
     result, words, _, seen = claude([INIT, DONE], claude_token_env_var="MY_TOKEN", allowed_tools=["WebSearch"])

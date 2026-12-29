@@ -9245,6 +9245,19 @@ def _shell_for(command: str) -> List[str]:
     return [bash, "-e", "-c", command]
 
 
+_NO_WALL = re.compile(r"sandbox couldn't start|apply-seccomp:|^(?:Exit code \d+\s+)?bwrap: |sandbox required but unavailable|Sandbox is required", re.I | re.M)
+
+
+def _no_wall(said: str) -> None:
+    """Stops the step when this machine can't keep commands to `allowed_domains`: then none of them ran."""
+    if _NO_WALL.search(said):
+        raise RuntimeError(
+            "claude_code: this machine can't keep the agent's commands to `allowed_domains`, so none of them ran. On Linux that takes bubblewrap and "
+            "socat, and permission to make user namespaces, which Ubuntu and most containers withhold: "
+            "https://code.claude.com/docs/en/sandbox-troubleshooting. Set that up, limit websites with the network rules of your cluster instead "
+            f"and leave out `allowed_domains`, or give it no Bash. It said: {said.strip()[:300]}")
+
+
 def _prepare(step: dict, folder: str, context) -> None:
     """Runs `setup_command` in the folder the agent is about to work in."""
     import subprocess
@@ -9629,8 +9642,12 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     if late.is_set() and answer is None:
         raise RuntimeError(f"claude_code: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
     if answer is None:
+        if limits:
+            _no_wall(stderr)
         raise RuntimeError(f"claude_code: Claude Code stopped without an answer (exit code {proc.returncode}). {stderr[-600:]}".strip())
-    text = str(answer.get("result") or "")
+    text = str(answer.get("result") or "") or "; ".join(str(e) for e in answer.get("errors") or [])
+    if limits:
+        _no_wall("\n".join([str(t.get("error") or t.get("tool_result_preview") or "") for t in trajectory if t.get("tool_name") == "Bash"] + ([text] if answer.get("is_error") else [])))
     if answer.get("is_error") or answer.get("subtype") != "success":
         why = {"error_max_turns": "it reached `max_turns`", "error_max_budget_usd": "it reached `max_budget_usd`"}.get(answer.get("subtype"))
         where = f", with CLAUDE_CONFIG_DIR set to {account}" if account else ""

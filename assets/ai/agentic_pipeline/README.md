@@ -1345,7 +1345,7 @@ steps:
 
 - **`env_vars`** Without it the agent gets every variable of the run. With it, only these and what a program needs to start, such as `PATH`. A name without a value stops the step. The agent can read what it is given, so give it keys that can do no more than it should.
 - **`setup_command`** runs with bash (on Windows the one of Git for Windows) and gets the same variables. When it fails, the agent isn't started. In a repository, the new files it makes aren't saved.
-- **`allowed_domains`** limits WebFetch, and the commands it runs through Claude Code's own sandbox. That works on macOS, and on Linux with `bubblewrap` and `socat` installed; many containers don't allow it without extra rights. Where it can't be set up, the step fails and doesn't run without it. Commands can then also write only in the folder they work in and `~/.cache`. WebSearch and tool servers aren't limited.
+- **`allowed_domains`** limits WebFetch, and the commands it runs through Claude Code's own sandbox. That works on macOS, and on Linux with `bubblewrap` and `socat` installed; most containers, and Ubuntu, don't allow it without [extra setup](https://code.claude.com/docs/en/sandbox-troubleshooting). Where it can't work, the step fails and says so. On Kubernetes, the network rules of the cluster are the better way to limit websites. `git add -A` can fail inside it; what the agent changed in a `repository` is saved after it all the same. Commands can then also write only in the folder they work in and `~/.cache`. WebSearch and tool servers aren't limited.
 - The sandbox stops mistakes. It is not a wall against somebody who can decide what the agent does. For that, run the pipeline in a container whose network only reaches what it should.
 
 ### `op: claude_cloud_task`

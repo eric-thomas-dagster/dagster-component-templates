@@ -93,3 +93,15 @@ def test_bash_is_found_from_any_of_gits_folders(mod, monkeypatch, tmp_path, fold
     (tmp_path / "bin" / "bash.exe").write_text("", encoding="utf-8")
     monkeypatch.setattr(shutil, "which", lambda name: str(tmp_path / folder / "git.exe"))
     assert mod._shell_for("x")[0] == str(tmp_path / "bin" / "bash.exe")
+
+
+@pytest.mark.parametrize("said", [
+    "Exit code 1\nbwrap: No permissions to create a new namespace, likely because the kernel does not allow it.",
+    "Exit code 1\napply-seccomp: write /proc/self/setgroups: Permission denied",
+    "Error: sandbox required but unavailable: bubblewrap (bwrap) not installed",
+])
+def test_a_machine_that_cannot_keep_commands_to_websites_says_so(mod, said):
+    with pytest.raises(RuntimeError, match="can't keep the agent's commands to `allowed_domains`"):
+        mod._no_wall(said)
+    mod._no_wall("curl: (56) CONNECT tunnel failed, response 403")
+    mod._no_wall("Setting up bubblewrap (0.9.0) ...")

@@ -125697,6 +125697,18 @@
           "default": false,
           "title": "Merge Case Insensitive Headers"
         },
+        "null_header": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Null Header"
+        },
         "owners": {
           "anyOf": [
             {
@@ -126027,6 +126039,7 @@
         "concat_separator",
         "merge_case_insensitive_headers",
         "sanitize_headers",
+        "null_header",
         "dropna_groups",
         "column_order",
         "pivot_values",

@@ -72,7 +72,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Top-level single-source shape: Dagster upstream asset key (pandas or polars DataFrame). Mutually exclusive with `source:`. |
-| `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, file_name_field?, has_header?, quote_char?, escape_c… _(full docs in schema.json + component README)_ |
+| `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, file_name_field?, has_header?, quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, file_name_field?, has_header?, quo… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
 | `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |

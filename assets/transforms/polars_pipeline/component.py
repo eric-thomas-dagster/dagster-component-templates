@@ -4282,7 +4282,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
     source: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
-            "File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, "
+            "File / URL source shape. `{kind: file, path, format?, delimiter?, file_name_field?, has_header?, "
             "quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, "
             "file_name_field?, has_header?, quote_char?, escape_char?, schema_overrides?}` (CSV only: has_header default true, "
             "quote_char default '\"', schema_overrides: {column: polars dtype name e.g. "

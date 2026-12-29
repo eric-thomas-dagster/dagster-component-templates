@@ -38,7 +38,11 @@ class FakeCluster:
     def __init__(self, hosts, port=9042, auth_provider=None):
         self.hosts, self.port, self.auth_provider = hosts, port, auth_provider
         self.sessions = []
+        self.closed = False
         FakeCluster.instances.append(self)
+
+    def shutdown(self):
+        self.closed = True
 
     def connect(self, keyspace):
         s = FakeSession(self, keyspace)

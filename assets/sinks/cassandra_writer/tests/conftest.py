@@ -96,7 +96,11 @@ class FakeCluster:
     def __init__(self, hosts, port=9042, auth_provider=None):
         self.hosts, self.port, self.auth_provider = hosts, port, auth_provider
         self.sessions = []
+        self.closed = False
         FakeCluster.instances.append(self)
+
+    def shutdown(self):
+        self.closed = True
 
     def connect(self, keyspace):
         s = FakeSession(self, keyspace)
@@ -120,6 +124,7 @@ def install_fake_cassandra(monkeypatch):
     auth.PlainTextAuthProvider = FakePlainTextAuthProvider
     query = types.ModuleType("cassandra.query")
     query.BatchStatement = FakeBatch
+    query.UNSET_VALUE = "<unset>"
     pkg.cluster, pkg.auth, pkg.query = cluster, auth, query
     for name, m in (("cassandra", pkg), ("cassandra.cluster", cluster),
                     ("cassandra.auth", auth), ("cassandra.query", query)):

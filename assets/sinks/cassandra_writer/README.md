@@ -28,8 +28,6 @@ The `CassandraWriterComponent` accepts an upstream DataFrame asset and writes ea
 | `password_env_var` | `str` | — | Environment variable containing the Cassandra password |
 | `resource_key` | `str` | — | Optional key of a registered CassandraResourceComponent (resources/cassandra_resource). When set, connection credentials are read from that resource at run time instead of the inline hosts/port/keyspace/username_env_var/… _(full docs in schema.json + component README)_ |
 
-Set `resource_key` to point at a registered `CassandraResourceComponent` (`resources/cassandra_resource`) to share one Cassandra connection/credential across this sink and other components, instead of repeating `hosts`/`port`/`username_env_var`/`password_env_var` on every component. Leave it unset to keep using those inline fields directly (unchanged default behavior).
-
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -72,25 +70,28 @@ Set `resource_key` to point at a registered `CassandraResourceComponent` (`resou
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `if_exists` | `str` | `"insert"` | Write mode: 'insert' (INSERT INTO) or 'update' (INSERT INTO ... IF NOT EXISTS replaces with upsert semantics) |
+| `if_exists` | `str` | `"insert"` | Write mode: 'insert' or 'update'. Both write INSERT statements: in Cassandra an INSERT replaces the row with the same primary key. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `hosts` | `List[str]` | `['localhost']` | List of Cassandra host addresses |
+| `hosts` | `Union[str, List[str]]` | `['localhost']` | Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}' |
+| `null_values` | `Literal['write', 'keep']` | `"write"` | What a missing value (None, NaN, NaT) does. 'write' stores null, which deletes the column's stored value (a tombstone); 'keep' leaves the column out of that row's write, so the stored value stays (needs native protocol v… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 
 [//]: # (FIELDS:END)
+
+Set `resource_key` to a registered `CassandraResourceComponent` (`resources/cassandra_resource`) to share one connection across components, instead of repeating `hosts`, `port` and the credential fields on each.
 
 ## Use Cases
 
@@ -136,6 +137,21 @@ attributes:
 - DataFrame column names must match the Cassandra table column names exactly
 - Cassandra INSERT is inherently an upsert operation (it replaces existing rows with the same primary key)
 - Writes are batched in groups of 100 for performance
+- UUID text is written to a `uuid` or `timeuuid` column as a UUID, and a whole number that pandas holds as `3.0` (a column with missing values) to a whole-number column as `3`
+- A missing value is written as null, which deletes what the column held. Set `null_values: keep` to leave the column as it is stored
+
+### Update only the columns that have a value
+
+```yaml
+type: dagster_community_components.CassandraWriterComponent
+attributes:
+  asset_name: write_profiles_to_cassandra
+  upstream_asset_key: profile_changes
+  hosts: "{{ env.CASSANDRA_HOSTS }}"   # host1,host2
+  keyspace: app
+  table: profiles
+  null_values: keep
+```
 
 ## Environment Variables
 
@@ -159,12 +175,24 @@ This component works against:
 - **Azure Managed Instance for Apache Cassandra** — fully-managed
   multi-node Cassandra; use the seed node hosts from the cluster.
 
+TLS is set on a shared connection, so register `CassandraResourceComponent` and point `resource_key` at it:
+
 ```yaml
+type: dagster_community_components.CassandraResourceComponent
 attributes:
-  contact_points: ["myaccount.cassandra.cosmos.azure.com"]
+  resource_key: cosmos_cassandra
+  hosts: myaccount.cassandra.cosmos.azure.com
   port: 10350
   ssl: true
   keyspace: orders
-  username_env_var: COSMOS_CASSANDRA_USERNAME
+  username: myaccount
   password_env_var: COSMOS_CASSANDRA_PASSWORD
+---
+type: dagster_community_components.CassandraWriterComponent
+attributes:
+  asset_name: write_orders_to_cosmos
+  upstream_asset_key: orders
+  resource_key: cosmos_cassandra
+  keyspace: orders
+  table: orders
 ```

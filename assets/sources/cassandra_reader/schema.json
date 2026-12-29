@@ -23,7 +23,7 @@
         "type": "string"
       },
       "label": "Hosts",
-      "description": "List of Cassandra host addresses",
+      "description": "Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}'",
       "required": false,
       "default": [
         "localhost"

@@ -75,7 +75,7 @@ The `CassandraReaderComponent` connects to an Apache Cassandra cluster and execu
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `hosts` | `List[str]` | `['localhost']` | List of Cassandra host addresses |
+| `hosts` | `Union[str, List[str]]` | `['localhost']` | Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}' |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

@@ -5,6 +5,7 @@ Supports insert and update (using IF EXISTS / USING TIMESTAMP) modes.
 """
 
 import os
+import uuid
 from typing import Any, Dict, List, Optional, Union
 from typing import Literal
 import pandas as pd
@@ -277,9 +278,9 @@ class CassandraWriterComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(
         description="Asset key of the upstream DataFrame asset"
     )
-    hosts: List[str] = Field(
+    hosts: Union[str, List[str]] = Field(
         default=["localhost"],
-        description="List of Cassandra host addresses",
+        description="Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}'",
     )
     port: int = Field(
         default=9042,
@@ -289,7 +290,11 @@ class CassandraWriterComponent(Component, Model, Resolvable):
     table: str = Field(description="Cassandra table name to write to")
     if_exists: str = Field(
         default="insert",
-        description="Write mode: 'insert' (INSERT INTO) or 'update' (INSERT INTO ... IF NOT EXISTS replaces with upsert semantics)",
+        description="Write mode: 'insert' or 'update'. Both write INSERT statements: in Cassandra an INSERT replaces the row with the same primary key.",
+    )
+    null_values: Literal["write", "keep"] = Field(
+        default="write",
+        description="What a missing value (None, NaN, NaT) does. 'write' stores null, which deletes the column's stored value (a tombstone); 'keep' leaves the column out of that row's write, so the stored value stays (needs native protocol v4, Cassandra 2.2 or later).",
     )
     username_env_var: Optional[str] = Field(
         default=None,
@@ -500,11 +505,12 @@ class CassandraWriterComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         upstream_asset_key = self.upstream_asset_key
-        hosts = self.hosts
+        hosts = [h.strip() for h in self.hosts.split(",") if h.strip()] if isinstance(self.hosts, str) else self.hosts
         port = self.port
         keyspace = self.keyspace
         table = self.table
         if_exists = self.if_exists
+        null_values = self.null_values
         username_env_var = self.username_env_var
         password_env_var = self.password_env_var
         resource_key = self.resource_key
@@ -643,6 +649,7 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("cassandra-driver required: pip install cassandra-driver")
 
+            cluster = None
             if resource_key:
                 session = getattr(context.resources, resource_key).get_session()
             else:
@@ -663,54 +670,81 @@ group_name=group_name,
                 cluster = Cluster(hosts, port=port, auth_provider=auth)
                 session = cluster.connect(keyspace)
 
-            records = upstream.to_dict(orient="records")
-            if not records:
-                context.log.info("No records to write.")
-                return MaterializeResult(
-                    metadata={
-                        "row_count": MetadataValue.int(0),
-                        "dagster/row_count": MetadataValue.int(len(upstream)),
-                        **({"preview": MetadataValue.md((upstream.sample(preview_rows) if len(upstream) > preview_rows * 10 else upstream.head(preview_rows)).to_markdown(index=False))} if include_preview and len(upstream) > 0 else {}),
-                    }
+            try:
+                records = upstream.to_dict(orient="records")
+                if not records:
+                    context.log.info("No records to write.")
+                    return MaterializeResult(
+                        metadata={
+                            "row_count": MetadataValue.int(0),
+                            "dagster/row_count": MetadataValue.int(len(upstream)),
+                            **({"preview": MetadataValue.md((upstream.sample(preview_rows) if len(upstream) > preview_rows * 10 else upstream.head(preview_rows)).to_markdown(index=False))} if include_preview and len(upstream) > 0 else {}),
+                        }
+                    )
+
+                columns = list(upstream.columns)
+                # Cassandra uses '?' positional placeholders, not psycopg-style '%s'
+                placeholders = ", ".join(["?"] * len(columns))
+                col_list = ", ".join(columns)
+
+                if if_exists == "update":
+                    # Cassandra INSERT is always an upsert (no true insert-only without IF NOT EXISTS)
+                    cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
+                else:
+                    cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
+
+                context.log.info(
+                    f"Writing {len(records)} rows to Cassandra {keyspace}.{table} (mode: {if_exists})"
                 )
 
-            columns = list(upstream.columns)
-            # Cassandra uses '?' positional placeholders, not psycopg-style '%s'
-            placeholders = ", ".join(["?"] * len(columns))
-            col_list = ", ".join(columns)
-
-            if if_exists == "update":
-                # Cassandra INSERT is always an upsert (no true insert-only without IF NOT EXISTS)
-                cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
-            else:
-                cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
-
-            context.log.info(
-                f"Writing {len(records)} rows to Cassandra {keyspace}.{table} (mode: {if_exists})"
-            )
-
-            prepared = session.prepare(cql)
-            batch_size = 100
-            total_written = 0
-            for i in range(0, len(records), batch_size):
-                batch = BatchStatement()
-                chunk = records[i : i + batch_size]
-                for row in chunk:
-                    values = tuple(row.get(col) for col in columns)
-                    batch.add(prepared, values)
-                session.execute(batch)
-                total_written += len(chunk)
-
-            context.log.info(f"Successfully wrote {total_written} rows to Cassandra {keyspace}.{table}")
-            return MaterializeResult(
-                metadata={
-                    "row_count": MetadataValue.int(len(upstream)),
-                    "keyspace": MetadataValue.text(keyspace),
-                    "table": MetadataValue.text(table),
+                prepared = session.prepare(cql)
+                column_types = {
+                    meta.name: getattr(meta.type, "typename", None)
+                    for meta in getattr(prepared, "column_metadata", None) or []
                 }
-            )
+                missing = None
+                if null_values == "keep":
+                    from cassandra.query import UNSET_VALUE
+
+                    missing = UNSET_VALUE
+                batch_size = 100
+                total_written = 0
+                for i in range(0, len(records), batch_size):
+                    batch = BatchStatement()
+                    chunk = records[i : i + batch_size]
+                    for row in chunk:
+                        values = tuple(_bind_value(row.get(col), column_types.get(str(col)), missing) for col in columns)
+                        batch.add(prepared, values)
+                    session.execute(batch)
+                    total_written += len(chunk)
+
+                context.log.info(f"Successfully wrote {total_written} rows to Cassandra {keyspace}.{table}")
+                return MaterializeResult(
+                    metadata={
+                        "row_count": MetadataValue.int(len(upstream)),
+                        "keyspace": MetadataValue.text(keyspace),
+                        "table": MetadataValue.text(table),
+                    }
+                )
+            finally:
+                if cluster is not None:
+                    cluster.shutdown()
 
         return Definitions(assets=[cassandra_writer_asset])
+
+
+_WHOLE_NUMBER_TYPES = {"tinyint", "smallint", "int", "bigint", "varint", "counter"}
+
+
+def _bind_value(value, column_type, missing):
+    """One value as the driver needs it: NaN and NaT are `missing`, UUID text is a UUID, 3.0 is 3 for a whole-number column."""
+    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
+        return missing
+    if column_type in ("uuid", "timeuuid") and isinstance(value, str):
+        return uuid.UUID(value)
+    if column_type in _WHOLE_NUMBER_TYPES and isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

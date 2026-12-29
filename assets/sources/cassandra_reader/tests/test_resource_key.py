@@ -76,3 +76,9 @@ def test_resource_key_set_but_not_registered_fails_loudly(mod, fake):
     source = _component(mod, resource_key="missing_key").build_defs(None).assets[0]
     with pytest.raises(Exception, match="missing_key"):
         dg.materialize([source])
+
+
+def test_hosts_as_one_string_and_the_connection_is_closed(mod, fake):
+    source = _component(mod, hosts="one.example, two.example").build_defs(None).assets[0]
+    assert dg.materialize([source]).success
+    assert fake.instances[0].hosts == ["one.example", "two.example"] and fake.instances[0].closed

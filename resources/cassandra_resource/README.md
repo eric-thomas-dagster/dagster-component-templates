@@ -51,6 +51,12 @@ attributes:
   password_env_var: CASSANDRA_PASSWORD
 ```
 
+## Use it in an asset
+
+`get_session()` opens a new connection each time it is called; `session.cluster.shutdown()` closes it.
+
+On Windows with Python 3.12 or later, `cassandra-driver` needs an event loop that isn't installed with it: `pip install gevent` and call `gevent.monkey.patch_all()` before the driver is imported, or run on Linux, where the packaged driver works as is.
+
 ## Auth
 
 Set `password_env_var` to the name of an environment variable containing the Cassandra password. If `username` is omitted, no authentication provider is configured.

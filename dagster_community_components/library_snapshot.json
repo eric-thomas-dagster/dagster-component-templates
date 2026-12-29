@@ -146898,7 +146898,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -460138,7 +460139,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -484004,7 +484006,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -501354,7 +501357,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -587344,7 +587348,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -592264,7 +592269,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },
@@ -688853,7 +688859,8 @@
             {
               "enum": [
                 "single_op",
-                "op_per_step"
+                "op_per_step",
+                "asset_per_step"
               ],
               "type": "string"
             },

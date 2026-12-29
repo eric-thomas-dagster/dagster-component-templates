@@ -1,4 +1,4 @@
-# Control flow: Microsoft's Filter + ForEach sample ("Filter activity in Azure Data Factory") as one asset.
+# Control flow: a filter and a loop, as one asset.
 # `parameters:` become run config, so you can launch it with other inputs from the Launchpad:
 #   ops: {filter_foreach_sample: {config: {inputs: [10, 2, 7]}}}
 type: dagster_community_components.PySparkPipelineComponent

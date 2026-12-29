@@ -1,5 +1,5 @@
 """DatabricksPipelineComponent: chain Databricks work (jobs, notebooks, Lakeflow Declarative Pipelines updates, SQL on a
-SQL warehouse) in one Dagster asset, with Azure Data Factory-style control flow.
+SQL warehouse) in one Dagster asset, with control flow.
 
 The steps run in order through the same pipeline interpreter as the `*_pipeline` components (pandas, polars,
 warehouse, pyspark, snowpark, snowflake): parameters from run config, variables, foreach / if / switch / until /
@@ -676,7 +676,7 @@ def normalize_steps(steps, variables: dict, seen: Optional[set] = None, path: st
         if op not in _REQUIRED:
             raise ValueError(f"{where}: unknown op {st.get('op')!r}; ops are {sorted(CONTROL_OPS)} and {sorted(DATA_OPS)}")
         if str(name).lower() in seen:
-            raise ValueError(f"{where}: step names must be unique across the whole pipeline (as in ADF)")
+            raise ValueError(f"{where}: step names must be unique across the whole pipeline")
         seen.add(str(name).lower())
         missing = [f for f in _REQUIRED[op] if st.get(f) in (None, "", [])]
         if missing:
@@ -2130,7 +2130,7 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 class DatabricksPipelineComponent(Component, Model, Resolvable):
-    """Chain Databricks work in one asset with ADF-style control flow: `run_job`, `run_notebook`, `run_pipeline`
+    """Chain Databricks work in one asset with control flow: `run_job`, `run_notebook`, `run_pipeline`
     (each waits for its run) and `sql` steps, plus data steps (SQL relations on a SQL warehouse), `lookup` / `write`,
     and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /
     invoke_component. Parameters become run config."""
@@ -2166,7 +2166,7 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
     )
     outputs: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+        description="Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata.",
     )
     pipelines: Optional[Dict[str, Dict[str, Any]]] = Field(
         default=None,
@@ -2250,7 +2250,7 @@ class DatabricksPipelineComponent(Component, Model, Resolvable):
 
     @classmethod
     def get_description(cls) -> str:
-        return "Chain Databricks jobs, notebooks, Lakeflow pipeline updates and SQL in one asset, with ADF-style control flow."
+        return "Chain Databricks jobs, notebooks, Lakeflow pipeline updates and SQL in one asset, with control flow."
 
     @classmethod
     def get_form_config(cls):

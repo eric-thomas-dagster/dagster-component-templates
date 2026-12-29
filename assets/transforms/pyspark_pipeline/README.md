@@ -62,10 +62,10 @@ For small frames or single-machine work, `polars_pipeline` is lighter weight. Fo
 | `operations` | `List[Dict[str, Any]]` | — | — |
 | `sink` | `Dict[str, Any]` | — | Top-level single-sink shape. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Only when (flat shape) source.kind='upstream'. |
-| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: parquet\|table\|jdbc\|upstream\|ref\|..., ...}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: parquet\|table\|jdbc\|upstream\|ref\|..., ...}, operations: [...]}. Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Sinks. Each: {from: <step_id>, kind: parquet\|csv\|json\|delta\|table\|jdbc, path/table/url, mode}. |
 | `variables` | `Dict[str, Any]` | — | Feed-level constants available at run time via {{ vars.<key> }} in condition when: / for_each over: / SQL where relevant. Merged with prior-run `checkpoint.*` values (see checkpoint_dir). In pipeline mode these are the p… _(full docs in schema.json + component README)_ |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
@@ -159,7 +159,7 @@ Aggregations in `group_by`: `sum / mean / avg / min / max / count / countDistinc
 
 `fill_null: {value}` wraps `.fillna(value)` (a scalar for every column, or a `{col: value}` dict). `cast: {mapping}` casts named columns to a Spark type name (`int`, `bigint`, `float`, `double`, `string`, `boolean`, `date`, `timestamp`, or any real Spark type string such as `decimal(10,2)` — pandas dtype spellings like `int64`/`float64`/`str` are also accepted and mapped onto their Spark equivalent).
 
-`pivot: {index, pivot_column, value_columns, agg_func, pivot_values, fill_value}` — ADF Pivot parity, same shape as `pandas_pipeline`'s `pivot` op. Built via explicit conditional aggregation (not Spark's native `groupBy().pivot()`) so output columns are always named `<value_column>_<pivot_value>`, matching the sibling components exactly, rather than Spark's own pivot-column-naming convention.
+`pivot: {index, pivot_column, value_columns, agg_func, pivot_values, fill_value}` turns rows into columns, named `<value_column>_<pivot_value>` as in the other pipeline components.
 
 ```yaml
 - op: pivot
@@ -171,7 +171,7 @@ Aggregations in `group_by`: `sum / mean / avg / min / max / count / countDistinc
   fill_value: 0
 ```
 
-`lookup: {right, on_columns|on|left_on+right_on, multiple_match, on_no_match, match_sort_by, match_sort_ascending, output_mode, output_column, columns_to_add, rename, match_flag_column}` — ADF Lookup transform parity, matching the canonical standalone `assets/transforms/lookup` `LookupComponent`'s full field set (richer than the base `pandas_pipeline`/`polars_pipeline` `lookup` op, which only has `match_sort_by`/`output_mode`). `multiple_match` is `first` (default) / `last` / `all` (fan-out) / `all_as_list` (`collect_list` per added column). `on_no_match: error` raises if any primary row has zero matches.
+`lookup: {right, on_columns|on|left_on+right_on, multiple_match, on_no_match, match_sort_by, match_sort_ascending, output_mode, output_column, columns_to_add, rename, match_flag_column}` adds columns from another step's rows, by key. `multiple_match` is `first` (default) / `last` / `all` (fan-out) / `all_as_list` (`collect_list` per added column). `on_no_match: error` raises if any primary row has zero matches.
 
 ```yaml
 - op: lookup
@@ -194,11 +194,10 @@ Aggregations in `group_by`: `sum / mean / avg / min / max / count / countDistinc
 - {op: rank, order_by: [revenue], method: dense_rank, group_by: [region], output_column: revenue_rank}
 ```
 
-## Pipeline mode: ADF-style control flow
+## Pipeline mode: parameters, branches, loops and retries
 
 Set `parameters:`, `variables:`, `outputs:`, `pipelines:` or `global_parameters:`, or give any step an `op:`,
-`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through a pipeline interpreter with Azure
-Data Factory's semantics, with the data kept in Spark. `sinks:` become optional, the flat `source`/`operations`/`sink` shape is not used, and the legacy `type: condition | checkpoint | for_each` steps are replaced by `op: if` / `fail`, `op: foreach` and `op: set_variable` (mixing them is refused, as is `checkpoint_dir`). `variables:` alone keeps the legacy runner; with pipeline mode on, it holds the pipeline's variables. The step list mixes two kinds of steps:
+`depends_on:`, `retry:`, `timeout_seconds:` or `state:`, and `steps:` runs through the pipeline interpreter, with the data kept in Spark. `sinks:` become optional, the flat `source`/`operations`/`sink` shape is not used, and the legacy `type: condition | checkpoint | for_each` steps are replaced by `op: if` / `fail`, `op: foreach` and `op: set_variable` (mixing them is refused, as is `checkpoint_dir`). `variables:` alone keeps the legacy runner; with pipeline mode on, it holds the pipeline's variables. The step list mixes two kinds of steps:
 
 - **Data steps** are this component's own `{id, source, operations}` steps, unchanged: the same sources (plus
   `kind: sql`, Spark SQL over the session's catalog), the same ops, `{partition_*}` tokens. Each one is a **dataset**:
@@ -208,9 +207,9 @@ Data Factory's semantics, with the data kept in Spark. `sinks:` become optional,
   `append_variable`, `fail`, `wait`, `execute_pipeline`, and the data-adjacent `lookup`, `write`, `invoke_component`,
   `call_resource` and `call_python`.
 
-A config that uses none of this runs exactly as before (the original runner, the same metadata).
+A config that uses none of this runs exactly as before.
 
-Microsoft's Filter + ForEach sample, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
+A filter and a loop, as one asset ([example_filter_foreach.yaml](example_filter_foreach.yaml)):
 
 ```yaml
 type: dagster_community_components.PySparkPipelineComponent
@@ -242,14 +241,14 @@ attributes:
 
 | Field | Meaning |
 |---|---|
-| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included, as in ADF. |
+| `name` (control step) / `id` (data step) | Unique across the whole pipeline, nested steps included. |
 | `depends_on` | `A`, `[A, B]`, `{A: Failed}`, `{A: [Succeeded, Skipped]}` or `[{step: A, conditions: [Completed]}]`. It may only name earlier steps in the same list. |
-| `retry`, `retry_interval_seconds` | Per-step retry (ADF `policy.retry` / `retryIntervalInSeconds`). A `fail` step is never retried. |
-| `timeout_seconds` | ADF `policy.timeout`: the step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
-| `state`, `on_inactive_mark_as` | ADF's `"state": "Inactive"` and `onInactiveMarkAs`. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
+| `retry`, `retry_interval_seconds` | How often to try the step again after a failure, and how long to wait in between. A `fail` step is never retried. |
+| `timeout_seconds` | The step fails with `ActivityTimeout` at the deadline. (On `until` it is the loop's own timeout.) |
+| `state`, `on_inactive_mark_as` | `state: inactive` switches a step off. An inactive step does not run; it takes the status Succeeded (the default), Failed or Skipped, and its followers and the leaf rule see that status. |
 
 Steps run in list order, and a step runs only if its `depends_on` conditions hold (otherwise it is **Skipped**). A
-step list (the top level, a foreach body, an if branch) then succeeds or fails by **ADF's leaf rule**: every leaf (a
+step list (the top level, a foreach body, an if branch) then succeeds or fails by its **leaves**: every leaf (a
 step nothing depends on) is judged, and a skipped leaf is judged by its parents. So a lone `{X: Failed}` handler is a
 try/catch, and the run succeeds.
 
@@ -260,7 +259,7 @@ try/catch, and the run succeeds.
 | `filter` | `items`, `condition` (`item()` is each element) | `{ItemsCount, FilteredItemsCount, Value}` |
 | `foreach` | `items`, `steps`, `sequential` (default false), `batch_count` (default 20, max 50 threads) | `{ItemsCount}` |
 | `if` | `condition`, `if_true`, `if_false` | `{branch}` |
-| `switch` | `expression` (ADF's `on`; an unquoted `on:` key, which YAML reads as `true`, is accepted), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
+| `switch` | `expression` (or `on:`), `cases` (`[{value, steps}]` or `{value: steps}`), `default` | `{case}` |
 | `until` | `condition` (checked after each pass), `steps`, `max_iterations` (1000), `timeout_seconds` (3600), `interval_seconds`, `fail_on_error` | `{Iterations}` |
 | `set_variable` / `append_variable` | `variable`, `value` | `{value}` |
 | `fail` | `message`, `error_code` | |
@@ -270,21 +269,21 @@ try/catch, and the run succeeds.
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind: parquet / csv / json / delta / table / jdbc`, `path` / `table` / `dbtable`, `mode`, ...). `asset_key` makes the write its own asset. | `{kind, mode, path` / `table` / `dbtable, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs` | a DataFrame result becomes a dataset; else `{value}` |
-| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+| `call_python` | `function` (`pkg.module:name`), `input` (a step whose rows are the first argument) or `inputs` (`{arg: step}`), both as pandas DataFrames, `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). For anything that has no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
-A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
+A foreach iteration's steps see that iteration's outputs and datasets; steps inside a foreach or if are not
 visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
 runs, then a failed iteration fails the foreach. A failed until pass is logged and the loop goes on, unless
 `fail_on_error: true`. Top-level `sinks:` run after the steps succeed and name top-level datasets.
 
 ### Expressions
 
-Any field of a step can be an ADF expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
+Any field of a step can be an expression: a field that starts with `@` (`@greater(item(), 3)`), or `@{...}`
 inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They support `pipeline().parameters.x`,
 `pipeline().RunId` / `.Pipeline` / `.TriggerTime` / `.globalParameters` / `.TriggeredByPipelineName` /
 `.TriggeredByPipelineRunId` / `.partitionKey` / `.partition` (partitioned assets), `trigger().startTime`,
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')`, with `.prop`,
-`?.prop` and `[i]` access (case-insensitive, as in ADF), and about 80 ADF functions: logic and comparison, math,
+`?.prop` and `[i]` access (case-insensitive), and about 80 functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
 `formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
 supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
@@ -309,10 +308,6 @@ analyzed, which happens at once, so the engine holds a lock across that call and
 DataFrame returned by `call_resource`, `call_python` or `invoke_component` (pandas or polars) becomes a Spark
 DataFrame.
 
-The interpreter is the same engine-neutral block that `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`,
-`pyspark_pipeline` and `snowpark_pipeline` carry (between `BEGIN/END pipeline-engine interpreter` markers in
-`component.py`); `polars_pipeline/tests/test_interpreter_in_sync.py` fails if the copies drift.
-
 ### Checks: `op: check` becomes a Dagster asset check
 
 ```yaml
@@ -329,7 +324,7 @@ The interpreter is the same engine-neutral block that `pandas_pipeline`, `polars
 ```
 
 - **Asset checks.** Every `check` step, wherever it sits (inside `foreach` / `if` / child pipelines too), is declared as an asset check. It then shows up as a pass/fail badge in the Dagster UI, and `blocking: true` holds downstream assets until it passes.
-- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and ADF's leaf rule applies.
+- **Failing.** A failed check lets the pipeline go on (`on_fail: continue`, the default). Set `on_fail: fail_step` to fail the step instead, so `depends_on: {gate: Failed}` branches run and the leaf rule applies.
 - **Inside a `foreach`.** Each iteration counts as one evaluation. The check passes only when all of them pass, and its metadata lists the failures.
 - **When the step never runs** (a branch not taken, a skipped step, an earlier failure), the check still reports, as set by `if_not_run`:
   - `warn` (default): a WARN saying it was not evaluated

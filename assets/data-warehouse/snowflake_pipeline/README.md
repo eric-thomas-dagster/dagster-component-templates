@@ -1,6 +1,6 @@
 # Snowflake Pipeline
 
-Chain Snowflake work in **one Dagster asset**: COPY INTO, stored procedures, tasks, dynamic-table refreshes and plain SQL, with Azure Data Factory-style control flow around them. Pipeline parameters become the asset's run config, so one definition can be launched for any date, region or tenant from the Launchpad, a schedule, a sensor or the GraphQL API.
+Chain Snowflake work in **one Dagster asset**: COPY INTO, stored procedures, tasks, dynamic-table refreshes and plain SQL, with control flow around them. Pipeline parameters become the asset's run config, so one definition can be launched for any date, region or tenant from the Launchpad, a schedule, a sensor or the GraphQL API.
 
 It runs on the same pipeline interpreter as `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline` and `snowpark_pipeline`, so the control-flow steps and `@expressions` work the same way in all of them.
 
@@ -128,7 +128,7 @@ Tested against a stand-in connection: DuckDB for ordinary SQL, with scripted ans
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `variables` | `Dict[str, Any]` | — | Pipeline variables: {name: {type, default}} or {name: default}. Changed by set_variable / append_variable steps; read as @variables('<name>'). |
-| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata. |
+| `outputs` | `Dict[str, Any]` | — | Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata. |
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |

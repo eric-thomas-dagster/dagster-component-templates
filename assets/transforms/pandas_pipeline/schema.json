@@ -40,7 +40,7 @@
       "items": {
         "type": "object"
       },
-      "description": "Multi-step form. Each step: {id, source: {kind: upstream|ref|file|url|encrypted_file, ...}, operations: [...]}. Use 'op: sql' to drop into an in-memory DuckDB connection (current frame = 'self'; prior steps usable by id). Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, copy, get_metadata, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
+      "description": "Multi-step form. Each step: {id, source: {kind: upstream|ref|file|url|encrypted_file, ...}, operations: [...]}. Use 'op: sql' to drop into an in-memory DuckDB connection (current frame = 'self'; prior steps usable by id). Pipeline mode (control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until, set_variable, append_variable, fail, wait, execute_pipeline, copy, get_metadata, lookup, write, invoke_component, call_resource, call_python), and any step takes depends_on (Succeeded/Failed/Completed/Skipped), retry, retry_interval_seconds, timeout_seconds and state: inactive + on_inactive_mark_as. Fields take @expressions; @{...} inside SQL text becomes a SQL literal."
     },
     "sinks": {
       "label": "Sinks",
@@ -66,7 +66,10 @@
       "label": "Encryption Key Source",
       "description": "'raw_key' (a user-supplied symmetric key via AWS ESDK's RawMasterKeyProvider) or 'kms' (an AWS KMS CMK via AWS ESDK's StrictAwsKmsMasterKeyProvider). Only used when a source or sink kind is 'encrypted_file'.",
       "default": "raw_key",
-      "enum": ["raw_key", "kms"],
+      "enum": [
+        "raw_key",
+        "kms"
+      ],
       "ui:widget": "select"
     },
     "raw_key_env_var": {
@@ -78,7 +81,9 @@
     },
     "kms_key_ids": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "KMS Key IDs",
       "description": "KMS key ARN(s) for StrictAwsKmsMasterKeyProvider. Required when key_source='kms'.",
       "required": false
@@ -114,19 +119,57 @@
       "label": "Kinds",
       "description": "Asset kinds for the Dagster catalog.",
       "type": "array",
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "owners": {
       "label": "Owners",
       "description": "Asset owners.",
       "type": "array",
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "deps": {
       "label": "Deps",
       "description": "Lineage-only upstream asset keys (no data passed at runtime).",
       "type": "array",
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
+    },
+    "step_previews": {
+      "label": "Step Previews",
+      "type": "boolean",
+      "default": false,
+      "required": false,
+      "description": "Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, in the metadata and the run's log. The sample rows are stored in Dagster's event log, so leave it off for sensitive data or set step_preview_rows: 0."
+    },
+    "step_preview_rows": {
+      "label": "Step Preview Rows",
+      "type": "integer",
+      "default": 5,
+      "required": false,
+      "description": "Sample rows per step with step_previews. 0 shows only counts and columns."
+    },
+    "step_execution": {
+      "label": "Step Execution",
+      "type": "string",
+      "enum": [
+        "single_op",
+        "op_per_step"
+      ],
+      "default": "single_op",
+      "required": false,
+      "description": "'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. Slower, because the data is stored between steps; loops and branches stay one op."
+    },
+    "step_io_manager_key": {
+      "label": "Step IO Manager Key",
+      "type": "string",
+      "default": "io_manager",
+      "required": false,
+      "description": "With step_execution: op_per_step, the IO manager that stores the data between steps. It must store any Python object, as Dagster's default does."
     },
     "include_preview_metadata": {
       "label": "Include Preview Metadata",
@@ -145,7 +188,15 @@
     "partition_type": {
       "default": null,
       "description": "Enable partitioning: 'daily', 'weekly', 'monthly', 'hourly', 'cron' for time-based; 'static' for a fixed set of values; 'dynamic' for a DynamicPartitionsDefinition. Leave empty for unpartitioned. Use `partition_dimensions` instead for multi-dimensional partitioning.",
-      "enum": ["daily", "weekly", "monthly", "hourly", "cron", "static", "dynamic"],
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "cron",
+        "static",
+        "dynamic"
+      ],
       "label": "Partition Type",
       "required": false,
       "type": "string",
@@ -166,7 +217,12 @@
       "type": "string"
     },
     "dynamic_partition_name": {
-      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      },
       "default": null,
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
       "label": "Dynamic Partition Name",
@@ -176,7 +232,9 @@
     "partition_dimensions": {
       "default": null,
       "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts — e.g. a (bank, batch_day) shape. Overrides flat fields when set.",
-      "items": {"type": "object"},
+      "items": {
+        "type": "object"
+      },
       "label": "Partition Dimensions",
       "required": false,
       "type": "array"
@@ -213,7 +271,10 @@
       "description": "Backfill execution strategy for a partitioned asset. 'single_run' materializes an entire backfill range in one run. 'multi_run' launches one run per partition. Leave empty for Dagster's default.",
       "required": false,
       "default": null,
-      "enum": ["single_run", "multi_run"],
+      "enum": [
+        "single_run",
+        "multi_run"
+      ],
       "ui:widget": "select"
     },
     "backfill_policy_max_partitions_per_run": {
@@ -244,7 +305,7 @@
     "outputs": {
       "type": "object",
       "label": "Outputs",
-      "description": "Values recorded when the pipeline finishes (ADF's pipelineReturnValue): {name: '@expression'}. Shown in metadata.",
+      "description": "Values recorded when the pipeline finishes: {name: '@expression'}. Shown in metadata.",
       "required": false
     },
     "pipelines": {

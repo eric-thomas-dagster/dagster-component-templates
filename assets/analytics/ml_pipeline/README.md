@@ -288,8 +288,7 @@ source:
   dtype_overrides:
     account_code: object     # pin a column's type -- without this, a zero-padded code
     customer_id: string      # column like "001" silently becomes the integer 1 under
-                              # pandas' own schema inference, same failure an Azure Data
-                              # Factory Copy activity's declared-type source read avoids
+                              # pandas' own schema inference
 ```
 
 `header` and `quotechar` are pandas' own `read_csv` kwarg names, passed straight through (`quotechar` only
@@ -380,7 +379,7 @@ Under the hood: `MLPipelineComponent` builds a step-dep DAG at load time from ea
 
 ## Pipeline mode: control flow and run-config parameters (optional)
 
-The same ML ops can run through the pipeline interpreter shared with `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline`, `snowpark_pipeline`, `snowflake_pipeline` and `databricks_pipeline`. That adds Azure Data Factory-style control flow around them:
+The same ML ops can run through the pipeline interpreter shared with `pandas_pipeline`, `polars_pipeline`, `warehouse_pipeline`, `pyspark_pipeline`, `snowpark_pipeline`, `snowflake_pipeline` and `databricks_pipeline`. That adds control flow around them:
 
 - parameters from run config
 - variables
@@ -447,7 +446,7 @@ How it works:
 - `@{...}` inside a pandas expression (`filter`'s `predicate`, `with_columns`' `columns`) becomes a Python literal, so a run-config value is always data, never code.
 - A step can set its own `target_column` / `feature_columns`.
 - Data steps (`{id, source: {...}}`) load more data with the same source kinds, plus `kind: ref`.
-- `filter` with `items:` is ADF's array filter; with `predicate:` it is the DataFrame filter.
+- `filter` with `items:` filters a list; with `predicate:` it is the DataFrame filter.
 
 What it adds:
 
@@ -525,7 +524,7 @@ Full end-to-end demo + comparison against 7 alternative shapes (raw `@dg.asset`,
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Pipeline mode: child pipelines for execute_pipeline steps, {name: {parameters, variables, steps, outputs}}. |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the source system's name is stored by the SQL it runs, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Pipeline mode: factory-wide values, read as @pipeline().globalParameters.<name>. |
-| `pipeline_outputs` | `Dict[str, Any]` | — | Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata. |
+| `pipeline_outputs` | `Dict[str, Any]` | — | Pipeline mode: values recorded when the pipeline finishes, {name: '@expression'}; shown in metadata. |
 | `experiment_tracking` | `Dict[str, Any]` | — | Experiment-tracker config. Auto-logged from train / evaluate / cross_validate / grid_search / random_search / bayesian_search steps. Two backends (either OR both): `mlflow:` — `{tracking_uri_env_var, experiment_name, run… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 

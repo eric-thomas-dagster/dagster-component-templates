@@ -197,7 +197,7 @@
     "pipeline_outputs": {
       "type": "object",
       "label": "Pipeline Outputs",
-      "description": "Pipeline mode: values recorded when the pipeline finishes (ADF's pipelineReturnValue), {name: '@expression'}; shown in metadata.",
+      "description": "Pipeline mode: values recorded when the pipeline finishes, {name: '@expression'}; shown in metadata.",
       "required": false
     }
   }

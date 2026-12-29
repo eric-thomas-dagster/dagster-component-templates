@@ -52,9 +52,38 @@
     "null_fill_value": {
       "type": "string",
       "label": "Null Fill Value",
-      "description": "Value to fill nulls with when null_handling=",
+      "description": "Text to put in empty cells of text columns when null_handling='fill'. Leave it out for the usual pair: empty text in text columns, 0 in number columns",
       "required": false,
       "default": null
+    },
+    "null_fill_scope": {
+      "type": "string",
+      "label": "Null Fill Scope",
+      "description": "Which columns null_handling='fill' fills: 'all', 'text' (only text columns) or 'numeric' (only number columns, with 0)",
+      "required": false,
+      "default": "all",
+      "enum": [
+        "all",
+        "text",
+        "numeric"
+      ],
+      "ui:widget": "select"
+    },
+    "drop_null_rows": {
+      "type": "boolean",
+      "label": "Drop Null Rows",
+      "description": "Remove rows that are null in every column (empty text is not null)",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "drop_null_columns": {
+      "type": "boolean",
+      "label": "Drop Null Columns",
+      "description": "Remove columns that are null in every row (empty text is not null)",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
     },
     "trim_whitespace": {
       "type": "boolean",
@@ -85,13 +114,45 @@
       "default": false,
       "ui:widget": "checkbox"
     },
+    "remove_letters": {
+      "type": "boolean",
+      "label": "Remove Letters",
+      "description": "Remove letters, accented ones too, from string columns",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "remove_digits": {
+      "type": "boolean",
+      "label": "Remove Digits",
+      "description": "Remove the digits 0-9 from string columns",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "collapse_whitespace": {
+      "type": "boolean",
+      "label": "Collapse Whitespace",
+      "description": "Turn tabs, line breaks and repeated spaces into one space in string columns",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
+    "remove_all_whitespace": {
+      "type": "boolean",
+      "label": "Remove All Whitespace",
+      "description": "Remove every space, tab and line break from string columns",
+      "required": false,
+      "default": false,
+      "ui:widget": "checkbox"
+    },
     "columns": {
       "type": "array",
       "items": {
         "type": "string"
       },
       "label": "Columns",
-      "description": "Apply transformations only to these columns (None = all string columns)",
+      "description": "Apply transformations only to these columns (None = all columns; text options touch only text)",
       "required": false,
       "default": null,
       "ui:widget": "list",

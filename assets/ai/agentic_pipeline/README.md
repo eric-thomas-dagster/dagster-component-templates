@@ -1291,6 +1291,9 @@ outputs: {assets: [brief]}
 | `effort` |  | — | `low`, `medium`, `high`, `xhigh` or `max`. |
 | `max_turns` |  | — | Stop, and fail, after this many turns. |
 | `max_budget_usd` |  | — | Stop, and fail, when the run would have cost this much at API prices. Also counts on a Claude plan. |
+| `env_vars` |  | all | Names of the variables it may see, such as `DAGSTER_CLOUD_API_TOKEN`. It and the commands it runs can read their values. `[]` gives it none. |
+| `setup_command` |  | — | Run with bash in the folder it works in, before it starts, such as `uv sync`. |
+| `allowed_domains` |  | any | The only websites it can reach, such as `pypi.org` or `*.dagster.cloud`. See [its environment](#an-agents-environment). |
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Pay with this Anthropic API key and not the Claude sign-in. Connectors are not available then. |
 | `claude_token_env_var` |  | — | Name of the variable that holds a token made with `claude setup-token`, for a machine nobody signs in on, such as Dagster+ with a Docker image that has Claude Code. Runs on that person's Claude plan. Connectors are not available then. |
@@ -1320,6 +1323,30 @@ steps:
 - When somebody else saved in the meantime, its commits are put on top of theirs. When both changed the same lines, the step fails and says so.
 
 Metadata: `repository`, `result_branch`, `result_commit`, `result_url`, `result_branches`.
+
+### An agent's environment
+
+A task that builds something needs more than a prompt: keys, tools on the machine, websites and commands. `claude_code`, `opencode`, `codex` and `vibe` take the first two, `claude_code` takes all of them.
+
+```yaml
+steps:
+  - id: build
+    op: claude_code
+    system_prompt: Build the demo for the newest brief and deploy it.
+    repository: my-company/demos
+    github_resource_key: github
+    use_project_settings: true                       # its CLAUDE.md, settings and skills
+    allowed_tools: [Read, Glob, Grep, Write, Edit, WebFetch, Bash]   # or Bash(uv *), Bash(./scripts/*)
+    env_vars: [DAGSTER_CLOUD_API_TOKEN]              # and nothing else this run knows
+    allowed_domains: [pypi.org, files.pythonhosted.org, "*.dagster.cloud"]
+    setup_command: uv sync
+    timeout_seconds: 7200
+```
+
+- **`env_vars`** Without it the agent gets every variable of the run. With it, only these and what a program needs to start, such as `PATH`. A name without a value stops the step. The agent can read what it is given, so give it keys that can do no more than it should.
+- **`setup_command`** runs with bash (on Windows the one of Git for Windows) and gets the same variables. When it fails, the agent isn't started. In a repository, the new files it makes aren't saved.
+- **`allowed_domains`** limits WebFetch, and the commands it runs through Claude Code's own sandbox. That works on macOS, and on Linux with `bubblewrap` and `socat` installed; many containers don't allow it without extra rights. Where it can't be set up, the step fails and doesn't run without it. Commands can then also write only in the folder they work in and `~/.cache`. WebSearch and tool servers aren't limited.
+- The sandbox stops mistakes. It is not a wall against somebody who can decide what the agent does. For that, run the pipeline in a container whose network only reaches what it should.
 
 ### `op: claude_cloud_task`
 
@@ -1404,6 +1431,8 @@ outputs: {assets: [docs_check]}
 | `use_own_settings` |  | `false` | Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins. |
 | `max_turns` |  | — | After this many turns it has to answer with what it has. |
 | `max_budget_usd` |  | — | Stop, and fail, when the run has cost more than this. Only for models OpenCode knows the price of. |
+| `env_vars` |  | all | Names of the variables it may see, such as `DAGSTER_CLOUD_API_TOKEN`. It and the commands it runs can read their values. `[]` gives it none. |
+| `setup_command` |  | — | Run with bash in the folder it works in, before it starts, such as `uv sync`. |
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Name of the variable that holds the provider's API key. Default: the pipeline's llm_resource_key, or else what OpenCode finds by itself: a sign-in on this machine or the provider's usual variable, such as ANTHROPIC_API_KEY. |
 | `api_base_env_var` |  | — | Name of the variable that holds the address of a model server of your own, in the format of OpenAI, such as http://my-server:8000/v1. |
@@ -1465,6 +1494,8 @@ outputs: {assets: [morning_news]}
 | `file_access` |  | `"read"` | read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings). |
 | `network_access` |  | `false` | With file_access change: its commands may use the network, such as git push. |
 | `use_own_settings` |  | `false` | Also load the Codex settings of the person who is signed in on this machine, such as their tool servers. |
+| `env_vars` |  | all | Names of the variables it may see, such as `DAGSTER_CLOUD_API_TOKEN`. It and the commands it runs can read their values. `[]` gives it none. |
+| `setup_command` |  | — | Run with bash in the folder it works in, before it starts, such as `uv sync`. |
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Name of the variable that holds an OpenAI API key. Default: the ChatGPT account Codex is signed in to on this machine (`codex login`). |
 | `codex_command` |  | — | Full path of the codex program, when it isn't found by itself. |
@@ -1508,6 +1539,8 @@ outputs: {assets: [morning_news]}
 | `use_project_settings` |  | `false` | Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust. |
 | `max_turns` |  | — | Stop, and fail, after this many turns. |
 | `max_budget_usd` |  | — | Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of. |
+| `env_vars` |  | all | Names of the variables it may see, such as `DAGSTER_CLOUD_API_TOKEN`. It and the commands it runs can read their values. `[]` gives it none. |
+| `setup_command` |  | — | Run with bash in the folder it works in, before it starts, such as `uv sync`. |
 | `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
 | `api_key_env_var` |  | — | Name of the variable that holds a Mistral API key. Default: MISTRAL_API_KEY, or else the account Vibe is signed in to on this machine. |
 | `vibe_command` |  | — | Full path of the vibe program, when it isn't found by itself. |

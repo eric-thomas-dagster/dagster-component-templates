@@ -183,6 +183,30 @@ def test_lookup_never_matches_a_null_key(component, tmp_path):
         assert rows(out) == want
 
 
+def test_sort_takes_a_direction_and_null_position_per_column(component, tmp_path):
+    path = tmp_path / "in.csv"
+    path.write_text("n,name\n1,b\n2,z\n1,a\n2,\n", encoding="utf-8")
+
+    def go(**op):
+        return rows(run(component, source={"kind": "file", "path": str(path)}, operations=[{"op": "sort", **op}]))
+
+    want = [(2, None), (2, "z"), (1, "a"), (1, "b")]
+    assert go(by=["n", "name"], descending=[True, False], nulls_last=False) == want
+    assert go(by=["n", "name"], descending=[True, False], na_position="first") == want
+    assert go(by=["n", "name"], descending=[True, False], na_position_per_column=["last", "last"]) == [(2, "z"), (2, None), (1, "a"), (1, "b")]
+    assert go(by="n", descending=True) == [(2, "z"), (2, None), (1, "b"), (1, "a")]          # ties keep their order
+    with pytest.raises(Exception, match="descending length"):
+        go(by=["n", "name"], descending=[True])
+
+
+def test_count_all_counts_rows_and_count_skips_nulls(component, tmp_path):
+    path = tmp_path / "in.csv"
+    path.write_text("k,v\na,1\na,\n,2\n", encoding="utf-8")
+    out = run(component, source={"kind": "file", "path": str(path)},
+              operations=[{"op": "group_by", "group_by": ["k"], "aggregations": {"n": {"agg": "count_all"}, "v": {"col": "v", "agg": "count"}}}])
+    assert rows(out) == [("a", 2, 1), (None, 1, 1)]
+
+
 def test_same_file_in_both_components():
     texts = {(HERE.parents[2] / d / "tests" / HERE.name).read_text(encoding="utf-8") for d in ("pandas_pipeline", "polars_pipeline")}
     assert len(texts) == 1

@@ -96,9 +96,9 @@ _VALID_OPS = {"filter", "with_columns", "select", "drop", "rename",
 # YAML doesn't have to relearn the expression language in the other.
 
 _PD_AGG_FUNCS = {"sum", "mean", "avg", "min", "max", "count", "median",
-                 "std", "var", "first", "last", "nunique", "n_unique"}
+                 "std", "var", "first", "last", "nunique", "n_unique", "count_all"}
 
-_AGG_NAME_MAP = {"avg": "mean", "n_unique": "nunique"}
+_AGG_NAME_MAP = {"avg": "mean", "n_unique": "nunique", "count_all": "size"}
 
 # Agg-func aliasing for the `pivot` op -- same alias table + "pass whatever
 # pandas/the agg itself understands" looseness as the standalone
@@ -512,6 +512,29 @@ def _duckdb_conn_with(self_df: pd.DataFrame, step_outputs: Dict[str, pd.DataFram
     for sid, sdf in step_outputs.items():
         conn.register(sid, sdf)
     return conn
+
+
+def _sort_settings(op: Dict[str, Any], default_nulls_last: bool) -> Tuple[List[str], List[bool], List[bool]]:
+    """(by, descending, nulls last), one value per `by` column, for a `sort` op. `descending` and `nulls_last` take a
+    bool or a list; `na_position` (first | last) and `na_position_per_column` are other spellings of `nulls_last`."""
+    by = [op["by"]] if isinstance(op["by"], str) else list(op["by"])
+
+    def per_column(name, value):
+        if not isinstance(value, (list, tuple)):
+            return [value] * len(by)
+        if len(value) != len(by):
+            raise ValueError(f"sort op: {name} length ({len(value)}) must match 'by' length ({len(by)})")
+        return list(value)
+
+    nulls_last = [bool(v) for v in per_column("nulls_last", op["nulls_last"] if op.get("nulls_last") is not None else default_nulls_last)]
+    for name in ("na_position", "na_position_per_column"):
+        if op.get(name) is not None:
+            positions = per_column(name, op[name])
+            bad = [p for p in positions if p not in ("first", "last")]
+            if bad:
+                raise ValueError(f"sort op: {name} must be 'first' or 'last', got {bad[0]!r}")
+            nulls_last = [p == "last" for p in positions]
+    return by, [bool(v) for v in per_column("descending", op.get("descending", False))], nulls_last
 
 
 def _sort_with_per_column_na_position(
@@ -1268,11 +1291,15 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         for out_col, spec in aggregations.items():
             if isinstance(spec, dict) and "col" in spec and "agg" in spec:
                 src_col, func = spec["col"], spec["agg"]
+            elif isinstance(spec, dict) and str(spec.get("agg", "")).lower() == "count_all":
+                src_col, func = None, "count_all"
             else:
                 src_col, func = out_col, spec
             func = func.lower()
             if func not in _PD_AGG_FUNCS:
                 raise ValueError(f"agg func {func!r} not supported. Use one of {sorted(_PD_AGG_FUNCS)}")
+            if func == "count_all":                      # rows in the group, whatever the column holds
+                src_col = group_by if isinstance(group_by, str) else group_by[0]
             agg_kwargs[out_col] = pd.NamedAgg(column=src_col, aggfunc=_AGG_NAME_MAP.get(func, func))
         # sort=False mirrors polars_pipeline's maintain_order=True — this
         # pipeline's own head/limit/sort steps can run right after a
@@ -1282,20 +1309,8 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         # default silently drops those rows).
         return df.groupby(group_by, sort=False, as_index=False, dropna=False).agg(**agg_kwargs)
     if kind == "sort":
-        by = op["by"]
-        ascending = not op.get("descending", False)
-        na_position_per_column = op.get("na_position_per_column")
-        if na_position_per_column is not None:
-            if len(na_position_per_column) != len(by):
-                raise ValueError(
-                    f"sort op: na_position_per_column length ({len(na_position_per_column)}) "
-                    f"must match 'by' length ({len(by)})"
-                )
-            return _sort_with_per_column_na_position(df, by, [ascending] * len(by), na_position_per_column)
-        na_position = op.get("na_position", "last")
-        if na_position not in ("first", "last"):
-            raise ValueError(f"sort op: na_position must be 'first' or 'last', got {na_position!r}")
-        return df.sort_values(by=by, ascending=ascending, na_position=na_position)
+        by, descending, nulls_last = _sort_settings(op, default_nulls_last=True)
+        return _sort_with_per_column_na_position(df, by, [not d for d in descending], ["last" if n else "first" for n in nulls_last])
     if kind == "head" or kind == "limit":
         return df.head(op["n"])
     if kind == "tail":

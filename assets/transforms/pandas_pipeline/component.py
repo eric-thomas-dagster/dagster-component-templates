@@ -4188,7 +4188,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             run_params = {name: coerce_param(cfg.get(name, d["default"]), d["type"]) for name, d in params.items()}
             engine = _PandasStepEngine(context, upstreams, upstream_arg_names, partition_key, partition_map, enc)
             run = Run(component.pipeline_name or component.asset_name, run_params, {k: v["default"] for k, v in variables.items()}, engine,
-                      context.log.info, context.run_id, resources=context.resources)
+                      context.log.info, context.run.run_id, resources=context.resources)
             run.pipelines, run.global_params = children, dict(component.global_parameters or {})
             if partition_key is not None:
                 run.extra = {"partitionKey": str(partition_key), "partition": partition_map}

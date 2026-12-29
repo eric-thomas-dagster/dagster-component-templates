@@ -119,7 +119,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | op | Params | Notes |
 |---|---|---|
 | `filter` | `predicate: "<sql>"` | SQL predicate via an in-memory DuckDB connection |
-| `with_columns` | `expressions: {name: <sql_expr>}` and/or `python_expressions: {name: <python_expr>}` | SQL columns via DuckDB; `python_expressions` runs with `pd` + `df` (the frame so far) bound for anything DuckDB's dialect can't express, e.g. `"df['amount'] * 0.15"` A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
+| `with_columns` | `expressions: {name: <sql_expr>}` and/or `python_expressions: {name: <python_expr>}` | SQL columns via DuckDB; `python_expressions` runs with `pd` + `df` (the frame so far) bound, and no Python built-ins (`float`, `len`), for anything DuckDB's dialect can't express, e.g. `"df['amount'] * 0.15"` A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `select` | `columns: [a, b]` | Keep only these columns |
 | `drop` | `columns: [a, b]` | Drop these columns |
 | `rename` | `mapping: {old: new}` | Rename columns |

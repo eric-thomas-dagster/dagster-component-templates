@@ -1990,7 +1990,7 @@ def step_previews_markdown(entries: List[dict]) -> str:
 # END step previews
 
 
-# BEGIN op per step (engine-neutral; keep identical in every *_pipeline component that carries it)
+# BEGIN op per step (one op or one asset per step; engine-neutral; keep identical in every *_pipeline component that carries it)
 
 def _texts(v):
     """Every string in a step's settings, nested ones too."""
@@ -2074,12 +2074,12 @@ def step_resource_keys(steps: list, sinks: list = ()) -> set:
                    if isinstance(st["source"], dict) and st["source"].get("resource_key")}
 
 
-def check_op_per_step(component: str, steps: list) -> None:
+def check_steps_apart(component: str, steps: list, execution: str) -> None:
     for st in steps:
         for dep, conds in st["_deps"]:
             if "Succeeded" not in conds:
                 raise ValueError(
-                    f"{component}: step {st['name']!r} runs when {dep!r} is {' or '.join(conds)}. With step_execution: op_per_step a "
+                    f"{component}: step {st['name']!r} runs when {dep!r} is {' or '.join(conds)}. With step_execution: {execution} a "
                     "failed step stops the steps after it, so such a step can't run. Use step_execution: single_op, or put both "
                     "steps inside one `if` or `foreach` step.")
 
@@ -2088,7 +2088,7 @@ class ReplayedDatasets:
     """For an engine whose dataset is a session's DataFrame, which can't leave its process: a step hands on what the dataset
     was made from (its source and operations, with their values filled in), and the next step builds the same DataFrame
     from it. Rows only travel when a step made them in Python. The engine gives _source, _apply and from_pandas."""
-    hands_on = False                                        # set for step_execution: op_per_step
+    hands_on = False                                        # set when steps run apart (step_execution)
 
     def remember(self, frame, recipe: dict):
         if self.hands_on:
@@ -2124,16 +2124,29 @@ class ReplayedDatasets:
         return built[id(recipe)][1]
 
 
-def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
-    """The pipeline as a graph-backed asset: one op per top-level step and a last op that makes the asset. A step hands on
-    its state (status, output, variables, log) and its datasets, each through the IO manager, so a failed run can be
-    re-executed from the step that failed. An engine with pack / unpack hands on a dataset in its own form (a query, not
-    its rows); one with close() is closed at the end of each op. `plan` has the component's own parts:
+def _plain_json(value):
+    """A step's state as JSON, for its materialization."""
+    return json.loads(json.dumps(value, default=lambda v: v.item() if hasattr(v, "item") else str(v)))
+
+
+def pipeline_by_step(plan: dict, execution: str = "op_per_step") -> list:
+    """The pipeline with every top-level step on its own, and a last part that makes the pipeline's asset.
+    op_per_step: one graph-backed asset with an op per step. A step hands on its state (status, output, variables, log) and
+    its datasets, each through the IO manager, so a failed run can be re-executed from the step that failed.
+    asset_per_step: an asset per step, named <asset>_steps/<step> (a write step with an asset_key is that asset). The IO manager
+    stores the step's data, and its materialization the state, so one step can be materialized from what the others stored.
+    An engine with pack / unpack hands on a dataset in its own form (a query, not its rows); one with close() is closed at the
+    end of each step. `plan` has the component's own parts:
       start(context, upstreams) -> (engine, run); write_sinks(context, engine, run, top)
       finish(context, engine, run, outputs, primary, previews, counts, ms) -> (value, metadata)
     and optionally lazy (datasets are queries), returns_data (False: finish takes no dataset), prepare(context, step),
     write_metadata(writes, engine), carried (engine lists / dicts that every op adds to), resource_keys (every op needs
-    them), retry_policy (for steps without retry:), check_specs + check_results, automation_condition."""
+    them), retry_policy (for steps without retry:), check_specs + check_results, automation_condition, frame_type (the
+    DataFrame class of a data step, for IO managers that store tables)."""
+    as_assets = execution == "asset_per_step"
+    if as_assets and plan["backfill_policy"] is not None and plan["backfill_policy"].max_partitions_per_run != 1:
+        raise ValueError(f"{plan['asset_name']}: step_execution: asset_per_step stores every step's data per partition, so a run takes one "
+                         "partition: leave out backfill_policy: single_run (or set backfill_policy_max_partitions_per_run: 1)")
     steps, children, lazy = plan["steps"], plan["children"], plan.get("lazy", False)
     links = step_links(steps, lazy)
     asset_op, io_key, previews_on = plan["name"], plan["io_manager_key"], plan["preview_rows"] is not None
@@ -2159,10 +2172,18 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
             if s["op"] in ASSET_KEY_OPS and i not in owners.setdefault(s["asset_key"], []):
                 owners[s["asset_key"]].append(i)
 
+    main_key = dg.AssetKey.from_user_string(plan["asset_name"])
+    own_key = [st["asset_key"] if st["op"] in ASSET_KEY_OPS and owners.get(st.get("asset_key")) == [i] else None for i, st in enumerate(steps)]
+    step_key = [dg.AssetKey.from_user_string(k) if k else dg.AssetKey([*main_key.path[:-1], f"{main_key.path[-1]}_steps", alias[i]]) for i, k in enumerate(own_key)]
+
     checks: Dict[int, list] = {i: [] for i in range(-1, len(steps))}        # top-level step (-1: the last op) -> its checks
     for check in plan.get("check_specs") or []:
         having = [i for i, st in enumerate(steps) if any(s is check[0] for s in _nested(with_children(st)))]
-        checks[having[0] if len(having) == 1 else -1].append(check)
+        here = len(having) == 1 and (not as_assets or check[1].asset_key in [dg.AssetKey.from_user_string(k) for k, own in owners.items() if own == having])
+        if as_assets and not here and check[1].asset_key != main_key:       # on an asset that another step makes: Dagster has no place for it there
+            check = (check[0], dg.AssetCheckSpec(re.sub(r"\W", "_", f"{check[1].asset_key.to_user_string()}__{check[1].name}"), asset=main_key,
+                                                 blocking=check[1].blocking, description=check[1].description))
+        checks[having[0] if here else -1].append(check)
 
     def check_outs(i):
         return {spec.get_python_identifier(): dg.Out(is_required=False) for _, spec in checks[i]}
@@ -2196,6 +2217,67 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
             data = inputs.get(f"data_{j}") or {}
             top.datasets.update({k: engine.unpack(v) for k, v in data.items()} if hasattr(engine, "unpack") else data)
 
+    # -- one asset per step --
+    makes_data = [any(s["op"] in ("data", "invoke_component", "call_resource", "call_python") for s in _nested([st])) for st in steps]
+
+    def step_ins(need):
+        """The inputs from other steps. Data comes through the IO manager; the rest is order only, without what follows from it."""
+        before = {j: set().union(*({k} | reach[k] for k in links[j])) for j in need}
+        ins = {f"step_{j}": dg.AssetIn(key=step_key[j], **frame_type(j)) for j, data in need.items() if data and makes_data[j]}
+        ins.update({f"step_{j}": dg.AssetIn(key=step_key[j], dagster_type=dg.Nothing) for j in need
+                    if f"step_{j}" not in ins and not any(j in before[k] for k in need if k != j)})
+        return ins
+
+    def frame_type(i):
+        return {"dagster_type": plan["frame_type"]} if plan.get("frame_type") and steps[i]["op"] == "data" and not steps[i]["_inactive"] else {}
+
+    reach: List[set] = []                                   # for every step, all steps before it
+    for need in links:
+        reach.append(set().union(*({j} | reach[j] for j in need)))
+
+    def stored(context, inputs, indexes):
+        """The inputs as an op gets them: every step's state from its last materialization, and its data under its names."""
+        found = {k: v for k, v in inputs.items() if not k.startswith("step_")}
+        partition = [context.partition_key] if context.has_partition_key else None
+        for j in indexes:
+            events = context.instance.fetch_materializations(dg.AssetRecordsFilter(asset_key=step_key[j], asset_partitions=partition), limit=1).records
+            kept = events[0].asset_materialization.metadata.get("step_state") if events else None
+            if kept is None:
+                raise dg.Failure(description=f"step {steps[j]['name']} has no result yet{' for partition ' + str(partition[0]) if partition else ''}: "
+                                             f"materialize {step_key[j].to_user_string()} first", allow_retries=False)
+            state = found[f"state_{j}"] = kept.value
+            value, names = inputs.get(f"step_{j}"), state["datasets"]
+            found[f"data_{j}"] = {} if value is None else {names[0]: value} if len(names) == 1 else value
+        return found
+
+    def step_asset(i, compute, ins, outs, retry_policy):
+        st = steps[i] if i >= 0 else {}
+        shown = {"group_name": plan["group_name"], "owners": list(plan["owners"] or []) or None, "automation_condition": plan.get("automation_condition")}
+        kinds = {t: v for t, v in plan["tags"].items() if t.startswith("dagster/kind/")}
+        asset_outs = {}
+        if i >= 0:
+            asset_outs["step"] = dg.AssetOut(key=step_key[i], io_manager_key=io_key, tags=kinds, **shown, **(frame_type(i) if makes_data[i] else {"dagster_type": dg.Nothing}),
+                                             description=str(st.get("description") or f"{st['op']} step {st['name']} of pipeline {plan['asset_name']}"))
+        else:
+            asset_outs["result"] = dg.AssetOut(key=main_key, tags=plan["tags"], description=plan["description"], metadata=plan.get("metadata") or None, **shown,
+                                               **(frame_type(candidates[0]) if len({str(frame_type(j)) for j in candidates}) == 1 else {}))
+        for k, name in plan["write_outputs"].items():
+            if name in outs:
+                asset_outs[name] = dg.AssetOut(key=dg.AssetKey.from_user_string(k), is_required=False, tags=kinds, description=f"Written by pipeline {plan['asset_name']}", **shown)
+        keys = {**{arg: k for k, arg in upstream_args.items()}, **{f"dep_{d}": k for d, k in enumerate(plan["deps"])}}
+        ins = {n: v if isinstance(v, dg.AssetIn) else dg.AssetIn(key=dg.AssetKey.from_user_string(keys[n]), **({"dagster_type": dg.Nothing} if n.startswith("dep_") else {}))
+               for n, v in ins.items()}
+
+        @dg.multi_asset(
+            name=f"{asset_op}__{alias[i] if i >= 0 else 'result'}", outs=asset_outs, ins=ins, check_specs=[spec for _, spec in checks[i]] or None,
+            config_schema=config or None, required_resource_keys=((step_resource_keys(with_children(st)) if i >= 0 else step_resource_keys([], sinks)) | always) or None,
+            partitions_def=plan["partitions_def"], backfill_policy=plan["backfill_policy"], pool=plan.get("pool"), retry_policy=retry_policy)
+        def _step(context: dg.AssetExecutionContext, **inputs):
+            context = context.op_execution_context
+            yield from compute(context, stored(context, inputs, links[i] if i >= 0 else range(len(steps))))
+
+        return _step
+
     def begin(context, inputs):
         engine, run = plan["start"](context, {k: v for k, v in inputs.items() if k.startswith("upstream_")})
         engine.hands_on = True
@@ -2206,11 +2288,11 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
         return engine, run
 
     def step_op(i, st):
-        need, mine = links[i], [k for k, own in owners.items() if own == [i]]
+        need, mine = links[i], [k for k, own in owners.items() if own == [i] and not (as_assets and k == own_key[i])]
         retries = int(st.get("retry") or 0)
         retry_policy = dg.RetryPolicy(max_retries=retries, delay=float(st.get("retry_interval_seconds", 30) or 0)) if retries else policy
-        ins = {f"state_{j}": dg.In() for j in need}
-        ins.update({f"data_{j}": dg.In() for j, data in need.items() if data})
+        ins = step_ins(need) if as_assets else {f"state_{j}": dg.In() for j in need}
+        ins.update({} if as_assets else {f"data_{j}": dg.In() for j, data in need.items() if data})
         ins.update(upstream_inputs(above[i]))
         if not need:
             ins.update({f"dep_{d}": dg.In(dg.Nothing) for d in range(len(plan["deps"]))})
@@ -2256,12 +2338,25 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
                     md["step_preview"] = MetadataValue.md(step_previews_markdown(entries))
                 if len(run.records) > 1:
                     md["step_log"] = MetadataValue.md(_steps_markdown(run.records))
+                if as_assets:
+                    if len(data) == 1 and isinstance(next(iter(state["counts"].values())), int):
+                        md["dagster/row_count"] = MetadataValue.int(next(iter(state["counts"].values())))
+                    written = write_output(own_key[i], engine, run.writes, "step") if own_key[i] else None
+                    md.update({**(written.metadata if written else {}), **state["engine"].pop("sink_metadata", {})})
+                    kept = {k: v for k, v in state.items() if k != "previews"}
+                    md["step_state"] = MetadataValue.json(_plain_json({**kept, "datasets": list(data)}))
+                    packed = {k: engine.pack(v) for k, v in data.items()} if hasattr(engine, "pack") else data
+                    value = next(iter(packed.values())) if len(packed) == 1 else packed or None
+                    yield dg.Output(value if makes_data[i] else None, output_name="step", metadata=md)
+                    return
                 yield dg.Output(state, output_name="state", metadata=md)
                 if "data" in context.selected_output_names:     # Dagster leaves out an output that no later step takes
                     yield dg.Output({k: engine.pack(v) for k, v in data.items()} if hasattr(engine, "pack") else data, output_name="data")
             finally:
                 close(engine)
 
+        if as_assets:
+            return step_asset(i, compute, ins, outs, retry_policy)
         return dg.OpDefinition(
             compute_fn=compute, name=f"{asset_op}__{alias[i]}", ins=ins, outs=outs, config_schema=config or None,
             description=str(st.get("description") or f"{st['op']} step {st['name']}"),
@@ -2304,7 +2399,7 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
             plan["write_sinks"](context, engine, run, top)
             primary = next((dataset_of[i] for i in candidates if _ci_key(top.datasets, dataset_of[i]) in top.datasets), None)
             value, metadata = plan["finish"](context, engine, run, outputs, top.dataset(primary) if primary else None,
-                                             [e for s in states for e in s["previews"]], counts, sum(r["ms"] for r in run.records))
+                                             [e for s in states for e in s.get("previews", [])], counts, sum(r["ms"] for r in run.records))
             for k in shared:
                 out = write_output(k, engine, run.writes, plan["write_outputs"][k])
                 if out:
@@ -2315,11 +2410,15 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
         finally:
             close(engine)
 
-    ins = {f"state_{j}": dg.In() for j in range(len(steps))}
-    ins.update({f"data_{j}": dg.In() for j in sorted(wanted)})
+    if as_assets:
+        ins = step_ins({j: j in wanted for j in range(len(steps))})
+    else:
+        ins = {**{f"state_{j}": dg.In() for j in range(len(steps))}, **{f"data_{j}": dg.In() for j in sorted(wanted)}}
     ins.update(upstream_inputs(set().union(*(above[j] for j in wanted))) if lazy else {})
     outs = {"result": dg.Out(), **{plan["write_outputs"][k]: dg.Out(is_required=False) for k in shared}, **check_outs(-1)}
     ops = [step_op(i, st) for i, st in enumerate(steps)]
+    if as_assets:
+        return [*ops, step_asset(-1, result, ins, outs, policy)]
     last = dg.OpDefinition(compute_fn=result, name=f"{asset_op}__result", ins=ins, outs=outs, config_schema=config or None,
                            description="Makes the asset from the steps' results", required_resource_keys=(step_resource_keys([], sinks) | always) or None, pool=plan.get("pool"), retry_policy=policy)
 
@@ -2342,14 +2441,14 @@ def op_per_step_asset(plan: dict) -> "dg.AssetsDefinition":
     keys = {"result": dg.AssetKey.from_user_string(plan["asset_name"]), **{plan["write_outputs"][k]: dg.AssetKey.from_user_string(k) for k in owners}}
     mapped = {m.graph_input_name for m in input_mappings}
     upstream = {**{arg: k for k, arg in upstream_args.items()}, **{f"dep_{d}": k for d, k in enumerate(plan["deps"])}}
-    return dg.AssetsDefinition.from_graph(
+    return [dg.AssetsDefinition.from_graph(
         graph, keys_by_input_name={n: dg.AssetKey.from_user_string(k) for n, k in upstream.items() if n in mapped}, keys_by_output_name=keys,
         partitions_def=plan["partitions_def"], backfill_policy=plan["backfill_policy"], group_name=plan["group_name"], can_subset=False,
         descriptions_by_output_name={"result": plan["description"], **{plan["write_outputs"][k]: f"Written by pipeline {plan['asset_name']}" for k in owners}},
         metadata_by_output_name={"result": plan.get("metadata") or {}}, check_specs=[spec for _, spec in plan.get("check_specs") or []] or None,
         automation_conditions_by_output_name={"result": plan["automation_condition"]} if plan.get("automation_condition") is not None else None,
         tags_by_output_name={"result": plan["tags"], **{plan["write_outputs"][k]: {t: v for t, v in plan["tags"].items() if t.startswith("dagster/kind/")} for k in owners}},
-        owners_by_output_name={n: list(plan["owners"] or []) for n in keys})
+        owners_by_output_name={n: list(plan["owners"] or []) for n in keys})]
 
 
 def write_asset_metadata(done: list) -> dict:
@@ -2362,7 +2461,7 @@ def write_asset_metadata(done: list) -> dict:
 # BEGIN one op run (keep identical in every *_pipeline component that carries it)
 
 def run_in_one_op(plan: dict, context, upstreams: dict):
-    """step_execution: single_op. Every step in this op, from the same plan that op_per_step_asset takes."""
+    """step_execution: single_op. Every step in this op, from the same plan that pipeline_by_step takes."""
     engine, run = plan["start"](context, upstreams)
     prepare = plan.get("prepare") or (lambda context, x: x)
     if plan["preview_rows"] is not None:
@@ -2612,18 +2711,19 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
         ),
     )
     step_preview_rows: int = Field(default=5, ge=0, le=50, description="Sample rows per step with step_previews. 0 shows only counts and columns.")
-    step_execution: Literal["single_op", "op_per_step"] = Field(
+    step_execution: Literal["single_op", "op_per_step", "asset_per_step"] = Field(
         default="single_op",
         description=(
             "'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same "
             "asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data stays in Snowflake: a step hands on what its dataset is made from, and each op opens its own session. "
-            "Loops and branches stay one op."
+            "Loops and branches stay one op. 'asset_per_step' makes every top-level step an asset of its own, <asset_name>_steps/<step>, so the "
+            "asset graph shows the whole flow; the data still stays where it is, and a step's asset stands for its query, as a view does."
         ),
     )
     step_io_manager_key: str = Field(
         default="io_manager",
         description=(
-            "With step_execution: op_per_step, the IO manager that passes each step's status, variables and dataset definition to the next. It must store any "
+            "With step_execution: op_per_step or asset_per_step, the IO manager that passes each step's status, variables and dataset definition to the next. It must store any "
             "Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run on different machines."
         ),
     )
@@ -2818,7 +2918,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
         Snowpark DataFrames on one Session, so the data stays in Snowflake."""
         component = self
         if self.source or self.operations or self.sink:
-            raise ValueError("snowpark_pipeline: " + ("step_execution: op_per_step" if self.step_execution == "op_per_step" else "pipeline mode")
+            raise ValueError("snowpark_pipeline: " + (f"step_execution: {self.step_execution}" if self.step_execution != "single_op" else "pipeline mode")
                              + " uses steps: (and optional sinks:), not the flat source/operations/sink shape")
         if not self.steps:
             raise ValueError("snowpark_pipeline: pipeline mode needs steps:")
@@ -2944,9 +3044,9 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
             "partitions_def": partitions_def, "backfill_policy": backfill_policy, "group_name": self.group_name,
             "description": self.description or self.get_description(), "tags": all_tags, "owners": self.owners,
         }
-        if self.step_execution == "op_per_step":
-            check_op_per_step("snowpark_pipeline", steps)
-            return Definitions(assets=[op_per_step_asset(plan)])
+        if self.step_execution != "single_op":
+            check_steps_apart("snowpark_pipeline", steps, self.step_execution)
+            return Definitions(assets=pipeline_by_step(plan, self.step_execution))
 
         @dg.multi_asset(
             name=re.sub(r"\W", "_", self.asset_name),
@@ -2960,7 +3060,7 @@ class SnowparkPipelineComponent(Component, Model, Resolvable):
         return Definitions(assets=[_pipeline])
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
-        if self._engine_mode() or self.step_execution == "op_per_step":
+        if self._engine_mode() or self.step_execution != "single_op":
             return self._build_pipeline_defs()
         steps, sinks = self._normalize()
         asset_name = self.asset_name

@@ -73,8 +73,8 @@ The simpler, single-step counterpart is `warehouse_summarize` (or the rest of th
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `snowpark/step_previews` metadata and in the run's log. Each operation is counted with an ex… _(full docs in schema.json + component README)_ |
 | `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
-| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
-| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that passes each step's status, variables and dataset definition to the next. It must store any Python object, as Dagster's default does: set another key when your `io_man… _(full docs in schema.json + component README)_ |
+| `step_execution` | `Literal['single_op', 'op_per_step', 'asset_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step or asset_per_step, the IO manager that passes each step's status, variables and dataset definition to the next. It must store any Python object, as Dagster's default does: set another key… _(full docs in schema.json + component README)_ |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
@@ -295,6 +295,15 @@ step_execution: op_per_step
 - Each op opens its own Snowflake session, so a temporary table or session variable made in one step is not there in the next. Keep statements that share one in a single step, or use `single_op`.
 - A later op runs the earlier steps' operations again as part of its own, so random or current-time functions and an unseeded `sample` can give new values in each op.
 - After a failed step nothing else runs, so a step that depends on `Failed`, `Skipped` or `Completed` is refused. Put it and the step it watches inside one `if` or `foreach`, or use `single_op`.
+
+**`step_execution: asset_per_step`** makes every top-level step an asset of its own, `<asset_name>_steps/<step>`, linked to the steps it uses, so the asset graph shows the whole flow. The last asset is the pipeline's own.
+
+- Every step has its own row count, preview, history and status, and can be materialized on its own. To run the whole flow, select the pipeline's asset with everything upstream: `+key:"<asset_name>"`.
+- **A data step's asset stands for its query, as a view does.** No table is made, and a later step runs the query again. To keep a step's rows, write them: a `write` step with an `asset_key` is that asset.
+- A step's status, output and variables are kept in the asset's `step_state` metadata, where later steps read them, so don't put secrets in variables.
+- A check on a table that another step writes is shown on the pipeline's asset, named `<table>__<check>`.
+- With partitions a run takes one partition, so `backfill_policy: single_run` is refused.
+- The other points above hold here too.
 
 ## `ml` op — in-warehouse ML via snowflake-ml-python
 

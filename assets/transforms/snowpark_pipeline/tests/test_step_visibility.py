@@ -27,6 +27,12 @@ def md(result, key="p"):
     return {k.split("/", 1)[-1]: getattr(v, "value", v) for k, v in m.metadata.items()}
 
 
+def previews(result):
+    """The previews on the pipeline's asset, or with asset_per_step the one on every step's asset."""
+    kept = [e.materialization.metadata for e in result.get_asset_materialization_events()]
+    return "\n".join(m[k].value for m in kept for k in m if k.split("/")[-1] in ("step_previews", "step_preview"))
+
+
 def ops(result):
     return {e.step_key for e in result.all_events if e.event_type_value == "STEP_SUCCESS"}
 
@@ -37,7 +43,7 @@ def frames(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(tmp_path))
 
 
-both = pytest.mark.parametrize("mode", ["single_op", "op_per_step"])
+both = pytest.mark.parametrize("mode", ["single_op", "op_per_step", "asset_per_step"])
 
 SOURCE = {"kind": "table", "table": "ORDERS"}
 
@@ -68,7 +74,7 @@ def rows(result):
 @pytest.mark.parametrize("extra", [{}, {"parameters": {"x": 1}}], ids=["plain", "pipeline"])
 def test_previews_show_every_operation(mod, orders, extra):
     result = run(_c(mod, steps=STEPS, sinks=SINK, step_previews=True, step_preview_rows=1, **extra))
-    text = md(result)["step_previews"]
+    text = previews(result)
     assert "**paid**: 2 rows" in text and "| source | 3 |" in text and "| Two largest orders | 2 |" in text and "**totals**" in text
 
 
@@ -77,7 +83,7 @@ def test_op_per_step_gives_the_same_asset(mod, orders):
     assert ops(result) == {"p.paid", "p.totals", "p.result"}
     df = rows(result)
     assert sorted(zip(df["REGION"], df["TOTAL"])) == [("EU", 10), ("US", 5)]
-    assert "**paid**: 2 rows" in md(result)["step_previews"] and md(result)["steps_succeeded"] == 2
+    assert "**paid**: 2 rows" in previews(result) and md(result)["steps_succeeded"] == 2
 
 
 def test_an_op_hands_on_how_its_data_is_made(mod, orders):

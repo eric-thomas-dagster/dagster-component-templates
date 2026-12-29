@@ -348,6 +348,62 @@ def _exact_numbers(rows: List[tuple], columns: List[str]) -> pd.DataFrame:
     return df
 
 
+def _wildcard_files(path: str, storage_options: Optional[Dict[str, Any]], label: str) -> Optional[List[str]]:
+    """The files a `kind: file` path with a wildcard (`*`, or `?` on a local path) matches, sorted; None when it has none."""
+    if _is_uri(path):
+        if "*" not in path:
+            return None
+        import fsspec
+        fs, inner = fsspec.core.url_to_fs(path, **(storage_options or {}))
+        files = [str(fs.unstrip_protocol(p)) for p in fs.glob(inner)]
+    else:
+        if not any(c in path for c in "*?") or os.path.exists(path):
+            return None
+        import glob as _glob
+        files = [p for p in _glob.glob(path.replace("[", "[[]"), recursive=True) if os.path.isfile(p)]
+    if not files:
+        raise FileNotFoundError(f"{label}: no file matches {path}")
+    return sorted(files)
+
+
+_FILE_NAME_FORMATS = ("name", "stem", "full_path")
+
+
+def _file_name_value(path: str, src: Dict[str, Any], label: str) -> str:
+    fmt = str(src.get("file_name_format") or "name").lower()
+    if fmt not in _FILE_NAME_FORMATS:
+        raise ValueError(f"{label}: file_name_format must be one of {', '.join(_FILE_NAME_FORMATS)}, got {fmt!r}")
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    if fmt == "full_path":
+        return path if _is_uri(path) else os.path.abspath(path)
+    return name if fmt == "name" else os.path.splitext(name)[0]
+
+
+def _split_path(path: str, columns: List[str], values: Any, label: str) -> str:
+    """A `split_by` sink's path for one group: each `{column}` replaced by the group's value."""
+    for col, value in zip(columns, values):
+        text = "" if value is None or value != value else str(value)
+        if any(c in text for c in "/\\") or text in (".", ".."):
+            raise ValueError(f"{label}: the value {text!r} of {col!r} can't be part of a file name")
+        path = path.replace("{" + col + "}", text)
+    return path
+
+
+def _split_columns(sink: Dict[str, Any], columns: Any, label: str) -> List[str]:
+    split = sink["split_by"]
+    split = [split] if isinstance(split, str) else list(split)
+    missing = [c for c in split if c not in list(columns)]
+    if missing:
+        raise ValueError(f"{label}: split_by column(s) {missing} are not in the data (columns: {list(columns)})")
+    unused = [c for c in split if "{" + c + "}" not in str(sink.get("path") or "")]
+    if unused:
+        raise ValueError(f"{label}: path must contain {{{unused[0]}}} for split_by, or the files would overwrite each other")
+    return split
+
+
+_TABLE_MODES = (None, "append", "upsert_on_match", "delete_and_append")
+
+
 def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partition_map: Optional[Dict[str, str]]) -> pd.DataFrame:
     """Read `kind: file` or `kind: url` into a pandas DataFrame.
 
@@ -367,6 +423,9 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
     except those in `dtype_overrides`) and `null_value` (the text, or list of texts, read as null; use "" for empty
     fields. Unset keeps the default; with `read_as_text` and no `null_value`, empty fields stay "").
 
+    A `kind: file` path may hold wildcards (`*`, `?`, `**`): the files are read in name order into one frame, columns
+    matched by name; no match fails. `file_name_field` adds each row's file name (`file_name_format`: name | stem | full_path).
+
     Cloud URLs (s3:// / gs:// / az:// / abfs:// / http(s)://): pre-fetched via
     fsspec into a temp file, then read locally — same mechanism
     `polars_pipeline` uses, for the same reason (format-agnostic, works
@@ -377,6 +436,13 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
     if not raw_path:
         raise ValueError(f"pandas_pipeline source kind={kind!r} requires {'path' if kind == 'file' else 'url'}")
     path = _apply_partition_template(raw_path, partition_key, partition_map)
+    files = _wildcard_files(path, src.get("storage_options"), f"pandas_pipeline source kind={kind!r}") if kind == "file" else None
+    if files is not None:                               # one frame, columns matched by name
+        return pd.concat([_read_file_source({**src, "path": f}, None, None) for f in files], ignore_index=True)
+    if src.get("file_name_field"):
+        name = _file_name_value(path, src, f"pandas_pipeline source kind={kind!r}")
+        plain = {**src, ("path" if kind == "file" else "url"): path, "file_name_field": None}
+        return _read_file_source(plain, None, None).assign(**{src["file_name_field"]: name})
     fmt = (src.get("format") or "").lower() or _infer_format(path)
     delimiter = src.get("delimiter", "\t" if path.lower().endswith(".tsv") else ",")
     local_path = path
@@ -1844,6 +1910,23 @@ def _upstream_to_pandas(obj: Any) -> pd.DataFrame:
     raise ValueError(f"pandas_pipeline: don't know how to convert upstream of type {type(obj).__name__} to a pandas DataFrame")
 
 
+def _read_inline_source(src: Dict[str, Any]) -> pd.DataFrame:
+    """`kind: inline`: rows written in the YAML, as `rows: [{...}, ...]` or `text: "..."` + `format: csv | ndjson`."""
+    if "rows" in src:
+        if not isinstance(src["rows"], list):
+            raise ValueError("pandas_pipeline source kind=inline: 'rows' must be a list of records")
+        return pd.DataFrame(src["rows"])
+    if "text" in src:
+        import io
+        fmt = (src.get("format") or "csv").lower()
+        if fmt == "csv":
+            return _read_csv(io.BytesIO(str(src["text"]).encode("utf-8")), src, src.get("delimiter", ","), "pandas_pipeline source kind=inline")
+        if fmt == "ndjson":
+            return pd.read_json(io.StringIO(str(src["text"])), lines=True)
+        raise ValueError(f"pandas_pipeline source kind=inline: format {fmt!r} not supported for 'text' (use 'csv' or 'ndjson')")
+    raise ValueError("pandas_pipeline source kind=inline requires 'rows' (list of records) or 'text' (+ format)")
+
+
 def _read_step_source(context, step: Dict[str, Any], step_outputs: Dict[str, pd.DataFrame], upstreams: Dict[str, Any],
                       upstream_arg_names: Dict[str, str], partition_key: Optional[str], partition_map: Dict[str, str],
                       enc: tuple) -> pd.DataFrame:
@@ -1869,6 +1952,9 @@ def _read_step_source(context, step: Dict[str, Any], step_outputs: Dict[str, pd.
         plaintext = _decrypt_file_bytes(ciphertext, key_source, raw_key_env_var, kms_key_ids, key_id, encryption_context)
         df = _read_bytes_to_df(plaintext, fmt, src, f"step {sid!r} source kind=encrypted_file")
         context.log.info(f"step {sid} source: decrypted + read encrypted_file → {path!r}")
+    elif src_kind == "inline":
+        df = _read_inline_source(src)
+        context.log.info(f"step {sid} source: inline → {len(df)} row(s)")
     elif src_kind in ("sql", "jdbc"):
         df = _read_sql_source(src, context)
         context.log.info(f"step {sid} source: sql → {len(df)} row(s)")
@@ -1878,7 +1964,7 @@ def _read_step_source(context, step: Dict[str, Any], step_outputs: Dict[str, pd.
             raise ValueError(f"step {sid!r}: source ref={ref!r} not yet defined")
         df = step_outputs[ref]
     else:
-        raise ValueError(f"step {sid!r}: source.kind={src_kind!r} not supported. Use 'upstream' | 'file' | 'url' | 'encrypted_file' | 'sql' | 'ref'.")
+        raise ValueError(f"step {sid!r}: source.kind={src_kind!r} not supported. Use 'upstream' | 'file' | 'url' | 'encrypted_file' | 'inline' | 'sql' | 'ref'.")
 
     return df
 
@@ -1889,6 +1975,21 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
     key_source, raw_key_env_var, kms_key_ids, key_id, encryption_context = enc
     sink_metadata: Dict[str, Any] = {}
     kind = (sink.get("kind") or "parquet").lower()
+
+    if sink.get("split_by") and kind not in ("parquet", "csv", "ndjson"):
+        raise ValueError(f"sink from={from_id!r} kind={kind}: split_by works on file sinks only")
+    if sink.get("split_by"):                            # one file per value
+        label = f"sink from={from_id!r}"
+        split, written = _split_columns(sink, sdf.columns, label), []
+        for _, g in sdf.groupby(split, sort=False, dropna=False):
+            target = _split_path(sink["path"], split, g[split].iloc[0].tolist(), label)
+            part = g if sink.get("keep_split_columns") else g.drop(columns=split)
+            _write_sink(context, {**sink, "split_by": None, "path": target}, part, from_id, partition_key, partition_map, enc)
+            written.append(_apply_partition_template(target, partition_key, partition_map))
+        sink_metadata[f"pandas/sink/{from_id}/files"] = MetadataValue.json(written[:100])
+        sink_metadata[f"pandas/sink/{from_id}/file_count"] = MetadataValue.int(len(written))
+        sink_metadata[f"pandas/sink/{from_id}/row_count"] = MetadataValue.int(len(sdf))
+        return sink_metadata
 
     if kind in ("parquet", "csv", "ndjson"):
         path = sink.get("path")
@@ -1966,6 +2067,10 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
         partition_col = sink.get("partition_column")
         mode = (sink.get("mode") or "").lower() or None
         match_cols: List[str] = list(sink.get("match") or [])
+        if mode not in _TABLE_MODES:
+            raise ValueError(f"sink from={from_id!r} kind=table: mode must be one of {', '.join(m for m in _TABLE_MODES if m)}, got {mode!r}")
+        if mode == "delete_and_append" and sink.get("row_action_column"):
+            raise ValueError(f"sink from={from_id!r} kind=table: mode: delete_and_append can't be combined with row_action_column")
         if mode == "upsert_on_match" and not match_cols:
             raise ValueError(f"sink from={from_id!r} mode=upsert_on_match requires 'match: [col, ...]'")
 
@@ -2008,6 +2113,16 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
                             conn.execute("ROLLBACK")
                             raise
                         sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text(f"upsert_on_match({','.join(match_cols)})")
+                    elif mode == "delete_and_append":        # every row goes, the table and its definition stay
+                        conn.execute("BEGIN TRANSACTION")
+                        try:
+                            conn.execute(f"DELETE FROM {qualified}")
+                            conn.execute(f"INSERT INTO {qualified} BY NAME SELECT * FROM _pandas_sink_batch")
+                            conn.execute("COMMIT")
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                        sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text("delete_and_append")
                     elif if_exists == "replace":
                         conn.execute(f"CREATE OR REPLACE TABLE {qualified} AS SELECT * FROM _pandas_sink_batch")
                     else:
@@ -2034,6 +2149,12 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
                             c.execute(_sa_text(f"DELETE FROM {qualified} WHERE {where}"), params)
                         sdf.to_sql(table, c, schema=schema, if_exists="append", index=False)
                     sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text(f"upsert_on_match({','.join(match_cols)})")
+                elif mode == "delete_and_append":            # one transaction: a failed write keeps the old rows
+                    from sqlalchemy import text as _sa_text
+                    with _sa_transaction(conn) as c:
+                        c.execute(_sa_text(f"DELETE FROM {qualified}"))
+                        sdf.to_sql(table, c, schema=schema, if_exists="append", index=False)
+                    sink_metadata[f"pandas/sink/{from_id}/mode"] = MetadataValue.text("delete_and_append")
                 else:
                     sdf.to_sql(table, conn, schema=schema, if_exists=if_exists, index=False)
                 sink_metadata[f"pandas/sink/{from_id}/fast_path"] = MetadataValue.text("sqlalchemy-to_sql")
@@ -3691,8 +3812,8 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         default=None,
         description=(
             "File / URL / encrypted-file source shape. `{kind: file, path, format?, delimiter?, "
-            "has_header?, quote_char?, escape_char?, dtype_overrides?}` or `{kind: url, url, format?, delimiter?, "
-            "has_header?, quote_char?, escape_char?, dtype_overrides?}` (CSV only: has_header default true, "
+            "file_name_field?, has_header?, quote_char?, escape_char?, dtype_overrides?}` or `{kind: url, url, format?, delimiter?, "
+            "file_name_field?, has_header?, quote_char?, escape_char?, dtype_overrides?}` (CSV only: has_header default true, "
             "quote_char default pandas' own '\"', dtype_overrides: {column: pandas dtype name e.g. "
             "'object'/'string'/'Int64'/'float64'} -- pins a column's type instead of letting pandas' "
             "own schema inference guess, e.g. a zero-padded code column like '001' silently becoming "
@@ -3714,7 +3835,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
     steps: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Named steps. Each: {id, source: {kind: upstream|ref|file|url|sql|encrypted_file, ...}, "
+            "Named steps. Each: {id, source: {kind: upstream|ref|file|url|sql|inline|encrypted_file, ...}, "
             "operations: [...]}. Pipeline mode (ADF-style control flow): a step may instead be {name, op} with op "
             "filter / foreach / if / switch / until / set_variable / append_variable / fail / wait / execute_pipeline / "
             "lookup / write / invoke_component / call_resource / call_python, and any step takes depends_on, retry, "
@@ -3727,7 +3848,7 @@ class PandasPipelineComponent(Component, Model, Resolvable):
             "Optional side-output writes. Each: {from: <step_id>, kind: parquet|csv|ndjson|table|encrypted_file, "
             "path/table: '...'}. `kind: ndjson` additionally takes `mode: overwrite|append` (append "
             "reads-concats-rewrites; single-writer, not concurrent-safe). "
-            "`kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). "
+            "`kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, `mode: delete_and_append` (empties the table and adds the rows in one transaction), and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). "
             "These run after the chain finishes; the asset's return value comes from primary_step."
             " `kind: csv` also takes `delimiter`, `encoding`, `quote_all`, `quote_char`, `has_header`, `null_value` and `line_ending: lf|crlf`. `csv` and `parquet` take `mode: overwrite|append` too."
         ),

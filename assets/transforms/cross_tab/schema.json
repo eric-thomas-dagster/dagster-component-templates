@@ -349,6 +349,12 @@
         "dictionary"
       ],
       "ui:widget": "select"
+    },
+    "null_header": {
+      "type": "string",
+      "label": "Null Header",
+      "description": "Column name for the rows whose pivot_column is Null, e.g. 'Null'. Unset: those rows are left out of the result (pandas' pivot_table), with a warning in the run log.",
+      "required": false
     }
   },
   "tags": [

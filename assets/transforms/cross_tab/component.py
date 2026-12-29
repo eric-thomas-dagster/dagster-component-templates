@@ -387,6 +387,13 @@ class CrossTabComponent(Component, Model, Resolvable):
             "false (default): names are the pivot values as-is."
         ),
     )
+    null_header: Optional[str] = Field(
+        default=None,
+        description=(
+            "Column name for the rows whose pivot_column is Null, e.g. 'Null'. Unset: those rows are "
+            "left out of the result (pandas' pivot_table), with a warning in the run log."
+        ),
+    )
     dropna_groups: bool = Field(
         default=True,
         description=(
@@ -630,6 +637,7 @@ class CrossTabComponent(Component, Model, Resolvable):
         merge_case_insensitive_headers = self.merge_case_insensitive_headers
         sanitize_headers = self.sanitize_headers
         dropna_groups = self.dropna_groups
+        null_header = self.null_header
         column_order = self.column_order
         group_name = self.group_name
 
@@ -771,6 +779,14 @@ group_name=group_name,
                 _agg = {k: _resolve_agg(v) for k, v in agg_func.items()}
             else:
                 _agg = _resolve_agg(agg_func)
+            _null_headers = int(upstream[pivot_column].isna().sum())
+            if _null_headers and null_header:
+                upstream = upstream.copy()
+                upstream[pivot_column] = upstream[pivot_column].astype(object).where(upstream[pivot_column].notna(), null_header)
+            elif _null_headers:
+                context.log.warning(
+                    f"{_null_headers} row(s) with a Null {pivot_column!r} are not in the result; set null_header to keep them in a column of their own"
+                )
             if merge_case_insensitive_headers:
                 _first_spelling: Dict[str, Any] = {}
                 for _v in upstream[pivot_column].dropna():

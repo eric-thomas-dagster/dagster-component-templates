@@ -350,6 +350,62 @@ def _csv_write_kwargs(sink: Dict[str, Any], label: str) -> Dict[str, Any]:
     return kwargs
 
 
+def _wildcard_files(path: str, storage_options: Optional[Dict[str, Any]], label: str) -> Optional[List[str]]:
+    """The files a `kind: file` path with a wildcard (`*`, or `?` on a local path) matches, sorted; None when it has none."""
+    if _is_uri(path):
+        if "*" not in path:
+            return None
+        import fsspec
+        fs, inner = fsspec.core.url_to_fs(path, **(storage_options or {}))
+        files = [str(fs.unstrip_protocol(p)) for p in fs.glob(inner)]
+    else:
+        if not any(c in path for c in "*?") or os.path.exists(path):
+            return None
+        import glob as _glob
+        files = [p for p in _glob.glob(path.replace("[", "[[]"), recursive=True) if os.path.isfile(p)]
+    if not files:
+        raise FileNotFoundError(f"{label}: no file matches {path}")
+    return sorted(files)
+
+
+_FILE_NAME_FORMATS = ("name", "stem", "full_path")
+
+
+def _file_name_value(path: str, src: Dict[str, Any], label: str) -> str:
+    fmt = str(src.get("file_name_format") or "name").lower()
+    if fmt not in _FILE_NAME_FORMATS:
+        raise ValueError(f"{label}: file_name_format must be one of {', '.join(_FILE_NAME_FORMATS)}, got {fmt!r}")
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    if fmt == "full_path":
+        return path if _is_uri(path) else os.path.abspath(path)
+    return name if fmt == "name" else os.path.splitext(name)[0]
+
+
+def _split_path(path: str, columns: List[str], values: Any, label: str) -> str:
+    """A `split_by` sink's path for one group: each `{column}` replaced by the group's value."""
+    for col, value in zip(columns, values):
+        text = "" if value is None or value != value else str(value)
+        if any(c in text for c in "/\\") or text in (".", ".."):
+            raise ValueError(f"{label}: the value {text!r} of {col!r} can't be part of a file name")
+        path = path.replace("{" + col + "}", text)
+    return path
+
+
+def _split_columns(sink: Dict[str, Any], columns: Any, label: str) -> List[str]:
+    split = sink["split_by"]
+    split = [split] if isinstance(split, str) else list(split)
+    missing = [c for c in split if c not in list(columns)]
+    if missing:
+        raise ValueError(f"{label}: split_by column(s) {missing} are not in the data (columns: {list(columns)})")
+    unused = [c for c in split if "{" + c + "}" not in str(sink.get("path") or "")]
+    if unused:
+        raise ValueError(f"{label}: path must contain {{{unused[0]}}} for split_by, or the files would overwrite each other")
+    return split
+
+
+_TABLE_MODES = (None, "append", "upsert_on_match", "delete_and_append")
+
+
 def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[str], partition_map: Optional[Dict[str, str]]):
     """Read `kind: file` or `kind: url` into a polars LazyFrame.
 
@@ -379,6 +435,13 @@ def _read_file_source(pl_module, src: Dict[str, Any], partition_key: Optional[st
     if not raw_path:
         raise ValueError(f"polars_pipeline source kind={kind!r} requires {'path' if kind == 'file' else 'url'}")
     path = _apply_partition_template(raw_path, partition_key, partition_map)
+    files = _wildcard_files(path, src.get("storage_options"), f"polars_pipeline source kind={kind!r}") if kind == "file" else None
+    if files is not None:                               # one frame, columns matched by name
+        return pl_module.concat([_read_file_source(pl_module, {**src, "path": f}, None, None) for f in files], how="diagonal_relaxed")
+    if src.get("file_name_field"):
+        name = _file_name_value(path, src, f"polars_pipeline source kind={kind!r}")
+        plain = {**src, ("path" if kind == "file" else "url"): path, "file_name_field": None}
+        return _read_file_source(pl_module, plain, None, None).with_columns(pl_module.lit(name).alias(src["file_name_field"]))
     fmt = (src.get("format") or "").lower()
     if not fmt:
         low = path.lower()
@@ -2249,6 +2312,22 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
     sink_metadata: Dict[str, Any] = {}
     kind = (sink.get("kind") or "parquet").lower()
 
+    if sink.get("split_by") and kind not in ("parquet", "csv", "avro", "ndjson"):
+        raise ValueError(f"sink from={from_id!r} kind={kind}: split_by works on file sinks only")
+    if sink.get("split_by"):                            # one file per value
+        label = f"sink from={from_id!r}"
+        split, written = _split_columns(sink, df.columns, label), []
+        groups = df.partition_by(split, maintain_order=True, as_dict=False) if df.height else []
+        for g in groups:
+            target = _split_path(sink["path"], split, g.select(split).row(0), label)
+            part = g if sink.get("keep_split_columns") else g.drop(split)
+            _write_sink(pl, context, {**sink, "split_by": None, "path": target}, part, from_id, partition_key, partition_map)
+            written.append(_apply_partition_template(target, partition_key, partition_map))
+        sink_metadata[f"polars/sink/{from_id}/files"] = MetadataValue.json(written[:100])
+        sink_metadata[f"polars/sink/{from_id}/file_count"] = MetadataValue.int(len(written))
+        sink_metadata[f"polars/sink/{from_id}/row_count"] = MetadataValue.int(df.height)
+        return sink_metadata
+
     if kind in ("parquet", "csv", "avro", "ndjson"):
         path = sink.get("path")
         if not path:
@@ -2337,6 +2416,10 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
         # duplicating rows. When absent, falls back to `if_exists` semantics.
         mode = (sink.get("mode") or "").lower() or None
         match_cols: List[str] = list(sink.get("match") or [])
+        if mode not in _TABLE_MODES:
+            raise ValueError(f"sink from={from_id!r} kind=table: mode must be one of {', '.join(m for m in _TABLE_MODES if m)}, got {mode!r}")
+        if mode == "delete_and_append" and sink.get("row_action_column"):
+            raise ValueError(f"sink from={from_id!r} kind=table: mode: delete_and_append can't be combined with row_action_column")
         if mode == "upsert_on_match" and not match_cols:
             raise ValueError(
                 f"sink from={from_id!r} mode=upsert_on_match requires 'match: [col, ...]'"
@@ -2403,6 +2486,16 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                         sink_metadata[f"polars/sink/{from_id}/mode"] = MetadataValue.text(
                             f"upsert_on_match({','.join(match_cols)})"
                         )
+                    elif mode == "delete_and_append":        # every row goes, the table and its definition stay
+                        conn.execute("BEGIN TRANSACTION")
+                        try:
+                            conn.execute(f"DELETE FROM {qualified}")
+                            conn.execute(f"INSERT INTO {qualified} BY NAME SELECT * FROM _polars_sink_batch")
+                            conn.execute("COMMIT")
+                        except Exception:
+                            conn.execute("ROLLBACK")
+                            raise
+                        sink_metadata[f"polars/sink/{from_id}/mode"] = MetadataValue.text("delete_and_append")
                     elif if_exists == "replace":
                         conn.execute(
                             f"CREATE OR REPLACE TABLE {qualified} AS "
@@ -2444,6 +2537,12 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                     sink_metadata[f"polars/sink/{from_id}/mode"] = MetadataValue.text(
                         f"upsert_on_match({','.join(match_cols)})"
                     )
+                elif mode == "delete_and_append":            # one transaction: a failed write keeps the old rows
+                    from sqlalchemy import text as _sa_text
+                    with _sa_transaction(conn) as c:
+                        c.execute(_sa_text(f"DELETE FROM {qualified}"))
+                        _sqlite_numbers(_to_pandas_exact(df), conn).to_sql(table, c, schema=schema, if_exists="append", index=False)
+                    sink_metadata[f"polars/sink/{from_id}/mode"] = MetadataValue.text("delete_and_append")
                 else:
                     _sqlite_numbers(_to_pandas_exact(df), conn).to_sql(
                         table, conn, schema=schema, if_exists=if_exists, index=False,
@@ -4183,9 +4282,9 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
     source: Optional[Dict[str, Any]] = Field(
         default=None,
         description=(
-            "File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, "
+            "File / URL source shape. `{kind: file, path, format?, delimiter?, file_name_field?, has_header?, "
             "quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, "
-            "has_header?, quote_char?, escape_char?, schema_overrides?}` (CSV only: has_header default true, "
+            "file_name_field?, has_header?, quote_char?, escape_char?, schema_overrides?}` (CSV only: has_header default true, "
             "quote_char default '\"', schema_overrides: {column: polars dtype name e.g. "
             "'Utf8'/'Int64'/'Float64'} -- pins a column's type instead of letting polars' own "
             "schema inference guess, e.g. a zero-padded code column like '001' silently becoming "
@@ -4237,7 +4336,7 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
             "`mode: overwrite|append` (append reads-concats-rewrites; single-writer, not "
             "concurrent-safe) and, for `kind: parquet` only, `partition_by: [col, ...]` to "
             "write a Hive-style directory of part-files instead of one file (polars' native "
-            "`write_parquet(partition_by=...)`). `kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). These run after the chain finishes; the "
+            "`write_parquet(partition_by=...)`). `kind: table` takes resource_key, table, schema?, if_exists?, `mode: upsert_on_match` + `match: [keys]`, `mode: delete_and_append` (empties the table and adds the rows in one transaction), and `row_action_column` + `match: [keys]` to apply an alter_row op's insert/update/delete/upsert tag per row (the tag column is not written). These run after the chain finishes; the "
             "asset's return value comes from primary_step."
             " `kind: csv` also takes `delimiter`, `encoding`, `quote_all`, `quote_char`, `has_header`, `null_value` and `line_ending: lf|crlf`."
         ),

@@ -16562,8 +16562,25 @@
                 }
               ],
               "default": null,
-              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.",
               "title": "Repository Branch"
+            },
+            "repository_pull_requests": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "merge"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.",
+              "title": "Repository Pull Requests"
             },
             "required_tool_calls": {
               "anyOf": [
@@ -16931,8 +16948,25 @@
                 }
               ],
               "default": null,
-              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.",
               "title": "Repository Branch"
+            },
+            "repository_pull_requests": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "merge"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.",
+              "title": "Repository Pull Requests"
             },
             "required_tool_calls": {
               "anyOf": [
@@ -19823,8 +19857,25 @@
                 }
               ],
               "default": null,
-              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.",
               "title": "Repository Branch"
+            },
+            "repository_pull_requests": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "merge"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.",
+              "title": "Repository Pull Requests"
             },
             "required_tool_calls": {
               "anyOf": [
@@ -21975,8 +22026,25 @@
                 }
               ],
               "default": null,
-              "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+              "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.",
               "title": "Repository Branch"
+            },
+            "repository_pull_requests": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "merge"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.",
+              "title": "Repository Pull Requests"
             },
             "required_tool_calls": {
               "anyOf": [

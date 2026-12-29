@@ -4495,6 +4495,33 @@
           "description": "How long it thinks.",
           "title": "Effort"
         },
+        "github_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+          "title": "Github Resource Key"
+        },
+        "github_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+          "title": "Github Token Env Var",
+          "ui:widget": "env_var"
+        },
         "id": {
           "description": "Step identifier, referenced by other steps' source/sources/inputs.",
           "title": "Id",
@@ -4606,6 +4633,32 @@
           "description": "What it works on this run. {text} is the source.",
           "title": "Prompt Template",
           "type": "string"
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+          "title": "Repository"
+        },
+        "repository_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+          "title": "Repository Branch"
         },
         "required_tool_calls": {
           "anyOf": [
@@ -5315,6 +5368,33 @@
           "title": "File Access",
           "type": "string"
         },
+        "github_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+          "title": "Github Resource Key"
+        },
+        "github_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+          "title": "Github Token Env Var",
+          "ui:widget": "env_var"
+        },
         "id": {
           "description": "Step identifier, referenced by other steps' source/sources/inputs.",
           "title": "Id",
@@ -5406,6 +5486,32 @@
           "description": "What it works on this run. {text} is the source.",
           "title": "Prompt Template",
           "type": "string"
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+          "title": "Repository"
+        },
+        "repository_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+          "title": "Repository Branch"
         },
         "required_tool_calls": {
           "anyOf": [
@@ -14475,6 +14581,33 @@
           "description": "Taken away again, such as shell(git push *) when shell(git *) is allowed.",
           "title": "Disallowed Tools"
         },
+        "github_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+          "title": "Github Resource Key"
+        },
+        "github_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+          "title": "Github Token Env Var",
+          "ui:widget": "env_var"
+        },
         "id": {
           "description": "Step identifier, referenced by other steps' source/sources/inputs.",
           "title": "Id",
@@ -14591,6 +14724,32 @@
           "description": "What it works on this run. {text} is the source.",
           "title": "Prompt Template",
           "type": "string"
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+          "title": "Repository"
+        },
+        "repository_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+          "title": "Repository Branch"
         },
         "required_tool_calls": {
           "anyOf": [
@@ -20908,6 +21067,33 @@
           "description": "How long it thinks: off, low, medium, high, xhigh or max. Default: the model's own.",
           "title": "Effort"
         },
+        "github_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+          "title": "Github Resource Key"
+        },
+        "github_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+          "title": "Github Token Env Var",
+          "ui:widget": "env_var"
+        },
         "id": {
           "description": "Step identifier, referenced by other steps' source/sources/inputs.",
           "title": "Id",
@@ -21019,6 +21205,32 @@
           "description": "What it works on this run. {text} is the source.",
           "title": "Prompt Template",
           "type": "string"
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+          "title": "Repository"
+        },
+        "repository_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch it works on, made when it doesn't exist. Default: the repository's main branch.",
+          "title": "Repository Branch"
         },
         "required_tool_calls": {
           "anyOf": [

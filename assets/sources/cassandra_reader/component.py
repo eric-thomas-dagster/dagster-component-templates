@@ -271,9 +271,9 @@ class CassandraReaderComponent(Component, Model, Resolvable):
     """
 
     asset_name: str = Field(description="Name of the asset to create")
-    hosts: List[str] = Field(
+    hosts: Union[str, List[str]] = Field(
         default=["localhost"],
-        description="List of Cassandra host addresses",
+        description="Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}'",
     )
     port: int = Field(
         default=9042,
@@ -481,7 +481,7 @@ class CassandraReaderComponent(Component, Model, Resolvable):
         asset_name = self.asset_name
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
-        hosts = self.hosts
+        hosts = [h.strip() for h in self.hosts.split(",") if h.strip()] if isinstance(self.hosts, str) else self.hosts
         port = self.port
         keyspace = self.keyspace
         query = self.query
@@ -601,6 +601,7 @@ group_name=group_name,
                 context.log.info(f"Running for partition: {tokens['partition_key']}")
             query = _substitute_partition(_query_template, tokens)  # from the template, every call
             """Execute CQL query against Cassandra and return results as DataFrame."""
+            cluster = None
             if resource_key:
                 session = getattr(context.resources, resource_key).get_session()
             else:
@@ -622,8 +623,11 @@ group_name=group_name,
                 session = cluster.connect(keyspace)
 
             context.log.info(f"Executing CQL: {query}")
-            rows = session.execute(query)
-            df = pd.DataFrame(list(rows))
+            try:
+                df = pd.DataFrame(list(session.execute(query)))
+            finally:
+                if cluster is not None:
+                    cluster.shutdown()
 
             context.log.info(f"Retrieved {len(df)} rows from Cassandra keyspace {keyspace}")
 

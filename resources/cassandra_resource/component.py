@@ -1,9 +1,7 @@
 """Cassandra Resource component."""
-from typing import Optional
+from typing import Any, Optional
 
 import dagster as dg
-from cassandra.auth import PlainTextAuthProvider
-from cassandra.cluster import Cluster, Session
 from dagster import ConfigurableResource
 from pydantic import Field
 
@@ -16,8 +14,14 @@ class CassandraResource(ConfigurableResource):
     password: str = ""
     ssl: bool = False
 
-    def get_session(self) -> Session:
+    def get_session(self) -> Any:
+        """A new connected `cassandra.cluster.Session`; `session.cluster.shutdown()` closes it."""
         import ssl as _ssl
+
+        # Imported here: the driver raises at import when no event loop fits the Python version.
+        from cassandra.auth import PlainTextAuthProvider
+        from cassandra.cluster import Cluster
+
         host_list = [h.strip() for h in self.hosts.split(",")]
         auth_provider = None
         if self.username:

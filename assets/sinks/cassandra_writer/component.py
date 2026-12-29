@@ -649,6 +649,7 @@ group_name=group_name,
             except ImportError:
                 raise ImportError("cassandra-driver required: pip install cassandra-driver")
 
+            cluster = None
             if resource_key:
                 session = getattr(context.resources, resource_key).get_session()
             else:
@@ -669,61 +670,65 @@ group_name=group_name,
                 cluster = Cluster(hosts, port=port, auth_provider=auth)
                 session = cluster.connect(keyspace)
 
-            records = upstream.to_dict(orient="records")
-            if not records:
-                context.log.info("No records to write.")
-                return MaterializeResult(
-                    metadata={
-                        "row_count": MetadataValue.int(0),
-                        "dagster/row_count": MetadataValue.int(len(upstream)),
-                        **({"preview": MetadataValue.md((upstream.sample(preview_rows) if len(upstream) > preview_rows * 10 else upstream.head(preview_rows)).to_markdown(index=False))} if include_preview and len(upstream) > 0 else {}),
-                    }
+            try:
+                records = upstream.to_dict(orient="records")
+                if not records:
+                    context.log.info("No records to write.")
+                    return MaterializeResult(
+                        metadata={
+                            "row_count": MetadataValue.int(0),
+                            "dagster/row_count": MetadataValue.int(len(upstream)),
+                            **({"preview": MetadataValue.md((upstream.sample(preview_rows) if len(upstream) > preview_rows * 10 else upstream.head(preview_rows)).to_markdown(index=False))} if include_preview and len(upstream) > 0 else {}),
+                        }
+                    )
+
+                columns = list(upstream.columns)
+                # Cassandra uses '?' positional placeholders, not psycopg-style '%s'
+                placeholders = ", ".join(["?"] * len(columns))
+                col_list = ", ".join(columns)
+
+                if if_exists == "update":
+                    # Cassandra INSERT is always an upsert (no true insert-only without IF NOT EXISTS)
+                    cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
+                else:
+                    cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
+
+                context.log.info(
+                    f"Writing {len(records)} rows to Cassandra {keyspace}.{table} (mode: {if_exists})"
                 )
 
-            columns = list(upstream.columns)
-            # Cassandra uses '?' positional placeholders, not psycopg-style '%s'
-            placeholders = ", ".join(["?"] * len(columns))
-            col_list = ", ".join(columns)
-
-            if if_exists == "update":
-                # Cassandra INSERT is always an upsert (no true insert-only without IF NOT EXISTS)
-                cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
-            else:
-                cql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
-
-            context.log.info(
-                f"Writing {len(records)} rows to Cassandra {keyspace}.{table} (mode: {if_exists})"
-            )
-
-            prepared = session.prepare(cql)
-            column_types = {
-                meta.name: getattr(meta.type, "typename", None)
-                for meta in getattr(prepared, "column_metadata", None) or []
-            }
-            missing = None
-            if null_values == "keep":
-                from cassandra.query import UNSET_VALUE
-
-                missing = UNSET_VALUE
-            batch_size = 100
-            total_written = 0
-            for i in range(0, len(records), batch_size):
-                batch = BatchStatement()
-                chunk = records[i : i + batch_size]
-                for row in chunk:
-                    values = tuple(_bind_value(row.get(col), column_types.get(str(col)), missing) for col in columns)
-                    batch.add(prepared, values)
-                session.execute(batch)
-                total_written += len(chunk)
-
-            context.log.info(f"Successfully wrote {total_written} rows to Cassandra {keyspace}.{table}")
-            return MaterializeResult(
-                metadata={
-                    "row_count": MetadataValue.int(len(upstream)),
-                    "keyspace": MetadataValue.text(keyspace),
-                    "table": MetadataValue.text(table),
+                prepared = session.prepare(cql)
+                column_types = {
+                    meta.name: getattr(meta.type, "typename", None)
+                    for meta in getattr(prepared, "column_metadata", None) or []
                 }
-            )
+                missing = None
+                if null_values == "keep":
+                    from cassandra.query import UNSET_VALUE
+
+                    missing = UNSET_VALUE
+                batch_size = 100
+                total_written = 0
+                for i in range(0, len(records), batch_size):
+                    batch = BatchStatement()
+                    chunk = records[i : i + batch_size]
+                    for row in chunk:
+                        values = tuple(_bind_value(row.get(col), column_types.get(str(col)), missing) for col in columns)
+                        batch.add(prepared, values)
+                    session.execute(batch)
+                    total_written += len(chunk)
+
+                context.log.info(f"Successfully wrote {total_written} rows to Cassandra {keyspace}.{table}")
+                return MaterializeResult(
+                    metadata={
+                        "row_count": MetadataValue.int(len(upstream)),
+                        "keyspace": MetadataValue.text(keyspace),
+                        "table": MetadataValue.text(table),
+                    }
+                )
+            finally:
+                if cluster is not None:
+                    cluster.shutdown()
 
         return Definitions(assets=[cassandra_writer_asset])
 

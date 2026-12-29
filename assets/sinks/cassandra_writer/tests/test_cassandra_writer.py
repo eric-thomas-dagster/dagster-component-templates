@@ -193,3 +193,19 @@ def test_values_follow_the_column_type(mod, fake):
 def test_hosts_as_one_string(mod, fake):
     cluster, _ = _write(mod, fake, pd.DataFrame({"id": [1]}), hosts="one.example, two.example")
     assert cluster.hosts == ["one.example", "two.example"]
+
+
+def test_the_connection_is_closed_also_after_an_error(mod, fake):
+    cluster, _ = _write(mod, fake, pd.DataFrame({"id": [1]}))
+    assert cluster.closed
+    import cassandra.cluster
+
+    def broken(self, keyspace, _connect=fake.connect):
+        session = _connect(self, keyspace)
+        session.execute = lambda batch: 1 / 0
+        return session
+
+    cassandra.cluster.Cluster = type("Broken", (fake,), {"connect": broken})
+    with pytest.raises(ZeroDivisionError):
+        dg.materialize([_unpartitioned_upstream(), *_component(mod).build_defs(None).assets])
+    assert fake.instances[-1].closed

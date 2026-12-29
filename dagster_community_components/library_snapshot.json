@@ -146351,7 +146351,7 @@
   },
   "DatabricksPipelineComponent": {
     "deps_missing": false,
-    "doc": "Chain Databricks work in one asset with ADF-style control flow: `run_job`, `run_notebook`, `run_pipeline`\n    (each waits for its run) and `sql` steps, plus data steps (SQL relations on a SQL warehouse), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
+    "doc": "Chain Databricks work in one asset with control flow: `run_job`, `run_notebook`, `run_pipeline`\n    (each waits for its run) and `sql` steps, plus data steps (SQL relations on a SQL warehouse), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
     "module": "dagster_community_components.assets.data-warehouse.databricks_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -459982,6 +459982,55 @@
           "default": null,
           "title": "Source"
         },
+        "step_execution": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_op",
+                "op_per_step"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "single_op",
+          "title": "Step Execution"
+        },
+        "step_io_manager_key": {
+          "default": "io_manager",
+          "title": "Step Io Manager Key",
+          "type": "string"
+        },
+        "step_preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 0,
+          "le": 50,
+          "title": "Step Preview Rows"
+        },
+        "step_previews": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Step Previews"
+        },
         "steps": {
           "anyOf": [
             {
@@ -460079,6 +460128,10 @@
         "owners",
         "deps",
         "metadata",
+        "step_previews",
+        "step_preview_rows",
+        "step_execution",
+        "step_io_manager_key",
         "include_preview_metadata",
         "preview_rows"
       ],
@@ -483795,6 +483848,55 @@
           "default": null,
           "title": "Source"
         },
+        "step_execution": {
+          "anyOf": [
+            {
+              "enum": [
+                "single_op",
+                "op_per_step"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "single_op",
+          "title": "Step Execution"
+        },
+        "step_io_manager_key": {
+          "default": "io_manager",
+          "title": "Step Io Manager Key",
+          "type": "string"
+        },
+        "step_preview_rows": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 0,
+          "le": 50,
+          "title": "Step Preview Rows"
+        },
+        "step_previews": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Step Previews"
+        },
         "steps": {
           "anyOf": [
             {
@@ -483901,6 +484003,10 @@
         "owners",
         "deps",
         "metadata",
+        "step_previews",
+        "step_preview_rows",
+        "step_execution",
+        "step_io_manager_key",
         "include_preview_metadata",
         "preview_rows"
       ],
@@ -586555,7 +586661,7 @@
   },
   "SnowflakePipelineComponent": {
     "deps_missing": false,
-    "doc": "Chain Snowflake work in one asset with ADF-style control flow: `sql`, `call_procedure`, `execute_task` (waits\n    for the run), `refresh_dynamic_table` and `copy_into` steps, plus data steps (SQL relations), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
+    "doc": "Chain Snowflake work in one asset with control flow: `sql`, `call_procedure`, `execute_task` (waits\n    for the run), `refresh_dynamic_table` and `copy_into` steps, plus data steps (SQL relations), `lookup` / `write`,\n    and foreach / if / switch / until / execute_pipeline / set_variable / fail / wait / call_python /\n    invoke_component. Parameters become run config.",
     "module": "dagster_community_components.assets.data-warehouse.snowflake_pipeline.component",
     "schema": {
       "additionalProperties": false,

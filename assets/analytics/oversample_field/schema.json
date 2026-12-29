@@ -17,6 +17,7 @@
   },
   "attributes": {
     "target_value": {
+      "x-dagster-visible-when": {"field": "method", "values": ["alteryx"]},
       "type": "string",
       "label": "Target Value",
       "required": false,
@@ -305,6 +306,7 @@
       "default": null
     },
     "target_percent": {
+      "x-dagster-visible-when": {"field": "method", "values": ["alteryx"]},
       "type": "number",
       "label": "Target Percent",
       "description": "method='alteryx': percent of the output rows that should have `target_value` (Alteryx's default 50). Others kept = round(n_value * (100 - p) / p), or all of them when fewer exist.",

@@ -122,7 +122,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `drop` | `columns: [a, b]` | Drop these columns |
 | `rename` | `mapping: {old: new}` | Rename columns |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` | Same agg shape as `polars_pipeline` |
-| `sort` | `by: [cols]`, `descending: bool`, `na_position: first/last` (default `last`), `na_position_per_column: [first/last, ...]` | Sort. `na_position_per_column` (ADF Sort's per-condition null-handling flag) overrides `na_position` when set — one value per `by` column, sorted one key at a time from last to first with a stable sort to combine them. |
+| `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` | Stable sort. A list gives one value per `by` column. Nulls go last unless you say otherwise; `na_position: first/last` and `na_position_per_column` are other spellings of `nulls_last`. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
 | `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
@@ -147,7 +147,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `parse` | `column`, `fields?: {out: path}`, `output_column?` | ADF's **Parse** (JSON): `fields` pulls dotted paths out of a JSON text column (keys match case-insensitively when there is no exact match); `output_column` keeps the whole parsed document. Text that is not JSON gives null. |
 | `stringify` | `columns: [cols]` + `output_column`, or `column` (+ `output_column?`) | ADF's **Stringify**: a JSON object of several columns, or one value (a struct or list) as compact JSON text. |
 
-Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / median / std / var / first / last / nunique`. `pivot`'s `agg_func` is looser (any name `pd.pivot_table`'s own `aggfunc` recognizes, plus the same SQL-ish aliases as `cross_tab`: `avg/average/stddev/variance/countdistinct/distinct_count/concat`).
+Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / count_all / median / std / var / first / last / nunique`. `count` skips nulls; `count_all` counts rows and needs no column: `Products: {agg: count_all}`. `pivot`'s `agg_func` is looser (any name `pd.pivot_table`'s own `aggfunc` recognizes, plus the same SQL-ish aliases as `cross_tab`: `avg/average/stddev/variance/countdistinct/distinct_count/concat`).
 
 ### `pivot` example (closes ADF's **Pivot** gap)
 

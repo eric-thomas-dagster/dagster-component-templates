@@ -128,7 +128,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `drop` | `columns: [a, b]` | Drop these columns (top-level only — not nested struct paths) |
 | `rename` | `mapping: {old: new}` or `name_expression: <py_expr>` | Rename columns (top-level only — not nested struct paths; use `select` to extract + alias a nested field to a new name instead). `name_expression` renames EVERY column by an expression evaluated against its own current name (`name`/`re` bound) — e.g. `"name.lower()"` — for a StreamSets Field Mapper-style bulk rename that an explicit `mapping` would need one entry per column to express. |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` | Same agg shape as `summarize` |
-| `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first) | Sort. `nulls_last` controls null ordering per-column (list) or overall (bool), passed straight through to polars' own `LazyFrame.sort(nulls_last=...)`. |
+| `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` | Stable sort. A list gives one value per `by` column. Nulls go first unless you say otherwise; `na_position: first/last` and `na_position_per_column` are other spellings of `nulls_last`. |
 | `head` / `tail` | `n: int` | Take first/last N rows |
 | `head_per_group` | `group_by: [cols]`, `n: int` | Top-N per group; sort first if order matters |
 | `sample` | `n: int` **or** `fraction: 0–1`, `random: bool` (default true), `seed: int` (optional) | Keep N rows or a fraction of rows. Random by default, picked with Python's `random.Random(seed)`, so a seed gives the same rows in pandas_pipeline and polars_pipeline; `random: false` keeps the first rows. Rows keep their original order |
@@ -157,7 +157,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `parse` | `column`, `fields?: {out: path}`, `output_column?` | ADF's **Parse** (JSON): `fields` pulls dotted paths out of a JSON text column (keys match case-insensitively when there is no exact match); `output_column` keeps the whole parsed document. Text that is not JSON gives null. The text column is read once to learn the result's type. |
 | `stringify` | `columns: [cols]` + `output_column`, or `column` (+ `output_column?`) | ADF's **Stringify**: a JSON object of several columns, or one value (a struct or list) as compact JSON text. |
 
-Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / median / std / var / first / last / nunique`.
+Supported `agg` values in `group_by`: `sum / mean / avg / min / max / count / count_all / median / std / var / first / last / nunique`. `count` skips nulls; `count_all` counts rows and needs no column: `Products: {agg: count_all}`.
 
 ### `pivot` (ADF's Pivot transform)
 

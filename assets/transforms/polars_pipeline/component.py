@@ -853,7 +853,30 @@ def _build_partitions_def(
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
 _PL_AGG_FUNCS = {"sum", "mean", "avg", "min", "max", "count", "median",
-                 "std", "var", "first", "last", "nunique", "n_unique"}
+                 "std", "var", "first", "last", "nunique", "n_unique", "count_all"}
+
+
+def _sort_settings(op: Dict[str, Any], default_nulls_last: bool) -> Tuple[List[str], List[bool], List[bool]]:
+    """(by, descending, nulls last), one value per `by` column, for a `sort` op. `descending` and `nulls_last` take a
+    bool or a list; `na_position` (first | last) and `na_position_per_column` are other spellings of `nulls_last`."""
+    by = [op["by"]] if isinstance(op["by"], str) else list(op["by"])
+
+    def per_column(name, value):
+        if not isinstance(value, (list, tuple)):
+            return [value] * len(by)
+        if len(value) != len(by):
+            raise ValueError(f"sort op: {name} length ({len(value)}) must match 'by' length ({len(by)})")
+        return list(value)
+
+    nulls_last = [bool(v) for v in per_column("nulls_last", op["nulls_last"] if op.get("nulls_last") is not None else default_nulls_last)]
+    for name in ("na_position", "na_position_per_column"):
+        if op.get(name) is not None:
+            positions = per_column(name, op[name])
+            bad = [p for p in positions if p not in ("first", "last")]
+            if bad:
+                raise ValueError(f"sort op: {name} must be 'first' or 'last', got {bad[0]!r}")
+            nulls_last = [p == "last" for p in positions]
+    return by, [bool(v) for v in per_column("descending", op.get("descending", False))], nulls_last
 
 
 def _pl_agg(pl_module, src_col: str, out_col: str, func: str):
@@ -864,6 +887,7 @@ def _pl_agg(pl_module, src_col: str, out_col: str, func: str):
     elif f == "min":   expr = col.min()
     elif f == "max":   expr = col.max()
     elif f == "count": expr = col.count()
+    elif f == "count_all": expr = pl_module.len()       # rows in the group, whatever the column holds
     elif f == "median": expr = col.median()
     elif f == "std":   expr = col.std()
     elif f == "var":   expr = col.var()
@@ -1590,6 +1614,8 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         for out_col, spec in aggregations.items():
             if isinstance(spec, dict) and "col" in spec and "agg" in spec:
                 aggs.append(_pl_agg(pl, spec["col"], out_col, spec["agg"]))
+            elif isinstance(spec, dict) and str(spec.get("agg", "")).lower() == "count_all":
+                aggs.append(_pl_agg(pl, out_col, out_col, "count_all"))
             else:
                 aggs.append(_pl_agg(pl, out_col, out_col, spec))
         # maintain_order=True: polars' streaming engine (default since 2.0) doesn't
@@ -1599,16 +1625,8 @@ def _apply_op(pl, lf, op: Dict[str, Any], step_outputs: Dict[str, Any]):
         # order kept, but an unsorted head/limit right after group_by absolutely does).
         return lf.group_by(group_by, maintain_order=True).agg(aggs)
     if kind == "sort":
-        # nulls_last: polars' own LazyFrame.sort() kwarg (verified against the
-        # installed polars 2.0's real signature) -- bool, or a list of bools
-        # matching `by` for per-column control. ADF's Sort transform default
-        # is nulls FIRST, matching polars' own nulls_last=False default, so
-        # this is a pure opt-in addition, no behavior change when unset.
-        return lf.sort(
-            by=op["by"],
-            descending=op.get("descending", False),
-            nulls_last=op.get("nulls_last", False),
-        )
+        by, descending, nulls_last = _sort_settings(op, default_nulls_last=False)     # ADF's Sort puts nulls first too
+        return lf.sort(by=by, descending=descending, nulls_last=nulls_last, maintain_order=True)
     if kind == "head" or kind == "limit":
         return lf.head(op["n"])
     if kind == "tail":

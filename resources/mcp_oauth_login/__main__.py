@@ -658,6 +658,11 @@ def sign_in(
     )
     if _is_google(metadata["token_endpoint"]) and not token_data.get("refresh_token"):
         raise RuntimeError("Google gave a sign-in that ends within the hour and can't be renewed. Sign in again and approve everything it asks for.")
+    if _is_google(metadata["token_endpoint"]) and token_data.get("scope"):
+        # Google's page has a box per permission, and signs in whatever is left unticked.
+        left = [w.removeprefix(_GOOGLE) for w in scopes_for(mcp_url, scopes) or [] if w not in token_data["scope"].split()]
+        if left:
+            raise RuntimeError(f"Google didn't give every permission this needs ({', '.join(left)}). Sign in again and tick every box on Google's page.")
     tokens = {
         "access_token": token_data["access_token"],
         "refresh_token": token_data.get("refresh_token"),

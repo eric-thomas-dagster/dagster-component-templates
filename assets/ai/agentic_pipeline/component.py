@@ -9136,6 +9136,9 @@ def _find_claude(command: Optional[str]) -> str:
 def _claude_code_servers(step: dict, context, op: str = "claude_code") -> Dict[str, Dict[str, Any]]:
     """The step's own `mcp_servers`, as Claude Code's --mcp-config wants them. The opencode step reads its own from here too."""
     out: Dict[str, Dict[str, Any]] = {}
+    desk = step.get("_pull_requests")
+    if desk:
+        out[desk.name] = {"type": "http", "url": desk.url, "headers": {}}
     for entry in step.get("mcp_servers") or []:
         cfg = _resolve_mcp_server_cfg(entry, context, where=f"{op}:{step.get('id', '?')}")
         name = re.sub(r"[^A-Za-z0-9_-]", "_", str(cfg.get("name") or entry.get("server_resource_key")))
@@ -9345,6 +9348,13 @@ class _GitHubCopy:
             self.signed_in.update({"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": f"http.{self.site}/.extraheader", "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
                              "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": ""})
         self.token = bool(token)
+        self.may, self.pull, self.api = step.get("repository_pull_requests"), None, str(getattr(connection, "api_base_url", None) or "https://api.github.com").rstrip("/")
+        if self.may:
+            if not token:
+                raise ValueError(f"{self.op}: `repository_pull_requests` needs `github_resource_key` or `github_token_env_var`: git's own sign-in on this machine can't open pull requests.")
+            _pol_url(self.api)
+            self._api_headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "dagster-agentic-pipeline"}
+        self.saved: Dict[str, str] = {}  # what is on GitHub already, from while the step was working
         self._temp = tempfile.TemporaryDirectory(prefix="agent_repo_", ignore_cleanup_errors=True)
         try:
             self._get(step.get("repository_branch"))
@@ -9385,7 +9395,11 @@ class _GitHubCopy:
             self._run("checkout", "--quiet", "--no-track", "-b", branch, cwd=self.folder)
             self.context.log.info(f"[{self.label}] {self.repo} has no branch {branch!r} yet: it is made when there is something to save.")
         self.branch = self._run("branch", "--show-current", cwd=self.folder).stdout.strip()
+        self.main = self._run("symbolic-ref", "--short", "HEAD", cwd=self.hub).stdout.strip()
+        self.chosen, self.start = branch, self._run("rev-parse", "HEAD", cwd=self.folder).stdout.strip() if branch else None
         self._run("config", "push.autoSetupRemote", "true", cwd=self.folder)
+        if self.may:  # git may be signed in on this machine: in this folder that isn't a way around the two tools
+            self._run("config", "credential.helper", "", cwd=self.folder)
         for name, value in (("user.name", "Dagster"), ("user.email", "dagster@users.noreply.github.com")):
             if not self._run("config", name, cwd=self.folder, check=False).stdout.strip():
                 self._run("config", name, value, cwd=self.folder)
@@ -9408,43 +9422,269 @@ class _GitHubCopy:
             self._run("commit", "--quiet", "-m", title[:72], cwd=self.folder)
         here = self._run("branch", "--show-current", cwd=self.folder).stdout.strip()
         if here:  # committed and not pushed is what people mean by saved, too
-            self._run("push", "--quiet", "origin", f"HEAD:refs/heads/{here}", cwd=self.folder)
+            self._to_the_hub(here)
+        if self.chosen:
+            self._onto_the_chosen()
         changed = {b: sha for b, sha in self._heads().items() if self.before.get(b) != sha and sha not in self.before.values()}
-        self.out = os.path.join(self._temp.name, "out.git")
-        if changed:
-            self._run("init", "--quiet", "--bare", self.out)
+        others = sorted(b for b in changed if self.chosen and b != self.chosen)
+        if others and self.chosen not in changed and self.chosen not in self.saved:
+            raise RuntimeError(f"{self.op}: it was to work on branch {self.chosen!r} of {self.repo}, but its work is on {', '.join(others)}. Nothing was saved there. "
+                               "Say in its instructions to stay on its branch, or leave `repository_branch` empty.")
+        if others:
+            self.context.log.warning(f"[{self.label}] not saved to {self.repo}, because only branch {self.chosen} was chosen: what it did on {', '.join(others)}")
+            changed = {b: sha for b, sha in changed.items() if b == self.chosen}
         for branch, sha in changed.items():
             changed[branch] = self._push(branch, sha)
-            self.context.log.info(f"[{self.label}] saved to {self.repo}, branch {branch}: {self.site}/{self.repo}/commit/{changed[branch]}")
+        changed = {**self.saved, **changed}
+        pull = {"pull_request_url": self.pull["url"], "pull_request_state": self.pull["state"]} if self.pull else {}
         if not changed:
             self.context.log.info(f"[{self.label}] nothing to save in {self.repo}")
-            return {"result_commit": None}
+            return {"result_commit": None, **pull}
         branch = self.branch if self.branch in changed else next(iter(changed))
         return {"result_branch": branch, "result_commit": changed[branch], "result_url": f"{self.site}/{self.repo}/commit/{changed[branch]}",
-                "result_branches": sorted(changed)}
+                "result_branches": sorted(changed), **pull}
+
+    def _to_the_hub(self, here: str) -> None:
+        """The branch it ended on, also when that moved on because a pull request was merged."""
+        ref = f"refs/heads/{here}"
+        if not self._run("push", "--quiet", "origin", f"HEAD:{ref}", cwd=self.folder, check=False).returncode:
+            return
+        self._run("fetch", "--quiet", "origin", ref, cwd=self.folder)
+        if not self._run("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD", cwd=self.folder, check=False).returncode:
+            return
+        if self._run("rebase", "FETCH_HEAD", cwd=self.folder, check=False).returncode:
+            raise RuntimeError(f"{self.op}: its last commits on {here} don't fit on what is there in {self.repo} by now, so they weren't saved. "
+                               "After a merge it has to pull before it goes on.")
+        self._run("push", "--quiet", "origin", f"HEAD:{ref}", cwd=self.folder)
+
+    def _onto_the_chosen(self) -> None:
+        """Work for the chosen branch that isn't there yet: committed and not pushed, or made on a branch of its own that started from it."""
+        ref = f"refs/heads/{self.chosen}"
+        self._run("push", "--quiet", "origin", f"{ref}:{ref}", cwd=self.folder, check=False)  # the step may have removed its own copy of it
+        head = self._run("rev-parse", "HEAD", cwd=self.folder).stdout.strip()
+        ahead = head != self.start and not self._run("merge-base", "--is-ancestor", self.start, head, cwd=self.folder, check=False).returncode
+        if ahead and self._heads().get(self.chosen, self.start) == self.start:
+            self._run("push", "--quiet", "origin", f"HEAD:{ref}", cwd=self.folder)
+
+    def _bench(self) -> str:
+        """A folder of our own to put commits on top of others in: the step may still be at work in its own."""
+        bench = os.path.join(self._temp.name, "bench")
+        if not os.path.isdir(bench):
+            self._run("clone", "--quiet", "--no-checkout", self.hub, bench)
+            for name in ("user.name", "user.email"):
+                self._run("config", name, self._run("config", name, cwd=self.folder).stdout.strip(), cwd=bench)
+        return bench
 
     def _push(self, branch: str, sha: str) -> str:
-        ref = f"refs/heads/{branch}"
+        ref, out = f"refs/heads/{branch}", os.path.join(self._temp.name, "out.git")
+        if not os.path.isdir(out):
+            self._run("init", "--quiet", "--bare", out)
         for _ in range(3):
-            self._run("fetch", "--quiet", self.hub, f"+{ref}:{ref}", cwd=self.out)
-            sent = self._run("push", "--quiet", self.url, f"{sha}:{ref}", cwd=self.out, check=False, online=True)
+            self._run("fetch", "--quiet", self.hub, f"+{ref}:{ref}", cwd=out)
+            sent = self._run("push", "--quiet", self.url, f"{sha}:{ref}", cwd=out, check=False, online=True)
             if not sent.returncode:
+                self.context.log.info(f"[{self.label}] saved to {self.repo}, branch {branch}: {self.site}/{self.repo}/commit/{sha}")
                 return sha
             if not re.search(r"fetch first|non-fast-forward|cannot lock ref", sent.stderr):
                 raise RuntimeError(f"{self.op}: it did its work, but {self.repo} didn't take it (branch {branch}). Check that the sign-in may change the "
                                    f"contents of the repository. {sent.stderr.strip()[-400:]}")
             # Somebody else saved in the meantime: put these changes on top of theirs.
-            self._run("fetch", "--quiet", self.url, f"+{ref}:refs/heads/theirs", cwd=self.out, online=True)
-            self._run("fetch", "--quiet", self.out, "refs/heads/theirs", cwd=self.folder)
-            self._run("checkout", "--quiet", "--detach", sha, cwd=self.folder)
-            if self._run("rebase", "FETCH_HEAD", cwd=self.folder, check=False).returncode:
+            bench = self._bench()
+            self._run("fetch", "--quiet", self.url, f"+{ref}:refs/heads/theirs", cwd=out, online=True)
+            self._run("fetch", "--quiet", self.hub, ref, cwd=bench)
+            self._run("checkout", "--quiet", "--force", "--detach", sha, cwd=bench)
+            self._run("fetch", "--quiet", out, "refs/heads/theirs", cwd=bench)
+            if self._run("rebase", "FETCH_HEAD", cwd=bench, check=False).returncode:
+                self._run("rebase", "--abort", cwd=bench, check=False)
                 raise RuntimeError(f"{self.op}: it did its work, but somebody changed the same lines of {self.repo} (branch {branch}) in the meantime. Nothing was saved there; run it again.")
-            sha = self._run("rev-parse", "HEAD", cwd=self.folder).stdout.strip()
-            self._run("push", "--quiet", "--force", "origin", f"HEAD:{ref}", cwd=self.folder)
+            sha = self._run("rev-parse", "HEAD", cwd=bench).stdout.strip()
+            self._run("push", "--quiet", "--force", "origin", f"HEAD:{ref}", cwd=bench)
         raise RuntimeError(f"{self.op}: {self.repo} keeps changing (branch {branch}), so the work couldn't be saved. Run it again.")
+
+    # ── pull requests, while the step is working ──
+
+    def _save_now(self, branch: str) -> None:
+        sha = self._heads()[branch]
+        if self.before.get(branch) != sha:
+            self.before[branch] = self.saved[branch] = self._push(branch, sha)
+
+    def _ask(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Tuple[int, Any]:
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        try:
+            with urlopen(Request(f"{self.api}/repos/{self.repo}{path}", data=data, method=method, headers={**self._api_headers, "Content-Type": "application/json"}), timeout=60) as answer:
+                return answer.status, json.loads(answer.read() or b"null")
+        except HTTPError as e:
+            try:
+                said = json.loads(e.read())
+            except ValueError:
+                said = {}
+            return e.code, said if isinstance(said, dict) else {}
+
+    def _refused(self, what: str, code: int, said: Any) -> RuntimeError:
+        why = "; ".join(str(x) for x in (said.get("message"), *(x.get("message") for x in said.get("errors") or [] if isinstance(x, dict))) if x)
+        hint = " The token has to be allowed to read and write pull requests of this repository." if code in (401, 403, 404) else ""
+        return RuntimeError(f"GitHub didn't {what} ({code}). {why}{hint}")
+
+    def open_pull_request(self, title: str, body: str = "", branch: Optional[str] = None) -> str:
+        from urllib.parse import quote
+
+        branch = branch or self.chosen or self._run("branch", "--show-current", cwd=self.folder).stdout.strip()
+        if self.chosen and branch != self.chosen:
+            raise ValueError(f"Only branch {self.chosen} may be saved.")
+        if not branch or branch == self.main:
+            raise ValueError(f"Commit on a branch of its own first, not on {self.main}.")
+        if branch not in self._heads():
+            raise ValueError(f"There is no pushed branch {branch!r}. Commit, then: git push origin {branch}")
+        self._save_now(branch)
+        found = f"/pulls?state=open&base={quote(self.main, safe='')}&head={quote(self.repo.split('/')[0] + ':' + branch, safe='')}"
+        code, there = self._ask("GET", found)
+        if code != 200:
+            raise self._refused("show its pull requests", code, there)
+        if there:
+            code, got = self._ask("PATCH", f"/pulls/{int(there[0]['number'])}", {"title": title, "body": body})
+        else:
+            code, got = self._ask("POST", "/pulls", {"title": title, "body": body, "head": branch, "base": self.main})
+        if code not in (200, 201):
+            raise self._refused("open the pull request", code, got)
+        self.pull = {"number": int(got["number"]), "url": got["html_url"], "state": "open", "branch": branch}
+        self.context.log.info(f"[{self.label}] pull request {'changed' if there else 'opened'}: {got['html_url']}")
+        return f"Pull request {got['number']} is open: {got['html_url']}"
+
+    def merge_pull_request(self) -> str:
+        if not self.pull:
+            raise ValueError("Open the pull request first, with open_pull_request.")
+        pull = self.pull
+        if pull["state"] == "merged":
+            return f"It is merged already: {pull['url']}"
+        if not self.chosen and self.main in self._heads():
+            self._save_now(self.main)  # pushed before, so it goes first
+        self._save_now(pull["branch"])
+        method, code, said = "squash", 0, {}
+        for wait in (2, 4, 8, 0):
+            code, said = self._ask("PUT", f"/pulls/{pull['number']}/merge", {"merge_method": method, "sha": self.before[pull["branch"]]})
+            why = str(said.get("message") or "")
+            if code == 200 or code not in (405, 409):
+                break
+            if "not allowed" in why.lower() and method != "rebase":
+                method = "merge" if method == "squash" else "rebase"
+            elif wait:
+                time.sleep(wait)  # GitHub is still working out whether it fits
+        if code != 200:
+            raise self._refused("merge it, so it is still open", code, said)
+        pull["state"] = "merged"
+        self.context.log.info(f"[{self.label}] pull request merged: {pull['url']}")
+        ref = f"refs/heads/{self.main}"
+        self._run("fetch", "--quiet", self.url, f"+{ref}:{ref}", cwd=self.hub, online=True)
+        self.before[self.main] = self._heads()[self.main]
+        return f"Merged into {self.main}: {pull['url']}. To go on working there: git checkout {self.main} && git pull"
 
     def close(self) -> None:
         self._temp.cleanup()
+
+
+_PULL_TOOLS = {
+    "open_pull_request": {
+        "description": "Save a pushed branch on GitHub and open a pull request for it against the main branch. Call it again to change the title or the text.",
+        "inputSchema": {"type": "object", "required": ["title", "body"], "properties": {
+            "title": {"type": "string"}, "body": {"type": "string", "description": "Markdown"},
+            "branch": {"type": "string", "description": "The branch, pushed with git before. Default: the one checked out now."}}}},
+    "merge_pull_request": {
+        "description": "Merge the pull request opened with open_pull_request into the main branch, as one commit.",
+        "inputSchema": {"type": "object", "properties": {}}},
+}
+
+
+class _PullRequestTools:
+    """The two tools above, on this machine, for as long as the step works. The token stays in this process."""
+
+    name = "github_pull_requests"
+
+    def __init__(self, copy: _GitHubCopy):
+        import secrets
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        names, path, busy = ["open_pull_request"] + (["merge_pull_request"] if copy.may == "merge" else []), "/" + secrets.token_urlsafe(32), threading.Lock()
+
+        def call(name: str, given: Dict[str, Any]) -> Dict[str, Any]:
+            try:
+                if name not in names:
+                    raise ValueError(f"There is no tool {name!r}.")
+                known = {k: str(v) for k, v in given.items() if k in _PULL_TOOLS[name]["inputSchema"]["properties"] and v is not None}
+                if name == "open_pull_request" and not known.get("title", "").strip():
+                    raise ValueError("It needs a title.")
+                with busy:
+                    text, wrong = getattr(copy, name)(**known), False
+            except Exception as e:
+                text, wrong = str(e), True
+                copy.context.log.warning(f"[{copy.label}] {name}: {text}")
+            return {"content": [{"type": "text", "text": text}], "isError": wrong}
+
+        def answer(asked: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            what, given = asked.get("method"), asked.get("params") or {}
+            if "id" not in asked:
+                return None
+            if what == "initialize":
+                got: Dict[str, Any] = {"protocolVersion": given.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": self.name, "version": "1"}}
+            elif what == "tools/list":
+                got = {"tools": [{"name": n, **_PULL_TOOLS[n]} for n in names]}
+            elif what == "tools/call":
+                got = call(str(given.get("name")), given.get("arguments") or {})
+            elif what == "ping":
+                got = {}
+            else:
+                return {"jsonrpc": "2.0", "id": asked["id"], "error": {"code": -32601, "message": f"No method {what}"}}
+            return {"jsonrpc": "2.0", "id": asked["id"], "result": got}
+
+        class Desk(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _say(self, code: int, body: bytes = b"") -> None:
+                self.send_response(code)
+                if body:
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:
+                sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if not secrets.compare_digest(self.path, path):
+                    return self._say(404)
+                try:
+                    asked = json.loads(sent)
+                except ValueError:
+                    return self._say(400)
+                got = answer(asked) if isinstance(asked, dict) else None
+                self._say(200, json.dumps(got).encode("utf-8")) if got else self._say(202)
+
+            def do_GET(self) -> None:
+                self._say(405)
+
+            do_DELETE = do_GET
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        class Server(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def handle_error(self, *_: Any) -> None:
+                """The agent ended and hung up: nothing to report."""
+
+        self._server = Server(("127.0.0.1", 0), Desk)
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}{path}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        merging = " Merge it with merge_pull_request when it is ready." if copy.may == "merge" else " You can't merge it: a person does that."
+        self.note = (f"How GitHub works here: this folder is a fresh copy of {copy.repo}. Commit and `git push` as usual; what you pushed is saved on GitHub when you are done. "
+                     "`gh` and GitHub's API aren't signed in here. For a pull request, push your branch and use the tool open_pull_request of the server "
+                     f"{self.name}, which saves the branch right away and answers with the address.{merging}")
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
 
 
 def _in_repository(do):
@@ -9452,12 +9692,20 @@ def _in_repository(do):
     @functools.wraps(do)
     def run(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         if not step.get("repository"):
+            if step.get("repository_pull_requests"):
+                raise ValueError(f"{step['op']}: `repository_pull_requests` needs a `repository`.")
             return do(step, state, context)
-        copy = _GitHubCopy(step, context)
+        copy, desk = _GitHubCopy(step, context), None
         try:
-            result = do({**step, "working_directory": copy.folder, "_origin": copy.hub, "_made_ready": copy.made_ready}, state, context)
+            step = {**step, "working_directory": copy.folder, "_origin": copy.hub, "_made_ready": copy.made_ready}
+            if copy.may:
+                desk = _PullRequestTools(copy)
+                step.update(_pull_requests=desk, system_prompt="\n\n".join(p for p in (step.get("system_prompt"), desk.note) if p))
+            result = do(step, state, context)
             return {**result, "repository": copy.repo, **copy.save(str(result.get("text") or ""))}
         finally:
+            if desk:
+                desk.close()
             copy.close()
     return run
 
@@ -11895,7 +12143,8 @@ class ClaudeCodeStep(_StepBase):
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
     repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
-    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.")
+    repository_pull_requests: Optional[Literal["open", "merge"]] = Field(default=None, description="Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.")
     github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
     github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Also load the folder's own Claude settings: CLAUDE.md, .claude/settings.json and .mcp.json. Those can give it more tools and run commands, so only for a folder you trust.")
@@ -11941,7 +12190,8 @@ class OpenCodeStep(_StepBase):
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder.")
     repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
-    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.")
+    repository_pull_requests: Optional[Literal["open", "merge"]] = Field(default=None, description="Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.")
     github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
     github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust.")
@@ -11969,7 +12219,8 @@ class CodexStep(_StepBase):
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
     repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
-    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.")
+    repository_pull_requests: Optional[Literal["open", "merge"]] = Field(default=None, description="Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.")
     github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
     github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     file_access: Literal["read", "change"] = Field(default="read", description="read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).")
@@ -11995,7 +12246,8 @@ class VibeStep(_StepBase):
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
     repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
-    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.")
+    repository_pull_requests: Optional[Literal["open", "merge"]] = Field(default=None, description="Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.")
     github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
     github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.")

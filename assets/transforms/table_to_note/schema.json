@@ -1,0 +1,125 @@
+{
+  "component_type": "dagster_community_components.TableToNoteComponent",
+  "name": "Table to Note",
+  "description": "Writes the rows of a table as a short text with headings, ready for Slack, Teams, email or Notion. Uses no AI, so it costs nothing and gives the same text for the same rows.",
+  "summary": "Write the rows of a table as a short text to send or read, without AI.",
+  "category": "transformation",
+  "icon": "FileText",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "dataframe",
+      "description": "The table to write about"
+    },
+    "outputs": {
+      "type": "dict",
+      "description": "The note: a title and a body, in the shape of an agent's answer"
+    }
+  },
+  "tags": [
+    "text",
+    "note",
+    "digest",
+    "message",
+    "table"
+  ],
+  "attributes": {
+    "asset_name": {
+      "label": "Asset Name",
+      "description": "Asset key, with / between its parts.",
+      "type": "string",
+      "required": true
+    },
+    "upstream_asset_key": {
+      "label": "Table",
+      "description": "The table to write about.",
+      "type": "string",
+      "required": true,
+      "ui:widget": "asset-key"
+    },
+    "title": {
+      "label": "Title",
+      "description": "Title of the note. {rows} is how many rows there are.",
+      "type": "string",
+      "default": "{rows} rows"
+    },
+    "line_template": {
+      "label": "Each row becomes",
+      "description": "What each row becomes, with columns in braces, such as {name}: {amount}.",
+      "type": "string",
+      "required": true
+    },
+    "group_by": {
+      "label": "Headings from column",
+      "description": "Column whose values become headings.",
+      "type": "string"
+    },
+    "group_order": {
+      "label": "Order of the headings",
+      "description": "The headings in the order you want them. Others follow after these.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "group_line_templates": {
+      "label": "Another line under a heading",
+      "description": "Another line for the rows under a heading, as the heading and its line.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "max_rows_per_group": {
+      "label": "At most, under each heading",
+      "description": "At most this many rows under each heading. The rest is counted.",
+      "type": "integer",
+      "default": 50
+    },
+    "empty_text": {
+      "label": "When there are no rows",
+      "description": "The note when the table has no rows.",
+      "type": "string",
+      "default": "Nothing to report."
+    },
+    "group_name": {
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "type": "string"
+    },
+    "description": {
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "type": "string"
+    },
+    "deps": {
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "owners": {
+      "label": "Owners",
+      "description": "Asset owners: team names (team:analytics) or email addresses.",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "label": "Asset Tags",
+      "description": "Key-value tags applied to the asset in the Dagster catalog.",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    }
+  }
+}

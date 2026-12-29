@@ -38,6 +38,8 @@ env:
     assets/sinks/dataframe_to_basin_stream/tests
     assets/sinks/cdn_cache_purge/tests
     assets/sinks/calendar_sync/tests
+    assets/analytics/website_security_check/tests
+    assets/transforms/table_to_note/tests
     assets/ai/rag_pipeline/tests
     assets/ai/agentic_pipeline/tests
     assets/ai/agent_review_queue/tests

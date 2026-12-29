@@ -34,7 +34,9 @@
   "ab_test_analysis": "0.10.305",
   "ts_forecast": "0.10.305",
   "automl_asset": "0.10.305",
-  "calendar_sync": "0.10.312"
+  "calendar_sync": "0.10.312",
+  "website_security_check": "0.10.312",
+  "table_to_note": "0.10.312"
  },
  "parts": {
   "send": {
@@ -29441,6 +29443,98 @@
    "use": [
     {
      "part": "online"
+    }
+   ]
+  },
+  {
+   "id": "website_check",
+   "title": "Check your website for weak spots every night",
+   "description": "Looks at your own site the way an attacker would at first, and tells you what is new, what to fix first and how. Uses no AI.",
+   "category": "Security",
+   "words": "hack security scan vulnerability penetration test pentest cyber ssl certificate https headers exposed env git nightly digest",
+   "needs": "Your website",
+   "name": "website",
+   "shows": [
+    "Your website",
+    "What stands out",
+    "A note"
+   ],
+   "schedule": {
+    "cadence": "daily",
+    "time": "03:00"
+   },
+   "form": [
+    {
+     "title": "Your website",
+     "fields": [
+      {
+       "id": "sites",
+       "label": "Which websites?",
+       "setting": "check.sites",
+       "type": "list",
+       "example": [
+        "www.example.com"
+       ],
+       "required": true,
+       "help": "One on each line."
+      },
+      {
+       "id": "mine",
+       "label": "These sites are mine, or I'm allowed to check them",
+       "setting": "check.i_may_check_these",
+       "type": "yes_no",
+       "default": false,
+       "help": "It doesn't run without this. It asks for ordinary pages only, and never tries to get in."
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "id": "check",
+     "component": "website_security_check",
+     "settings": {
+      "description": "What stands out from the outside."
+     }
+    },
+    {
+     "id": "digest",
+     "component": "table_to_note",
+     "settings": {
+      "upstream_asset_key": "{{name}}_check",
+      "title": "Security check of your website: {rows} things to know",
+      "group_by": "what_to_do",
+      "group_order": [
+       "New since last time",
+       "Fix this first",
+       "Can wait",
+       "Couldn't look",
+       "Fixed"
+      ],
+      "line_template": "{site}: {finding}. {what_it_means} To fix it: {how_to_fix}",
+      "group_line_templates": {
+       "Can wait": "{site}: {finding}",
+       "Couldn't look": "{site}: {finding}",
+       "Fixed": "{site}: {finding}"
+      },
+      "empty_text": "Nothing stood out from the outside.",
+      "description": "What is new, and what to do first."
+     }
+    },
+    {
+     "id": "message",
+     "component": "agent_result_to_dataframe",
+     "settings": {
+      "upstream_asset_key": "{{name}}_digest",
+      "mode": "extract",
+      "add_run_columns": false,
+      "description": "The title and the text, ready to send."
+     }
+    }
+   ],
+   "use": [
+    {
+     "part": "send"
     }
    ]
   }

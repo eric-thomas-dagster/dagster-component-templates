@@ -1,0 +1,97 @@
+{
+  "component_type": "dagster_community_components.WebsiteSecurityCheckComponent",
+  "name": "Check Your Website's Security",
+  "description": "Looks at your own websites from the outside and lists what an attacker would notice first: missing protection, a certificate that runs out, leaking cookies, settings files or code history left open. Says what is new and what is fixed since the last run. Only looks, and only at sites you confirm are yours.",
+  "summary": "Look at your own websites from the outside, and list what an attacker would notice first.",
+  "category": "security",
+  "icon": "ShieldCheck",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "dataframe",
+      "description": "One row for each finding, with how serious it is, how to fix it and whether it is new"
+    }
+  },
+  "tags": [
+    "security",
+    "website",
+    "https",
+    "certificate",
+    "headers",
+    "monitoring"
+  ],
+  "attributes": {
+    "asset_name": {
+      "label": "Asset Name",
+      "description": "Asset key, with / between its parts.",
+      "type": "string",
+      "required": true
+    },
+    "sites": {
+      "label": "Your websites",
+      "description": "Your websites, such as www.example.com. Only ones you own, or are allowed to check.",
+      "type": "array",
+      "required": true,
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "i_may_check_these": {
+      "label": "These are mine to check",
+      "description": "Confirm that the sites are yours, or that their owner lets you check them. It doesn't run without this.",
+      "type": "boolean",
+      "default": false
+    },
+    "certificate_warning_days": {
+      "label": "Warn before the certificate ends (days)",
+      "description": "Say so when a site's certificate runs out within this many days.",
+      "type": "integer",
+      "default": 21
+    },
+    "timeout_seconds": {
+      "label": "Seconds to wait for a page",
+      "description": "How long to wait for a page.",
+      "type": "integer",
+      "default": 15
+    },
+    "group_name": {
+      "label": "Group Name",
+      "description": "Asset group.",
+      "required": false,
+      "type": "string"
+    },
+    "description": {
+      "label": "Description",
+      "description": "Asset description.",
+      "required": false,
+      "type": "string"
+    },
+    "deps": {
+      "label": "Deps",
+      "description": "Lineage-only upstream asset keys (no data passed at runtime).",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "owners": {
+      "label": "Owners",
+      "description": "Asset owners: team names (team:analytics) or email addresses.",
+      "required": false,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "ui:widget": "list"
+    },
+    "asset_tags": {
+      "label": "Asset Tags",
+      "description": "Key-value tags applied to the asset in the Dagster catalog.",
+      "required": false,
+      "type": "object",
+      "ui:widget": "key-value"
+    }
+  }
+}

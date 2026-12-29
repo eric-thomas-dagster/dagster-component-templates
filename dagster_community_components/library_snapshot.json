@@ -80294,6 +80294,270 @@
       "tags": []
     }
   },
+  "CalendarSyncComponent": {
+    "deps_missing": false,
+    "doc": "Keep several Google calendars in step, each with its own sign-in. Copies say only \"Busy\" unless you choose otherwise.",
+    "module": "dagster_community_components.assets.sinks.calendar_sync.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Asset key, with / between its parts. It also marks the copies as this sync's: under another name, it leaves the copies made before.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "busy_title": {
+          "default": "Busy",
+          "title": "Busy Title",
+          "type": "string"
+        },
+        "calendar_ids": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calendar Ids"
+        },
+        "connections": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "The calendars to keep in step, two or more: the names (resource_key) of this project's Google Calendar sign-ins (hosted_mcp_server), one for each account.",
+          "title": "Connections"
+        },
+        "copy_into": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Copy Into"
+        },
+        "days_ahead": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 30,
+          "title": "Days Ahead"
+        },
+        "demo_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Demo Mode"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "include_all_day": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include All Day"
+        },
+        "include_free": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Free"
+        },
+        "key_files": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key Files"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "show": {
+          "anyOf": [
+            {
+              "enum": [
+                "busy",
+                "title",
+                "details"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "busy",
+          "title": "Show"
+        }
+      },
+      "required": [
+        "asset_name",
+        "connections"
+      ],
+      "title": "Keep Calendars in Step",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "connections",
+        "calendar_ids",
+        "key_files",
+        "copy_into",
+        "show",
+        "busy_title",
+        "days_ahead",
+        "include_all_day",
+        "include_free",
+        "demo_mode",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "CalendlyIngestionComponent": {
     "deps_missing": false,
     "doc": "Ingest Calendly scheduling data using dlt's generic REST API source.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.CalendlyIngestionComponent\n        attributes:\n          asset_name: calendly_ingestion\n          access_token: \"${CALENDLY_ACCESS_TOKEN}\"\n          organization_uri: \"https://api.calendly.com/organizations/AAAA\"\n        ```\n    ",
@@ -631153,6 +631417,210 @@
       "tags": []
     }
   },
+  "TableToNoteComponent": {
+    "deps_missing": false,
+    "doc": "Write the rows of a table as a short text to send or read, without AI.",
+    "module": "dagster_community_components.assets.transforms.table_to_note.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Asset key, with / between its parts.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "empty_text": {
+          "default": "Nothing to report.",
+          "title": "Empty Text",
+          "type": "string"
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group By"
+        },
+        "group_line_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Line Templates"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "group_order": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Order"
+        },
+        "line_template": {
+          "description": "What each row becomes, with columns in braces, such as {name}: {amount}.",
+          "title": "Line Template",
+          "type": "string"
+        },
+        "max_rows_per_group": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 50,
+          "title": "Max Rows Per Group"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "title": {
+          "default": "{rows} rows",
+          "title": "Title",
+          "type": "string"
+        },
+        "upstream_asset_key": {
+          "description": "The table to write about.",
+          "title": "Upstream Asset Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_name",
+        "upstream_asset_key",
+        "line_template"
+      ],
+      "title": "Table to Note",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "upstream_asset_key",
+        "title",
+        "line_template",
+        "group_by",
+        "group_order",
+        "group_line_templates",
+        "max_rows_per_group",
+        "empty_text",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "TableauAssetsComponent": {
     "deps_missing": false,
     "doc": "Import Tableau workbooks + sheets as Dagster external assets via dagster-tableau.",
@@ -691846,6 +692314,176 @@
         "api_token_env",
         "only_export_on_change",
         "fail_on_webhook_error"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "WebsiteSecurityCheckComponent": {
+    "deps_missing": false,
+    "doc": "Look at your own websites from the outside, and list what an attacker would notice first. Only looks, never tries to get in.",
+    "module": "dagster_community_components.assets.analytics.website_security_check.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "description": "Asset key, with / between its parts.",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "certificate_warning_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 21,
+          "title": "Certificate Warning Days"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "i_may_check_these": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "I May Check These"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "sites": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Your websites, such as www.example.com. Only ones you own, or are allowed to check.",
+          "title": "Sites"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 15,
+          "title": "Timeout Seconds"
+        }
+      },
+      "required": [
+        "asset_name",
+        "sites"
+      ],
+      "title": "Check Your Website's Security",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "sites",
+        "i_may_check_these",
+        "certificate_warning_days",
+        "timeout_seconds",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags"
       ],
       "x-app-managed": true
     },

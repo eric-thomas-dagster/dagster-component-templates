@@ -72,7 +72,7 @@ Rule of thumb: if each step deserves its own catalog entry + lineage, use per-as
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Top-level single-source shape: Dagster upstream asset key (pandas or polars DataFrame). Mutually exclusive with `source:`. |
-| `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, has_header?, quote_char?, schema_overrides?}` (CSV only: has_heade… _(full docs in schema.json + component README)_ |
+| `source` | `Dict[str, Any]` | — | File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, file_name_field?, has_header?, quote_char?, escape_c… _(full docs in schema.json + component README)_ |
 | `operations` | `List[Dict[str, Any]]` | — | Flat shape: ordered list of ops applied to upstream_asset_key OR source. Compiles to one anonymous step. |
 | `steps` | `List[Dict[str, Any]]` | — | Named steps. Each: {id, source: {kind: upstream\|ref, upstream_asset_key\|ref}, operations: [...]}. Pipeline mode (ADF-style control flow): steps may also be {name, op} control steps (filter, foreach, if, switch, until… _(full docs in schema.json + component README)_ |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional side-output writes. Each: {from: <step_id>, kind: parquet\|csv\|avro\|ndjson\|encrypted_file\|table, path: '...'}. `kind: encrypted_file` additionally takes `format?, key_source?, raw_key_env_var?, kms_key_ids?… _(full docs in schema.json + component README)_ |
@@ -146,7 +146,7 @@ Each entry in `operations:` is `{op: <kind>, ...op-specific params}`:
 | `to_datetime` | `column`, `pattern`, `output_column?`, `pattern_style?` (`java` default \| `polars`), `type?` (`datetime` default \| `date`) | Parse a string column into a datetime. `pattern` is a JAVA SimpleDateFormat/DateTimeFormatter string by default (StreamSets' convention) and is translated to polars' own format automatically — pass `pattern_style: polars` to use a native polars/chrono format as-is. Known limitation: chrono's `%z` needs an explicit numeric offset, not a bare `Z`. |
 | `coalesce` | `columns: [a, b]`, `output_column` | First non-null across the listed columns |
 | `route` | `routes: [{name, predicate}]`, `default?` | Fan one step out into several named lanes by predicate (same SQL dialect as `filter`), with an optional catch-all `default` lane. Reference a lane from a later step via `source: {kind: ref, ref: "<step_id>.<lane>"}` or a sink's `from:`. If `default` is set, the bare step id also resolves to that lane. The `default` lane is null-safe: a row whose predicate is NULL (neither true nor false) lands here too, same as a row that matched no predicate's `false` path — matching how StreamSets' own Stream Selector treats an unknown predicate. |
-| `pivot` | `index: [cols]`, `pivot_column`, `value_columns: [cols]`, `agg_func` (default `sum`), `pivot_values?`, `fill_value?` (default `0`) | ADF's **Pivot** transform — see below. |
+| `pivot` | `index: [cols]`, `pivot_column`, `value_columns: [cols]` (one name without brackets gives bare column names, `Q1` and not `revenue_Q1`), `agg_func` (default `sum`), `pivot_values?`, `fill_value?` (default `0`) | ADF's **Pivot** transform — see below. |
 | `lookup` | `right: {ref: <step_id>}`, `on_columns`/`left_on`+`right_on`, `multiple_match?` (`first`\|`last`\|`all`\|`all_as_list`, default `first`), `on_no_match?` (`pass`\|`error`, default `pass`), `match_sort_by?`, `match_sort_ascending?`, `output_mode`, `output_column?`, `columns_to_add?`, `rename?`, `match_flag_column?` | ADF's **Lookup** transform — see below. Same field shape as the standalone `assets/transforms/lookup` `LookupComponent` and `pandas_pipeline`/`pyspark_pipeline`'s own `lookup` ops. |
 | `window_calculation` | `function: ntile\|cume_dist`, `order_by: [cols]`, `group_by?: [cols]`, `n?` (ntile only), `output_column` | ADF's **Window** transform's `ntile`/`cume_dist` statistical functions — see below. Rank-equivalent functions are already covered by the standalone `rank` component. |
 | `unpivot` | `id_columns: [cols]`, `value_columns?: [cols]` (default: all non-`id_columns`), `var_name?` (default `variable`), `value_name?` (default `value`), `drop_null_values?: bool` (default `false`) | ADF's **Unpivot** transform — see below. |
@@ -382,6 +382,12 @@ any dtype the installed polars version itself exposes works, with no separate na
 component to fall out of sync with a polars release. Only the columns you list are pinned; every other
 column is still inferred normally.
 
+### Many files at once
+
+`path: "incoming/orders_*.csv"` reads every matching file, in name order, into one frame with the columns matched by name
+(`*`, `?`, `**` for subfolders; `*` also on cloud URLs). No match fails the read. `file_name_field: source_file` adds the file each row came
+from: `file_name_format: name` (default, `orders_1.csv`), `stem` (`orders_1`) or `full_path`. It works on a single file too.
+
 ### Text encoding, text-only reads and empty values
 
 ```yaml
@@ -411,6 +417,19 @@ is `""`. Columns in `schema_overrides` keep the type given there. `pandas_pipeli
 until now, writing JSON output needed a second asset (`dataframe_to_json`) even though
 `kind: encrypted_file` already supported `format: ndjson` for the encrypted path -- the plain
 (unencrypted) file sink just never got the same format.
+
+### One file per value, and reloading a table
+
+```yaml
+sinks:
+  - {from: lines, kind: csv, path: "out/invoice_{country}.csv", split_by: country}   # one file per country
+  - {from: totals, kind: table, resource_key: warehouse, table: totals, mode: delete_and_append}
+```
+
+`split_by` (a column or a list; csv, parquet and ndjson) writes one file per value. The path must hold `{column}` for each,
+and those columns are left out of the files unless `keep_split_columns: true`. No rows, no files; files of an earlier run stay.
+`mode: delete_and_append` deletes every row and adds the new ones in one transaction: the table keeps its definition, and a
+failed write keeps the old rows. The table must exist. (`if_exists: replace` drops and re-creates it.)
 
 ### CSV sink options
 

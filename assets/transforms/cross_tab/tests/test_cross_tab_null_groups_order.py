@@ -66,3 +66,13 @@ def test_dictionary_order_multiple_value_columns(mod):
     out = _run(mod.CrossTabComponent, df, index_column="k", pivot_column="p", value_column=["v", "w"],
                column_order="dictionary", dropna_groups=False)
     assert list(out.columns) == ["k", "v_a", "v_a9", "v_a10", "v_B", "w_a", "w_a9", "w_a10", "w_B"]
+
+
+def test_null_header_keeps_the_rows(mod, capfd):
+    df = pd.DataFrame({"k": ["x", "x", "y"], "p": ["a", None, None], "v": [1, 2, 3]})
+    kw = dict(index_column="k", pivot_column="p", value_column="v", fill_value=None)
+    out = _run(mod.CrossTabComponent, df, null_header="Null", **kw)
+    assert out.set_index("k")["Null"].tolist() == [2, 3]
+    capfd.readouterr()
+    out = _run(mod.CrossTabComponent, df, **kw)
+    assert list(out.columns) == ["k", "a"] and "2 row(s) with a Null 'p'" in capfd.readouterr().err

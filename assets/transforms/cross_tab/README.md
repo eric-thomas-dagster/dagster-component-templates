@@ -30,9 +30,9 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `index_column` | `Union[str, List[str]]` | Column(s) to use for row labels. A list groups by multiple columns at once (ADF Pivot transform's multiple group-by columns). |
+| `index_column` | `_StrScalarOrList` | Column(s) to use for row labels. A list groups by multiple columns at once (ADF Pivot transform's multiple group-by columns). |
 | `pivot_column` | `Union[str, int]` | Column whose unique values become new column headers |
-| `value_column` | `Union[str, List[str]]` | Column(s) to aggregate in the pivot table. A list aggregates each column independently, producing one set of pivoted columns per value column (ADF Pivot transform's multiple pivot columns). |
+| `value_column` | `_StrScalarOrList` | Column(s) to aggregate in the pivot table. A list aggregates each column independently, producing one set of pivoted columns per value column (ADF Pivot transform's multiple pivot columns). |
 
 ### Catalog metadata
 
@@ -89,8 +89,9 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `concat_separator` | `str` | `","` | Separator for the concat aggregation (default ',', Alteryx Cross Tab's Concatenate). |
 | `merge_case_insensitive_headers` | `bool` | `false` | true: pivot values that differ only by case ('East', 'EAST') become one column, named after the first spelling seen (Alteryx merges such headers). false (default): one column per distinct value. |
 | `sanitize_headers` | `bool` | `false` | true: characters other than letters, digits and '_' in the new pivot column names become '_' ('New York' -> 'New_York'), as Alteryx Cross Tab names its fields. false (default): names are the pivot values as-is. |
+| `null_header` | `str` | — | Column name for the rows whose pivot_column is Null, e.g. 'Null'. Unset: those rows are left out of the result (pandas' pivot_table), with a warning in the run log. |
 | `dropna_groups` | `bool` | `true` | true (default): rows whose index_column value is Null are dropped (pandas pivot_table). false: a Null group key is kept as its own output row, as Alteryx Cross Tab does; Null group rows sort first. |
-| `column_order` | `str` | `"code_point"` | Order of the new pivot columns. code_point (default): sorted by value as pandas does ('B' before 'a', 'a10' before 'a9'), or pivot_values' order when that is set. input: order of first appearance in the data. dictionary: Alteryx's order, case-blind with digit runs compared as numbers ('a' before 'B', 'a9' before 'a10'). |
+| `column_order` | `Literal['code_point', 'input', 'dictionary']` | `"code_point"` | Order of the new pivot columns. code_point (default): sorted by value as pandas does ('B' before 'a', 'a10' before 'a9'), or pivot_values' order when that is set. input: order of first appearance in the data. dictionary… _(full docs in schema.json + component README)_ |
 | `pivot_values` | `List[Any]` | — | Restrict pivot_column's unique values that become output columns to exactly this list (ADF Pivot transform's declared-schema value restriction), instead of every unique value in the data becoming a column. A listed value… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |

@@ -232,6 +232,87 @@ def test_a_long_decimal_still_writes_to_sqlite(mod, db, tmp_path):
     assert [r[0] for r in rows("SELECT amount FROM long_t ORDER BY id")] == [pytest.approx(1234567890123.4567), 1.5]
 
 
+def _frame(r):
+    out = r.output_for_node(r.job_def.nodes[0].name)
+    out = out.collect() if hasattr(out, "collect") else out
+    return out.to_dict("records") if hasattr(out, "iloc") else out.to_dicts()
+
+
+def test_wildcard_source_with_the_file_name(mod, tmp_path):
+    (tmp_path / "o_2.csv").write_text("b,a\nx,002\n", encoding="utf-8")
+    (tmp_path / "o_1.csv").write_text("a,b\n001,ü\n", encoding="utf-8")
+    (tmp_path / "other.csv").write_text("a\n9\n", encoding="utf-8")
+    src = {"kind": "file", "path": (tmp_path / "o_*.csv").as_posix(), "read_as_text": True, "file_name_field": "f"}
+    step = lambda **k: _c(mod, steps=[{"id": "d", "source": {**src, **k}, "operations": []}])
+    assert _frame(run(step())) == [{"a": "001", "b": "ü", "f": "o_1.csv"}, {"a": "002", "b": "x", "f": "o_2.csv"}]
+    assert [x["f"] for x in _frame(run(step(file_name_format="stem")))] == ["o_1", "o_2"]
+    assert [x["f"] for x in _frame(run(step(path=str(tmp_path / "other.csv"))))] == ["other.csv"]
+    for bad in ({"path": str(tmp_path / "none_*.csv")}, {"file_name_format": "nope"}):
+        with pytest.raises(Exception, match="no file matches|file_name_format"):
+            run(step(**bad))
+
+
+def test_one_file_per_value(mod, tmp_path):
+    f = tmp_path / "a.csv"
+    f.write_text("country,n\nDE,1\nFR,2\nDE,3\n,4\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    c = lambda **k: _c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f)}, "operations": k.pop("ops", [])}],
+                       sinks=[{"from": "d", "kind": "csv", "path": (out / "i_{country}.csv").as_posix(), "split_by": "country", **k}])
+    run(c(ops=[{"op": "filter", "predicate": "n > 9"}]))
+    assert list(out.iterdir()) == []
+    r = run(c())
+    assert {p.name: p.read_text(encoding="utf-8").split() for p in out.iterdir()} == {"i_DE.csv": ["n", "1", "3"], "i_FR.csv": ["n", "2"], "i_.csv": ["n", "4"]}
+    assert next(v for k, v in metadata(r, "p").items() if k.endswith("file_count")) == 3
+    run(c(keep_split_columns=True))
+    assert (out / "i_FR.csv").read_text(encoding="utf-8").split() == ["country,n", "FR,2"]
+    for bad in ({"path": str(out / "same.csv")}, {"split_by": "nope"}, {"ops": [{"op": "with_columns", "expressions": {"country": "'../x'::VARCHAR"}}]}):
+        with pytest.raises(Exception, match="path must contain|not in the data|file name"):
+            run(c(**bad))
+
+
+def test_delete_and_append_reloads_a_table(mod, db, tmp_path):
+    res, rows = db
+    f = tmp_path / "a.csv"
+    f.write_text("total,id\n1.5,1\n2.5,2\n", encoding="utf-8")
+    c = lambda **k: _c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f)}, "operations": k.pop("ops", [])}],
+                       sinks=[{"from": "d", "kind": "table", "resource_key": "db", "table": "dst", "mode": "delete_and_append", **k}])
+    for _ in range(2):
+        assert run(c(), resources={"db": res}).success and rows("SELECT id, total FROM dst ORDER BY id") == [(1, 1.5), (2, 2.5)]
+    with pytest.raises(Exception):                      # a failed write keeps the old rows
+        run(c(ops=[{"op": "rename", "mapping": {"total": "no_such_column"}}]), resources={"db": res})
+    assert rows("SELECT count(*) FROM dst") == [(2,)]
+    with pytest.raises(Exception, match="mode must be one of"):
+        run(c(mode="overwrite"), resources={"db": res})
+
+
+def test_delete_and_append_on_duckdb(mod, tmp_path):
+    import duckdb
+
+    class Duck(dg.ConfigurableResource):
+        path: str
+
+        def get_connection(self):
+            return duckdb.connect(self.path)
+    path = (tmp_path / "d.duckdb").as_posix()
+    with duckdb.connect(path) as con:
+        con.execute("CREATE TABLE dst(id INT NOT NULL, total DOUBLE); INSERT INTO dst VALUES (99, 0)")
+    f = tmp_path / "a.csv"
+    f.write_text("total,id\n1.5,1\n", encoding="utf-8")
+    run(_c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f)}, "operations": []}],
+           sinks=[{"from": "d", "kind": "table", "resource_key": "db", "table": "dst", "mode": "delete_and_append"}]), resources={"db": Duck(path=path)})
+    with duckdb.connect(path) as con:
+        assert con.execute("SELECT id, total FROM dst").fetchall() == [(1, 1.5)]
+
+
+def test_inline_source(mod):
+    get = lambda src: _frame(run(_c(mod, steps=[{"id": "d", "source": {"kind": "inline", **src}, "operations": []}])))
+    assert get({"rows": [{"sku": "A-1", "price": 2.5}, {"sku": "ü", "price": None}]})[0] == {"sku": "A-1", "price": 2.5}
+    assert get({"text": "sku;n\nü;7\n", "delimiter": ";"}) == [{"sku": "ü", "n": 7}]
+    with pytest.raises(Exception, match="rows"):
+        get({})
+
+
 def test_same_file_in_both_components():
     from pathlib import Path
     here = Path(__file__).resolve()

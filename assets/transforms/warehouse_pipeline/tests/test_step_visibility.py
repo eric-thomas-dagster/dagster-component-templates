@@ -27,6 +27,12 @@ def md(result, key="p"):
     return {k.split("/", 1)[-1]: getattr(v, "value", v) for k, v in m.metadata.items()}
 
 
+def previews(result):
+    """The previews on the pipeline's asset, or with asset_per_step the one on every step's asset."""
+    kept = [e.materialization.metadata for e in result.get_asset_materialization_events()]
+    return "\n".join(m[k].value for m in kept for k in m if k.split("/")[-1] in ("step_previews", "step_preview"))
+
+
 def ops(result):
     return {e.step_key for e in result.all_events if e.event_type_value == "STEP_SUCCESS"}
 
@@ -37,7 +43,7 @@ def frames(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(tmp_path))
 
 
-both = pytest.mark.parametrize("mode", ["single_op", "op_per_step"])
+both = pytest.mark.parametrize("mode", ["single_op", "op_per_step", "asset_per_step"])
 
 
 @pytest.fixture
@@ -73,7 +79,7 @@ STEPS = [
 def test_steps_and_a_sink_table(mod, db, mode):
     result = run(_c(mod, db, steps=STEPS, sinks=[{"from": "totals", "table": "out"}], step_previews=True, step_execution=mode))
     assert sorted(query(db, 'SELECT "REGION", "TOTAL" FROM out')) == [("EU", 10), ("US", 5)]
-    text = md(result)["step_previews"]
+    text = previews(result)
     assert "**paid**: 2 rows" in text and "| source | 3 |" in text and "| Drop free orders | 2 |" in text
     if mode == "op_per_step":
         assert ops(result) == {"p.paid", "p.totals", "p.result"}
@@ -95,7 +101,7 @@ def test_a_dataframe_from_python_reaches_later_steps(mod, db, frames, mode):
                      {"name": "save", "op": "write", "input": "named", "table": "named", "depends_on": "named"}]
     result = run(_c(mod, db, steps=steps, step_previews=True, step_execution=mode))
     assert sorted(query(db, 'SELECT "NAME", "TOTAL" FROM named')) == [("Europe", 10), ("States", 5)]
-    assert "**names**: 2 rows" in md(result)["step_previews"]
+    assert "**names**: 2 rows" in previews(result)
     assert query(db, "SELECT table_name FROM information_schema.tables WHERE table_name LIKE '\\_dagster%' ESCAPE '\\'") == []
 
 

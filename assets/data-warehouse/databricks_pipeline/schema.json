@@ -62,18 +62,19 @@
       "type": "string",
       "enum": [
         "single_op",
-        "op_per_step"
+        "op_per_step",
+        "asset_per_step"
       ],
       "default": "single_op",
       "required": false,
-      "description": "'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data stays in Databricks: a step hands on its query. Loops and branches stay one op."
+      "description": "'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data stays in Databricks: a step hands on its query. Loops and branches stay one op. 'asset_per_step' makes every top-level step an asset of its own, <asset_name>_steps/<step>, so the asset graph shows the whole flow; the data still stays where it is, and a step's asset stands for its query, as a view does."
     },
     "step_io_manager_key": {
       "label": "Step IO Manager Key",
       "type": "string",
       "default": "io_manager",
       "required": false,
-      "description": "With step_execution: op_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run on different machines."
+      "description": "With step_execution: op_per_step or asset_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run on different machines."
     },
     "pipeline_name": {
       "type": "string",

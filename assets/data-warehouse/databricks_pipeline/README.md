@@ -125,6 +125,15 @@ step_execution: op_per_step
 - A later op runs the earlier steps' query again as part of its own, so random or current-time functions can give new values in each op.
 - After a failed step nothing else runs, so a step that depends on `Failed`, `Skipped` or `Completed` is refused. Put it and the step it watches inside one `if` or `foreach`, or use `single_op`.
 
+**`step_execution: asset_per_step`** makes every top-level step an asset of its own, `<asset_name>_steps/<step>`, linked to the steps it uses, so the asset graph shows the whole flow. The last asset is the pipeline's own.
+
+- Every step has its own row count, preview, history and status, and can be materialized on its own. To run the whole flow, select the pipeline's asset with everything upstream: `+key:"<asset_name>"`.
+- **A data step's asset stands for its query, as a view does.** No table is made, and a later step runs the query again. To keep a step's rows, write them: a `write` step with an `asset_key` is that asset.
+- A step's status, output and variables are kept in the asset's `step_state` metadata, where later steps read them, so don't put secrets in variables.
+- A check on a table that another step writes is shown on the pipeline's asset, named `<table>__<check>`.
+- With partitions a run takes one partition, so `backfill_policy: single_run` is refused.
+- The other points above hold here too.
+
 ## Connection
 
 Set `resource_key` to a resource that gives a `WorkspaceClient`: dagster-databricks' `DatabricksClientResource`, or this registry's `databricks_jobs_resource`. Or use the auth fields, which are built the same way as `databricks_jobs_resource`: `workspace_host` with `workspace_token_env_var`, or `auth_profile`, or a service principal (`client_id_env_var` and `client_secret_env_var`). With none of them, databricks-sdk unified auth applies (`DATABRICKS_HOST`, `DATABRICKS_TOKEN`, a profile, …).
@@ -210,8 +219,8 @@ Tested against a stand-in `WorkspaceClient` that returns the databricks-sdk's ow
 | `pipelines` | `Dict[str, Dict[str, Any]]` | — | Child pipelines for execute_pipeline steps: {name: {parameters, variables, steps, outputs}}. |
 | `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `databricks/step_previews` metadata and in the run's log. Each data step is counted with an… _(full docs in schema.json + component README)_ |
 | `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
-| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
-| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only ta… _(full docs in schema.json + component README)_ |
+| `step_execution` | `Literal['single_op', 'op_per_step', 'asset_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. The data… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step or asset_per_step, the IO manager that passes each step's status, variables and query to the next. It must store any Python object, as Dagster's default does: set another key when your `i… _(full docs in schema.json + component README)_ |
 | `pipeline_name` | `str` | — | The pipeline's name for @pipeline().Pipeline (default: asset_name). Set it when the SQL it runs stores the pipeline's name, e.g. in a LoadedBy column. |
 | `global_parameters` | `Dict[str, Any]` | — | Factory-wide values, read as @pipeline().globalParameters.<name>. |
 | `workspace_host` | `str` | — | Workspace URL, e.g. 'https://dbc-abc123.cloud.databricks.com'. Unset: databricks-sdk unified auth (DATABRICKS_HOST, a profile, ...). |

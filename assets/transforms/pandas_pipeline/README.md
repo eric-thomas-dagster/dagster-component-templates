@@ -82,8 +82,8 @@ Both components share the exact same YAML shape for everything except engine-int
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 | `step_previews` | `bool` | `false` | Show what every step did to the data: rows and columns after its source and after each operation, and a few sample rows, as the `pandas/step_previews` metadata and in the run's log. The sample rows are stored in Dagster'… _(full docs in schema.json + component README)_ |
 | `step_preview_rows` | `int` | `5` | Sample rows per step with step_previews. 0 shows only counts and columns. |
-| `step_execution` | `Literal['single_op', 'op_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. Slower… _(full docs in schema.json + component README)_ |
-| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step, the IO manager that stores the data between steps. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables, or when steps run… _(full docs in schema.json + component README)_ |
+| `step_execution` | `Literal['single_op', 'op_per_step', 'asset_per_step']` | `"single_op"` | 'single_op' (default) runs all steps in one op. 'op_per_step' runs every top-level step as its own op of the same asset: its own box, log, time and retries in the run, and re-execution from the step that failed. Slower… _(full docs in schema.json + component README)_ |
+| `step_io_manager_key` | `str` | `"io_manager"` | With step_execution: op_per_step or asset_per_step, the IO manager that stores the data between steps. It must store any Python object, as Dagster's default does: set another key when your `io_manager` only takes tables… _(full docs in schema.json + component README)_ |
 | `include_preview_metadata` | `bool` | `false` | — |
 | `preview_rows` | `int` | `25` | — |
 
@@ -448,6 +448,27 @@ Good to know:
 - `foreach`, `if`, `switch` and `until` stay one op each, with everything inside them.
 - `depends_on` with `Failed`, `Skipped` or `Completed` alone is refused, because a failed op stops the ops after it. Use `single_op` for those.
 - The steps run in pipeline mode (below), so a value that starts with `@` is an expression; `@@` writes a plain `@`.
+
+### One asset per step
+
+```yaml
+step_execution: asset_per_step
+```
+
+Each top-level step becomes its own asset, `<asset_name>_steps/<step>`, linked to the steps it uses. The asset graph then shows the whole
+flow, and every step has its own data, row count, preview, history and status. The last asset is the pipeline's own, `<asset_name>`.
+
+- **One step can be materialized on its own.** It reads what the steps before it stored. To run the whole flow, select the pipeline's asset
+  with everything upstream: `+key:"<asset_name>"`.
+- Other assets can use a step's data like any asset's: `upstream_asset_key: <asset_name>_steps/<step>`.
+- A `write` or `copy` step with an `asset_key` is that asset.
+- A data step stores a DataFrame, so an IO manager that stores tables works too; set it with `step_io_manager_key`. A step that isn't one
+  data step, such as a loop, can store several datasets at once, which needs an IO manager that takes any object.
+- A step without data (`set_variable`, `write`, ...) stores nothing. Its status, output and variables are kept in the asset's
+  `step_state` metadata, where later steps read them, so don't put secrets in variables.
+- With partitions, every step is stored per partition and a run takes one partition, so `backfill_policy: single_run` is refused.
+- An `automation_condition`, where the component has one, applies to every step. Parameters are run config of each step.
+- The limits of one op per step hold here too: a loop or branch is one asset, and `Failed`, `Skipped` or `Completed` alone is refused.
 
 ## Pipeline mode: parameters, branches, loops and retries
 

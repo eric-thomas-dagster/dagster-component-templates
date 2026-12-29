@@ -170,3 +170,12 @@ def test_without_claude_code_it_says_how_to_get_it(mod, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
     with pytest.raises(RuntimeError, match="auth login"):
         mod._find_claude("/nowhere/claude")
+
+
+def test_a_change_to_an_earlier_answer_is_part_of_what_it_is_told(mod, claude, tmp_path):
+    token = mod._CHANGE.set("What to change:\nshorter")
+    try:
+        result, _, _, seen = claude([INIT, DONE])
+    finally:
+        mod._CHANGE.reset(token)
+    assert result.success and "shorter" in json.dumps(seen)

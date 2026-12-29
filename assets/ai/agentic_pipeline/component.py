@@ -279,8 +279,10 @@ def _require_env(name: str, purpose: Optional[str] = None) -> str:
 # vars it is given and which of its tools the model may call, not what the server code does once running. For
 # hard isolation run the code location in a container.
 
+import base64
 import contextlib
 import contextvars
+import functools
 import threading
 import uuid
 import fnmatch
@@ -929,6 +931,10 @@ def _pol() -> Optional[_Policy]:
     return _ACTIVE_POLICY.get()
 
 
+# Set while a step changes an earlier answer: what to change, and that answer.
+_CHANGE: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("agentic_change", default=None)
+
+
 def _ctx_notes() -> Optional[str]:
     return _CONTEXT_NOTES.get()
 
@@ -938,6 +944,8 @@ def _with_context_notes(system_prompt: Optional[str]) -> Optional[str]:
     this pipeline reviews) to a system prompt under its own heading -- same block shape
     litellm_agent uses, so every LLM-calling op in a pipeline gets the same guidance with no
     copy-paste. No-op when context_notes isn't configured."""
+    if _CHANGE.get():
+        system_prompt = "\n\n".join(p for p in (system_prompt, _CHANGE.get()) if p)
     notes = _ctx_notes()
     if not notes:
         return system_prompt
@@ -9195,6 +9203,157 @@ def _connector_problem(servers: List[Any], allowed: List[str], own: Tuple[str, .
             "`claude mcp list` shows what it has. Connectors are not available with an API key or a token.")
 
 
+# ── a GitHub repository for claude_code, opencode, codex and vibe ───────
+
+class _GitHubCopy:
+    """A fresh copy of a repository for one step. The step's `origin` is a second copy on this machine, so it can commit and push
+    without ever having the token. What it committed goes to GitHub at the end, and only when the step worked."""
+
+    def __init__(self, step: dict, context):
+        import shutil
+        import tempfile
+        from urllib.parse import urlsplit
+
+        self.op, self.context, self.label = step["op"], context, f"{step['op']}:{step.get('id', '?')}"
+        if step.get("working_directory"):
+            raise ValueError(f"{self.op}: set `repository` or `working_directory`, not both.")
+        key, var = step.get("github_resource_key"), step.get("github_token_env_var")
+        if key and var:
+            raise ValueError(f"{self.op}: set `github_resource_key` or `github_token_env_var`, not both.")
+        connection = getattr(context.resources, key) if key else None
+        token = _require_env(var, "the GitHub repository") if var else getattr(connection, "token", None)
+        if key and not token:
+            raise ValueError(f"{self.op}: the GitHub connection {key!r} has no token, and git needs one.")
+        api = urlsplit(str(getattr(connection, "api_base_url", None) or "https://api.github.com"))
+        self.site = "https://github.com" if api.netloc == "api.github.com" else f"{api.scheme}://{api.netloc}"
+        repo = step["repository"].strip()
+        repo = re.sub(r"\.git$|/$", "", repo[len(self.site) + 1:] if repo.startswith(self.site + "/") else re.sub(r"^(https?://)?github\.com/", "", repo))
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError(f"{self.op}: `repository` is owner/name; got {step['repository']!r}.")
+        self.repo, self.url = repo, self._address(repo)
+        _pol_url(self.url)
+        self.git = shutil.which("git")
+        if not self.git:
+            raise RuntimeError(f"{self.op}: git was not found on this machine, and `repository` needs it.")
+        # Never a window or a question: nobody is there to answer. Without a token, git's own sign-in on this machine is used.
+        self.plain = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+        self.signed_in = dict(self.plain)
+        if token:  # by the environment, so that it is in no file and on no command line
+            basic = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+            self.signed_in.update({"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": f"http.{self.site}/.extraheader", "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+                             "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": ""})
+        self.token = bool(token)
+        self._temp = tempfile.TemporaryDirectory(prefix="agent_repo_", ignore_cleanup_errors=True)
+        try:
+            self._get(step.get("repository_branch"))
+        except BaseException:
+            self._temp.cleanup()
+            raise
+
+    def _address(self, repo: str) -> str:
+        return f"{self.site}/{repo}.git"
+
+    def _run(self, *args: str, cwd: Optional[str] = None, check: bool = True, online: bool = False):
+        """`online` only in folders the step can't have touched: what is set up in a repository can start programs, and they'd see the token."""
+        import subprocess
+
+        done = subprocess.run([self.git, "-c", f"core.hooksPath={os.path.join(self._temp.name, 'no-hooks')}", "-c", "core.fsmonitor=false", *args],
+                              cwd=cwd or self._temp.name, env=self.signed_in if online else self.plain, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if check and done.returncode:
+            raise RuntimeError(f"{self.op}: git {args[0]} didn't work for {self.repo}. {done.stderr.strip()[-500:]}")
+        return done
+
+    def _heads(self) -> Dict[str, str]:
+        rows = self._run("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", cwd=self.hub).stdout.split("\n")
+        return dict(r.rsplit(" ", 1) for r in rows if r.strip())
+
+    def _get(self, branch: Optional[str]) -> None:
+        self.hub, self.folder = os.path.join(self._temp.name, "origin.git"), os.path.join(self._temp.name, self.repo.split("/")[1])
+        got = self._run("clone", "--quiet", "--bare", self.url, self.hub, check=False, online=True)
+        if got.returncode:
+            how = "the token may read and change its contents" if self.token else "it is public, or give a GitHub connection or token"
+            raise RuntimeError(f"{self.op}: {self.repo} couldn't be opened on GitHub. Check the name, and that {how}. {got.stderr.strip()[-300:]}")
+        self.before = self._heads()
+        self._run("clone", "--quiet", self.hub, self.folder)
+        # Its own origin is this machine's copy; the address of the real one would only invite it to try.
+        if branch and branch in self.before:
+            self._run("checkout", "--quiet", branch, cwd=self.folder)
+        elif branch:
+            self._run("checkout", "--quiet", "--no-track", "-b", branch, cwd=self.folder)
+            self.context.log.info(f"[{self.label}] {self.repo} has no branch {branch!r} yet: it is made when there is something to save.")
+        self.branch = self._run("branch", "--show-current", cwd=self.folder).stdout.strip()
+        self._run("config", "push.autoSetupRemote", "true", cwd=self.folder)
+        for name, value in (("user.name", "Dagster"), ("user.email", "dagster@users.noreply.github.com")):
+            if not self._run("config", name, cwd=self.folder, check=False).stdout.strip():
+                self._run("config", name, value, cwd=self.folder)
+        with open(os.path.join(self.folder, ".git", "config"), "rb") as f:
+            self._settings = f.read()
+
+    def save(self, text: str) -> Dict[str, Any]:
+        """Puts what it changed on GitHub. Files it didn't commit itself are committed here."""
+        with open(os.path.join(self.folder, ".git", "config"), "wb") as f:
+            f.write(self._settings)  # as it was, whatever the step did to it
+        if self._run("status", "--porcelain", cwd=self.folder).stdout.strip():
+            title = next((re.sub(r"[#*`_]", "", line).strip() for line in text.split("\n") if re.search(r"\w", line)), "") or self.label
+            self._run("add", "--all", cwd=self.folder)
+            self._run("commit", "--quiet", "-m", title[:72], cwd=self.folder)
+        here = self._run("branch", "--show-current", cwd=self.folder).stdout.strip()
+        if here:  # committed and not pushed is what people mean by saved, too
+            self._run("push", "--quiet", "origin", f"HEAD:refs/heads/{here}", cwd=self.folder)
+        changed = {b: sha for b, sha in self._heads().items() if self.before.get(b) != sha and sha not in self.before.values()}
+        self.out = os.path.join(self._temp.name, "out.git")
+        if changed:
+            self._run("init", "--quiet", "--bare", self.out)
+        for branch, sha in changed.items():
+            changed[branch] = self._push(branch, sha)
+            self.context.log.info(f"[{self.label}] saved to {self.repo}, branch {branch}: {self.site}/{self.repo}/commit/{changed[branch]}")
+        if not changed:
+            self.context.log.info(f"[{self.label}] nothing to save in {self.repo}")
+            return {"result_commit": None}
+        branch = self.branch if self.branch in changed else next(iter(changed))
+        return {"result_branch": branch, "result_commit": changed[branch], "result_url": f"{self.site}/{self.repo}/commit/{changed[branch]}",
+                "result_branches": sorted(changed)}
+
+    def _push(self, branch: str, sha: str) -> str:
+        ref = f"refs/heads/{branch}"
+        for _ in range(3):
+            self._run("fetch", "--quiet", self.hub, f"+{ref}:{ref}", cwd=self.out)
+            sent = self._run("push", "--quiet", self.url, f"{sha}:{ref}", cwd=self.out, check=False, online=True)
+            if not sent.returncode:
+                return sha
+            if not re.search(r"fetch first|non-fast-forward|cannot lock ref", sent.stderr):
+                raise RuntimeError(f"{self.op}: it did its work, but {self.repo} didn't take it (branch {branch}). Check that the sign-in may change the "
+                                   f"contents of the repository. {sent.stderr.strip()[-400:]}")
+            # Somebody else saved in the meantime: put these changes on top of theirs.
+            self._run("fetch", "--quiet", self.url, f"+{ref}:refs/heads/theirs", cwd=self.out, online=True)
+            self._run("fetch", "--quiet", self.out, "refs/heads/theirs", cwd=self.folder)
+            self._run("checkout", "--quiet", "--detach", sha, cwd=self.folder)
+            if self._run("rebase", "FETCH_HEAD", cwd=self.folder, check=False).returncode:
+                raise RuntimeError(f"{self.op}: it did its work, but somebody changed the same lines of {self.repo} (branch {branch}) in the meantime. Nothing was saved there; run it again.")
+            sha = self._run("rev-parse", "HEAD", cwd=self.folder).stdout.strip()
+            self._run("push", "--quiet", "--force", "origin", f"HEAD:{ref}", cwd=self.folder)
+        raise RuntimeError(f"{self.op}: {self.repo} keeps changing (branch {branch}), so the work couldn't be saved. Run it again.")
+
+    def close(self) -> None:
+        self._temp.cleanup()
+
+
+def _in_repository(do):
+    """Lets a step that works in a folder work in a GitHub repository."""
+    @functools.wraps(do)
+    def run(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+        if not step.get("repository"):
+            return do(step, state, context)
+        copy = _GitHubCopy(step, context)
+        try:
+            result = do({**step, "working_directory": copy.folder}, state, context)
+            return {**result, "repository": copy.repo, **copy.save(str(result.get("text") or ""))}
+        finally:
+            copy.close()
+    return run
+
+
 class _ConnectorsLate(RuntimeError):
     """A connector that is signed in but wasn't there when Claude Code started."""
 
@@ -9207,6 +9366,7 @@ def _may_come(servers: List[Any], allowed: List[str]) -> bool:
     return bool(missing) and all(m.get("status") != "needs-auth" for m in missing)
 
 
+@_in_repository
 def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by the Claude Code installed on this machine, with the person's own Claude sign-in and connectors."""
     import subprocess
@@ -9220,7 +9380,7 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
     inputs = _resolve_inputs(step, state)
     prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
     instructions = _substitute_ports(step.get("system_prompt") or "", inputs)
-    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip()) if p)
+    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip(), _CHANGE.get()) if p)
     if not message:
         raise ValueError("claude_code requires something to do: `system_prompt`, `prompt_template` or a source with text.")
 
@@ -9263,11 +9423,12 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         env["CLAUDE_CONFIG_DIR"] = account
     # Without this it starts before its connectors are there, and answers that it has none.
     env["MCP_CONNECTION_NONBLOCKING"] = "0"
+    env.setdefault("MCP_TIMEOUT", "120000")  # a tool server written in Python can take longer than the usual 30 seconds on a busy machine
 
     folder = step.get("working_directory")
     if folder and not os.path.isdir(folder):
         raise ValueError(f"claude_code: working_directory {folder!r} doesn't exist on this machine.")
-    if folder:
+    if folder and not step.get("repository"):
         _pol_path(folder, "read")
     cmd = _claude_code_command(step, _find_claude(step.get("claude_command")), allowed, denied, tuple(own))
     timeout = float(step.get("timeout_seconds") or 1800)
@@ -9708,6 +9869,7 @@ def _stop_opencode(proc) -> None:
         proc.kill()
 
 
+@_in_repository
 def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by the OpenCode installed on this machine, with the model the step names."""
     import subprocess
@@ -9721,7 +9883,7 @@ def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     inputs = _resolve_inputs(step, state)
     prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
     instructions = _substitute_ports(step.get("system_prompt") or "", inputs)
-    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip()) if p)
+    message = "\n\n".join(p for p in (instructions.strip(), prompt.strip(), _CHANGE.get()) if p)
     if not message:
         raise ValueError("opencode requires something to do: `system_prompt`, `prompt_template` or a source with text.")
     model = step["model"]
@@ -9757,7 +9919,7 @@ def _do_opencode(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     if folder and not os.path.isdir(folder):
         raise ValueError(f"opencode: working_directory {folder!r} doesn't exist on this machine.")
     can_change = any(r["effect"] == "allow" and r["action"] not in ("read", "glob", "grep", "webfetch", "websearch") for r in _opencode_rules(allowed, []))
-    if folder:
+    if folder and not step.get("repository"):
         _pol_path(folder, "read")
         if can_change:
             _pol_path(folder, "write")
@@ -10012,6 +10174,7 @@ def _vibe_event(event: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[st
     return None
 
 
+@_in_repository
 def _do_codex(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by OpenAI's Codex on this machine: on a ChatGPT plan when it is signed in, or with an API key."""
     policy = _pol()
@@ -10050,6 +10213,7 @@ def _do_codex(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     return _run_agent_program("codex", step, state, context, cmd=[*cmd, "-"], env=env, on_event=_codex_event, servers=servers, can_change=access != "read")
 
 
+@_in_repository
 def _do_vibe(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by Mistral's Vibe on this machine, on the plan it is signed in to or with an API key."""
     import tempfile
@@ -10118,7 +10282,7 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
     src_text = _get_source_text(state, source_id) if source_id else ""
     inputs = _resolve_inputs(step, state)
     prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
-    message = "\n\n".join(p for p in (_substitute_ports(step.get("system_prompt") or "", inputs).strip(), prompt.strip()) if p)
+    message = "\n\n".join(p for p in (_substitute_ports(step.get("system_prompt") or "", inputs).strip(), prompt.strip(), _CHANGE.get()) if p)
     if not message:
         raise ValueError(f"{op} requires something to do: `system_prompt`, `prompt_template` or a source with text.")
     policy = _pol()
@@ -10127,7 +10291,7 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
     folder = step.get("working_directory")
     if folder and not os.path.isdir(folder):
         raise ValueError(f"{op}: working_directory {folder!r} doesn't exist on this machine.")
-    if folder:
+    if folder and not step.get("repository"):
         _pol_path(folder, "read")
         if can_change:
             _pol_path(folder, "write")
@@ -10446,6 +10610,10 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     if op not in _OPS:
         raise ValueError(f"unknown op: {op!r}. valid: {sorted(_OPS.keys())}")
 
+    change = step.get("__change__")
+    if change:
+        step = {k: v for k, v in step.items() if k != "__change__"}  # kept apart, so that no {word} in it is filled in
+
     # A/B experiment: the run's assigned variant overrides the experimented steps ONLY (control = the step as configured).
     _exp = state.get("__experiment__")
     if _exp and step_id in (_exp.get("overrides") or {}):
@@ -10524,6 +10692,7 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     r_token = _REASONING_TRACE.set([])
     _notes = state.get("__context_notes__")
     cn_token = _CONTEXT_NOTES.set(_notes) if _notes else None
+    ch_token = _CHANGE.set(change) if change else None
     _connection = state.get("__llm_resource_key__")
     ml_token = None
     if _connection or _parent_spend is None:  # a nested step keeps what its pipeline set
@@ -10533,6 +10702,8 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
         trace = _REASONING_TRACE.get()
     finally:
         _REASONING_TRACE.reset(r_token)
+        if ch_token is not None:
+            _CHANGE.reset(ch_token)
         if cn_token is not None:
             _CONTEXT_NOTES.reset(cn_token)
         if ml_token is not None:
@@ -11599,6 +11770,10 @@ class ClaudeCodeStep(_StepBase):
     disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as one tool of a connector that is otherwise allowed.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Also load the folder's own Claude settings: CLAUDE.md, .claude/settings.json and .mcp.json. Those can give it more tools and run commands, so only for a folder you trust.")
     model: Optional[str] = Field(default=None, description="opus, sonnet, haiku or a full model name. Default: Claude Code's own.")
     effort: Optional[Literal["low", "medium", "high", "xhigh", "max"]] = Field(default=None, description="How long it thinks.")
@@ -11638,6 +11813,10 @@ class OpenCodeStep(_StepBase):
     disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as shell(git push *) when shell(git *) is allowed.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder.")
+    repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust.")
     use_own_settings: bool = Field(default=False, description="Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins.")
     max_turns: Optional[int] = Field(default=None, description="After this many turns it has to answer with what it has.")
@@ -11660,6 +11839,10 @@ class CodexStep(_StepBase):
     allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     file_access: Literal["read", "change"] = Field(default="read", description="read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings).")
     network_access: bool = Field(default=False, description="With file_access change: its commands may use the network, such as git push.")
     use_own_settings: bool = Field(default=False, description="Also load the Codex settings of the person who is signed in on this machine, such as their tool servers.")
@@ -11680,6 +11863,10 @@ class VibeStep(_StepBase):
     disallowed_tools: Optional[List[str]] = Field(default=None, description="Taken away again, such as shop_delete_order when shop_* is allowed.")
     required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
     working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Default: the repository's main branch.")
+    github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
     use_project_settings: bool = Field(default=False, description="Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust.")
     max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
     max_budget_usd: Optional[float] = Field(default=None, description="Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of.")
@@ -11907,6 +12094,46 @@ def _run_input(context, run_input_tag: Optional[str]) -> Optional[str]:
     config = context.op_execution_context.op_config
     typed = config.get("input") if isinstance(config, dict) else None
     return typed or (context.run.tags or {}).get(run_input_tag, typed)
+
+
+def _pipeline_config_schema(run_input_tag: Optional[str]) -> Dict[str, Any]:
+    """Run config of the asset pipeline: `input`, and `change` to have an earlier answer changed instead of made again."""
+    return {**(_run_input_schema(run_input_tag) or {}), "change": dg.Field({
+        "step": dg.Field(str, description="The step whose answer has to change."),
+        "words": dg.Field(str, description="What has to change, in plain words."),
+        "answers": dg.Field(dict, description="Step id -> its answer in the earlier run, as text. The step's own is what it changes; steps before it "
+                                              "that are listed here aren't run again."),
+    }, is_required=False, description="Changes an earlier answer. Steps after the changed one run as usual.")}
+
+
+_CHANGE_TOLD = """You did this before. Your last answer is at the end of this message. Don't start over: change what is asked for here, keep the rest, and look things up again only when the change needs it. What you made then, such as a file, is still where you left it: change that one, and save it the way your instructions say. Then give the whole answer again, not only what changed.
+
+What to change:
+{words}
+
+Your last answer:
+{answer}"""
+
+
+def _changed_steps(steps: List[Dict[str, Any]], change: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """The steps for a run that changes an earlier answer, and the answers it can take over. Without `change`: the steps as they are."""
+    if not change:
+        return steps, {}
+    ids = [s.get("id") for s in steps]
+    name, answers = change["step"], {str(k): str(v) for k, v in (change.get("answers") or {}).items()}
+    if name not in ids:
+        raise ValueError(f"change: there is no step {name!r}. Its steps: {', '.join(str(i) for i in ids if i)}.")
+    if not change["words"].strip():
+        raise ValueError("change: say what has to change, in `words`.")
+    if not answers.get(name):
+        raise ValueError(f"change: `answers` needs the earlier answer of {name!r}.")
+    at = ids.index(name)
+    fields = _STEP_MODELS[steps[at]["op"]].model_fields if steps[at].get("op") in _STEP_MODELS else {}
+    if "system_prompt" not in fields:
+        raise ValueError(f"change: {name!r} is a {steps[at].get('op')} step, which has no instructions to follow. Pick a step that writes an answer.")
+    told = _CHANGE_TOLD.replace("{words}", change["words"].strip()).replace("{answer}", answers[name])
+    step = {**steps[at], "__change__": told}
+    return steps[:at] + [step] + steps[at + 1:], {i: answers[i] for i in ids[:at] if i in answers}
 
 
 class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -12733,8 +12960,18 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     asset_key=_receipt_asset, partition_key=partition_key)
 
             steps_to_run_set = set(steps_to_run_ids)
-            for step in steps:
+            run_steps, taken_over = steps, {}
+            change = (context.op_execution_context.op_config or {}).get("change")
+            if change:
+                run_steps, taken_over = _changed_steps(steps, change)
+                if change["step"] not in steps_to_run_set:
+                    raise ValueError(f"change: {change['step']!r} isn't part of this run. Run {prefix}_{change['step']} too.")
+                context.log.info(f"[step {change['step']!r}] changes its earlier answer. Taken over from that run: {sorted(taken_over) or 'nothing'}")
+            for step in run_steps:
                 if step.get("id") in steps_to_run_set:
+                    if step.get("id") in taken_over:
+                        state[step["id"]] = {"text": taken_over[step["id"]], "op": step.get("op"), "taken_over": True, "step_id": step["id"], "n_llm_calls": 0}
+                        continue
                     if resume_id and step.get("id") in state:
                         continue  # done by the parked run: its result came back with the checkpoint
                     _fs["step"] = step.get("id")
@@ -12906,7 +13143,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy,
             can_subset=True,
             required_resource_keys=_required_keys or None,
-            config_schema=_run_input_schema(run_input_tag),
+            config_schema=_pipeline_config_schema(run_input_tag),
         )
         def _pipeline(context: dg.AssetExecutionContext, **kwargs):
             # File/URL/database ingest and the text/json sinks run in here, outside any step, so the policy

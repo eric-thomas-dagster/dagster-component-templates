@@ -1282,6 +1282,10 @@ outputs: {assets: [brief]}
 | `disallowed_tools` |  | — | Taken away again, such as one tool of a connector that is otherwise allowed. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | an empty temporary folder | Folder it works in, such as a cloned repository. |
+| `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
+| `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Also load the folder's own `CLAUDE.md`, `.claude/settings.json` and `.mcp.json`. Those can give it more tools and run commands, so only for a folder you trust. |
 | `model` |  | Claude Code's own | `opus`, `sonnet`, `haiku` or a full model name. |
 | `effort` |  | — | `low`, `medium`, `high`, `xhigh` or `max`. |
@@ -1294,6 +1298,28 @@ outputs: {assets: [brief]}
 | `claude_command` |  | found by itself | Full path of the `claude` program. |
 
 Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_without_plan_usd` (what the run would have cost with an API key), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`.
+
+### A GitHub repository to work in
+
+`claude_code`, `opencode`, `codex` and `vibe` can work in a GitHub repository, so nothing has to be set up on the machine first. That also makes it work on Dagster+.
+
+```yaml
+steps:
+  - id: brief
+    op: claude_code
+    system_prompt: Write today's brief in briefs/ and add a line to ledger.json.
+    allowed_tools: [Read, Glob, Grep, Write, Edit]
+    repository: my-company/briefs
+    github_resource_key: github          # a github_resource whose token may write the repository's contents
+```
+
+- Every run gets a fresh copy. It needs `git` on the machine.
+- What the step changed is committed and saved to GitHub when the step has worked. When it fails, nothing is saved.
+- With `Bash(git *)` it can make commits of its own and push them, also to other branches. Those pushes go to a copy on the machine, and from there to GitHub at the end.
+- The step never gets the token. It can't open pull requests or delete branches.
+- When somebody else saved in the meantime, its commits are put on top of theirs. When both changed the same lines, the step fails and says so.
+
+Metadata: `repository`, `result_branch`, `result_commit`, `result_url`, `result_branches`.
 
 ### `op: claude_cloud_task`
 
@@ -1370,6 +1396,10 @@ outputs: {assets: [docs_check]}
 | `disallowed_tools` |  | — | Taken away again, such as shell(git push *) when shell(git *) is allowed. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Files outside it are off limits, unless it may run commands. Default: an empty temporary folder. |
+| `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
+| `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Also load the folder's own settings: AGENTS.md or CLAUDE.md, opencode.json and .opencode. Those can add plugins, which run code, so only for a folder you trust. |
 | `use_own_settings` |  | `false` | Also load the OpenCode settings of the person who is signed in on this machine, such as providers they added and plugins. |
 | `max_turns` |  | — | After this many turns it has to answer with what it has. |
@@ -1428,6 +1458,10 @@ outputs: {assets: [morning_news]}
 | `allowed_tools` |  | — | The only tools it may use of its tool servers, as <server>__<tool>. A server that isn't named here gives all of its tools. Default: all of them. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails: shell, edit, web_search or <server>_<tool>. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
+| `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
+| `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `file_access` |  | `"read"` | read: it can run commands that read files, and change nothing. change: it can also change files in working_directory (on Windows only with use_own_settings). |
 | `network_access` |  | `false` | With file_access change: its commands may use the network, such as git push. |
 | `use_own_settings` |  | `false` | Also load the Codex settings of the person who is signed in on this machine, such as their tool servers. |
@@ -1467,6 +1501,10 @@ outputs: {assets: [morning_news]}
 | `disallowed_tools` |  | — | Taken away again, such as shop_delete_order when shop_* is allowed. |
 | `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
 | `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
+| `repository` |  | — | GitHub repository it works in, `owner/name`, in place of `working_directory`. See [A GitHub repository to work in](#a-github-repository-to-work-in). |
+| `repository_branch` |  | the main branch | Branch it works on, made when it doesn't exist. |
+| `github_resource_key` |  | — | GitHub connection of this project (`github_resource`) that may read and change the repository. |
+| `github_token_env_var` |  | — | Or the name of the variable that holds such a token. With neither, the git sign-in of the machine is used. |
 | `use_project_settings` |  | `false` | Trust the folder: also load its own Vibe settings and AGENTS.md. Those can start programs, so only for a folder you trust. |
 | `max_turns` |  | — | Stop, and fail, after this many turns. |
 | `max_budget_usd` |  | — | Stop, and fail, when the run has cost more than this. Only for models Vibe knows the price of. |
@@ -1898,6 +1936,25 @@ ops:
 **From a queue or a mailbox.** `kafka_monitor`, `sqs_monitor`, `pubsub_monitor`, `rabbitmq_monitor`, `servicebus_monitor` and `email_inbox_sensor` start one run per message with `asset_keys: [ask_answer]`, and the message becomes `{input}`. `failed_run_agent_sensor` and `github_pull_request_agent_sensor` describe the failed run or the pull request there.
 
 **One run per event.** `webhook_inbox_sensor`, `zendesk_ticket_sensor` and `jira_issue_sensor` set this tag themselves with `per_event_runs: true` + `event_payload_target: [tag]`: each webhook / ticket / issue starts its own run with the event as JSON in `agentic/input`, so `{input}` is the whole event (`prompt_template: "Triage this ticket:\n{input}"`). An event over the sensor's `max_payload_tag_chars` arrives as a JSON envelope (`truncated: true`, `full_event_at`); for webhooks, read the full event with the `jsonl_lookup` source instead.
+
+## Changing an earlier answer
+
+When a run got something wrong, a new run can change that answer instead of making it all again. Give the step, what to change, and what the steps said:
+
+```yaml
+# dg launch --assets brief_answer --config change.yaml
+ops:
+  brief_pipeline:
+    config:
+      change:
+        step: answer
+        words: The demo is on Friday, and leave out the pricing part.
+        answers:
+          research: "...what this step said"   # optional: a step before it that is listed isn't run again
+          answer: "...the answer to change"
+```
+
+The step keeps its own instructions and tools, and is told to change what it made before (a file it saved is still there) and to give the whole answer again. Steps after it run as usual. It works for steps with a `system_prompt` of their own, not with `per_step_ops`. To have the change in every run, add it to the step's `system_prompt`.
 
 ## Partitioning
 

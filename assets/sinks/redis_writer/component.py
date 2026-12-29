@@ -674,6 +674,10 @@ group_name=group_name,
             )
 
             for row in records:
+                # A missing value (NaN, NaT) is None: left out of a hash, null in JSON.
+                row = {k: None if pd.api.types.is_scalar(v) and pd.isna(v) else v for k, v in row.items()}
+                if row[key_column] is None:
+                    raise ValueError(f"key_column {key_column!r} is empty in a row: every Redis key needs a value")
                 key = str(row[key_column])
                 if write_mode == "hash":
                     # Write all fields as a Redis hash

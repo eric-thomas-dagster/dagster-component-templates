@@ -36,7 +36,7 @@
       },
       "required": false,
       "label": "Hosts",
-      "description": "List of Cassandra host addresses",
+      "description": "Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}'",
       "default": [
         "localhost"
       ]
@@ -64,11 +64,22 @@
       "type": "string",
       "required": false,
       "label": "If Exists",
-      "description": "Write mode: 'insert' or 'update'",
+      "description": "Write mode: 'insert' or 'update'. Both write INSERT statements: in Cassandra an INSERT replaces the row with the same primary key.",
       "default": "insert",
       "enum": [
         "insert",
         "update"
+      ]
+    },
+    "null_values": {
+      "type": "string",
+      "required": false,
+      "label": "Missing Values",
+      "description": "What a missing value (None, NaN, NaT) does. 'write' stores null, which deletes the column's stored value (a tombstone); 'keep' leaves the column out of that row's write, so the stored value stays (needs native protocol v4, Cassandra 2.2 or later).",
+      "default": "write",
+      "enum": [
+        "write",
+        "keep"
       ]
     },
     "username_env_var": {

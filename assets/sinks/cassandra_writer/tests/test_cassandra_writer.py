@@ -139,3 +139,57 @@ def test_range_filter_actually_runs_on_a_partition_agnostic_upstream(mod, fake):
         "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
     assert _written_ids(fake) == [31, 32, 41, 42]
+
+
+def _write(mod, fake, frame, types=None, **kw):
+    """Materialize `frame` through the sink; return the bound rows."""
+    from types import SimpleNamespace
+
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return frame
+
+    if types:
+        class Prepared(str):
+            column_metadata = [SimpleNamespace(name=n, type=SimpleNamespace(typename=t)) for n, t in types.items()]
+
+        def connect(self, keyspace, _connect=fake.connect):
+            session = _connect(self, keyspace)
+            session.prepare = Prepared
+            return session
+
+        fake = type("TypedCluster", (fake,), {"connect": connect})
+        import cassandra.cluster
+        cassandra.cluster.Cluster = fake
+    comp = _component(mod, **kw)
+    assert dg.materialize([orders_flat, *comp.build_defs(None).assets]).success
+    cluster = fake.instances[-1]
+    return cluster, [values for batch in cluster.sessions[0].executed for _, values in batch.entries]
+
+
+def test_missing_values_are_null_never_nan(mod, fake):
+    frame = pd.DataFrame({"id": [1, 2], "total": [1.5, None], "name": ["a", None], "at": [pd.Timestamp("2024-01-01"), pd.NaT]})
+    _, rows = _write(mod, fake, frame)
+    assert rows[1] == (2, None, None, None)
+
+
+def test_null_values_keep_leaves_the_column_unset(mod, fake):
+    frame = pd.DataFrame({"id": [1, 2], "total": [1.5, None], "tags": [["x"], None]})
+    _, rows = _write(mod, fake, frame, null_values="keep")
+    assert rows == [(1, 1.5, ["x"]), (2, "<unset>", "<unset>")]
+
+
+def test_values_follow_the_column_type(mod, fake):
+    import uuid
+
+    key = "1d044d80-f017-4d23-beec-48c9de49727b"
+    frame = pd.DataFrame({"id": [key, key], "code": [key, "x"], "n": [3.0, None], "ratio": [3.0, 1.0]})
+    _, rows = _write(mod, fake, frame, types={"id": "uuid", "code": "text", "n": "int", "ratio": "double"})
+    assert rows[0] == (uuid.UUID(key), key, 3, 3.0)
+    assert isinstance(rows[0][2], int) and isinstance(rows[0][3], float)
+    assert rows[1][2] is None
+
+
+def test_hosts_as_one_string(mod, fake):
+    cluster, _ = _write(mod, fake, pd.DataFrame({"id": [1]}), hosts="one.example, two.example")
+    assert cluster.hosts == ["one.example", "two.example"]

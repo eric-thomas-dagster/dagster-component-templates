@@ -120,6 +120,7 @@ def install_fake_cassandra(monkeypatch):
     auth.PlainTextAuthProvider = FakePlainTextAuthProvider
     query = types.ModuleType("cassandra.query")
     query.BatchStatement = FakeBatch
+    query.UNSET_VALUE = "<unset>"
     pkg.cluster, pkg.auth, pkg.query = cluster, auth, query
     for name, m in (("cassandra", pkg), ("cassandra.cluster", cluster),
                     ("cassandra.auth", auth), ("cassandra.query", query)):

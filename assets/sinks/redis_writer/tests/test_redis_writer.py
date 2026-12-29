@@ -159,3 +159,22 @@ def test_range_filter_actually_runs_on_a_partition_agnostic_upstream(mod, fake):
         "dagster/asset_partition_range_end": "2024-01-04"})
     assert r.success
     assert _written_ids(fake) == [31, 32, 41, 42]
+
+
+@pytest.mark.parametrize("mode", ["hash", "string", "list"])
+def test_missing_values_are_never_the_text_nan(mod, fake, mode):
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return pd.DataFrame({"id": [1, 2], "total": [1.5, None], "at": [pd.Timestamp("2024-01-01"), pd.NaT]})
+
+    assert dg.materialize([orders_flat, *_component(mod, write_mode=mode).build_defs(None).assets]).success
+    assert "nan" not in str(fake.store).lower() and "nat" not in str(fake.store).lower()
+
+
+def test_empty_key_is_an_error(mod, fake):
+    @dg.asset(name="orders_flat")
+    def orders_flat() -> pd.DataFrame:
+        return pd.DataFrame({"id": ["a", None], "total": [1.5, 2.0]})
+
+    with pytest.raises(ValueError, match="key_column"):
+        dg.materialize([orders_flat, *_component(mod).build_defs(None).assets])

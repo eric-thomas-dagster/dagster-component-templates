@@ -5,6 +5,7 @@ Supports insert and update (using IF EXISTS / USING TIMESTAMP) modes.
 """
 
 import os
+import uuid
 from typing import Any, Dict, List, Optional, Union
 from typing import Literal
 import pandas as pd
@@ -277,9 +278,9 @@ class CassandraWriterComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(
         description="Asset key of the upstream DataFrame asset"
     )
-    hosts: List[str] = Field(
+    hosts: Union[str, List[str]] = Field(
         default=["localhost"],
-        description="List of Cassandra host addresses",
+        description="Cassandra host addresses: a list, or one comma-separated string such as '{{ env.CASSANDRA_HOSTS }}'",
     )
     port: int = Field(
         default=9042,
@@ -289,7 +290,11 @@ class CassandraWriterComponent(Component, Model, Resolvable):
     table: str = Field(description="Cassandra table name to write to")
     if_exists: str = Field(
         default="insert",
-        description="Write mode: 'insert' (INSERT INTO) or 'update' (INSERT INTO ... IF NOT EXISTS replaces with upsert semantics)",
+        description="Write mode: 'insert' or 'update'. Both write INSERT statements: in Cassandra an INSERT replaces the row with the same primary key.",
+    )
+    null_values: Literal["write", "keep"] = Field(
+        default="write",
+        description="What a missing value (None, NaN, NaT) does. 'write' stores null, which deletes the column's stored value (a tombstone); 'keep' leaves the column out of that row's write, so the stored value stays (needs native protocol v4, Cassandra 2.2 or later).",
     )
     username_env_var: Optional[str] = Field(
         default=None,
@@ -500,11 +505,12 @@ class CassandraWriterComponent(Component, Model, Resolvable):
         include_preview = self.include_preview_metadata
         preview_rows = self.preview_rows
         upstream_asset_key = self.upstream_asset_key
-        hosts = self.hosts
+        hosts = [h.strip() for h in self.hosts.split(",") if h.strip()] if isinstance(self.hosts, str) else self.hosts
         port = self.port
         keyspace = self.keyspace
         table = self.table
         if_exists = self.if_exists
+        null_values = self.null_values
         username_env_var = self.username_env_var
         password_env_var = self.password_env_var
         resource_key = self.resource_key
@@ -690,13 +696,22 @@ group_name=group_name,
             )
 
             prepared = session.prepare(cql)
+            column_types = {
+                meta.name: getattr(meta.type, "typename", None)
+                for meta in getattr(prepared, "column_metadata", None) or []
+            }
+            missing = None
+            if null_values == "keep":
+                from cassandra.query import UNSET_VALUE
+
+                missing = UNSET_VALUE
             batch_size = 100
             total_written = 0
             for i in range(0, len(records), batch_size):
                 batch = BatchStatement()
                 chunk = records[i : i + batch_size]
                 for row in chunk:
-                    values = tuple(row.get(col) for col in columns)
+                    values = tuple(_bind_value(row.get(col), column_types.get(str(col)), missing) for col in columns)
                     batch.add(prepared, values)
                 session.execute(batch)
                 total_written += len(chunk)
@@ -711,6 +726,20 @@ group_name=group_name,
             )
 
         return Definitions(assets=[cassandra_writer_asset])
+
+
+_WHOLE_NUMBER_TYPES = {"tinyint", "smallint", "int", "bigint", "varint", "counter"}
+
+
+def _bind_value(value, column_type, missing):
+    """One value as the driver needs it: NaN and NaT are `missing`, UUID text is a UUID, 3.0 is 3 for a whole-number column."""
+    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
+        return missing
+    if column_type in ("uuid", "timeuuid") and isinstance(value, str):
+        return uuid.UUID(value)
+    if column_type in _WHOLE_NUMBER_TYPES and isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
 
 
 # BEGIN freshness-policy compat (inlined per component; keep copies identical, see tests/test_freshness_policy_compat.py)

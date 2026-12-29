@@ -58,6 +58,7 @@ MCP_COMPONENTS = {
     "assets/ai/tavily_tool_server": "server",
     "assets/ai/sequential_thinking_server": "server",
     "assets/ai/alpaca_trading_tools": "server",
+    "assets/sinks/calendar_sync": "client (Google's hosted Calendar MCP server)",
 }
 SKIP_DIRS = {".git", ".claude", "node_modules", ".venv", "venv", "site-packages", "__pycache__"}
 

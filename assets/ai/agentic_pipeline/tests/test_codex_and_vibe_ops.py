@@ -116,14 +116,14 @@ def test_codex_gets_secrets_by_variable_not_on_the_command_line(start, monkeypat
     line = " ".join(seen["argv"])
     assert "s3cret" not in line and "k3y" not in line, words
     assert seen["env"]["CODEX_API_KEY"] == "k3y" and seen["env"]["SHOP_CODE"] == "s3cret" and seen["env"]["STEP_WEB_TOKEN_0"] == "Bearer s3cret"
-    import tomllib
+    tomllib = pytest.importorskip("tomllib")  # Python 3.11 and later
     settings = tomllib.loads("\n".join(v for v in values(seen["argv"], "-c")))["mcp_servers"]
     assert settings["shop"]["env_vars"] == ["SHOP_CODE"] and settings["shop"]["required"] is True
     assert settings["web"] == {"required": True, "default_tools_approval_mode": "approve", "url": WEB["url"], "env_http_headers": {"Authorization": "STEP_WEB_TOKEN_0"}}
 
 
 def test_codex_gets_only_the_tools_named_of_a_server(start):
-    import tomllib
+    tomllib = pytest.importorskip("tomllib")  # Python 3.11 and later
     _, words, _, seen = start("codex", mcp_servers=[SHOP, WEB], allowed_tools=["shop__orders"])
     settings = tomllib.loads("\n".join(values(seen["argv"], "-c")))["mcp_servers"]
     assert settings["shop"]["enabled_tools"] == ["orders"] and "enabled_tools" not in settings["web"], words

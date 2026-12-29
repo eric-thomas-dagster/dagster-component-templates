@@ -57,6 +57,7 @@ on:
       - "assets/ai/tavily_tool_server/**"
       - "assets/ai/sequential_thinking_server/**"
       - "assets/ai/alpaca_trading_tools/**"
+      - "assets/sinks/calendar_sync/**"
       - "tests/test_mcp_*.py"
       - ".github/workflows/mcp-canary.yml"
 
@@ -111,6 +112,7 @@ env:
     assets/ai/tavily_tool_server/tests
     assets/ai/sequential_thinking_server/tests
     assets/ai/alpaca_trading_tools/tests
+    assets/sinks/calendar_sync/tests
 
 # One run at a time per PR, and per branch. A new push to a PR cancels its older run, and so does closing or merging it:
 # the `closed` event starts a run in the same group whose jobs are all skipped. On main the running one finishes, and of

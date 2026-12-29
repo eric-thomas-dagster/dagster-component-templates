@@ -1,0 +1,141 @@
+"""ADF-shaped steps: copy, get_metadata, quoted @{...} in SQL, keyed table writes. The same file runs on pandas_pipeline and
+polars_pipeline."""
+import sqlite3
+
+import dagster as dg
+import pytest
+
+from .pipeline_helpers import metadata, run
+
+
+class Db(dg.ConfigurableResource):
+    path: str
+
+    def get_engine(self):
+        from sqlalchemy import create_engine
+        return create_engine(f"sqlite:///{self.path}")
+
+    def execute(self, query, params=None):
+        with self.get_engine().begin() as c:
+            from sqlalchemy import text
+            c.execute(text(query), params or {})
+
+
+@pytest.fixture()
+def db(tmp_path):
+    path = (tmp_path / "t.db").as_posix()
+    con = sqlite3.connect(path)
+    con.executescript("CREATE TABLE src(id INT, region TEXT, amount REAL); INSERT INTO src VALUES (1,'EU',1.5),(2,'O''Hara',2),(3,'EU',3);"
+                      "CREATE TABLE dst(id INT, total REAL); INSERT INTO dst VALUES (99, 0); CREATE TABLE log(name TEXT, n INT, status TEXT);")
+    con.commit()
+
+    def rows(q):
+        with sqlite3.connect(path) as c:
+            return c.execute(q).fetchall()
+    return Db(path=path), rows
+
+
+def _c(mod, **attrs):
+    cls = next(v for k, v in vars(mod).items() if k in ("PandasPipelineComponent", "PolarsPipelineComponent"))
+    return cls(asset_name="p", **attrs)
+
+
+def _outputs(result):
+    return next(v for k, v in metadata(result, "p").items() if k.endswith("outputs"))
+
+
+def _copy(**kw):
+    return {"name": "c", "op": "copy", "source": {"kind": "sql", "resource_key": "db", "query": "SELECT * FROM src WHERE region = '@{pipeline().parameters.r}'"},
+            "operations": [{"op": "rename", "mapping": {"amount": "total"}}, {"op": "select", "columns": ["id", "total"]}],
+            "sink": {"kind": "table", "resource_key": "db", "table": "dst"}, **kw}
+
+
+@pytest.mark.parametrize("region,ids", [("EU", [1, 3]), ("O'Hara", [2]), ("' OR '1'='1", [])])
+def test_copy_with_adf_quoted_sql_and_pre_copy_script(mod, db, region, ids):
+    res, rows = db
+    r = run(_c(mod, parameters={"r": region}, steps=[_copy(pre_copy_script="DELETE FROM dst", asset_key="dst")],
+               outputs={"n": "@activity('c').output.rowsCopied"}), resources={"db": res})
+    assert [x[0] for x in rows("SELECT id FROM dst ORDER BY id")] == ids
+    assert _outputs(r) == {"n": len(ids)}
+    assert {e.asset_key.to_user_string() for e in r.get_asset_materialization_events()} == {"p", "dst"}
+
+
+def test_a_failed_copy_has_one_status_and_leaves_the_target_alone(mod, db):
+    res, rows = db
+    bad = _copy(pre_copy_script="DELETE FROM dst")
+    bad["operations"][1] = {"op": "select", "columns": ["id", "missing"]}
+    r = run(_c(mod, parameters={"r": "EU"}, steps=[bad, {"name": "log", "op": "call_resource", "resource_key": "db", "method": "execute", "depends_on": {"c": "Completed"},
+        "kwargs": {"query": "INSERT INTO log VALUES ('c', :n, :s)", "params": {"n": "@coalesce(activity('c').output?.rowsCopied, 0)", "s": "@activity('c').Status"}}}]), resources={"db": res})
+    assert r.success and rows("SELECT * FROM log") == [("c", 0, "Failed")] and rows("SELECT id FROM dst") == [(99,)]
+
+
+@pytest.mark.parametrize("change,message", [({"sink": {"kind": "table"}}, "copy needs source"),
+                                            ({"sink": {"kind": "csv", "path": "x.csv"}, "pre_copy_script": "DELETE"}, "pre_copy_script")])
+def test_copy_is_checked_at_load(mod, change, message):
+    with pytest.raises(ValueError, match=message):
+        _c(mod, parameters={"r": "EU"}, steps=[_copy(**change)]).build_defs(None)
+
+
+@pytest.mark.parametrize("template,want", [
+    ("a = '@{x}'", "a = 'O''H'"), ("a = @{x}", "a = 'O''H'"), ("a LIKE '%@{x}%'", "a LIKE '%O''H%'"),
+    ("a = '@{x}' AND b = '@{x}' AND c = @{x}", "a = 'O''H' AND b = 'O''H' AND c = 'O''H'"),
+    ("-- don't\na = @{x}", "-- don't\na = 'O''H'"), ("/* it's */ a = @{x}", "/* it's */ a = 'O''H'"), ('"it\'s" = @{x}', '"it\'s" = \'O\'\'H\''),
+    ("[it's] = @{x}", "[it's] = 'O''H'"), ("a = 'it''s @{x}'", "a = 'it''s O''H'")])
+def test_values_in_sql_text(mod, template, want):
+    run_, scope = mod.Run("p", {"x": "O'H"}, {}, None, print, "run"), mod.Scope()
+    assert mod._resolve_sql(template.replace("@{x}", "@{pipeline().parameters.x}"), run_, scope, "standard") == want
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_get_metadata(mod, tmp_path, remote):
+    d = tmp_path / "in"
+    (d / "sub").mkdir(parents=True)
+    (d / "b.csv").write_text("12345", encoding="utf-8")
+    (d / "A.csv").write_text("", encoding="utf-8")
+    base = ("file://" if remote else "") + d.as_posix()
+    out = _outputs(run(_c(mod, steps=[{"name": "f", "op": "get_metadata", "path": base}, {"name": "b", "op": "get_metadata", "path": base + "/b.csv"},
+        {"name": "m", "op": "get_metadata", "path": base + "/nope", "field_list": ["exists"]}],
+        outputs={"f": "@activity('f').output", "b": "@activity('b').output", "m": "@activity('m').output"})))
+    assert out["f"]["childItems"] == [{"name": "A.csv", "type": "File"}, {"name": "b.csv", "type": "File"}, {"name": "sub", "type": "Folder"}]
+    assert (out["f"]["itemName"], out["f"]["itemType"], out["b"]["size"], out["b"]["itemType"], out["m"]) == ("in", "Folder", 5, "File", {"exists": False})
+    assert out["b"]["lastModified"].endswith("Z")
+
+
+def test_get_metadata_fails_on_a_missing_path_unless_exists_is_asked_for(mod, tmp_path):
+    c = _c(mod, steps=[{"name": "f", "op": "get_metadata", "path": str(tmp_path / "nope"), "field_list": ["childItems"]}])
+    assert not run(c, raise_on_error=False).success
+
+
+@pytest.mark.parametrize("match", [["id"], ["id", "region"]])
+def test_keyed_writes_through_an_engine_only_resource(mod, db, match):
+    res, rows = db
+    src = {"kind": "sql", "resource_key": "db", "query": "SELECT 1 AS id, 'EU' AS region, 10.0 AS amount UNION ALL SELECT 7, 'US', 7.0"}
+    sink = {"op": "write", "kind": "table", "resource_key": "db", "table": "src", "match": match}
+    run(_c(mod, steps=[{"id": "d", "source": src, "operations": []}, {**sink, "name": "w", "input": "d", "mode": "upsert_on_match"}]), resources={"db": res})
+    assert rows("SELECT * FROM src ORDER BY id") == [(1, "EU", 10.0), (2, "O'Hara", 2.0), (3, "EU", 3.0), (7, "US", 7.0)]
+    acts = [{"op": "alter_row", "policies": [{"action": "delete", "condition": "id = 1"}, {"action": "upsert", "condition": "TRUE"}]}]
+    run(_c(mod, steps=[{"id": "d", "source": src, "operations": acts}, {**sink, "name": "w", "input": "d", "row_action_column": "_row_action"}]), resources={"db": res})
+    assert [x[0] for x in rows("SELECT id FROM src ORDER BY id")] == [2, 3, 7]
+
+
+def test_key_batches_stay_under_the_sql_server_parameter_limit(mod):
+    import pandas as pd
+    for cols in (["a"], ["a", "b", "c", "d", "e"]):
+        batches = list(mod._key_filters(pd.DataFrame({c: range(1000) for c in cols}), cols))
+        assert all(len(p) <= 2000 for _, p in batches) and sum(len(p) for _, p in batches) == 1000 * len(cols)
+        assert "(a, b" not in batches[0][0]
+
+
+def test_looked_up_timestamps_keep_every_digit(mod):
+    from datetime import date, datetime, timezone
+    f = mod._json_value
+    assert f(datetime(2026, 1, 3, 9, 30, 0, 457123)) == "2026-01-03T09:30:00.457123"
+    assert f(datetime(2026, 1, 3, 9, 30, 0, 457000)) == "2026-01-03T09:30:00.457" and f(datetime(2026, 1, 3)) == "2026-01-03T00:00:00"
+    assert f(datetime(2026, 1, 3, 1, 0, 0, 500000, tzinfo=timezone.utc)) == "2026-01-03T01:00:00.5+00:00" and f(date(2026, 1, 3)) == "2026-01-03"
+
+
+def test_same_file_in_both_components():
+    from pathlib import Path
+    here = Path(__file__).resolve()
+    texts = {(here.parents[2] / f"{e}_pipeline/tests" / here.name).read_text(encoding="utf-8") for e in ("pandas", "polars")}
+    assert len(texts) == 1

@@ -1851,6 +1851,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         else:
                             cursor.execute(stmt, **exec_kwargs)
                         results.append({"statement": stmt, "rowcount": getattr(cursor, "rowcount", None)})
+                        _read_past_results(cursor, to_result_set=True)
                         is_last = i == len(statements) - 1
                         if is_last and return_rows != "none":
                             if cursor.description is None:
@@ -1867,6 +1868,7 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             columns = [d[0] for d in cursor.description]
                             rows = cursor.fetchmany(1000)
                             last_statement_rows = [dict(zip(columns, row)) for row in rows]
+                        _read_past_results(cursor)
                         _maybe_commit()
 
                     if not commit_per_statement:
@@ -1943,6 +1945,20 @@ def _substitute_script_variables(value, values: Dict[str, str]):
 
 # named_parameters helpers (resolved at run time; kept below the class, away from the shared blocks)
 _PARAMSTYLES = ("qmark", "numeric", "named", "format", "pyformat")
+
+
+def _read_past_results(cursor, to_result_set: bool = False) -> None:
+    """SQL Server drivers report an error in a later statement of a procedure or batch only when the cursor is read past
+    the results before it; otherwise a procedure that failed half-way looks like a success. With to_result_set, stops at
+    the first result set. Does nothing on other drivers."""
+    target = getattr(cursor, "driver_cursor", None) or cursor
+    if type(target).__module__.split(".")[0] not in ("pyodbc", "pymssql"):
+        return
+    if to_result_set and cursor.description is not None:
+        return
+    while cursor.nextset():
+        if to_result_set and cursor.description is not None:
+            return
 
 
 def _detect_paramstyle(conn) -> Optional[str]:

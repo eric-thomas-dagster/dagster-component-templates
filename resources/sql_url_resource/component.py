@@ -19,6 +19,48 @@ def _pyformat_to_named(query: str) -> str:
     return _PYFORMAT_PARAM_RE.sub(r":\1", query)
 
 
+def _raise_late_errors(engine):
+    """SQL Server drivers report an error in a later statement of a procedure or batch only when the cursor is read past
+    the results before it; otherwise a procedure that failed half-way looks like a success. Reads each call's cursor up to
+    its first result set, so those errors raise. Does nothing on other databases."""
+    if getattr(getattr(engine, "dialect", None), "name", "") == "mssql":
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def _read_on(conn, cursor, statement, parameters, context, executemany):
+            if executemany or cursor.description is not None or not hasattr(cursor, "nextset"):
+                return
+            if context is not None and getattr(context, "_rowcount", 0) is None:
+                context._rowcount = cursor.rowcount        # keep the first statement's count
+            while cursor.description is None and cursor.nextset():
+                pass
+    return engine
+
+
+def _result_rows(result, max_rows: Optional[int] = None) -> list:
+    """The rows of a result, up to max_rows. On SQL Server the statements after the SELECT are run to their end too, so an
+    error in one of them raises."""
+    cursor = result.cursor
+    if result.dialect.name != "mssql" or not hasattr(cursor, "nextset"):
+        rows = []
+        for i, row in enumerate(result):
+            if max_rows is not None and i >= max_rows:
+                break
+            rows.append(row)
+        return rows
+    rows = []
+    while max_rows is None or len(rows) < max_rows:
+        want = 1000 if max_rows is None else min(1000, max_rows - len(rows))
+        got = result.fetchmany(want)
+        rows += got
+        if len(got) < want:
+            break
+    if result.cursor is not None:
+        while cursor.nextset():
+            pass
+    return rows
+
+
 class SQLUrlResource(dg.ConfigurableResource):
     """Connect to any SQLAlchemy-supported database via a single connection URL
     (e.g. 'postgresql://user:pass@host:5432/dbname') instead of separate
@@ -58,7 +100,7 @@ class SQLUrlResource(dg.ConfigurableResource):
         Returns a NEW engine each call, owned by the caller (call `.dispose()` when
         done); this resource's own helpers share one private engine instead."""
         from sqlalchemy import create_engine
-        return create_engine(self.connection_url)
+        return _raise_late_errors(create_engine(self.connection_url))
 
     def _shared_engine(self):
         """The one engine (and connection pool) this resource's helpers reuse,
@@ -154,11 +196,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             else:
                 result = self._exec_unbound(conn, query)
             if result.returns_rows:
-                rows: Optional[List[Dict[str, Any]]] = []
-                for i, row in enumerate(result):
-                    if max_rows is not None and i >= max_rows:
-                        break
-                    rows.append(dict(row._mapping))
+                rows: Optional[List[Dict[str, Any]]] = [dict(row._mapping) for row in _result_rows(result, max_rows)]
             else:
                 rows = None
             if autocommit:
@@ -197,7 +235,7 @@ class SQLUrlResource(dg.ConfigurableResource):
                 else:
                     result = self._exec_unbound(conn, stmt)
                 if result.returns_rows:
-                    all_rows.append([dict(row._mapping) for row in result])
+                    all_rows.append([dict(row._mapping) for row in _result_rows(result)])
                 else:
                     all_rows.append(None)
         return all_rows
@@ -225,11 +263,7 @@ class SQLUrlResource(dg.ConfigurableResource):
             else:
                 result = self._exec_unbound(conn, query)
             if result.returns_rows:
-                rows: Optional[List[tuple]] = []
-                for i, row in enumerate(result):
-                    if max_rows is not None and i >= max_rows:
-                        break
-                    rows.append(tuple(row))
+                rows: Optional[List[tuple]] = [tuple(row) for row in _result_rows(result, max_rows)]
             else:
                 rows = None
             conn.commit()

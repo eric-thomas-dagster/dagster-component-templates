@@ -275,6 +275,21 @@ def _line_ending(sink: Dict[str, Any], label: str) -> Optional[str]:
     return _LINE_ENDINGS[str(v).lower()]
 
 
+def _unescape_csv(text: str, src: Dict[str, Any], label: str) -> str:
+    """`escape_char`: that character before a quote means a literal quote, and doubled before a quote means itself. It
+    stays as it is anywhere else (C:\\dir), unlike the readers' own escape option, which drops it."""
+    esc, quote = str(src["escape_char"]), str(src.get("quote_char") or '"')
+    if len(esc) != 1:
+        raise ValueError(f"{label}: escape_char must be one character, got {esc!r}")
+    if esc == quote:                                     # a doubled quote is what every reader takes already
+        return text
+
+    def fix(m):
+        n = len(m[1])
+        return esc * (n // 2) + (quote * 2 if n % 2 else quote)
+    return re.sub(f"({re.escape(esc)}+){re.escape(quote)}", fix, text)
+
+
 def _scan_csv(pl_module, path: str, src: Dict[str, Any], delimiter: str, label: str):
     """A CSV file as a LazyFrame, with a CSV source's options (see _read_file_source)."""
     import codecs
@@ -311,10 +326,12 @@ def _scan_csv(pl_module, path: str, src: Dict[str, Any], delimiter: str, label: 
         if nulls:
             kwargs["null_values"] = nulls
     encoding = src.get("encoding")
-    if not encoding or codecs.lookup(encoding).name in ("utf-8", "utf-8-sig", "ascii"):
+    if not src.get("escape_char") and (not encoding or codecs.lookup(encoding).name in ("utf-8", "utf-8-sig", "ascii")):
         return pl_module.scan_csv(path, **kwargs)
     with open(path, "rb") as f:                          # polars reads only UTF-8, so decode first
-        data = f.read().decode(encoding)
+        data = f.read().decode(encoding or "utf-8-sig")
+    if src.get("escape_char"):
+        data = _unescape_csv(data, src, label)
     return pl_module.read_csv(data.encode("utf-8"), **kwargs).lazy()
 
 
@@ -1342,6 +1359,22 @@ def _to_pandas_exact(df):
     return pdf
 
 
+def _sqlite_numbers(pdf, conn):
+    """SQLite takes no DECIMAL, nor an integer over 64 bits: those values go in as float, as pandas writes them. Any other
+    database gets the exact values."""
+    from decimal import Decimal
+    if getattr(getattr(conn, "dialect", None), "name", None) != "sqlite" and not type(conn).__module__.startswith("sqlite3"):
+        return pdf
+
+    def fit(v):
+        return float(v) if isinstance(v, Decimal) or (isinstance(v, int) and abs(v) >= 2 ** 63) else v
+    objects = [i for i, t in enumerate(pdf.dtypes) if t == object]
+    pdf = pdf.copy(deep=False) if objects else pdf
+    for i in objects:
+        pdf.isetitem(i, type(pdf.iloc[:, i])([fit(v) for v in pdf.iloc[:, i]], index=pdf.index, dtype=object))
+    return pdf
+
+
 def _key_filters(keys, columns: List[str]):
     """(WHERE text, params) in batches that select the rows with these keys. Several key columns are spelled with AND and
     OR, as SQL Server has no (a, b) IN (...); a batch stays under its limit of 2,100 parameters."""
@@ -1374,6 +1407,7 @@ def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col
         raise ValueError(f"row_action_column {action_col!r} has values {bad}; expected insert, update, delete or upsert")
     data = sdf.drop(columns=[action_col]).reset_index(drop=True)
     acts = acts.reset_index(drop=True)
+    data = _sqlite_numbers(data, conn)
     keys = data[match_cols].drop_duplicates()
     key_list = ", ".join(match_cols)
     duck = hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister")
@@ -2401,7 +2435,7 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                 # Fallback: SQLAlchemy path. `mode: upsert_on_match` runs
                 # DELETE + to_sql(append) in a single transaction.
                 if mode == "upsert_on_match":
-                    pdf = _to_pandas_exact(df)
+                    pdf = _sqlite_numbers(_to_pandas_exact(df), conn)
                     from sqlalchemy import text as _sa_text
                     with _sa_transaction(conn) as c:
                         for where, params in _key_filters(pdf[match_cols].drop_duplicates(), match_cols):
@@ -2411,7 +2445,7 @@ def _write_sink(pl, context, sink: Dict[str, Any], df, from_id: str, partition_k
                         f"upsert_on_match({','.join(match_cols)})"
                     )
                 else:
-                    _to_pandas_exact(df).to_sql(
+                    _sqlite_numbers(_to_pandas_exact(df), conn).to_sql(
                         table, conn, schema=schema, if_exists=if_exists, index=False,
                     )
                 sink_metadata[f"polars/sink/{from_id}/fast_path"] = MetadataValue.text(
@@ -4150,8 +4184,8 @@ class PolarsPipelineComponent(Component, Model, Resolvable):
         default=None,
         description=(
             "File / URL source shape. `{kind: file, path, format?, delimiter?, has_header?, "
-            "quote_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, "
-            "has_header?, quote_char?, schema_overrides?}` (CSV only: has_header default true, "
+            "quote_char?, escape_char?, schema_overrides?}` or `{kind: url, url, format?, delimiter?, "
+            "has_header?, quote_char?, escape_char?, schema_overrides?}` (CSV only: has_header default true, "
             "quote_char default '\"', schema_overrides: {column: polars dtype name e.g. "
             "'Utf8'/'Int64'/'Float64'} -- pins a column's type instead of letting polars' own "
             "schema inference guess, e.g. a zero-padded code column like '001' silently becoming "

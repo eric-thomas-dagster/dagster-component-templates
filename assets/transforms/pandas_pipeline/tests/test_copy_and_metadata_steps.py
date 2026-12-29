@@ -197,6 +197,41 @@ def test_env_default_and_pool(mod, monkeypatch):
     assert asset.op.pool == "adf_x"
 
 
+def test_escape_char_and_exact_decimals_from_a_file(mod, tmp_path):
+    f = tmp_path / "a.csv"
+    f.write_bytes('no;name;amount\n001;"The \\"Big\\" Shop; Ltd";1234567890123.4567\n002;"C:\\dir\\x";1.5\n003;"end\\\\";\n004;"d""q";2\n'.encode("utf-8"))
+    c = _c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f), "format": "csv", "delimiter": ";", "escape_char": "\\", "read_as_text": True, "null_value": ""},
+                       "operations": [{"op": "with_columns", "expressions": {"amount": "CAST(amount AS DECIMAL(19,4))"}}, {"op": "filter", "predicate": "no <> '000'"}]}])
+    r = run(c)
+    out = r.output_for_node(r.job_def.nodes[0].name)
+    out = out.collect() if hasattr(out, "collect") else out
+    rows = out.to_dict("records") if hasattr(out, "iloc") else out.to_dicts()
+    assert [x["no"] for x in rows] == ["001", "002", "003", "004"]
+    assert [x["name"] for x in rows] == ['The "Big" Shop; Ltd', "C:\\dir\\x", "end\\", 'd"q']
+    assert str(rows[0]["amount"]) == "1234567890123.4567" and float(rows[1]["amount"]) == 1.5
+
+
+@pytest.mark.parametrize("escape", [None, "\\"])
+@pytest.mark.parametrize("text", ["a,b\n0,2,3\n1,5,6\n", "a,b\n1,2\n4,5,6\n"])
+def test_rows_longer_than_the_header_fail(mod, tmp_path, text, escape):
+    f = tmp_path / "a.csv"
+    f.write_text(text, encoding="utf-8")
+    c = _c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f), **({"escape_char": escape} if escape else {})}, "operations": []}])
+    with pytest.raises(Exception, match="(?i)header|fields|ragged|columns"):
+        run(c)
+
+
+def test_a_long_decimal_still_writes_to_sqlite(mod, db, tmp_path):
+    res, rows = db
+    f = tmp_path / "a.csv"
+    f.write_text("id,amount\n1,1234567890123.4567\n2,1.5\n", encoding="utf-8")
+    c = _c(mod, steps=[{"id": "d", "source": {"kind": "file", "path": str(f), "read_as_text": True},
+                        "operations": [{"op": "with_columns", "expressions": {"amount": "CAST(amount AS DECIMAL(19,4))"}}]},
+                       {"name": "w", "op": "write", "input": "d", "kind": "table", "resource_key": "db", "table": "long_t"}])
+    assert run(c, resources={"db": res}).success
+    assert [r[0] for r in rows("SELECT amount FROM long_t ORDER BY id")] == [pytest.approx(1234567890123.4567), 1.5]
+
+
 def test_same_file_in_both_components():
     from pathlib import Path
     here = Path(__file__).resolve()

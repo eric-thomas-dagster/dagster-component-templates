@@ -349,7 +349,11 @@ source:
   encoding: cp1252                # default UTF-8
   read_as_text: true              # every column stays text, exactly as in the file ("001", "NA", "1.50")
   null_value: ""                  # which text is null: one string or a list, e.g. ["", "NULL"]
+  escape_char: "\\"               # \" inside a quoted value is a quote; the character is kept anywhere else
 ```
+
+A `CAST(amount AS DECIMAL(19,4))` in `with_columns` keeps every digit up to the table (SQLite has no exact decimals and
+rounds to about 15). With `escape_char` the whole file is read into memory. A row with more values than the header fails the read.
 
 `null_value` replaces the reader's own list. With `read_as_text` and no `null_value` nothing is null: an empty field
 is `""`. Columns in `dtype_overrides` keep the type given there. `pandas_pipeline` and `polars_pipeline` take the same options.
@@ -454,7 +458,7 @@ try/catch, and the run succeeds.
 | `write` | `from` (or `input`): a dataset; then a sink spec exactly as under `sinks:` (`kind`, `path` / `table`, `mode`, `resource_key`, ...). `asset_key` makes the write its own asset. | `{path` or `table, rowsWritten}` |
 | `invoke_component` | Runs an **existing registry component's** asset function in-process: `component_type` (e.g. `dagster_community_components.FilterComponent`, or any `module.Class`), `attributes` (its own YAML attributes; `@expressions` allowed), `input` / `inputs` (datasets), `resources` (`{its key: this asset's key}`), `asset_name` (when it builds several assets), `asset_key` (its result is also its own asset). Works inside a foreach. | a DataFrame result becomes a dataset; else `{value}`; plus `metadata` |
 | `call_resource` | `resource_key`, `method`, `args`, `kwargs`, `asset_key` (the table a stored procedure fills, as its own asset) | a DataFrame result becomes a dataset; else `{value}` |
-| `call_python` | `function` (`pkg.module:name`), `args`, `kwargs`, `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
+| `call_python` | `function` (`pkg.module:name`), `args`, `kwargs`, `asset_key` (the table the function fills, as its own asset), `pass_context` (adds `context={parameters, variables, run_id, pipeline, log, resources}`). The escape hatch for an activity with no step of its own. | a DataFrame result becomes a dataset; a dict result's keys are on `output` |
 
 A foreach iteration's steps see that iteration's outputs and datasets; as in ADF, steps inside a foreach or if are not
 visible outside it (if/switch branches and until loops publish their datasets to the enclosing list). Every iteration
@@ -482,7 +486,7 @@ definitions load, so a typo fails `dg check defs`, not a run.
 
 ### What you see in Dagster
 
-One asset (plus one per `write` / `invoke_component` with an `asset_key`), with metadata `pandas/step_log` (every
+One asset (plus one per step with an `asset_key`), with metadata `pandas/step_log` (every
 step and foreach iteration, with status, duration, rows and error), `pandas/steps_succeeded` / `_failed` /
 `_skipped`, `pandas/parameters` (as run), final `pandas/variables`, `pandas/outputs`, `pandas/writes` and
 `pandas/datasets`, plus the usual row count and schema of the returned frame. A failed run raises `dg.Failure` with

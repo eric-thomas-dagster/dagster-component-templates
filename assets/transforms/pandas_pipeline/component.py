@@ -187,6 +187,41 @@ def _line_ending(sink: Dict[str, Any], label: str) -> Optional[str]:
     return _LINE_ENDINGS[str(v).lower()]
 
 
+def _unescape_csv(text: str, src: Dict[str, Any], label: str) -> str:
+    """`escape_char`: that character before a quote means a literal quote, and doubled before a quote means itself. It
+    stays as it is anywhere else (C:\\dir), unlike the readers' own escape option, which drops it."""
+    esc, quote = str(src["escape_char"]), str(src.get("quote_char") or '"')
+    if len(esc) != 1:
+        raise ValueError(f"{label}: escape_char must be one character, got {esc!r}")
+    if esc == quote:                                     # a doubled quote is what every reader takes already
+        return text
+
+    def fix(m):
+        n = len(m[1])
+        return esc * (n // 2) + (quote * 2 if n % 2 else quote)
+    return re.sub(f"({re.escape(esc)}+){re.escape(quote)}", fix, text)
+
+
+def _read_csv(source: Any, src: Dict[str, Any], delimiter: str, label: str) -> pd.DataFrame:
+    """A CSV path or byte buffer with a CSV source's options (see _read_file_source)."""
+    import io
+    import warnings
+    kwargs = _csv_read_kwargs(src, delimiter, label)
+    if src.get("escape_char"):
+        if not hasattr(source, "read"):
+            with open(source, "rb") as f:
+                source = io.BytesIO(f.read())
+        text = source.read().decode(kwargs.pop("encoding", None) or "utf-8-sig")
+        source = io.StringIO(_unescape_csv(text, src, label))
+    # When every row has more values than the header, pandas takes the first column as the index and shifts the rest.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="Length of header or names", category=pd.errors.ParserWarning)
+        try:
+            return pd.read_csv(source, index_col=False, **kwargs)
+        except pd.errors.ParserWarning as e:
+            raise ValueError(f"{label}: the rows have more values than the header has columns") from e
+
+
 def _csv_read_kwargs(src: Dict[str, Any], delimiter: str, label: str) -> Dict[str, Any]:
     """pd.read_csv arguments for a CSV source's options (see _read_file_source)."""
     kwargs: Dict[str, Any] = {"sep": delimiter, "header": 0 if src.get("has_header", True) else None}
@@ -228,7 +263,7 @@ def _read_bytes_to_df(data: bytes, fmt: str, src: Dict[str, Any], label: str) ->
     import io
     buf = io.BytesIO(data)
     if fmt == "csv":
-        return pd.read_csv(buf, **_csv_read_kwargs(src, src.get("delimiter", ","), label))
+        return _read_csv(buf, src, src.get("delimiter", ","), label)
     if fmt == "parquet":
         return pd.read_parquet(buf)
     if fmt == "ndjson":
@@ -368,7 +403,7 @@ def _read_file_source(src: Dict[str, Any], partition_key: Optional[str], partiti
         local_path = _tmp.name
 
     if fmt == "csv":
-        return pd.read_csv(local_path, **_csv_read_kwargs(src, delimiter, f"pandas_pipeline source kind={kind!r}"))
+        return _read_csv(local_path, src, delimiter, f"pandas_pipeline source kind={kind!r}")
     if fmt == "parquet":
         return pd.read_parquet(local_path)
     if fmt == "ndjson":
@@ -542,6 +577,29 @@ def _duckdb_conn_with(self_df: pd.DataFrame, step_outputs: Dict[str, pd.DataFram
     for sid, sdf in step_outputs.items():
         conn.register(sid, sdf)
     return conn
+
+
+def _duckdb_frame(conn, query: str) -> pd.DataFrame:
+    """The query's rows. DuckDB hands pandas a DECIMAL or HUGEINT column as float64, which keeps about 15 digits: a
+    column that would change holds the exact values instead (see _exact_numbers)."""
+    types = [(r[0], r[1]) for r in conn.execute(f"DESCRIBE {query}").fetchall()]
+    wide = [i for i, (_, t) in enumerate(types) if t.startswith(("DECIMAL", "HUGEINT", "UHUGEINT"))]
+    if not wide:
+        return conn.execute(query).fetchdf()
+    conn.execute(f'CREATE OR REPLACE TEMP TABLE "__exact" AS {query}')       # once, so random() or now() agree
+    df = conn.execute('SELECT * FROM "__exact"').fetchdf()
+    for i, (_, t) in enumerate(types):
+        if t == '"NULL"':                                # a table column cannot be untyped: DuckDB made it an integer
+            df.isetitem(i, pd.Series([None] * len(df), index=df.index, dtype=object))
+    for i in wide:
+        name = str(df.columns[i]).replace('"', '""')
+        scale = int(types[i][1].rstrip(")").split(",")[1]) if "," in types[i][1] else 0
+        top = conn.execute(f'SELECT max(abs("{name}"::DOUBLE)) FROM "__exact"').fetchone()[0]
+        if top is None or top * 10 ** scale < 1e15:
+            continue
+        values = conn.execute(f'SELECT "{name}" FROM "__exact"').fetchall()
+        df.isetitem(i, _exact_numbers(values, ["v"])["v"])
+    return df
 
 
 def _sort_settings(op: Dict[str, Any], default_nulls_last: bool) -> Tuple[List[str], List[bool], List[bool]]:
@@ -1161,6 +1219,22 @@ def _sa_transaction(conn):
             yield conn
 
 
+def _sqlite_numbers(pdf, conn):
+    """SQLite takes no DECIMAL, nor an integer over 64 bits: those values go in as float, as pandas writes them. Any other
+    database gets the exact values."""
+    from decimal import Decimal
+    if getattr(getattr(conn, "dialect", None), "name", None) != "sqlite" and not type(conn).__module__.startswith("sqlite3"):
+        return pdf
+
+    def fit(v):
+        return float(v) if isinstance(v, Decimal) or (isinstance(v, int) and abs(v) >= 2 ** 63) else v
+    objects = [i for i, t in enumerate(pdf.dtypes) if t == object]
+    pdf = pdf.copy(deep=False) if objects else pdf
+    for i in objects:
+        pdf.isetitem(i, type(pdf.iloc[:, i])([fit(v) for v in pdf.iloc[:, i]], index=pdf.index, dtype=object))
+    return pdf
+
+
 def _key_filters(keys, columns: List[str]):
     """(WHERE text, params) in batches that select the rows with these keys. Several key columns are spelled with AND and
     OR, as SQL Server has no (a, b) IN (...); a batch stays under its limit of 2,100 parameters."""
@@ -1193,6 +1267,7 @@ def _write_row_actions(conn, qualified: str, table: str, schema, sdf, action_col
         raise ValueError(f"row_action_column {action_col!r} has values {bad}; expected insert, update, delete or upsert")
     data = sdf.drop(columns=[action_col]).reset_index(drop=True)
     acts = acts.reset_index(drop=True)
+    data = _sqlite_numbers(data, conn)
     keys = data[match_cols].drop_duplicates()
     key_list = ", ".join(match_cols)
     duck = hasattr(conn, "register") and hasattr(conn, "execute") and hasattr(conn, "unregister")
@@ -1257,7 +1332,7 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
         predicate = op["predicate"]
         conn = _duckdb_conn_with(df, step_outputs)
         try:
-            return conn.execute(f"SELECT * FROM self WHERE {predicate}").fetchdf()
+            return _duckdb_frame(conn, f"SELECT * FROM self WHERE {predicate}")
         finally:
             conn.close()
     if kind == "with_columns":
@@ -1281,7 +1356,7 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
             select_sql = ", ".join([star] + added)
             conn = _duckdb_conn_with(df, step_outputs)
             try:
-                df = conn.execute(f"SELECT {select_sql} FROM self").fetchdf()
+                df = _duckdb_frame(conn, f"SELECT {select_sql} FROM self")
             except Exception as e:  # noqa: BLE001
                 raise ValueError(
                     f"with_columns.expressions failed at SQL parse (DuckDB SQL, not "
@@ -1452,7 +1527,7 @@ def _apply_op(df: pd.DataFrame, op: Dict[str, Any], step_outputs: Dict[str, pd.D
             raise ValueError("op='sql' requires a non-empty 'sql' string")
         conn = _duckdb_conn_with(df, step_outputs)
         try:
-            return conn.execute(sql).fetchdf()
+            return _duckdb_frame(conn, sql)
         finally:
             conn.close()
     if kind == "pivot":
@@ -1951,6 +2026,7 @@ def _write_sink(context, sink: Dict[str, Any], sdf: pd.DataFrame, from_id: str, 
                     except Exception:  # noqa: BLE001
                         pass
             else:
+                sdf = _sqlite_numbers(sdf, conn)
                 if mode == "upsert_on_match":
                     from sqlalchemy import text as _sa_text
                     with _sa_transaction(conn) as c:
@@ -3615,8 +3691,8 @@ class PandasPipelineComponent(Component, Model, Resolvable):
         default=None,
         description=(
             "File / URL / encrypted-file source shape. `{kind: file, path, format?, delimiter?, "
-            "has_header?, quote_char?, dtype_overrides?}` or `{kind: url, url, format?, delimiter?, "
-            "has_header?, quote_char?, dtype_overrides?}` (CSV only: has_header default true, "
+            "has_header?, quote_char?, escape_char?, dtype_overrides?}` or `{kind: url, url, format?, delimiter?, "
+            "has_header?, quote_char?, escape_char?, dtype_overrides?}` (CSV only: has_header default true, "
             "quote_char default pandas' own '\"', dtype_overrides: {column: pandas dtype name e.g. "
             "'object'/'string'/'Int64'/'float64'} -- pins a column's type instead of letting pandas' "
             "own schema inference guess, e.g. a zero-padded code column like '001' silently becoming "

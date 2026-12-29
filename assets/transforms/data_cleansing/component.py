@@ -3,6 +3,7 @@
 Fix common data quality issues — nulls, whitespace, case, and punctuation
 across string columns in a DataFrame.
 """
+import re
 import string
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
@@ -334,7 +335,19 @@ class DataCleansingComponent(Component, Model, Resolvable):
     )
     null_fill_value: Optional[str] = Field(
         default=None,
-        description="Value to fill nulls with when null_handling='fill'",
+        description="Text to put in empty cells of text columns when null_handling='fill'. Leave it out for the usual pair: empty text in text columns, 0 in number columns",
+    )
+    null_fill_scope: Literal["all", "text", "numeric"] = Field(
+        default="all",
+        description="Which columns null_handling='fill' fills: 'all', 'text' (only text columns) or 'numeric' (only number columns, with 0)",
+    )
+    drop_null_rows: bool = Field(
+        default=False,
+        description="Remove rows that are null in every column (empty text is not null)",
+    )
+    drop_null_columns: bool = Field(
+        default=False,
+        description="Remove columns that are null in every row (empty text is not null)",
     )
     trim_whitespace: bool = Field(
         default=True,
@@ -348,9 +361,25 @@ class DataCleansingComponent(Component, Model, Resolvable):
         default=False,
         description="Remove punctuation characters from string columns",
     )
+    remove_letters: bool = Field(
+        default=False,
+        description="Remove letters, accented ones too, from string columns",
+    )
+    remove_digits: bool = Field(
+        default=False,
+        description="Remove the digits 0-9 from string columns",
+    )
+    collapse_whitespace: bool = Field(
+        default=False,
+        description="Turn tabs, line breaks and repeated spaces into one space in string columns",
+    )
+    remove_all_whitespace: bool = Field(
+        default=False,
+        description="Remove every space, tab and line break from string columns",
+    )
     columns: Optional[_StrList] = Field(
         default=None,
-        description="Apply transformations only to these columns (None = all string columns)",
+        description="Apply transformations only to these columns (None = all columns; text options touch only text)",
     )
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(
@@ -559,6 +588,13 @@ class DataCleansingComponent(Component, Model, Resolvable):
         upstream_asset_key = self.upstream_asset_key
         null_handling = self.null_handling
         null_fill_value = self.null_fill_value
+        null_fill_scope = self.null_fill_scope
+        drop_null_rows = self.drop_null_rows
+        drop_null_columns = self.drop_null_columns
+        remove_letters = self.remove_letters
+        remove_digits = self.remove_digits
+        collapse_whitespace = self.collapse_whitespace
+        remove_all_whitespace = self.remove_all_whitespace
         trim_whitespace = self.trim_whitespace
         normalize_case = self.normalize_case
         remove_punctuation = self.remove_punctuation
@@ -687,24 +723,39 @@ group_name=group_name,
                 if pd.api.types.is_object_dtype(df[c]) or pd.api.types.is_string_dtype(df[c])
             ]
 
+            if drop_null_rows:
+                df = df.dropna(how="all")
+            if drop_null_columns:
+                _before = list(df.columns)
+                df = df.dropna(axis="columns", how="all")
+                str_cols = [c for c in str_cols if c in df.columns or c not in _before]
+
+            def _is_number_column(series):
+                if pd.api.types.is_bool_dtype(series):
+                    return False
+                if pd.api.types.is_numeric_dtype(series):
+                    return True
+                # Decimals and whole numbers can sit in an object column.
+                return pd.api.types.is_object_dtype(series) and pd.api.types.infer_dtype(series, skipna=True) in (
+                    "decimal", "integer", "floating", "mixed-integer-float")
+
             if null_handling == "drop":
                 # Drop rows with nulls only in the listed columns (or all columns if unset)
-                df = df.dropna(subset=str_cols if columns else None)
+                _present = [c for c in str_cols if c in df.columns]
+                df = df.dropna(subset=_present if columns else None)
             elif null_handling == "fill":
-                # String columns get null_fill_value (default "" — matches
-                # the common "replace nulls in string fields" default).
-                # Numeric columns get 0 IF null_fill_value isn't explicitly
-                # set (matches the "replace nulls in numeric fields" default).
-                # If the user passed a literal null_fill_value,
-                # respect it on strings only — numeric cols are left alone.
-                _str_fill = null_fill_value if null_fill_value is not None else ""
-                for _col in str_cols:
-                    if _col in df.columns:
-                        df[_col] = df[_col].fillna(_str_fill)
-                if null_fill_value is None:
-                    # Auto-default behavior: also fill numeric cols with 0.
-                    for _col in df.select_dtypes(include="number").columns:
-                        df[_col] = df[_col].fillna(0)
+                # Text columns get null_fill_value, or empty text. Number columns get 0, unless a
+                # null_fill_value is given: that is text, so it leaves numbers alone.
+                for _col in (columns if columns else list(df.columns)):
+                    if _col not in df.columns:
+                        continue
+                    if _is_number_column(df[_col]):
+                        if null_fill_scope == "numeric" or (null_fill_scope == "all" and null_fill_value is None):
+                            df[_col] = df[_col].fillna(0)
+                    elif null_fill_scope != "numeric" and (
+                        pd.api.types.is_object_dtype(df[_col]) or pd.api.types.is_string_dtype(df[_col])
+                    ):
+                        df[_col] = df[_col].fillna(null_fill_value if null_fill_value is not None else "")
 
             for col in str_cols:
                 if col not in df.columns:
@@ -715,12 +766,21 @@ group_name=group_name,
                 def _clean(value):
                     if not isinstance(value, str):
                         return value
-                    if trim_whitespace:
-                        value = value.strip()
                     if normalize_case in ("upper", "lower", "title"):
                         value = getattr(value, normalize_case)()
+                    if remove_letters:
+                        value = re.sub(r"[^\W\d_]", "", value)
+                    if remove_digits:
+                        value = re.sub(r"[0-9]", "", value)
                     if remove_punctuation:
                         value = value.translate(str.maketrans("", "", string.punctuation))
+                    # Spaces last: taking characters out can leave new ones at the ends or side by side.
+                    if collapse_whitespace:
+                        value = re.sub(r"\s+", " ", value)
+                    if trim_whitespace:
+                        value = value.strip()
+                    if remove_all_whitespace:
+                        value = re.sub(r"\s+", "", value)
                     return value
 
                 df[col] = df[col].map(_clean)

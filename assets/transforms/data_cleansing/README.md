@@ -1,6 +1,19 @@
 # Data Cleansing Component
 
-Fix common data quality issues in string columns — nulls, whitespace, case normalization, and punctuation removal. Operates on all string columns or a configurable subset.
+Fix common data quality issues: nulls, whitespace, upper and lower case, and unwanted characters. Works on all columns or the ones you list; the text options touch only text.
+
+The options run in this order, whatever order you write them in: remove empty rows and columns, nulls, case, letters, digits, punctuation, repeated whitespace, leading and trailing whitespace, all whitespace.
+
+```yaml
+type: dagster_community_components.DataCleansingComponent
+attributes:
+  asset_name: clean_orders
+  upstream_asset_key: raw_orders
+  null_handling: fill          # empty text in text columns, 0 in number columns
+  collapse_whitespace: true    # tabs, line breaks and repeated spaces become one space
+  normalize_case: title
+  columns: [customer, city, amount]
+```
 
 This component uses Dagster's IO manager to pass DataFrames between assets. No IO manager configuration is required for local development — Dagster's default FilesystemIOManager handles serialization automatically.
 
@@ -82,11 +95,18 @@ any resource exposing `.get_engine()` (SQLAlchemy), `.get_connection()`
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource> OR database_url_env_var: <env var>, sql: <query>}. Mutually exclusive with `upstream_asset_key` -- set exactly one. |
 | `null_handling` | `str` | `"keep"` | How to handle nulls: 'keep', 'drop' (drop rows with any null), or 'fill' (fill with null_fill_value) |
-| `null_fill_value` | `str` | — | Value to fill nulls with when null_handling='fill' |
+| `null_fill_value` | `str` | — | Text to put in empty cells of text columns when null_handling='fill'. Leave it out for the usual pair: empty text in text columns, 0 in number columns |
+| `null_fill_scope` | `Literal['all', 'text', 'numeric']` | `"all"` | Which columns null_handling='fill' fills: 'all', 'text' (only text columns) or 'numeric' (only number columns, with 0) |
+| `drop_null_rows` | `bool` | `false` | Remove rows that are null in every column (empty text is not null) |
+| `drop_null_columns` | `bool` | `false` | Remove columns that are null in every row (empty text is not null) |
 | `trim_whitespace` | `bool` | `true` | Strip leading/trailing whitespace from string columns |
 | `normalize_case` | `str` | — | Case normalization: None, 'upper', 'lower', or 'title' |
 | `remove_punctuation` | `bool` | `false` | Remove punctuation characters from string columns |
-| `columns` | `List[str]` | — | Apply transformations only to these columns (None = all string columns) |
+| `remove_letters` | `bool` | `false` | Remove letters, accented ones too, from string columns |
+| `remove_digits` | `bool` | `false` | Remove the digits 0-9 from string columns |
+| `collapse_whitespace` | `bool` | `false` | Turn tabs, line breaks and repeated spaces into one space in string columns |
+| `remove_all_whitespace` | `bool` | `false` | Remove every space, tab and line break from string columns |
+| `columns` | `_StrList` | — | Apply transformations only to these columns (None = all columns; text options touch only text) |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |

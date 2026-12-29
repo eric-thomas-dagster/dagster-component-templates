@@ -137,7 +137,7 @@ attributes:
 | `filter` | `predicate: <SQL>` |
 | `select` | `columns: [a, b]` |
 | `drop` | `columns: [a, b]` — needs a column-exclusion wildcard (DuckDB / BigQuery / Snowflake / Databricks): `SELECT * EXCLUDE()` on DuckDB/Snowflake, `SELECT * EXCEPT()` on BigQuery/Databricks (confirmed per-platform — DuckDB's and Snowflake's parsers reject `EXCEPT` for this; it's their set-operator keyword) |
-| `with_columns` | `expressions: {out_col: <SQL expr>}`. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
+| `with_columns` | `expressions: {out_col: <SQL expr>}`. A name the data already has replaces that column (a `dry_run` can't look the names up, so its SQL shows the column twice). Every expression reads the columns as they were before the op; to use a new value, add another `with_columns`. A constant on its own needs a cast, `status: "'new'::VARCHAR"`: loading the YAML strips the quotes from a value that is only `'new'`. |
 | `group_by` | `group_by: [cols]`, `aggregations: {out: {col, agg}}` |
 | `sort` | `by: [cols]`, `descending: bool/list`, `nulls_last: bool/list` (default `false` — nulls first) |
 | `limit` | `n: int` |

@@ -923,9 +923,26 @@ def _merge_row_actions_sql(out_quoted: str, select_sql: str, columns: List[str],
     return ";\n".join(statements)
 
 
+_CASE_SENSITIVE_COLUMNS = ("snowflake", "postgres", "postgresql")       # a quoted name must match exactly
+
+
+def _with_columns_sql(prev: str, expressions: Dict[str, str], dialect: str, columns: Optional[List[str]]) -> str:
+    """New columns go last. A name that `columns` (the ones already there) has takes that column's place: next to `*` it
+    would be there twice, and the reader would get the old one or an error."""
+    def key(c):
+        return str(c) if dialect in _CASE_SENSITIVE_COLUMNS else str(c).lower()
+
+    made = {key(c): f"({expr}) AS {_quote(c, dialect)}" for c, expr in expressions.items()}
+    kept = [key(c) for c in columns or []]
+    if not any(c in kept for c in made):
+        return f"SELECT *, {', '.join(made.values())} FROM {prev}"
+    parts = [made[k] if k in made else _quote_alias(c, dialect) for k, c in zip(kept, columns)]
+    return f"SELECT {', '.join(parts + [v for k, v in made.items() if k not in kept])} FROM {prev}"
+
+
 def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
-                  step_refs: Dict[str, str]) -> str:
-    """Build the SELECT body for ONE op, given the name of the previous CTE."""
+                  step_refs: Dict[str, str], columns: Optional[List[str]] = None) -> str:
+    """Build the SELECT body for ONE op, given the name of the previous CTE. `columns`: that CTE's, for with_columns."""
     kind = op["op"].lower()
     prev = _quote(prev_ref, dialect)
 
@@ -955,9 +972,7 @@ def _build_op_sql(prev_ref: str, op: Dict[str, Any], dialect: str,
     if kind == "rename":
         raise ValueError("warehouse_pipeline op='rename' requires explicit projection — use 'select' with aliases instead, e.g. `columns: ['order_id AS id', 'total']`.")
     if kind == "with_columns":
-        expressions = op["expressions"]
-        new_cols = ", ".join(f"({expr}) AS {_quote(out_col, dialect)}" for out_col, expr in expressions.items())
-        return f"SELECT *, {new_cols} FROM {prev}"
+        return _with_columns_sql(prev, op["expressions"], dialect, columns)
     if kind == "group_by":
         group_by = op["group_by"]
         aggregations = op["aggregations"]
@@ -1354,8 +1369,9 @@ def _resolve_step_source(source_spec: Dict[str, Any], step_refs: Dict[str, str]
 
 def _compile_step(step_id: str, source_spec: Dict[str, Any],
                    operations: List[Dict[str, Any]], step_refs: Dict[str, str],
-                   dialect: str) -> Tuple[List[Tuple[str, str]], str]:
+                   dialect: str, columns_of=None) -> Tuple[List[Tuple[str, str]], str]:
     """Compile one step into a list of (cte_name, cte_body) pairs.
+    `columns_of(ctes, ref)` asks the warehouse for a dataset's columns, for with_columns.
 
     Returns (cte_list, last_cte_name). The last_cte_name is what later
     steps will reference via {kind: ref, ref: <step_id>}.
@@ -1382,13 +1398,23 @@ def _compile_step(step_id: str, source_spec: Dict[str, Any],
         if kind not in _VALID_OPS:
             raise ValueError(f"step {step_id!r} op #{i + 1}: op={kind!r} not supported. Valid: {sorted(_VALID_OPS)}")
         cte_name = f"{step_id}__step_{i + 1}"
-        body = _build_op_sql(prev_ref, op, dialect, step_refs)
+        columns = columns_of(ctes, prev_ref) if columns_of and kind == "with_columns" else None
+        body = _build_op_sql(prev_ref, op, dialect, step_refs, columns)
         ctes.append((cte_name, body))
         prev_ref = cte_name
     return ctes, prev_ref
 
 
-def _compile_pipeline(steps: List[Dict[str, Any]], dialect: str
+def _column_reader(sa_engine, dialect: str):
+    """columns_of for _compile_step: a query's column names, from a SELECT that returns no rows."""
+    def columns_of(ctes, ref):
+        select = _compile_select({"from": "_r"}, {"_r": ref}, ctes, dialect)
+        with sa_engine.connect() as conn:
+            return [str(c) for c in conn.exec_driver_sql(f"SELECT * FROM (\n{select}\n) AS _probe WHERE 1=0").keys()]
+    return columns_of
+
+
+def _compile_pipeline(steps: List[Dict[str, Any]], dialect: str, sa_engine=None
                       ) -> Tuple[List[Tuple[str, str]], Dict[str, str]]:
     """Compile all steps. Returns (all_ctes, step_refs)."""
     step_refs: Dict[str, str] = {}
@@ -1405,7 +1431,9 @@ def _compile_pipeline(steps: List[Dict[str, Any]], dialect: str
         if not source:
             raise ValueError(f"step {sid!r}: 'source' is required")
         ops = step.get("operations") or []
-        ctes, last_ref = _compile_step(sid, source, ops, step_refs, dialect)
+        columns_of = _column_reader(sa_engine, dialect) if sa_engine is not None else None
+        ctes, last_ref = _compile_step(sid, source, ops, step_refs, dialect,
+                                       columns_of and (lambda own, ref: columns_of(all_ctes + own, ref)))
         all_ctes.extend(ctes)
         step_refs[sid] = last_ref
     return all_ctes, step_refs
@@ -3649,8 +3677,7 @@ class _WarehouseStepEngine:
             return int(conn.exec_driver_sql(f"SELECT COUNT(*) FROM (\n{self._select(rel)}\n) AS _count").scalar() or 0)
 
     def columns(self, rel):
-        with self.sa.connect() as conn:
-            return [str(c) for c in conn.exec_driver_sql(f"SELECT * FROM (\n{self._select(rel)}\n) AS _probe WHERE 1=0").keys()]
+        return _column_reader(self.sa, self.dialect)(rel.ctes, rel.ref)
 
     def to_records(self, f, n):
         if isinstance(f, _SqlRel):
@@ -3665,15 +3692,17 @@ class _WarehouseStepEngine:
         refs = {k: v.ref for k, v in datasets.items()}
         if self.partition_key is not None:
             source, ops = _substitute_partition_key([source, ops], self.partition_key)
-        own, last = _compile_step(name, source, ops, refs, self.dialect)
-        own_names = {n for n, _ in own}
-        ctes: List[Tuple[str, str]] = []
-        seen = set()
-        for rel in datasets.values():                              # earlier datasets' CTEs, for refs / joins / <<id>>
-            for cte in rel.ctes:
-                if cte[0] not in seen and cte[0] not in own_names:
-                    seen.add(cte[0])
-                    ctes.append(cte)
+        def before(own_names):                                     # earlier datasets' CTEs, for refs / joins / <<id>>
+            found: Dict[str, Tuple[str, str]] = {}
+            for rel in datasets.values():
+                for cte in rel.ctes:
+                    if cte[0] not in own_names:
+                        found.setdefault(cte[0], cte)
+            return list(found.values())
+
+        own, last = _compile_step(name, source, ops, refs, self.dialect,
+                                  lambda done, ref: self.columns(_SqlRel(before({n for n, _ in done}) + done, ref)))
+        ctes = before({n for n, _ in own})
         if stages is not None:                              # the dataset after its source and after every operation
             first = len(own) - len(ops)
             stages.append(("source", _SqlRel(ctes + own[:first], own[first - 1][0] if first else _resolve_step_source(source, refs)[0])))
@@ -4567,8 +4596,11 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
             )
             if partition_key:
                 context.log.info(f"warehouse_pipeline: partition_key={partition_key!r}")
+            engine = None
+            if not dry_run:
+                engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(resolve_url())
             _compile_t0 = _time.time()
-            all_ctes, step_refs = _compile_pipeline(local_steps, dialect)  # type: ignore[arg-type]
+            all_ctes, step_refs = _compile_pipeline(local_steps, dialect, engine)  # type: ignore[arg-type]
             compile_seconds = round(_time.time() - _compile_t0, 4)
             context.log.info(
                 f"warehouse_pipeline: compiled {len(steps)} step(s), "
@@ -4576,7 +4608,6 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
             )
             if dry_run:
                 return dg.MaterializeResult(metadata=_dry_run_sink_sql(local_sinks, step_refs, all_ctes, dialect, context))
-            engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(resolve_url())
             step_previews = _plain_step_previews(context, engine, dialect, local_steps, step_preview_rows) if step_previews_on else {}
 
             sink_metadata: Dict[str, Any] = {}
@@ -4800,11 +4831,14 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                 f"{[s['asset_name'] for s in selected_sinks]}"
             )
 
+            engine = None
+            if not _dry_run:
+                engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(resolve_url())
             _compile_t0 = _time.time()
             # Compile the FULL CTE chain — selected sinks may reference any
             # earlier step's output. Compilation is cheap; execution is what
             # subsetting saves.
-            all_ctes, step_refs = _compile_pipeline(local_steps, _dialect)  # type: ignore[arg-type]
+            all_ctes, step_refs = _compile_pipeline(local_steps, _dialect, engine)  # type: ignore[arg-type]
             compile_seconds = round(_time.time() - _compile_t0, 4)
 
             if _dry_run:
@@ -4823,7 +4857,6 @@ class WarehousePipelineComponent(Component, Model, Resolvable):
                     )
                 return
 
-            engine = _sql_engine(context, resource_key) if resource_key else sqlalchemy.create_engine(resolve_url())
             step_previews = _plain_step_previews(context, engine, _dialect, local_steps, step_preview_rows) if step_previews_on else {}
             with engine.begin() as conn:
                 # Auto-create any schema referenced in a sink `table:` (dbt-parity).

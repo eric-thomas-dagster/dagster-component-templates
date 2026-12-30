@@ -2322,7 +2322,7 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 sql_connection=self.receipts_sql_connection,
                 sql_schema=self.receipts_sql_schema, sql_table_prefix=self.receipts_sql_table_prefix,
             )
-            result["receipt_id"] = writer.record_retrieval(
+            receipt_id = writer.record_retrieval(
                 # context_name identifies the knowledge base/pipeline the receipt belongs to -- the
                 # vector table name is an implementation detail, not what item_feedback()'s caller scopes by.
                 context_name=self.knowledge_base or self._vector_cfg()["collection_name"],
@@ -2331,6 +2331,9 @@ class HybridKnowledgeSearchResource(dg.ConfigurableResource):
                 query_hash=hashlib.sha256(query.encode("utf-8")).hexdigest(),
                 dagster_run_id=self.run_id,
             )
+            # First, not last: agents keep only the start of a tool's result in their trace, and feedback on a run has to
+            # find the receipts of what it looked up there.
+            result = {"receipt_id": receipt_id, **result}
         return result
 
     def record_feedback(self, receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:

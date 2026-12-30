@@ -144,7 +144,7 @@ def test_search_mode_vector_records_a_receipt_and_returns_receipt_id(mod, monkey
     db_path = str(tmp_path / "receipts.sqlite3")
     resource = _resource(mod, receipts_db_path=db_path, knowledge_base="kb")
     result = resource.search("what is the return policy?", top_k=2, mode="vector")
-    assert "receipt_id" in result and result["receipt_id"]
+    assert next(iter(result)) == "receipt_id" and result["receipt_id"]  # first: a trace keeps only the start of a result
 
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row

@@ -94,7 +94,7 @@ def test_search_records_a_receipt_and_returns_receipt_id(mod, monkeypatch, tmp_p
     db_path = str(tmp_path / "receipts.sqlite3")
     resource = mod.KnowledgeSearchResource(provider="chromadb", collection_name="kb", receipts_db_path=db_path, knowledge_base="kb")
     result = resource.search("what is the return policy?", top_k=2)
-    assert "receipt_id" in result and result["receipt_id"]
+    assert next(iter(result)) == "receipt_id" and result["receipt_id"]  # first: a trace keeps only the start of a result
 
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row

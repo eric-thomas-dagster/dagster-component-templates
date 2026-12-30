@@ -23,6 +23,11 @@ from dagster import (
 from pydantic import Field
 
 
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def _require_env(name: str) -> str:
     """Read an env var via dagster.EnvVar, with an actionable message when it is unset."""
     from dagster import EnvVar
@@ -793,7 +798,7 @@ class DataframeToS3Component(Component, Model, Resolvable):
                 import tempfile
                 from pathlib import Path
 
-                client, key_ = getattr(context.resources, resource_key).get_client(), path.removeprefix(f"s3://{bucket}/")
+                client, key_ = _s3_client_of(getattr(context.resources, resource_key)), path.removeprefix(f"s3://{bucket}/")
                 with tempfile.TemporaryDirectory() as folder:
                     local = Path(folder, "data")
                     _write(frame, str(local))

@@ -14,6 +14,11 @@ from pydantic import Field, model_validator
 
 
 # BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
     """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
     Python threads can't be forcibly killed -- fn keeps running in the background past the
@@ -205,7 +210,7 @@ class S3CreateObjectAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 body = body.encode("utf-8")
 
             if component.resource_key:
-                s3 = getattr(context.resources, component.resource_key).get_client()
+                s3 = _s3_client_of(getattr(context.resources, component.resource_key))
             else:
                 import boto3
                 s3 = boto3.client("s3", region_name=component.region_name)

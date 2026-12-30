@@ -287,3 +287,128 @@ def test_max_resumes_exceeded_raises_failure_instead_of_parking_forever(monkeypa
     failure_events = [e for e in resumed.all_events if e.event_type_value == "STEP_FAILURE"]
     assert failure_events, "expected a step failure once max_resumes is exceeded"
     assert "max_resumes" in str(failure_events[0].event_specific_data.error)
+
+
+class _Parked:
+    """An agent that asked to look up account 4821, on one instance, with its sensor."""
+
+    def __init__(self, mod, monkeypatch, tmp_path, responses=None, **kw):
+        import agents
+        import dagster as dg
+
+        self.dg, self.mod = dg, mod
+        self.tool, modname = _install_fixture_tool(tmp_path / "src", monkeypatch)
+        self.model = _fake_responses_model(monkeypatch, responses=responses or [_function_call_response(agents), _final_text_response(agents)])
+        self.dir = tmp_path / "approvals"
+        monkeypatch.setenv("FAKE_KEY", "sk-fake")
+        self.defs = mod.DurableOpenAIAgentComponent(
+            asset_name="support_agent", prompt="Look up account 4821.", tools=[self.tool], tools_requiring_approval=[self.tool],
+            approval_dir=str(self.dir), api_key_env_var="FAKE_KEY", journal_dir=str(tmp_path / "journal"), **kw).build_defs(context=None)
+        self.calls = importlib.import_module(modname).CALLS
+        self.inst = dg.DagsterInstance.ephemeral()
+        self.key = self.run()[1]
+
+    def run(self, tags=None):
+        r = self.dg.materialize(list(self.defs.assets), instance=self.inst, tags=tags or {}, raise_on_error=False)
+        md = [e.materialization.metadata for e in r.get_asset_materialization_events()]
+        return r, md[0]["pending_approval_key"].value if md else None
+
+    def approve(self, key=None, approved=True, later=0):
+        import json
+        from datetime import datetime, timedelta, timezone
+        key = key or self.key
+        pend = json.loads((self.dir / "pending" / f"{key}.json").read_text(encoding="utf-8"))
+        (self.dir / f"{key}.json").write_text(json.dumps({"approved": approved, "fingerprint": pend["fingerprint"],
+            "approved_at": (datetime.now(timezone.utc) + timedelta(seconds=later)).isoformat()}), encoding="utf-8")
+
+    def tick(self):
+        out = self.defs.get_sensor_def("support_agent_approval_resume_sensor")(self.dg.build_sensor_context(instance=self.inst, definitions=self.defs))
+        return list(out.run_requests or []), str(getattr(out, "skip_reason", "") or "")
+
+    def requested(self, rr):
+        return self.inst.create_run_for_job(job_def=self.defs.get_implicit_global_asset_job_def(), tags={**rr.tags, "dagster/run_key": rr.run_key})
+
+
+@requires_agents_sdk
+def test_a_resume_that_died_before_it_began_is_requested_again_and_a_finished_one_is_not(monkeypatch, mod, tmp_path):
+    p = _Parked(mod, monkeypatch, tmp_path)
+    p.approve()
+    (rr,), _ = p.tick()
+    dead = p.requested(rr)
+    assert p.tick()[0] == []                                            # on its way
+    p.inst.report_run_failed(dead)
+    (again,), _ = p.tick()
+    assert again.run_key == rr.run_key + ":r1"
+    assert p.run(again.tags)[0].success and p.calls == ["4821"]
+    assert p.tick()[0] == []
+    assert not p.run(again.tags)[0].success and p.calls == ["4821"]     # nobody continues it twice
+
+
+@requires_agents_sdk
+def test_a_resume_cut_off_after_its_tool_ran_does_not_run_the_tool_again(monkeypatch, mod, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    p = _Parked(mod, monkeypatch, tmp_path)
+    p.approve()
+    (rr,), _ = p.tick()
+    files = mod._ResumeFiles(str(p.dir))
+
+    # The run gets as far as the tool; then its process is gone and Dagster keeps showing it as STARTED.
+    import agents
+    real_run = agents.Runner.run_sync
+
+    def cut(*a, **k):
+        real_run(*a, **k)
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(agents.Runner, "run_sync", cut)
+        try:
+            p.run(rr.tags)
+        except BaseException:
+            pass
+    assert p.calls == ["4821"]
+    claim = files.get(files.claim(p.key, 1))
+    assert claim and not claim.get("failed_at")
+    get = p.inst.get_run_by_id
+    monkeypatch.setattr(p.inst, "get_run_by_id", lambda i, *a: SimpleNamespace(
+        is_finished=False, status=p.dg.DagsterRunStatus.STARTED, run_id=i, tags=rr.tags) if i == claim["run_id"] else get(i, *a))
+    assert p.tick()[0] == []
+    long_ago = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+    files.put(files.claim(p.key, 1) + ".beat", {"at": long_ago})
+    assert p.tick()[0] == []                                            # silent: look once more
+    files.put(files.claim(p.key, 1) + ".quiet", {"at": (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()})
+    (again,), _ = p.tick()
+    assert p.run(again.tags)[0].success and p.calls == ["4821"]
+
+
+@requires_agents_sdk
+def test_a_resume_that_failed_waits_for_another_yes(monkeypatch, mod, tmp_path):
+    import agents
+    p = _Parked(mod, monkeypatch, tmp_path)
+    p.approve()
+    (rr,), _ = p.tick()
+    with monkeypatch.context() as m:
+        m.setattr(agents.Runner, "run_sync", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("model down")))
+        assert not p.run(rr.tags)[0].success
+    reqs, why = p.tick()
+    assert reqs == [] and "approve it again" in why
+    p.approve(later=1)
+    (again,), _ = p.tick()
+    assert again.run_key != rr.run_key and p.run(again.tags)[0].success
+
+
+@requires_agents_sdk
+def test_the_same_call_on_another_day_is_its_own_request(monkeypatch, mod, tmp_path):
+    import agents
+    ask, done = _function_call_response(agents), _final_text_response(agents)
+    p = _Parked(mod, monkeypatch, tmp_path, responses=[ask, done, ask, done])
+    p.approve()
+    (rr,), _ = p.tick()
+    assert p.run(rr.tags)[0].success
+    _, key = p.run()
+    assert key and key != p.key
+    assert p.tick()[0] == []                                            # the old yes doesn't count for it
+    p.approve(key)
+    (rr,), _ = p.tick()
+    assert p.run(rr.tags)[0].success and p.calls == ["4821", "4821"]

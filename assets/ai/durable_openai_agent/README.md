@@ -81,6 +81,13 @@ attributes:
   required_approvers: 1
 ```
 
+**When the resumed run dies.** If Dagster or the machine is restarted before the resumed run
+begins or while it works, the sensor notices (about 10 minutes after the run's last sign of life)
+and requests another one, up to 3 times. The replay journal belongs to the approved request, not to
+one run, so model calls and tools that finished aren't done again; a tool that was in the middle of
+its work is. A resumed run that *fails* is not repeated by itself: approve again to retry. Every
+request needs its own decision, also when the agent asks for the same call on another day.
+
 Scope: one decision (approve/reject) applies to every pending tool call shown in the SAME park
 cycle — no per-call granularity within one pause. `max_resumes` bounds repeated park cycles for
 one logical run (an agent that keeps requesting new approval-gated calls fails loudly instead

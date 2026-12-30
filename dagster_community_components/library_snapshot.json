@@ -14731,6 +14731,18 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "cron_schedule": {
           "anyOf": [
             {
@@ -14829,6 +14841,7 @@
       "ui:order": [
         "asset_name",
         "approval_dirs",
+        "bucket_resource_key",
         "overdue_after_minutes",
         "overdue_severity",
         "cron_schedule",
@@ -23369,6 +23382,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "context_notes": {
           "anyOf": [
             {
@@ -23993,6 +24018,7 @@
         "park_warn_after_hours",
         "park_sensor_interval_seconds",
         "remember_finished_calls",
+        "bucket_resource_key",
         "finished_calls_dir",
         "partition_key_parser",
         "run_input_tag",
@@ -38766,6 +38792,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "description": {
           "anyOf": [
             {
@@ -38914,6 +38952,7 @@
       "ui:order": [
         "asset_name",
         "approval_dir",
+        "bucket_resource_key",
         "recursive",
         "token_glob",
         "group_name",
@@ -216744,6 +216783,18 @@
           "default": null,
           "title": "Body Template"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "cc_emails": {
           "anyOf": [
             {
@@ -217270,6 +217321,7 @@
         "asset_name",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "smtp_server",
         "smtp_port",
         "smtp_use_tls",
@@ -311339,6 +311391,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "choices": {
           "anyOf": [
             {
@@ -311768,6 +311832,7 @@
         "target",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "db_url_env_var",
         "requests_table",
         "events_table",
@@ -321874,6 +321939,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "default_approval_key": {
           "default": "default",
           "title": "Default Approval Key",
@@ -322167,6 +322244,7 @@
         "asset_name",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "default_approval_key",
         "group_name",
         "description",
@@ -418789,6 +418867,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "default_approval_key": {
           "default": "default",
           "title": "Default Approval Key",
@@ -419042,6 +419132,7 @@
         "asset_name",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "required_approvers",
         "approver_allowlist",
         "timeout_hours",
@@ -524195,6 +524286,18 @@
           "title": "Approval Dir",
           "type": "string"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "consumed_subdir": {
           "default": ".consumed",
           "title": "Consumed Subdir",
@@ -524284,6 +524387,7 @@
       "ui:order": [
         "sensor_name",
         "approval_dir",
+        "bucket_resource_key",
         "target_job_name",
         "max_iterations",
         "minimum_interval_seconds",
@@ -574117,6 +574221,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "correlation_mode": {
           "anyOf": [
             {
@@ -574603,6 +574719,7 @@
         "target",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "slack_channel",
         "resource_key",
         "slack_bot_token_env_var",
@@ -638362,6 +638479,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "correlation_mode": {
           "anyOf": [
             {
@@ -638846,6 +638975,7 @@
         "target",
         "upstream_asset_key",
         "approval_dir",
+        "bucket_resource_key",
         "resource_key",
         "teams_tenant_id_env_var",
         "teams_client_id_env_var",

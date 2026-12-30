@@ -41,6 +41,11 @@ add the mid-run monitor + selection DSL ported from
                                     a bare model-name guess), so it matches the
                                     upstream project's real key by default when
                                     both sides share a translation convention.
+- ``upstream_projects``          — other dbt projects this one refers to with a
+                                    two-argument ``ref('project', 'model')``. Their
+                                    models are resolved with dbt-loom, stay owned by
+                                    their own project, and appear as real upstream
+                                    assets in the lineage.
 
 **Per-model config (existing — read from ``meta.dagster``):**
 - ``partitions_def``      — declared in dbt YAML, applied per-model
@@ -90,13 +95,16 @@ branches (``et/dbt-exposures-as-assets``, ``et/dbt-source-freshness-policies``,
 the ``_VENDORED_*`` sections below and switch to importing from
 ``dagster_dbt.asset_utils`` / ``dagster_dbt.asset_specs``.
 """
+import importlib.util
 import json
 import os
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, Iterator, List, Literal, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import dagster as dg
 from pydantic import Field
@@ -727,6 +735,135 @@ class DbtDeferConfig(dg.Resolvable):
         return args
 
 
+@dataclass
+class UpstreamDbtProject(dg.Resolvable):
+    """Another dbt project that this one refers to with ``ref('<name>', '<model>')``.
+
+    Args:
+        name: The project's name, as in its ``dbt_project.yml`` and in the two-argument refs.
+        project_dir: Folder of that project. Its manifest is parsed before this project.
+        manifest_path: A ``manifest.json`` that project published, instead of ``project_dir``.
+        profiles_dir: Folder of its ``profiles.yml`` (with ``project_dir``). Default: dbt's own rules.
+        profile: Profile name (with ``project_dir``).
+        target: Profile output (with ``project_dir``). It decides which schema the refs read from.
+        install_deps: Run ``dbt deps`` before parsing that project (with ``project_dir``). Default True.
+    """
+
+    name: str
+    project_dir: Optional[str] = None
+    manifest_path: Optional[str] = None
+    profiles_dir: Optional[str] = None
+    profile: Optional[str] = None
+    target: Optional[str] = None
+    install_deps: bool = True
+
+    def __post_init__(self):
+        if bool(self.project_dir) == bool(self.manifest_path):
+            raise ValueError(f"upstream_projects {self.name!r}: set project_dir or manifest_path (one of them).")
+
+
+# ─── Upstream dbt projects (two-argument refs, through dbt-loom) ──────
+
+_LOOM_CONFIG_ENV = "DBT_LOOM_CONFIG"
+# Where the staged project keeps the upstream manifests, so a run needs nothing outside it.
+_UPSTREAM_MANIFEST_DIR = ".upstream_manifests"
+# (project folder, target) already parsed by this process: several projects often share one upstream.
+_PARSED_UPSTREAMS: Set[Tuple[str, str, str]] = set()
+
+
+def _upstream_manifest(manifest: Mapping[str, Any], name: str) -> dict:
+    """What another project may see of ``manifest``: the project's own nodes, without its tests.
+
+    The nodes lose their ``group``: dbt-loom copies a group's name but not the group, and dagster-dbt cannot read
+    such a node."""
+    actual = (manifest.get("metadata") or {}).get("project_name")
+    if actual and actual != name:
+        raise ValueError(f"upstream_projects: the manifest given for {name!r} belongs to the dbt project {actual!r}.")
+    nodes = {}
+    for unique_id, node in (manifest.get("nodes") or {}).items():
+        if node.get("package_name") != name or node.get("resource_type") not in ("model", "seed", "snapshot"):
+            continue
+        node = {**node, "group": None}
+        node["config"] = {k: v for k, v in (node.get("config") or {}).items() if k != "group"}
+        nodes[unique_id] = node
+    return {**manifest, "nodes": nodes}
+
+
+def _write_upstream_manifests(manifests: Mapping[str, Mapping[str, Any]], folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, manifest in manifests.items():
+        (folder / f"{name}.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@contextmanager
+def _loom_environment(folder: Optional[Path], names: Sequence[str]) -> Iterator[None]:
+    """dbt commands started inside this block can refer to the projects whose manifests are in ``folder``."""
+    if not names or folder is None:
+        yield
+        return
+    config = {
+        "manifests": [
+            {"name": name, "type": "file", "config": {"path": str((folder / f"{name}.json").absolute())}}
+            for name in names
+        ]
+    }
+    previous = os.environ.get(_LOOM_CONFIG_ENV)
+    with tempfile.TemporaryDirectory(prefix="dbt_upstream_") as tmp:
+        config_path = Path(tmp) / "dbt_loom.config.yml"
+        config_path.write_text(json.dumps(config), encoding="utf-8")  # JSON is valid YAML
+        os.environ[_LOOM_CONFIG_ENV] = str(config_path)
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop(_LOOM_CONFIG_ENV, None)
+            else:
+                os.environ[_LOOM_CONFIG_ENV] = previous
+
+
+def _load_upstream_manifests(upstreams: Sequence[UpstreamDbtProject]) -> Dict[str, dict]:
+    """The upstream projects' manifests, parsing the ones given as a folder. A project can refer to those listed before it."""
+    from dagster_dbt import DbtProject
+
+    out: Dict[str, dict] = {}
+    for upstream in upstreams:
+        if upstream.manifest_path:
+            path = Path(upstream.manifest_path)
+        else:
+            kwargs = {k: getattr(upstream, k) for k in ("profiles_dir", "profile", "target") if getattr(upstream, k)}
+            project = DbtProject(project_dir=upstream.project_dir, install_deps=upstream.install_deps, **kwargs)
+            path = Path(project.manifest_path)
+            key = (str(Path(upstream.project_dir).resolve()), upstream.target or "", os.environ.get("DBT_TARGET", ""))
+            if key not in _PARSED_UPSTREAMS or not path.exists():
+                with tempfile.TemporaryDirectory(prefix="dbt_upstream_") as tmp:
+                    _write_upstream_manifests(out, Path(tmp))
+                    with _loom_environment(Path(tmp), list(out)):
+                        project.preparer.prepare(project)
+                _PARSED_UPSTREAMS.add(key)
+        if not path.exists():
+            raise FileNotFoundError(f"upstream_projects {upstream.name!r}: no manifest at {path}.")
+        out[upstream.name] = _upstream_manifest(json.loads(path.read_text(encoding="utf-8")), upstream.name)
+    return out
+
+
+def _restore_upstream_nodes(manifest_path: Path, upstream_manifests: Mapping[str, Mapping[str, Any]]) -> None:
+    """Give the upstream models in a parsed manifest their own project's settings back.
+
+    dbt-loom adds them without config, tags or description, so their asset keys (which use ``config.schema``) would
+    differ from the keys their own project publishes."""
+    if not upstream_manifests or not manifest_path.exists():
+        return
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for upstream in upstream_manifests.values():
+        for unique_id, node in upstream["nodes"].items():
+            if unique_id in manifest["nodes"]:
+                manifest["nodes"][unique_id] = {**node, "depends_on": {"macros": [], "nodes": []}}
+    # Written next to the file and renamed, so a process reading it never sees half a manifest.
+    partial = manifest_path.with_name(f".{manifest_path.name}.{os.getpid()}")
+    partial.write_text(json.dumps(manifest), encoding="utf-8")
+    os.replace(partial, manifest_path)
+
+
 def _resolve_override_deps(
     asset_overrides: Optional[Dict[str, "AssetOverride"]],
     lookup_key: str,
@@ -1211,6 +1348,13 @@ try:
         hard failure. `asset_overrides.asset_key` still wins over this for
         the rare model that needs a manual exception."""
 
+        upstream_projects: Optional[List[UpstreamDbtProject]] = None
+        """Other dbt projects this one refers to with ``ref('<project>', '<model>')``.
+        Each needs ``name`` and either ``project_dir`` (parsed first, in the order
+        listed) or ``manifest_path``. Their models are never built here: they are
+        left out of this project's assets, and this project's models depend on the
+        assets their own project defines. Requires ``dbt-loom`` next to dbt Core."""
+
         # ── Phase 2 (Cloud) — scaffold only, wired in a follow-up commit ──
         dbt_cloud_workspace: Optional[Any] = None
         """Set to a dagster-dbt DbtCloudWorkspace to switch to Cloud mode.
@@ -1225,6 +1369,31 @@ try:
         # ─────────────────────────────────────────────────────────────
         # Internal helpers
         # ─────────────────────────────────────────────────────────────
+
+        def _exclude_upstream_projects(self) -> None:
+            """Leave the upstream projects' models out of this project's assets and runs. Idempotent.
+
+            dbt does not combine a named selector with an exclusion; a selector is left as it is."""
+            if self.selector:
+                return
+            current = (self.exclude or "").split()
+            missing = [f"package:{u.name}" for u in self.upstream_projects or [] if f"package:{u.name}" not in current]
+            if missing:
+                self.exclude = " ".join([*current, *missing])
+
+        def execute(self, context, dbt):
+            names = [u.name for u in self.upstream_projects or []]
+            if not names:
+                yield from super().execute(context, dbt)
+                return
+            staged = Path(dbt.project_dir) / _UPSTREAM_MANIFEST_DIR
+            with tempfile.TemporaryDirectory(prefix="dbt_upstream_") as tmp:
+                folder = staged
+                if not all((staged / f"{name}.json").exists() for name in names):
+                    folder = Path(tmp)  # a DbtProject passed from Python has no staged copy
+                    _write_upstream_manifests(_load_upstream_manifests(self.upstream_projects), folder)
+                with _loom_environment(folder, names):
+                    yield from super().execute(context, dbt)
 
         def _resolve_manifest(self, state_path: Optional[Path]) -> Optional[dict]:
             candidates: list[Path] = []
@@ -1849,6 +2018,27 @@ try:
 
             Here the new copy is built next to the old one and swapped in with renames, so ``project/``
             exists at every instant except a few microseconds between two renames."""
+            if not self.upstream_projects:
+                return self._refresh_staged_project(state_path, {})
+            if self.dbt_executable is None and importlib.util.find_spec("dbt_loom") is None:
+                raise ImportError(
+                    "upstream_projects needs dbt-loom in the environment that runs dbt: pip install dbt-loom"
+                )
+            upstream_manifests = _load_upstream_manifests(self.upstream_projects)
+            with tempfile.TemporaryDirectory(prefix="dbt_upstream_") as tmp:
+                _write_upstream_manifests(upstream_manifests, Path(tmp))
+                with _loom_environment(Path(tmp), list(upstream_manifests)):
+                    self._refresh_staged_project(state_path, upstream_manifests)
+
+        def _finish_staged_project(self, project_dir: Path, upstream_manifests: Mapping[str, Mapping[str, Any]]) -> None:
+            """Store what a run needs from the upstream projects inside the staged copy."""
+            if not upstream_manifests:
+                return
+            _write_upstream_manifests(upstream_manifests, project_dir / _UPSTREAM_MANIFEST_DIR)
+            target = getattr(getattr(self._project_manager, "args", None), "target_path", None) or "target"
+            _restore_upstream_nodes(project_dir / target / "manifest.json", upstream_manifests)
+
+        def _refresh_staged_project(self, state_path: Path, upstream_manifests: Mapping[str, Mapping[str, Any]]) -> None:
             import shutil
             import uuid
 
@@ -1859,7 +2049,9 @@ try:
             # A dbt project at (or above) the Dagster project root contains the staged copy; that layout
             # keeps the stock behaviour (the stock copy already guards against copying into itself).
             if source is not None and (source == final.resolve() or source in final.resolve().parents):
-                return super().write_state_to_path(state_path)
+                super().write_state_to_path(state_path)
+                self._finish_staged_project(final, upstream_manifests)
+                return
 
             work = state_path.parent / f".refresh-{os.getpid()}-{uuid.uuid4().hex[:8]}"
             old = state_path.parent / f".old-{uuid.uuid4().hex[:8]}"
@@ -1868,6 +2060,7 @@ try:
                 work_state = work / "state"
                 manager.prepare(work_state)  # builds work/project (dbt parse + copy) and touches work/state
                 built = manager._local_project_dir(work_state)
+                self._finish_staged_project(built, upstream_manifests)
                 try:
                     if final.exists():
                         os.rename(final, old)
@@ -1910,6 +2103,7 @@ try:
             # Slim CI — append --state / --defer / --favor-state to cli_args
             # before the base runs.
             self._apply_defer_config_to_cli_args()
+            self._exclude_upstream_projects()
 
             # Defense in depth: if some OTHER (older, stock) refresher is rebuilding the staged project at
             # this moment, wait for it rather than failing the whole definitions load -- and with it the run
@@ -2038,6 +2232,7 @@ except ImportError as _dagster_dbt_import_error:
         external_packages: Optional[List[str]] = Field(default=None)
         external_package_schemas: Optional[Dict[str, str]] = Field(default=None)
         external_package_manifest_paths: Optional[Dict[str, str]] = Field(default=None)
+        upstream_projects: Optional[List[UpstreamDbtProject]] = Field(default=None)
 
         # Phase 2 (stub)
         dbt_cloud_workspace: Optional[Any] = Field(default=None)

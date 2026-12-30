@@ -363,6 +363,8 @@ attributes:
   table_name: raw_orders
 ```
 
+**Numbers in text fields.** A field that takes text keeps what you wrote: `env_vars: {THREADS: "4", PYTHON: "3.10"}`, an account id of `"0012345"`, or `"{{ env.ACCOUNT_ID }}"`. Put the value in quotes; YAML reads a bare `4` as a number. If you copied a component's source into your project instead of installing the package, Dagster reads `"4"` as a number there: write `"'4'"`.
+
 ### 4. Load in definitions.py
 
 ```python

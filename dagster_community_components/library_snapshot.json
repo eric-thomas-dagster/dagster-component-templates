@@ -54351,6 +54351,11 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "calendar_sensor_default_status": {
+          "default": "RUNNING",
+          "title": "Calendar Sensor Default Status",
+          "type": "string"
+        },
         "if_not_applied": {
           "default": "warn",
           "title": "If Not Applied",
@@ -54386,7 +54391,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once when a cron tick has passed AND every dependency has updated since the last run, in either order; with 'updates_reset_cron' only updates since that tick count, e.g. '0 0 * * *' for today's only), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The four cron-tick shapes also take 'ignore_selection' / 'allow_selection', 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
+          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once when a cron tick has passed AND every dependency has updated since the last run, in either order; with 'updates_reset_cron' only updates since that tick count, e.g. '0 0 * * *' for today's only), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The four cron-tick shapes also take 'ignore_selection' / 'allow_selection', 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick, and 'move_to_business_day' ('next' | 'previous': a day that is a weekend day or holiday moves to that business day; the cron must fire every day).",
           "title": "Rules"
         }
       },
@@ -54399,7 +54404,8 @@
         "preserve_existing",
         "precedence",
         "rules",
-        "if_not_applied"
+        "if_not_applied",
+        "calendar_sensor_default_status"
       ],
       "x-app-managed": true
     },
@@ -125345,6 +125351,18 @@
           "default": null,
           "title": "Job Name"
         },
+        "move_to_business_day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Move To Business Day"
+        },
         "only_on_dates": {
           "anyOf": [
             {
@@ -125593,6 +125611,7 @@
         "add_interval_tags",
         "skip_first_tick",
         "calendar_condition",
+        "move_to_business_day",
         "holidays",
         "holiday_calendar",
         "start_date",
@@ -230289,7 +230308,7 @@
         },
         "StepErrorTrigger": {
           "additionalProperties": false,
-          "description": "Fires when an op step raises an exception (STEP_FAILURE event).\n\nDistinct from `run_status FAILURE` \u2014 catches errors at the step level even\nwhen the run overall succeeds (retries, hooks, downstream steps that\nrecover). Also fires MULTIPLE times per run if multiple steps fail.\n\nWhen ops have a `RetryPolicy` (or the job has one), STEP_FAILURE events\nfire on every intermediate attempt. Set `only_final_failures: true` to\nsilence intermediate attempts and only fire when Dagster has stopped\nretrying (step is in terminal FAILURE with no further attempts pending).",
+          "description": "Fires when an op step raises an exception (STEP_FAILURE event).\n\nDistinct from `run_status FAILURE` \u2014 catches errors at the step level even\nwhen the run overall succeeds (retries, hooks, downstream steps that\nrecover). Also fires MULTIPLE times per run if multiple steps fail.\n\nWhen ops have a `RetryPolicy` (or the job has one), STEP_FAILURE events\nare stored for the last attempt; an attempt that will be retried is stored\nas a retry, not a failure, and does not fire. `only_final_failures: true`\nalso checks the step's current status before firing.",
           "properties": {
             "asset_keys": {
               "anyOf": [

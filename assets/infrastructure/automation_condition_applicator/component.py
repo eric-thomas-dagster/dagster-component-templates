@@ -245,7 +245,7 @@ def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
 # END calendar-condition helpers
 
 
-_CRON_TICK_RULE_KEYS = ("cron", "all_deps_updated_since_cron", "any_deps_updated_since_cron")
+_CRON_TICK_RULE_KEYS = ("cron", "all_deps_updated_since_cron", "any_deps_updated_since_cron", "cron_and_all_deps_updated")
 CALENDAR_SENSOR_NAME = "automation_condition_applicator_calendar_sensor"
 
 
@@ -313,7 +313,7 @@ def _calendar_gate_for_rule(rule: dict) -> Optional["_CalendarGate"]:
     if cron_key is None:
         raise ValueError(
             f"rule {name!r}: calendar_condition needs a cron tick to gate -- use it with 'cron', "
-            "'all_deps_updated_since_cron' or 'any_deps_updated_since_cron'."
+            "'all_deps_updated_since_cron', 'any_deps_updated_since_cron' or 'cron_and_all_deps_updated'."
         )
     _assert_valid_calendar_condition(cond)
     hol = rule.get("holidays") or []
@@ -387,8 +387,12 @@ def _apply_dep_selection(condition: dg.AutomationCondition, rule: dict) -> dg.Au
     return condition
 
 
-def _dep_updated_since_last_run_terms(spec, rule_name: str) -> List[dg.AutomationCondition]:
-    """One condition per dependency of the asset: updated since the asset was last requested."""
+def _dep_updated_since_last_run_terms(
+    spec, rule_name: str, rule: Optional[dict] = None, defs=None, reset: Optional[dg.AutomationCondition] = None
+) -> List[dg.AutomationCondition]:
+    """One condition per dependency of the asset: updated since the asset was last requested, or,
+    with `reset`, since that condition was last true. The rule's ignore_selection /
+    allow_selection leave dependencies out."""
     dep_keys: List[dg.AssetKey] = []
     for dep in (spec.deps or []):
         key = dep if isinstance(dep, dg.AssetKey) else getattr(dep, "asset_key", None)
@@ -396,10 +400,14 @@ def _dep_updated_since_last_run_terms(spec, rule_name: str) -> List[dg.Automatio
             dep_keys.append(key)
     if not dep_keys:
         raise ValueError(f"{rule_name} requires at least one upstream dependency on this asset.")
-    return [
-        dg.AutomationCondition.asset_matches(k, dg.AutomationCondition.newly_updated()).since_last_handled()
-        for k in dep_keys
-    ]
+    ignore_sel, allow_sel = (rule or {}).get("ignore_selection"), (rule or {}).get("allow_selection")
+    if ignore_sel or allow_sel:
+        graph = defs.resolve_asset_graph()
+        ignored = _parse_selection(ignore_sel).resolve(graph) if ignore_sel else set()
+        allowed = _parse_selection(allow_sel).resolve(graph) if allow_sel else set(dep_keys)
+        dep_keys = [k for k in dep_keys if k in allowed and k not in ignored]
+    updated = [dg.AutomationCondition.asset_matches(k, dg.AutomationCondition.newly_updated()) for k in dep_keys]
+    return [u.since(reset) if reset is not None else u.since_last_handled() for u in updated]
 
 
 def _build_condition_for_rule(
@@ -572,6 +580,7 @@ def _build_condition_for_rule(
             & ~dg.AutomationCondition.any_deps_in_progress()
             & ~dg.AutomationCondition.in_progress()
         )
+        condition = _apply_dep_selection(condition, rule)
 
     # ---- Any dependency updated since a cron tick (OR), then run once ----
     elif rule.get("any_deps_updated_since_cron"):
@@ -601,8 +610,17 @@ def _build_condition_for_rule(
         # reason given at 'all_of_updated_since_last_run'.
         _cron = rule["cron_and_all_deps_updated"]
         _tz = rule.get("cron_timezone") or "UTC"
-        condition = dg.AutomationCondition.cron_tick_passed(_cron, _tz).since_last_handled()
-        for term in _dep_updated_since_last_run_terms(spec, "cron_and_all_deps_updated"):
+        _tick = dg.AutomationCondition.cron_tick_passed(_cron, _tz)
+        condition = _tick.since_last_handled()
+        _reset = None
+        if rule.get("updates_reset_cron"):
+            # A new period starts at this tick: what came before it, the cron tick included,
+            # no longer counts. ~reset.since(tick), not tick.since(reset): when the daemon was
+            # down and sees both ticks at once, since() lets its second argument win, and the
+            # tick the asset waits for is the later of the two.
+            _reset = dg.AutomationCondition.cron_tick_passed(rule["updates_reset_cron"], _tz)
+            condition = condition & ~_reset.since(_tick)
+        for term in _dep_updated_since_last_run_terms(spec, "cron_and_all_deps_updated", rule, defs, _reset):
             condition = condition & term
         condition = (condition & ~dg.AutomationCondition.in_progress()).with_label(
             f"cron_and_all_deps_updated({_cron}, {_tz})"
@@ -617,6 +635,11 @@ def _build_condition_for_rule(
 
     if condition is None:
         return None  # rule didn't yield (e.g. derive with no upstream crons)
+
+    if rule.get("updates_reset_cron") and not rule.get("cron_and_all_deps_updated"):
+        raise ValueError(
+            f"rule {rule.get('name', '<unnamed>')!r}: updates_reset_cron only works with 'cron_and_all_deps_updated'."
+        )
 
     # ---- Modifiers (apply to whatever condition we just built) ---------
     if rule.get("min_interval_minutes"):
@@ -1374,10 +1397,11 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             "tick, then run once), 'any_deps_updated_since_cron' (run once when ANY "
             "dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once "
             "when a cron tick has passed AND every dependency has updated since the last run, "
-            "in either order), 'derive_from_upstreams: true' "
+            "in either order; with 'updates_reset_cron' only updates since that tick count, e.g. "
+            "'0 0 * * *' for today's only), 'derive_from_upstreams: true' "
             "(+ optional 'strategy'), or 'python' (escape hatch). Any rule can also "
             "set 'require_blocking_checks_passed: true' to additionally gate on "
-            "all_deps_blocking_checks_passed(). The three cron-tick shapes also take "
+            "all_deps_blocking_checks_passed(). The four cron-tick shapes also take 'ignore_selection' / 'allow_selection', "
             "'cron_timezone' (default UTC) and 'calendar_condition' (+ optional "
             "'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: "
             "business_day, last_business_day, month_end, mon..sun, day_of_month:N, "

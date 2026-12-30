@@ -15,7 +15,7 @@ Two modes — same field surface:
 - **Multi-axis partitions** — declare `partition_dimensions: [{name, type, start, ...}]` for time × static / time × dynamic combinations.
 - **Calendar conditions** — `calendar_condition: last_day_of_month | last_business_day_of_month | first_business_day_of_month` (or `business_day`, `day_of_month:N`, weekdays, ...) gates a cron on a calendar boundary cron alone can't express, optionally holiday-aware via `holidays` / `holiday_calendar` (see below).
 - **Run config** — `run_config` is passed with every run the schedule requests.
-- **Date gates** — `start_date` (no ticks before it) and `only_on_dates` (run only on listed dates).
+- **Date gates** — `start_date` (no ticks before it), `only_on_dates` (run only on listed dates) and `skip_dates` (run on every date but these).
 - **Overlap control** — `if_running: allow | skip | queue` for a target job that is already running.
 - **Partition from the tick** — the manually built partitioned path (any `end_date` / tags / calendar
   gate / restricted-day cron) picks the partition as of the tick's `scheduled_execution_time`, so a
@@ -100,7 +100,7 @@ attributes:
 A missing `holidays` package or an unknown calendar code fails at load time. At tick time, a calendar
 that can't be loaded falls back to the `holidays` list and never fails the tick.
 
-## `start_date` / `only_on_dates`
+## `start_date` / `only_on_dates` / `skip_dates`
 
 ```yaml
 type: dagster_community_components.CronScheduleComponent
@@ -108,13 +108,15 @@ attributes:
   schedule_name: month_days_job
   cron_expression: "0 6 * * *"
   asset_keys: [gl_extract]
-  start_date: "2026-03-01"                       # Control-M ACTIVE_FROM: no ticks before it
+  start_date: "2026-03-01"                       # no ticks before it
   only_on_dates: ["2026-03-02", "2026-03-16"]    # a named calendar's run dates
 ```
 
 Both gate each tick on its own `scheduled_execution_time` (the date in `execution_timezone`). The
 cron still has to fire on the listed days; `only_on_dates` and `calendar_condition` combine (both
 must match). Neither changes `partition_start`.
+
+`skip_dates` is the opposite: the cron's days except the listed ones, e.g. `skip_dates: ["2026-12-25", "2027-01-01"]`.
 
 ## `if_running`: overlapping runs
 
@@ -236,16 +238,17 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 | `existing_job_name` | `str` | — | Name of an EXISTING job defined by another component instance (e.g. asset_job) in the same code location, instead of this component building its own job. When set, no job is built here -- the bare name string is passed t… _(full docs in schema.json + component README)_ |
 | `execution_timezone` | `str` | — | IANA timezone for cron evaluation, e.g. 'America/Los_Angeles'. Applied in the un-partitioned path (Dagster falls back to UTC when None). Silently IGNORED in the partitioned path — Dagster's build_schedule_from_partitione… _(full docs in schema.json + component README)_ |
 | `timezone` | `str` | — | Cross-component config key (see FIELD_CONVENTIONS.md's 'Timezone fields' section) routed to execution_timezone or partition_timezone depending on partition_type -- never read directly (see those two fields' own descripti… _(full docs in schema.json + component README)_ |
-| `cadence` | `str` | `"scheduled"` | 'scheduled' (default): normal cron/partitioned schedule, as below. 'once': fires a single run the first time this component's sensor evaluates while RUNNING, then never fires again. Builds a se… _(full docs in schema.json + component README)_ |
-| `end_date` | `str` | — | ISO date or datetime (e.g. '2026-06-01'; a value with no timezone is assumed UTC) after which this schedule stops firing. Un-partitioned: each tick is skipped once scheduled_execution_ti… _(full docs in schema.json + component README)_ |
-| `add_logical_date_tag` | `bool` | `false` | If true, tags each run with 'logical_date', the timestamp that identifies the run. Partitioned: the partition window's start. Un-partitioned: the sche… _(full docs in schema.json + component README)_ |
+| `cadence` | `str` | `"scheduled"` | 'scheduled' (default): normal cron/partitioned schedule, as below. 'once': fires a single run the first time this component's sensor evaluates while RUNNING, then never fires again. Builds a sensor instead of a schedule… _(full docs in schema.json + component README)_ |
+| `end_date` | `str` | — | ISO date or datetime (e.g. '2026-06-01'; a value with no timezone is assumed UTC) after which this schedule stops firing. Un-partitioned: each tick is skipped once scheduled_execution_time reaches this date. Partitioned… _(full docs in schema.json + component README)_ |
+| `add_logical_date_tag` | `bool` | `false` | If true, tags each run with 'logical_date', the timestamp that identifies the run. Partitioned: the partition window's start. Un-partitioned: the scheduled trigger time. Only valid with cadence='scheduled'; requires cron… _(full docs in schema.json + component README)_ |
 | `add_interval_tags` | `bool` | `false` | If true, also tags each run with 'data_interval_start' / 'data_interval_end' (ISO8601) -- the window of data this run covers, for pipelines that process 'the interval that just ended' rather than a single point in time… _(full docs in schema.json + component README)_ |
 | `skip_first_tick` | `bool` | `false` | If true, the first tick this schedule ever fires for is skipped instead of launching a run -- avoids a long/expensive run firing immediately right after a fresh deploy, for a schedule whose cadence (e.g. weekly) means th… _(full docs in schema.json + component README)_ |
 | `calendar_condition` | `str` | — | 'last_day_of_month' \| 'last_business_day_of_month' \| 'first_business_day_of_month', or the run_window calendar vocabulary: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend… _(full docs in schema.json + component README)_ |
 | `holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD'). Together with holiday_calendar's dates they make calendar_condition's business-day rules (last_business_day_of_month, first_business_day_of_month, business_day) skip holidays, and are wh… _(full docs in schema.json + component README)_ |
 | `holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
-| `start_date` | `str` | — | ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped (Control-M StartDate / ACTIVE_FROM)… _(full docs in schema.json + component README)_ |
-| `only_on_dates` | `List[str]` | — | Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates (Control-M DAYSCAL, a month-days… _(full docs in schema.json + component README)_ |
+| `start_date` | `str` | — | ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped. Does not change partition_start. Only valid with cadence='scheduled'. |
+| `only_on_dates` | `List[str]` | — | Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates. Combines with calendar_condition… _(full docs in schema.json + component README)_ |
+| `skip_dates` | `List[str]` | — | Never run on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is listed is skipped. The opposite of only_on_dates; combines with it, with calendar_conditi… _(full docs in schema.json + component README)_ |
 | `if_running` | `str` | `"allow"` | `f"What a tick does when the target job already has a run queued or in progress: 'allow' (default, today's behaviour: launch anyway), 'skip' (skip the tick, looked up in run history by job name), or 'queue' (launch, tagg… _(full docs in schema.json + component README)_ |
 | `run_config` | `Dict[str, Any]` | — | Dagster run config passed with every run this schedule (or the cadence='once' sensor) requests, e.g. {ops: {my_asset: {config: {mode: full}}}} or {resources: {...}}. In the partitioned path, setting this requires cron_ex… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). NOTE: the schedule rejects dynamic-only partitions. |
@@ -277,7 +280,7 @@ When any time-based partition field (`partition_type`, `partition_dimensions`) i
 - **Restricted-day crons with daily partitions** (`0 6 * * 1-5`, `30 2 1,15 * *`, a month list) are
   accepted: the schedule uses your cron as is, and each tick targets the last partition as of the
   tick (the previous day with the default `partition_end_offset: 0`; the tick's own day with
-  `partition_end_offset: 1`, e.g. to partition by Control-M ODATE).
+  `partition_end_offset: 1`, e.g. to partition by the day the run belongs to).
 
 ```yaml
 # Hourly partitions, firing at :15 past each hour instead of :00

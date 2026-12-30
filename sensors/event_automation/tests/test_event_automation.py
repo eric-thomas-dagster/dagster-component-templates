@@ -13,6 +13,7 @@ import time
 from unittest.mock import MagicMock, patch
 
 import pytest
+from dagster._core.events import AssetObservationData
 
 from .conftest import load_component_module
 
@@ -589,8 +590,7 @@ class TestAssetObservationTrigger:
         # Craft a fake event record for an observation
         rec = MagicMock()
         rec.storage_id = 42
-        obs_data = MagicMock()
-        obs_data.asset_key = comp_mod.dg.AssetKey.from_user_string("external_status")
+        obs_data = AssetObservationData(comp_mod.dg.AssetObservation("external_status"))
         rec.event_log_entry.dagster_event.event_specific_data = obs_data
         ctx.instance.event_log_storage.get_event_records.return_value = [rec]
         result = unwrap(sensor._evaluation_fn(ctx))
@@ -605,8 +605,7 @@ class TestAssetObservationTrigger:
         ctx = make_context()
         rec = MagicMock()
         rec.storage_id = 1
-        obs_data = MagicMock()
-        obs_data.asset_key = comp_mod.dg.AssetKey.from_user_string("other_asset")
+        obs_data = AssetObservationData(comp_mod.dg.AssetObservation("other_asset"))
         rec.event_log_entry.dagster_event.event_specific_data = obs_data
         ctx.instance.event_log_storage.get_event_records.return_value = [rec]
         result = unwrap(sensor._evaluation_fn(ctx))
@@ -758,8 +757,8 @@ class TestMetadataMatchTrigger:
         entry = MagicMock()
         evt = MagicMock()
         data = MagicMock()
-        data.asset_key = comp_mod.dg.AssetKey.from_user_string("hourly")
         mat = MagicMock()
+        mat.asset_key = comp_mod.dg.AssetKey.from_user_string("hourly")
         # Metadata value with .text attribute
         mval = MagicMock()
         mval.value = "poor"
@@ -787,8 +786,8 @@ class TestMetadataMatchTrigger:
         entry = MagicMock()
         evt = MagicMock()
         data = MagicMock()
-        data.asset_key = comp_mod.dg.AssetKey.from_user_string("hourly")
         mat = MagicMock()
+        mat.asset_key = comp_mod.dg.AssetKey.from_user_string("hourly")
         mval = MagicMock()
         mval.value = "good"  # doesn't match "poor"
         mat.metadata = {"quality_grade": mval}

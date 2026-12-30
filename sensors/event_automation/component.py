@@ -8,6 +8,7 @@ https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-template
 import json
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import dagster as dg
@@ -180,8 +181,8 @@ class EmailAction(_ActionBase):
     type: Literal["email"] = "email"
     smtp_host_env_var: str = Field(description="Env var holding SMTP host (e.g. smtp.gmail.com).", json_schema_extra={"ui:widget": "env_var"})
     smtp_port_env_var: Optional[str] = Field(default=None, description="Env var for SMTP port. Default 587.", json_schema_extra={"ui:widget": "env_var"})
-    smtp_user_env_var: str = Field(description="Env var for SMTP username / login.", json_schema_extra={"ui:widget": "env_var"})
-    smtp_password_env_var: str = Field(description="Env var for SMTP password / app-password.", json_schema_extra={"ui:widget": "env_var"})
+    smtp_user_env_var: Optional[str] = Field(default=None, description="Env var for SMTP username / login. Leave both this and smtp_password_env_var out for a server that needs no login.", json_schema_extra={"ui:widget": "env_var"})
+    smtp_password_env_var: Optional[str] = Field(default=None, description="Env var for SMTP password / app-password. Set together with smtp_user_env_var.", json_schema_extra={"ui:widget": "env_var"})
     from_addr: str = Field(description="From address.")
     to: List[str] = Field(description="Recipient email addresses.")
     subject_template: str = Field(
@@ -861,7 +862,19 @@ class RunStuckTrigger(_RunFilterMixin, _TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetCheckFailedTrigger(_TriggerBase):
+class _EventLogMixin(dg.Model):
+    """For triggers that read events of one type from the event log."""
+    skip_past_events: bool = Field(
+        default=False,
+        description=(
+            "When True, the first look after the sensor is turned on only notes where the event log "
+            "ends, so events from before that never fire. When False (default) the first looks also "
+            "act on events already stored."
+        ),
+    )
+
+
+class AssetCheckFailedTrigger(_EventLogMixin, _TriggerBase):
     """Fires when a named asset check evaluates to FAILURE."""
     type: Literal["asset_check_failed"] = "asset_check_failed"
     check_names: Optional[List[str]] = Field(
@@ -932,7 +945,7 @@ class LogPatternTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetObservationTrigger(_TriggerBase):
+class AssetObservationTrigger(_EventLogMixin, _TriggerBase):
     """Fires when an AssetObservation event is emitted for named asset(s).
 
     Distinct from `asset_materialized` — observations record signals about an
@@ -950,7 +963,7 @@ class AssetObservationTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class StepErrorTrigger(_RunFilterMixin, _TriggerBase):
+class StepErrorTrigger(_EventLogMixin, _RunFilterMixin, _TriggerBase):
     # asset_keys (below): matched against the assets each failed step produces, read from the
     # run's execution plan snapshot -- so a component that names its op differently from its
     # asset (e.g. wait_until_asset's '_wait_until_<asset>') still matches by asset key.
@@ -996,7 +1009,7 @@ class StepErrorTrigger(_RunFilterMixin, _TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class MetadataMatchTrigger(_TriggerBase):
+class MetadataMatchTrigger(_EventLogMixin, _TriggerBase):
     """Fires when a materialization or observation event carries specific metadata.
 
     Three shapes:
@@ -1020,7 +1033,7 @@ class MetadataMatchTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class HookFiredTrigger(_RunFilterMixin, _TriggerBase):
+class HookFiredTrigger(_EventLogMixin, _RunFilterMixin, _TriggerBase):
     """Fires when a Dagster hook (@success_hook / @failure_hook) executes.
 
     Distinct from step_error — hooks capture success paths too, and are per-op
@@ -1033,7 +1046,7 @@ class HookFiredTrigger(_RunFilterMixin, _TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetPartitionMaterializedTrigger(_TriggerBase):
+class AssetPartitionMaterializedTrigger(_EventLogMixin, _TriggerBase):
     """Fires when a specific asset PARTITION is materialized.
 
     Distinct from asset_materialized — filters to a partition key or partition
@@ -1073,7 +1086,7 @@ class RunReexecutionTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetWipeTrigger(_TriggerBase):
+class AssetWipeTrigger(_EventLogMixin, _TriggerBase):
     """Fires on ASSET_WIPED events — destructive audit signal.
 
     Someone deleted materialization history for an asset. Rare + important.
@@ -1113,7 +1126,7 @@ class TagSetTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class UnhandledExceptionTrigger(_TriggerBase):
+class UnhandledExceptionTrigger(_EventLogMixin, _TriggerBase):
     """Fires on run-level unhandled exceptions distinct from step failures.
 
     RunFailure with the `failure_reason` marked as unexpected — captures
@@ -1124,8 +1137,8 @@ class UnhandledExceptionTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetCheckSeverityTrigger(_TriggerBase):
-    """Fires on asset check evaluations at a specific severity level.
+class AssetCheckSeverityTrigger(_EventLogMixin, _TriggerBase):
+    """Fires on failed asset check evaluations at a specific severity level.
 
     Variant of asset_check_failed with severity filter — lets you separate
     WARN from ERROR handling in different automations.
@@ -1143,7 +1156,7 @@ class AssetCheckSeverityTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class OpOutputTrigger(_TriggerBase):
+class OpOutputTrigger(_EventLogMixin, _TriggerBase):
     """Fires when a specific op yields output (STEP_OUTPUT event).
 
     Fine-grained — most people want asset_materialized instead. Useful for
@@ -1155,7 +1168,7 @@ class OpOutputTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class MaterializationPlannedTrigger(_TriggerBase):
+class MaterializationPlannedTrigger(_EventLogMixin, _TriggerBase):
     """Fires on ASSET_MATERIALIZATION_PLANNED events (before materialization).
 
     Useful for pre-materialization side-effects (warm caches, pre-provision
@@ -1171,7 +1184,7 @@ class MaterializationPlannedTrigger(_TriggerBase):
     minimum_interval_seconds: int = Field(default=60)
 
 
-class AssetCheckStartedTrigger(_TriggerBase):
+class AssetCheckStartedTrigger(_EventLogMixin, _TriggerBase):
     """Fires on ASSET_CHECK_EVALUATION_STARTED events.
 
     Mirror of asset_check_failed but on start — useful for "check is running
@@ -1879,9 +1892,10 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
     if isinstance(action, EmailAction):
         host = os.environ.get(action.smtp_host_env_var, "")
         port = int(os.environ.get(action.smtp_port_env_var or "", "587") or "587")
-        user = os.environ.get(action.smtp_user_env_var, "")
-        password = os.environ.get(action.smtp_password_env_var, "")
-        if not (host and user and password):
+        login = bool(action.smtp_user_env_var or action.smtp_password_env_var)
+        user = os.environ.get(action.smtp_user_env_var or "", "")
+        password = os.environ.get(action.smtp_password_env_var or "", "")
+        if not host or (login and not (user and password)):
             logger.warning("email: required SMTP env vars not set; skipping.")
             return None
         try:
@@ -1894,7 +1908,8 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
             with smtplib.SMTP(host, port) as s:
                 if action.use_tls:
                     s.starttls()
-                s.login(user, password)
+                if login:
+                    s.login(user, password)
                 s.sendmail(action.from_addr, action.to, msg.as_string())
             logger.info(f"email → sent to {action.to}")
         except Exception as exc:
@@ -2985,8 +3000,10 @@ def _build_asset_materialized_sensor(
             all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
         if fired:
             context.advance_all_cursors()
-            return dg.SensorResult(run_requests=all_requests) if all_requests else None
-        return None
+            # Never None here: Dagster only saves a multi_asset_sensor's cursor when the function
+            # returns something, so actions that start no run (a mail) would repeat at every look.
+            return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("actions done, no run to start")
+        return dg.SkipReason("no new materializations")
 
     return _sensor
 
@@ -3297,31 +3314,16 @@ def _build_asset_check_failed_sensor(
 ) -> dg.SensorDefinition:
     def _sensor_fn(context: dg.SensorEvaluationContext):
         instance = context.instance
-        # Cursor = last-seen event id
-        last_seen_id = int(context.cursor) if (context.cursor or "").isdigit() else 0
-        # Query for asset check evaluations since last seen
         from dagster._core.events import DagsterEventType
-        records = instance.get_records_for_asset_check(
-            asset_check_key=None,
-            limit=100,
-            cursor=str(last_seen_id) if last_seen_id else None,
-        ) if hasattr(instance, "get_records_for_asset_check") else None
-        # Fall back to event log filter if the direct API isn't available
-        if records is None:
-            events = instance.event_log_storage.get_event_records(
-                event_records_filter=dg.EventRecordsFilter(
-                    event_type=DagsterEventType.ASSET_CHECK_EVALUATION,
-                    after_cursor=last_seen_id if last_seen_id else None,
-                ),
-                limit=100,
-                ascending=True,
+        try:
+            records, new_cursor = _new_events(
+                instance, DagsterEventType.ASSET_CHECK_EVALUATION, context.cursor, skip_past=trigger.skip_past_events
             )
-            all_records = list(events)
-        else:
-            all_records = list(records)
+        except Exception as exc:
+            context.log.warning(f"event fetch failed: {exc}")
+            return dg.SkipReason(f"event fetch failed: {exc}")
         all_requests = []
-        max_id = last_seen_id
-        for rec in all_records:
+        for rec in records:
             eval_data = getattr(rec, "asset_check_evaluation", None) or (
                 rec.event_log_entry.dagster_event.event_specific_data
                 if hasattr(rec, "event_log_entry") else None
@@ -3345,11 +3347,7 @@ def _build_asset_check_failed_sensor(
                 status="FAILED",
             )
             all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
-            rid = getattr(rec, "storage_id", 0)
-            if rid > max_id:
-                max_id = rid
-        if max_id > last_seen_id:
-            context.update_cursor(str(max_id))
+        context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no new failures")
 
     return dg.SensorDefinition(
@@ -3608,23 +3606,112 @@ def _build_log_pattern_sensor(
     )
 
 
-def _event_log_scan(instance, event_type, last_seen_id, limit=100):
-    """Shared helper: scan event log for a specific event type after cursor.
-    Returns (records, max_storage_id_seen)."""
-    from dagster._core.events import DagsterEventType
+def _asset_event_payload(evt):
+    """The materialization or observation an event carries (it holds asset_key, partition, metadata)."""
+    data = evt.event_specific_data
+    return getattr(data, "materialization", None) or getattr(data, "asset_observation", None) or data
+
+
+_RUN_OVERLAP_SECONDS = 60.0
+
+
+def _events_are_split_by_run(instance, etype) -> bool:
+    """True when the instance keeps each run's events in a file of its own (Dagster's default local
+    storage) and does not copy this event type to the shared index: event ids then repeat across
+    runs, so one id can't say how far a sensor has read."""
     try:
-        etype = event_type if isinstance(event_type, DagsterEventType) else getattr(DagsterEventType, event_type)
-        records = instance.event_log_storage.get_event_records(
-            event_records_filter=dg.EventRecordsFilter(
-                event_type=etype,
-                after_cursor=last_seen_id if last_seen_id else None,
-            ),
-            limit=limit,
-            ascending=True,
-        )
-        return list(records)
-    except Exception:
-        return []
+        from dagster._core.events import ASSET_EVENTS
+        from dagster._core.storage.event_log import SqliteEventLogStorage
+    except ImportError:
+        return False
+    return isinstance(instance.event_log_storage, SqliteEventLogStorage) and etype not in ASSET_EVENTS
+
+
+def _new_events(instance, event_type, cursor: Optional[str], limit: int = 100, skip_past: bool = False):
+    """Events of one type stored since `cursor`, oldest first, and the cursor to save.
+
+    The cursor always moves past everything returned, whether or not the caller acts on it: a
+    sensor that only moved past its matches would read the same page of other events for ever.
+    It is an event id, or on storage split by run a JSON object ({"ts", "runs": {run_id: last id}})."""
+    from dagster._core.events import DagsterEventType
+
+    etype = event_type if isinstance(event_type, DagsterEventType) else getattr(DagsterEventType, event_type)
+    if _events_are_split_by_run(instance, etype):
+        return _new_events_by_run(instance, etype, cursor, limit, skip_past)
+    last = int(cursor) if (cursor or "").isdigit() else 0
+    storage = instance.event_log_storage
+    if not cursor and skip_past:
+        newest = list(storage.get_event_records(dg.EventRecordsFilter(event_type=etype), limit=1, ascending=False))
+        return [], str(newest[0].storage_id if newest else 0)
+    records = list(storage.get_event_records(
+        dg.EventRecordsFilter(event_type=etype, after_cursor=last or None), limit=limit, ascending=True,
+    ))
+    return records, str(max([last, *(r.storage_id for r in records)]))
+
+
+def _new_events_by_run(instance, etype, cursor: Optional[str], limit: int, skip_past: bool):
+    from dagster._core.storage.dagster_run import FINISHED_STATUSES
+    from dagster._core.storage.event_log.base import EventLogCursor
+
+    now = time.time()
+    try:
+        state = json.loads(cursor) if cursor else None
+    except ValueError:
+        state = None
+    if not isinstance(state, dict):
+        # A cursor left by a version that kept an event id here says nothing about other runs:
+        # start from now rather than act on every stored event again.
+        skip_past = skip_past or bool(cursor)
+        state = {"ts": now if skip_past else None, "runs": {}}
+    since, seen = state["ts"], dict(state["runs"])
+    first_look = skip_past and not (cursor or "").startswith("{")
+
+    unfinished = [s for s in dg.DagsterRunStatus if s not in FINISHED_STATUSES]
+    records = {r.dagster_run.run_id: r for r in instance.get_run_records(dg.RunsFilter(statuses=unfinished))}
+    window = None if since is None else datetime.fromtimestamp(since - _RUN_OVERLAP_SECONDS, tz=timezone.utc)
+    for r in instance.get_run_records(dg.RunsFilter(updated_after=window) if window else None):
+        records[r.dagster_run.run_id] = r
+    ordered = sorted(records.values(), key=lambda r: r.create_timestamp)
+
+    storage, out, cut = instance.event_log_storage, [], False
+    for run_id in [*(r.dagster_run.run_id for r in ordered), ""]:  # "": events reported outside a run
+        last = seen.get(run_id)
+        while not cut:
+            page = storage.get_records_for_run(
+                run_id,
+                cursor=EventLogCursor.from_storage_id(last).to_string() if last else None,
+                of_type=etype,
+                limit=limit,
+            ).records
+            for rec in page:
+                last = rec.storage_id
+                # A run not seen before but older than the last look was read then: something else
+                # about it changed (a tag, say).
+                if first_look or (
+                    run_id not in seen and since is not None
+                    and rec.event_log_entry.timestamp < since - _RUN_OVERLAP_SECONDS
+                ):
+                    continue
+                out.append(rec)
+                if len(out) >= limit:
+                    cut = True
+                    break
+            if len(page) < limit:
+                break
+        seen[run_id] = last or 0
+        if cut:
+            break
+    if cut:  # more to read: keep the window, the per-run ids carry on from here
+        return out, json.dumps({"ts": since, "runs": seen})
+
+    def _read_again(run_id):
+        r = records.get(run_id)
+        return run_id == "" or (r is not None and (
+            r.dagster_run.status not in FINISHED_STATUSES
+            or r.update_timestamp.timestamp() >= now - 2 * _RUN_OVERLAP_SECONDS
+        ))
+
+    return out, json.dumps({"ts": now, "runs": {k: v for k, v in seen.items() if _read_again(k)}})
 
 
 def _build_generic_event_sensor(
@@ -3636,20 +3723,20 @@ def _build_generic_event_sensor(
     minimum_interval_seconds: int,
     default_status: dg.DefaultSensorStatus,
     throttle=None,
+    skip_past_events: bool = False,
 ) -> dg.SensorDefinition:
     """Factory for the common shape: scan event log for `event_type`, apply
     `filter_fn(record) -> bool`, build tokens via `token_builder(record)`,
     fire actions on match."""
     def _sensor_fn(context: dg.SensorEvaluationContext):
         instance = context.instance
-        last_seen_id = int(context.cursor) if (context.cursor or "").isdigit() else 0
-        records = _event_log_scan(instance, event_type, last_seen_id)
+        try:
+            records, new_cursor = _new_events(instance, event_type, context.cursor, skip_past=skip_past_events)
+        except Exception as exc:
+            context.log.warning(f"event fetch failed: {exc}")
+            return dg.SkipReason(f"event fetch failed: {exc}")
         all_requests = []
-        max_id = last_seen_id
         for rec in records:
-            rid = getattr(rec, "storage_id", 0)
-            if rid > max_id:
-                max_id = rid
             try:
                 # filter_fn may take (rec) or (rec, instance) — try 2-arg first
                 try:
@@ -3663,8 +3750,7 @@ def _build_generic_event_sensor(
                 context.log.warning(f"filter/token error: {exc}")
                 continue
             all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=throttle, sensor_name=name))
-        if max_id > last_seen_id:
-            context.update_cursor(str(max_id))
+        context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matches")
 
     return dg.SensorDefinition(
@@ -3720,6 +3806,7 @@ def _build_hook_fired_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "HOOK_COMPLETED", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -3732,7 +3819,7 @@ def _build_asset_partition_materialized_sensor(name, trigger, actions, default_s
         evt = entry.dagster_event
         if evt is None:
             return False
-        mat = evt.event_specific_data
+        mat = _asset_event_payload(evt)
         asset_key = getattr(mat, "asset_key", None)
         if asset_key not in watched:
             return False
@@ -3755,7 +3842,7 @@ def _build_asset_partition_materialized_sensor(name, trigger, actions, default_s
     def token_builder(rec):
         entry = getattr(rec, "event_log_entry", None) or rec
         evt = entry.dagster_event
-        mat = evt.event_specific_data
+        mat = _asset_event_payload(evt)
         asset_key = getattr(mat, "asset_key")
         partition = getattr(mat, "partition", None) or ""
         tokens = _default_tokens(
@@ -3773,6 +3860,7 @@ def _build_asset_partition_materialized_sensor(name, trigger, actions, default_s
     return _build_generic_event_sensor(
         name, "ASSET_MATERIALIZATION", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -3842,6 +3930,7 @@ def _build_asset_wipe_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "ASSET_WIPED", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -3951,6 +4040,7 @@ def _build_unhandled_exception_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "PIPELINE_FAILURE", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -3963,6 +4053,8 @@ def _build_asset_check_severity_sensor(name, trigger, actions, default_status):
         if evt is None:
             return False
         eval_data = evt.event_specific_data
+        if getattr(eval_data, "passed", False) is True:
+            return False  # a passed check carries a severity too
         severity = getattr(eval_data, "severity", None)
         sev_str = getattr(severity, "value", None) or str(severity or "")
         if sev_str != trigger.severity:
@@ -3989,6 +4081,7 @@ def _build_asset_check_severity_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "ASSET_CHECK_EVALUATION", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -4021,6 +4114,7 @@ def _build_op_output_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "STEP_OUTPUT", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -4052,6 +4146,7 @@ def _build_materialization_planned_sensor(name, trigger, actions, default_status
     return _build_generic_event_sensor(
         name, "ASSET_MATERIALIZATION_PLANNED", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -4083,6 +4178,7 @@ def _build_asset_check_started_sensor(name, trigger, actions, default_status):
     return _build_generic_event_sensor(
         name, "ASSET_CHECK_EVALUATION_PLANNED", filter_fn, token_builder, actions, trigger.minimum_interval_seconds, default_status,
         throttle=getattr(trigger, "throttle", None),
+        skip_past_events=trigger.skip_past_events,
     )
 
 
@@ -4475,28 +4571,22 @@ def _build_asset_observation_sensor(
     def _sensor_fn(context: dg.SensorEvaluationContext):
         from dagster._core.events import DagsterEventType
         instance = context.instance
-        last_seen_id = int(context.cursor) if (context.cursor or "").isdigit() else 0
         watched = {dg.AssetKey.from_user_string(k) for k in trigger.asset_keys}
         # Fetch recent ASSET_OBSERVATION events
         try:
-            records = instance.event_log_storage.get_event_records(
-                event_records_filter=dg.EventRecordsFilter(
-                    event_type=DagsterEventType.ASSET_OBSERVATION,
-                    after_cursor=last_seen_id if last_seen_id else None,
-                ),
-                limit=100,
-                ascending=True,
+            records, new_cursor = _new_events(
+                instance, DagsterEventType.ASSET_OBSERVATION, context.cursor, skip_past=trigger.skip_past_events
             )
         except Exception as exc:
+            context.log.warning(f"event fetch failed: {exc}")
             return dg.SkipReason(f"event fetch failed: {exc}")
         all_requests = []
-        max_id = last_seen_id
         for rec in records:
             entry = getattr(rec, "event_log_entry", None) or rec
             evt = getattr(entry, "dagster_event", None)
             if evt is None:
                 continue
-            obs = evt.event_specific_data
+            obs = _asset_event_payload(evt)
             asset_key = getattr(obs, "asset_key", None)
             if asset_key is None or asset_key not in watched:
                 continue
@@ -4506,11 +4596,7 @@ def _build_asset_observation_sensor(
                 message=f"Observation on {asset_key.to_user_string()}",
             )
             all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
-            rid = getattr(rec, "storage_id", 0)
-            if rid > max_id:
-                max_id = rid
-        if max_id > last_seen_id:
-            context.update_cursor(str(max_id))
+        context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no observations")
 
     return dg.SensorDefinition(
@@ -4536,20 +4622,14 @@ def _build_step_error_sensor(
     def _sensor_fn(context: dg.SensorEvaluationContext):
         from dagster._core.events import DagsterEventType
         instance = context.instance
-        last_seen_id = int(context.cursor) if (context.cursor or "").isdigit() else 0
         try:
-            records = instance.event_log_storage.get_event_records(
-                event_records_filter=dg.EventRecordsFilter(
-                    event_type=DagsterEventType.STEP_FAILURE,
-                    after_cursor=last_seen_id if last_seen_id else None,
-                ),
-                limit=100,
-                ascending=True,
+            records, new_cursor = _new_events(
+                instance, DagsterEventType.STEP_FAILURE, context.cursor, skip_past=trigger.skip_past_events
             )
         except Exception as exc:
+            context.log.warning(f"event fetch failed: {exc}")
             return dg.SkipReason(f"event fetch failed: {exc}")
         all_requests = []
-        max_id = last_seen_id
         for rec in records:
             entry = getattr(rec, "event_log_entry", None) or rec
             evt = getattr(entry, "dagster_event", None)
@@ -4567,27 +4647,19 @@ def _build_step_error_sensor(
                     if run is None or not _run_matches_filters(
                         run, trigger.job_name, trigger.job_name_pattern, trigger.run_tags
                     ):
-                        rid = getattr(rec, "storage_id", 0)
-                        max_id = max(max_id, rid)
                         continue
                 except Exception:
                     continue
             if step_re and not step_re.search(step_key):
-                rid = getattr(rec, "storage_id", 0)
-                max_id = max(max_id, rid)
                 continue
             step_assets = _step_asset_keys(instance, run, step_key) if run is not None else []
             if wanted_assets is not None and not (wanted_assets & set(step_assets)):
-                rid = getattr(rec, "storage_id", 0)
-                max_id = max(max_id, rid)
                 continue
             # Extract exception message
             failure_data = evt.event_specific_data
             error = getattr(failure_data, "error", None)
             exc_msg = getattr(error, "message", "") if error else ""
             if exc_re and not exc_re.search(exc_msg or ""):
-                rid = getattr(rec, "storage_id", 0)
-                max_id = max(max_id, rid)
                 continue
             # Retry-aware: skip attempts that will be retried. We check the
             # step's *current* status — if Dagster shows it as anything other
@@ -4597,15 +4669,12 @@ def _build_step_error_sensor(
                 try:
                     stats = instance.get_run_step_stats(run_id, step_keys=[step_key])
                     if not stats:
-                        # No stats yet — retry may still be pending; skip
-                        # this cursor so we re-evaluate next tick.
-                        continue
+                        raise LookupError("no stats for the step")
                     stat_status = getattr(stats[0], "status", None)
                     status_name = getattr(stat_status, "name", str(stat_status)).upper()
                     if status_name != "FAILURE":
-                        # Step is running, succeeded via retry, or awaiting
-                        # retry — this attempt isn't final; skip. Don't
-                        # advance cursor so we re-check next tick.
+                        # Step is running, succeeded via retry, or awaiting retry: this
+                        # attempt isn't final. The last one stores a failure of its own.
                         context.log.info(
                             f"[step_error:{step_key}] skipping non-final failure "
                             f"(current status: {status_name}) — waiting for retries to finish"
@@ -4629,11 +4698,7 @@ def _build_step_error_sensor(
                 message=(exc_msg or f"Step {step_key} failed")[:500],
             )
             all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
-            rid = getattr(rec, "storage_id", 0)
-            if rid > max_id:
-                max_id = rid
-        if max_id > last_seen_id:
-            context.update_cursor(str(max_id))
+        context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no step errors")
 
     return dg.SensorDefinition(
@@ -4665,36 +4730,33 @@ def _build_metadata_match_sensor(
     def _sensor_fn(context: dg.SensorEvaluationContext):
         from dagster._core.events import DagsterEventType
         instance = context.instance
-        last_seen_id = int(context.cursor) if (context.cursor or "").isdigit() else 0
         watched = dg.AssetKey.from_user_string(trigger.asset_key)
         event_types = [DagsterEventType.ASSET_MATERIALIZATION]
         if trigger.include_observations:
             event_types.append(DagsterEventType.ASSET_OBSERVATION)
-        all_requests = []
-        max_id = last_seen_id
+        limit, pages = 100, []
         for etype in event_types:
             try:
-                records = instance.event_log_storage.get_event_records(
-                    event_records_filter=dg.EventRecordsFilter(
-                        event_type=etype,
-                        after_cursor=last_seen_id if last_seen_id else None,
-                    ),
-                    limit=50,
-                    ascending=True,
-                )
-            except Exception:
-                continue
+                pages.append(_new_events(instance, etype, context.cursor, limit=limit, skip_past=trigger.skip_past_events))
+            except Exception as exc:
+                context.log.warning(f"event fetch failed: {exc}")
+                return dg.SkipReason(f"event fetch failed: {exc}")
+        # Both types share one cursor: when a page is full, stop at its end so that nothing
+        # beyond it is skipped for the other type.
+        full = [int(cur) for recs, cur in pages if len(recs) >= limit]
+        new_cursor = str(min(full) if full else max(int(cur) for _, cur in pages))
+        all_requests = []
+        for records, _ in pages:
             for rec in records:
+                if rec.storage_id > int(new_cursor):
+                    continue
                 entry = getattr(rec, "event_log_entry", None) or rec
                 evt = getattr(entry, "dagster_event", None)
                 if evt is None:
                     continue
-                data = evt.event_specific_data
-                asset_key = getattr(data, "asset_key", None)
-                if asset_key != watched:
+                mat = _asset_event_payload(evt)
+                if getattr(mat, "asset_key", None) != watched:
                     continue
-                # Find the materialization / observation object
-                mat = getattr(data, "materialization", None) or getattr(data, "asset_observation", None) or data
                 meta = getattr(mat, "metadata", None) or {}
                 mval = meta.get(trigger.metadata_key)
                 if mval is None:
@@ -4714,11 +4776,7 @@ def _build_metadata_match_sensor(
                     message=f"{trigger.metadata_key}={val_str}",
                 )
                 all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
-                rid = getattr(rec, "storage_id", 0)
-                if rid > max_id:
-                    max_id = rid
-        if max_id > last_seen_id:
-            context.update_cursor(str(max_id))
+        context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no metadata matches")
 
     return dg.SensorDefinition(

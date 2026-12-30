@@ -123,6 +123,20 @@ def test_only_on_dates_with_partitions():
         assert _tick(comp, datetime.datetime(2026, 3, 17, 9, tzinfo=UTC), inst).run_requests == []
 
 
+def test_skip_dates_runs_on_every_other_date():
+    comp = _comp(cron_expression="0 9 * * *", skip_dates="2026-03-16, 2026-12-25")
+    with dg.instance_for_test() as inst:
+        skipped = _tick(comp, datetime.datetime(2026, 3, 16, 9, tzinfo=UTC), inst)
+        other = _tick(comp, datetime.datetime(2026, 3, 17, 9, tzinfo=UTC), inst)
+    assert skipped.run_requests == [] and "skip_dates" in skipped.skip_message
+    assert len(other.run_requests) == 1
+
+
+def test_bad_skip_date_rejected():
+    with pytest.raises(Exception, match="skip_dates"):
+        _comp(cron_expression="0 9 * * *", skip_dates=["25/12/2026"])
+
+
 def test_bad_only_on_date_rejected():
     with pytest.raises(Exception, match="only_on_dates"):
         _comp(cron_expression="0 9 * * *", only_on_dates=["03/16/2026"])

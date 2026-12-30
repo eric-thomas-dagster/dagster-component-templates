@@ -146,6 +146,8 @@ Every trigger takes an optional `throttle:` block. Rate-limit, suppress by conte
 
 Plus a retry-aware flag on `step_error` triggers: **`only_final_failures: true`** filters out attempts that will be retried by the op's `RetryPolicy`.
 
+**Events from before the sensor was turned on.** The triggers that read the event log (`step_error`, `asset_check_failed`, `asset_observation`, `metadata_match`, `op_output`, `hook_fired`, ...) act on stored events too when they first look. Set **`skip_past_events: true`** on the trigger to start from now instead. They work on every Dagster storage, the default local one (one SQLite file per run) included.
+
 ## Deploying as a dedicated alerts code location
 
 The recommended pattern is a single `alerts_location` code location that observes every prod location — one team owns escalation logic, no changes to prod locations to add a new alert.
@@ -997,7 +999,7 @@ run_queue:
 - type: email
   smtp_host_env_var: SMTP_HOST
   smtp_port_env_var: SMTP_PORT      # optional, default 587
-  smtp_user_env_var: SMTP_USER
+  smtp_user_env_var: SMTP_USER      # leave both out for a server that needs no login
   smtp_password_env_var: SMTP_PASSWORD
   from_addr: "alerts@example.com"
   to: ["oncall@example.com", "team@example.com"]

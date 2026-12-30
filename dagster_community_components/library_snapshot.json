@@ -279274,6 +279274,22 @@
           "default": 8192,
           "title": "Max Output Tokens"
         },
+        "max_retries": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4,
+          "ge": 0,
+          "le": 10,
+          "title": "Max Retries"
+        },
         "mcp_servers": {
           "anyOf": [
             {
@@ -279619,6 +279635,7 @@
         "thinking_budget",
         "reasoning_effort",
         "max_iterations",
+        "max_retries",
         "mcp_servers",
         "allowed_tools",
         "required_tool_calls",

@@ -123,7 +123,8 @@ Run `client.models.list()` against your key for the live set, or pick one of:
 | `gemini-flash-latest` | Auto-track latest flash | Stays on the freshest minor version |
 | `gemini-pro-latest` | Auto-track latest pro | Same, for the pro tier |
 
-Google has shut down the 1.5 and 2.0 models, and sends `gemini-2.5-flash` and `gemini-2.5-pro` on to newer ones. See
+Google has shut down the 1.5 and 2.0 models and retired `gemini-2.5-flash` and `gemini-2.5-pro`: a key that never used
+them gets a 404 ("no longer available to new users"), and other keys may be sent on to a newer model. See
 https://aistudio.google.com/docs/deprecations.
 
 ## Failed rows

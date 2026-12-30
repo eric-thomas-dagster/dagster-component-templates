@@ -215,6 +215,12 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 | `resource_key` | `str` | — | Name (resource_key) of a Google Gemini connection in this project (a gemini_resource component). It fills in whichever of these are left empty: api_key_env_var. |
 | `api_key_env_var` | `str` | `"GEMINI_API_KEY"` | Env var with the Gemini API key. |
 
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `max_retries` | `int` | `4` | How often to ask Gemini again, for each model call, when it is busy or out of reach. It waits 2 seconds, then 4, 8 and so on. Tools that already ran are not run again. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |

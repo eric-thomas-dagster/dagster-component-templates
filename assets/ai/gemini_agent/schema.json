@@ -77,6 +77,13 @@
       "required": false,
       "default": 10
     },
+    "max_retries": {
+      "description": "How often to ask Gemini again, for each model call, when it is busy or out of reach. It waits 2 seconds, then 4, 8 and so on. Tools that already ran are not run again.",
+      "type": "integer",
+      "label": "Max Retries",
+      "required": false,
+      "default": 4
+    },
     "mcp_servers": {
       "type": "array",
       "label": "MCP Servers",

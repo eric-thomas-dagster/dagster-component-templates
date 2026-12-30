@@ -1,5 +1,6 @@
 """What gemini_llm and gemini_agent send to old and new Gemini models. Gemini 3 and later take a thinking level, not a number of tokens, and
 from 3.5 on they take no temperature, top_p or top_k. Runs against a fake client built on the real google.genai.types."""
+import asyncio
 import importlib.util
 import re
 import sys
@@ -117,6 +118,72 @@ def test_the_agent_with_its_defaults(calls):
 def test_the_agent_says_when_it_was_cut_off(calls):
     pytest.importorskip("mcp")
     assert run_agent(max_output_tokens=1)["stopped_reason"] == "max_output_tokens"
+
+
+class Log:
+    warning = staticmethod(lambda text: None)
+
+
+def ask_again(answers, monkeypatch, max_retries=4):
+    """What comes out when Gemini gives these answers one after another, and how long it waited in between."""
+    waits, left = [], list(answers)
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    async def call():
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    try:
+        return asyncio.run(agent._when_busy_again(call, max_retries, Log)), waits
+    except Exception as e:
+        return e, waits
+
+
+class Refused(Exception):
+    def __init__(self, code):
+        super().__init__(f"{code}")
+        self.code = code
+
+
+def test_the_agent_asks_again_while_gemini_is_busy(monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    assert ask_again([Refused(503), Refused(429), httpx.ConnectError("off"), "fine"], monkeypatch) == ("fine", [2, 4, 8])
+
+
+def test_the_agent_gives_up_in_the_end(monkeypatch):
+    pytest.importorskip("httpx")
+    error, waits = ask_again([Refused(503)] * 3, monkeypatch, max_retries=2)
+    assert error.code == 503 and waits == [2, 4]
+
+
+@pytest.mark.parametrize("code", [400, 402, 403, 404])
+def test_the_agent_does_not_ask_again_for_what_wont_change(code, monkeypatch):
+    pytest.importorskip("httpx")
+    error, waits = ask_again([Refused(code), "fine"], monkeypatch)
+    assert error.code == code and waits == []
+
+
+def test_a_busy_gemini_does_not_fail_the_agents_run(calls, monkeypatch):
+    pytest.importorskip("mcp")
+    from google import genai
+    from google.genai import errors
+    client, busy = genai.Client(), [1]
+    answer = client.aio.models.generate_content
+
+    async def busy_once(**kw):
+        if busy:
+            busy.pop()
+            raise errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+        return await answer(**kw)
+
+    client.aio.models.generate_content = busy_once
+    monkeypatch.setattr(genai, "Client", lambda **kw: client)
+    assert run_agent()["final_answer"] == "fine"
 
 
 def test_no_component_starts_with_a_retired_gemini():

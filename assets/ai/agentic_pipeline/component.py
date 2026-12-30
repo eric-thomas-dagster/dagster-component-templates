@@ -16,13 +16,13 @@ Example (route → answer → critique → synthesize):
         text: "Explain how a transformer attention head works, plus one concrete example."
       steps:
         - {id: routed,   op: route,
-                         router: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY},
+                         router: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY},
                          specialists:
                            - {name: technical, description: "Deep technical CS / ML questions.",
                               model: gpt-4o, api_key_env_var: OPENAI_API_KEY,
                               system_prompt: "You are a senior ML engineer. Be precise."}
                            - {name: general,   description: "General knowledge.",
-                              model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY,
+                              model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY,
                               system_prompt: "You are a helpful assistant."}
                          fallback: general}
         - {id: critiqued, op: critique_loop, source: routed,
@@ -1510,7 +1510,7 @@ def _completion(
     # Widened to also catch the BARE (unprefixed) form of each model
     # family, not just already-prefixed ones -- confirmed live this
     # component only ever received bare names in practice (every config
-    # its own docstrings/examples use is a bare "gpt-4o"/"gpt-4o-mini"),
+    # its own docstrings/examples use is a bare "gpt-4o"/"gpt-5.4-mini"),
     # and `is_gemini` previously could never be true for the form a user
     # would actually type.
     m_lower = model.lower()
@@ -1548,7 +1548,7 @@ def _completion(
     # NOT an Anthropic-specific quirk -- confirmed live against the real
     # litellm package: `gpt-4o` resolves bare because OpenAI is the one
     # family litellm's own provider-detection treats as an implicit
-    # default; bare `claude-3-5-sonnet-20241022`, `gemini-2.0-flash`,
+    # default; bare `claude-haiku-4-5-20251001`, `gemini-2.0-flash`,
     # `command-r-plus`, and `mistral-large-latest` ALL raise the same
     # "LLM Provider NOT provided" error without an explicit prefix. Worse
     # for Gemini specifically: `gemini-2.5-pro` bare doesn't error at all
@@ -12045,7 +12045,7 @@ class ExtractStep(_StepBase):
 class ClassifyStep(_StepBase):
     """Text -> label from a fixed set, forced via tool_choice=required with a single-field enum parameter."""
     op: Literal["classify"]
-    model: Optional[str] = Field(default=None, description="Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="Small model is fine (gpt-5.4-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding API key.", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Custom base URL env var.", json_schema_extra={"ui:widget": "env_var"})
     labels: List[str] = Field(description="Non-empty list of label strings -- the enum.")

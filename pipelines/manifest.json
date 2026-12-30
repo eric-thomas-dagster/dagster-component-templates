@@ -2034,7 +2034,7 @@
             "method": "${sentiment_method}",
             "model": "distilbert-base-uncased-finetuned-sst-2-english",
             "llm_provider": "${llm_provider}",
-            "llm_model": "gpt-3.5-turbo",
+            "llm_model": "gpt-5.4-mini",
             "input_column": "review_text",
             "sentiment_categories": [
               "positive",
@@ -2054,7 +2054,7 @@
           "config_mapping": {
             "asset_name": "review_entities",
             "source_asset": "review_sentiment",
-            "model": "gpt-3.5-turbo",
+            "model": "gpt-5.4-mini",
             "system_prompt": "Extract product features, topics, and entities mentioned in customer reviews. Return as comma-separated list.",
             "input_column": "review_text",
             "output_column": "entities_mentioned",
@@ -2682,7 +2682,7 @@
             "source_asset": "ticket_entities",
             "method": "${classification_method}",
             "llm_provider": "openai",
-            "llm_model": "gpt-4o-mini",
+            "llm_model": "gpt-5.4-mini",
             "categories": "${ticket_categories}",
             "urgency_levels": "${urgency_levels}",
             "departments": "${departments}",
@@ -2946,7 +2946,7 @@
         },
         "response_llm_model": {
           "type": "string",
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "description": "LLM model for response generation",
           "required": false
         },

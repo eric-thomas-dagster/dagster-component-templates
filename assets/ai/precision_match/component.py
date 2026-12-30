@@ -265,7 +265,7 @@ class PrecisionMatchComponent(Component, Model, Resolvable):
     reference_asset_key: Optional[str] = Field(default=None, description="Optional upstream asset key for a reference DataFrame containing canonical values")
     reference_column: Optional[Union[str, int]] = Field(default=None, description="Column in the reference DataFrame containing canonical values")
     reference_values: Optional[List[str]] = Field(default=None, description="Explicit list of canonical values (alternative to reference_asset_key)")
-    model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
+    model: str = Field(default="gpt-5.4-mini", description="LLM model identifier (passed to litellm)")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     output_column: Union[str, int] = Field(default="matched_value", description="Column name for the matched canonical value")

@@ -212,7 +212,7 @@
       "label": "Model",
       "description": "LLM model to use for enrichment",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "output_prefix": {
       "type": "string",

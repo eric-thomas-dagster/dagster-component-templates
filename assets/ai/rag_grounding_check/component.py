@@ -637,7 +637,7 @@ class RagGroundingCheckComponent(Component, Model, Resolvable):
         ),
     )
 
-    llm_model: str = Field(default="gpt-4o-mini", description="litellm model name for mode='llm_judge'.")
+    llm_model: str = Field(default="gpt-5.4-mini", description="litellm model name for mode='llm_judge'.")
     llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     llm_api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key for mode='llm_judge'.", json_schema_extra={"ui:widget": "env_var"})
     llm_max_retries: int = Field(default=2, description="Retries on transient LLM failures for mode='llm_judge'.")

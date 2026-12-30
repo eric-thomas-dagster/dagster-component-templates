@@ -434,7 +434,7 @@ class SqlGeneratorComponent(Component, Model, Resolvable):
         default="generic",
         description="SQL dialect to generate for",
     )
-    model: str = Field(default="gpt-4o-mini", description="LLM model to use for SQL generation")
+    model: str = Field(default="gpt-5.4-mini", description="LLM model to use for SQL generation")
     validate_sql: bool = Field(
         default=False,
         description="Run basic syntax check using sqlparse and add a validation column",

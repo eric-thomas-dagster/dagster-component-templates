@@ -57,7 +57,7 @@ The component outputs a dictionary containing all chain step results:
 ### Required
 - **asset_name** (string) - Name of the asset
 - **provider** (string) - LLM provider: `"openai"`, `"anthropic"`
-- **model** (string) - Model to use (e.g., `"gpt-4"`, `"claude-3-5-sonnet-20241022"`)
+- **model** (string) - Model to use (e.g., `"gpt-4"`, `"claude-haiku-4-5-20251001"`)
 - **chain_steps** (string) - JSON array of steps with `prompt` and `output_key`
 
 ### Optional
@@ -90,7 +90,7 @@ type: dagster_community_components.LLMChainExecutorComponent
 attributes:
   asset_name: research_pipeline
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   chain_steps: '[
     {"prompt": "Extract key points from: {document}", "output_key": "key_points"},
     {"prompt": "Analyze implications of: {key_points}", "output_key": "analysis"},
@@ -240,7 +240,7 @@ type: dagster_community_components.LLMChainExecutorComponent
 attributes:
   asset_name: sales_insights
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: ${ANTHROPIC_API_KEY}
   chain_steps: '[
     {"prompt": "Analyze this sales data: {sales_data}. Identify top performers.", "output_key": "top_performers"},
@@ -342,7 +342,7 @@ type: dagster_community_components.LLMChainExecutorComponent
 attributes:
   asset_name: final_insights
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: ${ANTHROPIC_API_KEY}
   chain_steps: '[
     {"prompt": "Analyze financial health based on: {financials}", "output_key": "financial_analysis"},

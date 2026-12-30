@@ -21,7 +21,7 @@ Emits a structured payload:
 
 Materialize the A/B + evaluator + this report together on a schedule
 (daily is right for most workloads) and the report becomes a time-series
-in Insights — "cost curve for gpt-4o-mini triage over the last month"
+in Insights — "cost curve for gpt-5.4-mini triage over the last month"
 alongside "quality curve for qwen-local", queryable + PR-linkable.
 """
 

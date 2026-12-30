@@ -20,7 +20,7 @@ a slide deck.
 - Emit them from a single `@multi_asset` compute so all providers see
   the same prompt in the same run (no drift across separate
   materializations).
-- Provider config is LiteLLM-compatible: `model` accepts `gpt-4o-mini`,
+- Provider config is LiteLLM-compatible: `model` accepts `gpt-5.4-mini`,
   `claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`,
   `openai/<hf-model-id>` (LiteLLM's shape for OpenAI-compatible endpoints
   like vLLM / LM Studio / TGI). `api_base_env_var` points at the local
@@ -363,7 +363,7 @@ class InferenceProviderABTestComponent(dg.Component, dg.Model, dg.Resolvable):
             "[api_key_env_var, api_base_env_var, resource_key (a model connection "
             "set up once in this project, instead of those two), system_prompt, temperature, "
             "max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the "
-            "asset name suffix. `model` is LiteLLM-compatible: `gpt-4o-mini`, "
+            "asset name suffix. `model` is LiteLLM-compatible: `gpt-5.4-mini`, "
             "`claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, "
             "`openai/<hf-model>` (for vLLM / LM Studio / TGI). "
             "`cost_per_1k_tokens_override` optional for local endpoints "

@@ -75,7 +75,7 @@ Mechanism: page text is extracted via `pdfplumber` (same library used by `pdf_te
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string for the per-page footnote-detection call. A cheap model is a reasonable default for this kind of page-level detection; it is not required to be any specific model, and detection quality is not guaran… _(full docs in schema.json + component README)_ |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string for the per-page footnote-detection call. A cheap model is a reasonable default for this kind of page-level detection; it is not required to be any specific model, and detection quality is not guaran… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -106,6 +106,6 @@ component_type: dagster_community_components.FootnoteReferenceLinkerComponent
 asset_name: linked_footnotes
 upstream_asset_key: raw_pdf_files
 column: file_path
-model: gpt-4o-mini
+model: gpt-5.4-mini
 api_key_env_var: OPENAI_API_KEY
 ```

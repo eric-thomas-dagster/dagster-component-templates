@@ -21,7 +21,7 @@ attributes:
       task: "Argue FOR this proposal as persuasively as possible."
       required_capabilities: [debate]
       picker:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
 
     - id: against_argument
@@ -30,7 +30,7 @@ attributes:
       task: "Argue AGAINST this proposal, highlighting risks and weaknesses."
       required_capabilities: [debate]
       picker:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
 
     # Driven entirely by inputs: ports, not source: -- required_capabilities:
@@ -44,7 +44,7 @@ attributes:
         against_arg: {from: against_argument}
       required_capabilities: [arbitrate]
       picker:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
 
   outputs:

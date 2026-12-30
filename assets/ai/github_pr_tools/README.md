@@ -51,7 +51,7 @@ Same dual-mode shape as `agentic_pipeline_authoring_tools`/`dagster_instance_too
 ```yaml
 - id: review_pr
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Review PR #{pr_number}. Call assess_pull_request first; only APPROVE if it says low risk."
   mcp_servers:

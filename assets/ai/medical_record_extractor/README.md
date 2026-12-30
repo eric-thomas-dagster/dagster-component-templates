@@ -82,7 +82,7 @@ The Medical Record Extractor Component uses a large language model to parse unst
 |---|---|---|---|
 | `input_column` | `Union[str, int]` | `"text"` | Column with medical record content (text or file path) |
 | `input_type` | `str` | `"text"` | Input type: 'text' (raw text) or 'file' (read file content) |
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string |
 | `output_fields` | `List[str]` | `['patient_name', 'dob', 'provider', 'visit_date', 'chief_complaint', 'diagnoses', 'icd_codes', 'medications', 'procedures', 'cpt_codes', 'follow_up']` | Fields to extract from each medical record |
 
 ### Other
@@ -128,7 +128,7 @@ attributes:
   asset_name: parsed_medical_records
   upstream_asset_key: raw_clinical_notes
   input_column: text
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   output_fields:
     - patient_name
@@ -147,7 +147,7 @@ attributes:
   upstream_asset_key: record_file_list
   input_column: file_path
   input_type: file
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   output_fields:
     - patient_name
@@ -172,7 +172,7 @@ attributes:
 | `upstream_asset_key` | string | required | Upstream DataFrame asset key |
 | `input_column` | string | `text` | Column with record content |
 | `input_type` | string | `text` | text or file |
-| `model` | string | `gpt-4o-mini` | litellm model name |
+| `model` | string | `gpt-5.4-mini` | litellm model name |
 | `api_key_env_var` | string | `OPENAI_API_KEY` | Env var for API key |
 | `output_fields` | list | see defaults | Fields to extract |
 | `batch_size` | int | `5` | Rows per LLM batch |

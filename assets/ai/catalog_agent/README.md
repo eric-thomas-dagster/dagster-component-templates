@@ -80,7 +80,7 @@ Downstream steps that read from prior outputs get REAL data flowing through, not
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | — |
+| `model` | `str` | `"gpt-5.4-mini"` | — |
 
 ### Other
 
@@ -116,7 +116,7 @@ attributes:
     Do a small analytics workflow. Pick a schema, generate data,
     then filter and summarize using the real columns you discover
     from the first step. Chain via upstream_asset_key.
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   include_ids: [synthetic_data_generator, filter, summarize, dataframe_describe]
   max_iterations: 5

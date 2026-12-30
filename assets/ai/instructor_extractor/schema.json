@@ -40,7 +40,7 @@
       "label": "Model",
       "description": "LLM model string",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "extraction_schema": {
       "type": "object",

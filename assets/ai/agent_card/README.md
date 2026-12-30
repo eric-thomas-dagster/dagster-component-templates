@@ -131,7 +131,7 @@ attributes:
     - id: handled
       op: delegate
       task: "Answer the customer's question about their order."
-      picker: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+      picker: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
   outputs:
     assets: [handled]
 ```

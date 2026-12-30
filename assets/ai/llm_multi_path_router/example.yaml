@@ -19,7 +19,7 @@ attributes:
       2. If located + address known → organize_delivery + inform_passenger → done, emit delivery_request.
       3. If not_found → inquire_with_airport; if still lost → send_care_voucher + request_info → done, emit voucher_issued AND escalation.
 
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   max_iterations: 5
   partition_type: static

@@ -16,7 +16,7 @@ attributes:
     condition: "new, used, or damaged"
 
   # LLM settings
-  model: "gpt-4o-mini"
+  model: "gpt-5.4-mini"
   api_key_env_var: "OPENAI_API_KEY"
   max_tokens: 500
 

@@ -78,7 +78,7 @@ Steps that fire *after* a `done` step short-circuit to no-op rows.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | — |
+| `model` | `str` | `"gpt-5.4-mini"` | — |
 
 ### Other
 
@@ -106,7 +106,7 @@ attributes:
   task: |
     Compute 149 euros × 12 months to find the annual cost. THEN translate
     the answer to French. Return the French sentence.
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   max_iterations: 5
   tools:

@@ -226,7 +226,7 @@ type: dagster_community_components.DocumentSummarizerComponent
 attributes:
   asset_name: executive_summary
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   summary_type: executive
   temperature: 0.2
   api_key: ${ANTHROPIC_API_KEY}

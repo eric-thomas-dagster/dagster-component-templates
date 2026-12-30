@@ -283,7 +283,7 @@ class OpenaiUsageIngestionComponent(Component, Model, Resolvable):
     project_ids: Optional[str] = Field(default=None, description="Comma-separated project id filter. Only applied to the completions_usage resource (the costs endpoint does not document this filter).")
     user_ids: Optional[str] = Field(default=None, description="Comma-separated user id filter. Only applied to the completions_usage resource.")
     api_key_ids: Optional[str] = Field(default=None, description="Comma-separated API key id filter. Only applied to the completions_usage resource.")
-    models: Optional[str] = Field(default=None, description="Comma-separated model name filter, e.g. 'gpt-4o,gpt-4o-mini'. Only applied to the completions_usage resource.")
+    models: Optional[str] = Field(default=None, description="Comma-separated model name filter, e.g. 'gpt-5.5,gpt-5.4-mini'. Only applied to the completions_usage resource.")
     page_limit: Optional[int] = Field(default=None, description="'limit' query param -- page size per list request. Unset uses the API's own default.")
 
     asset_shape: Literal["single", "multi_asset"] = Field(

@@ -76,7 +76,7 @@ The Image LLM Extractor Component sends each image to a vision-capable large lan
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | Vision-capable model name (litellm format) |
+| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model name (litellm format) |
 | `input_type` | `str` | `"file"` | Input type: 'file' (base64 encode) or 'url' (pass directly) |
 
 ### Other
@@ -123,7 +123,7 @@ attributes:
   asset_name: product_data
   upstream_asset_key: product_images
   image_column: image_path
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   extraction_fields:
     product_name: name or title of the product
@@ -141,7 +141,7 @@ attributes:
   upstream_asset_key: image_urls
   image_column: url
   input_type: url
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key_env_var: ANTHROPIC_API_KEY
   extraction_fields:
     scene_type: type of scene depicted
@@ -158,7 +158,7 @@ attributes:
 | `image_column` | string | required | Column with image paths or URLs |
 | `extraction_fields` | object | required | `{column_name: description}` mapping |
 | `prompt_prefix` | string | `None` | Extra instruction for the LLM |
-| `model` | string | `gpt-4o-mini` | Vision LLM model name |
+| `model` | string | `gpt-5.4-mini` | Vision LLM model name |
 | `max_tokens` | integer | `500` | Max response tokens |
 | `llm_max_retries` | integer | `2` | Retries per image on transient LLM errors (rate limits, timeouts) -- forwarded to litellm's own `num_retries` |
 | `api_key_env_var` | string | `OPENAI_API_KEY` | Env var for API key |

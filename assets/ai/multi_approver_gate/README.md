@@ -83,7 +83,7 @@ attributes:
   escalate_contact: "#ml-oncall (Slack) or platform-team@example.com"
 
   partition_type: static
-  partition_values: "gpt-4o-mini, gpt-4o, claude-sonnet"
+  partition_values: "gpt-5.4-mini, gpt-4o, claude-sonnet"
 
   group_name: ml_governance
 ```

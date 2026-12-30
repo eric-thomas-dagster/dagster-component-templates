@@ -116,7 +116,7 @@
       "label": "Classification Model",
       "description": "LLM model name (litellm format) used when classify_tables=True.",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "resource_key": {
       "x-dagster-resource-type": [

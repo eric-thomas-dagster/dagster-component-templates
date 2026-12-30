@@ -148,7 +148,7 @@ class VideoMomentPickerComponent(dg.Component, dg.Model, dg.Resolvable):
         attributes:
           asset_name: talk_moments
           upstream_asset_key: talk_transcripts
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           moments_per_video: 3
         ```
@@ -164,7 +164,7 @@ class VideoMomentPickerComponent(dg.Component, dg.Model, dg.Resolvable):
     moments_per_video: int = Field(default=3, ge=1, le=20, description="The most moments to pick from one video. You get fewer when there aren't that many good ones.")
     shortest_seconds: float = Field(default=15, gt=0, description="No moment is shorter than this.")
     longest_seconds: float = Field(default=60, gt=0, description="No moment is longer than this.")
-    model_id: str = Field(alias="model", default="gpt-4o-mini", description="The language model, the way LiteLLM names it, e.g. 'gpt-4o-mini', 'claude-sonnet-5-6', 'mistral/mistral-large-latest' or 'nvidia_nim/meta/llama-3.3-70b-instruct'.")
+    model_id: str = Field(alias="model", default="gpt-5.4-mini", description="The language model, the way LiteLLM names it, e.g. 'gpt-5.4-mini', 'claude-sonnet-5-6', 'mistral/mistral-large-latest' or 'nvidia_nim/meta/llama-3.3-70b-instruct'.")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var with the model provider's API key, e.g. OPENAI_API_KEY.", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var with a custom API address, for a proxy, a gateway or a model on this computer.", json_schema_extra={"ui:widget": "env_var"})

@@ -372,7 +372,7 @@ class AnthropicLLMComponent(Component, Model, Resolvable):
         attributes:
           asset_name: document_summaries
           api_key: "${ANTHROPIC_API_KEY}"
-          model: claude-3-5-sonnet-20241022
+          model: claude-haiku-4-5-20251001
           system_prompt: "You are a document summarization expert."
           input_column: document_text
           output_column: summary
@@ -396,8 +396,8 @@ class AnthropicLLMComponent(Component, Model, Resolvable):
 
     model_id: str = Field(
         alias="model",
-        default="claude-3-5-sonnet-20241022",
-        description="Claude model: claude-3-5-sonnet-20241022, claude-3-opus-20240229, claude-3-sonnet-20240229, claude-3-haiku-20240307"
+        default="claude-haiku-4-5-20251001",
+        description="Claude model: claude-haiku-4-5-20251001, claude-sonnet-5-5, claude-opus-5-5"
     )
 
     system_prompt: Optional[str] = Field(
@@ -690,12 +690,14 @@ class AnthropicLLMComponent(Component, Model, Resolvable):
 
         # Cost per 1M tokens (approximate, as of 2024)
         COST_PER_1M_INPUT = {
+            "claude-haiku-4-5-20251001": 1.0,
             "claude-3-5-sonnet-20241022": 3.0,
             "claude-3-opus-20240229": 15.0,
             "claude-3-sonnet-20240229": 3.0,
             "claude-3-haiku-20240307": 0.25,
         }
         COST_PER_1M_OUTPUT = {
+            "claude-haiku-4-5-20251001": 5.0,
             "claude-3-5-sonnet-20241022": 15.0,
             "claude-3-opus-20240229": 75.0,
             "claude-3-sonnet-20240229": 15.0,
@@ -703,6 +705,7 @@ class AnthropicLLMComponent(Component, Model, Resolvable):
         }
         # Cached input costs (90% discount)
         COST_PER_1M_CACHED_INPUT = {
+            "claude-haiku-4-5-20251001": 0.1,
             "claude-3-5-sonnet-20241022": 0.3,
             "claude-3-opus-20240229": 1.5,
             "claude-3-sonnet-20240229": 0.3,
@@ -978,7 +981,7 @@ group_name=group_name,
                     else:
                         # Standard mode
                         response = client.messages.create(**_drop_unsupported_sampling(client.messages.create, api_params))
-                        response_text = response.content[0].text
+                        response_text = "".join(b.text for b in response.content if isinstance(getattr(b, "text", None), str))  # a model that thinks sends that first
                         tokens_in = response.usage.input_tokens
                         tokens_out = response.usage.output_tokens
 

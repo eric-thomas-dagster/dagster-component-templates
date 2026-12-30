@@ -58,7 +58,7 @@ steps:
     op: llm_call
     source: source
     prompt_template: "{text}"
-    model: gpt-4o-mini
+    model: gpt-5.4-mini
     api_key_env_var: OPENAI_API_KEY
 
   # Try to read the feedback file — if it doesn't exist, mcp_call fails

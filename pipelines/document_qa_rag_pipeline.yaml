@@ -194,6 +194,6 @@ pipeline:
   optimizations:
     - "Use text-embedding-3-small for 5x cost savings vs ada-002"
     - "Cache embeddings to avoid reprocessing unchanged documents"
-    - "Use gpt-3.5-turbo for simple queries, gpt-4 for complex"
+    - "Use gpt-5.4-mini for simple queries, gpt-4 for complex"
     - "Implement semantic caching for repeated questions"
     - "Self-host vector DB (Chroma/Weaviate) to save 50%+"

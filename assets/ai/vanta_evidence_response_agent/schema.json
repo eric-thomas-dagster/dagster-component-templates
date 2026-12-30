@@ -40,7 +40,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Model name, e.g. 'gpt-4o' or 'claude-3-5-sonnet-20241022'",
+      "description": "Model name, e.g. 'gpt-4o' or 'claude-haiku-4-5-20251001'",
       "required": false,
       "default": "gpt-4o"
     },

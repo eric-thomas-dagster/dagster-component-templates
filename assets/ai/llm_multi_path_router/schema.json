@@ -59,7 +59,7 @@
       "label": "Model",
       "required": false,
       "description": "OpenAI-compatible chat model. Same model powers planner + tools + classifier by default.",
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "llm_resource_key": {
       "type": "string",

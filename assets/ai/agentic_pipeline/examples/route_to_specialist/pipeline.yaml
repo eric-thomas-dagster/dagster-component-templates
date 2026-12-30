@@ -18,7 +18,7 @@ attributes:
       op: delegate
       task: "Route this customer question to the right specialist and have them draft a response."
       picker:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
 
   outputs:

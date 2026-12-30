@@ -176,7 +176,7 @@ search, over at most `top_k * 4` candidates.
 - **Dedicated reranker (best):** `cohere/rerank-english-v3.0` with `COHERE_API_KEY`, or `voyage/rerank-2` with
   `VOYAGE_API_KEY` (Voyage names come from litellm's list and aren't covered by this repo's tests). Set
   `rerank_api_key_env_var` to the matching variable; litellm must be installed in the code location.
-- **Only an OpenAI or Anthropic key:** `llm/gpt-4o-mini` or `llm/anthropic/claude-haiku-5-5` has a chat model
+- **Only an OpenAI or Anthropic key:** `llm/gpt-5.4-mini` or `llm/anthropic/claude-haiku-5-5` has a chat model
   score each passage 0 to 1 in one call. Set `rerank_api_key_env_var` to `OPENAI_API_KEY` or
   `ANTHROPIC_API_KEY`. A reply that isn't a JSON array with one number per passage raises instead of silently
   keeping the old order, and scores are clamped to 0-1. Prefer a small model.
@@ -209,7 +209,7 @@ search, over at most `top_k * 4` candidates.
 | `graph` | `Dict[str, Any]` | `dict()` | Same fields as knowledge_graph_search_server's KnowledgeGraphSearchResource (provider [networkx\|postgres\|neo4j\|falkordb\|memgraph\|arcadedb\|sql_tables], path, uri, username_env_var, password_env_var, database, host… _(full docs in schema.json + component README)_ |
 | `knowledge_base` | `str` | — | Optional UI-linking label. |
 | `max_results` | `int` | `50` | Cap on rows returned by any list-returning method. |
-| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API… _(full docs in schema.json + component README)_ |
+| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-5.4-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API… _(full docs in schema.json + component README)_ |
 | `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search() records a retrieval receipt per call with a vector component (mode='vector' or 'hybrid') and a new record_feedback(receipt_id, signal, user_id?) tool is exposed. Quarantined chunks ar… _(full docs in schema.json + component README)_ |
 | `receipts_sql_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL -- an alternative to receipts_db_path for Dagster+ Hybrid (a local sqlite file is lost on every redeploy, since agent runs/sensors/the pipeline run in different pods). Configure at most o… _(full docs in schema.json + component README)_ |
@@ -250,7 +250,7 @@ attributes:
   id_column: ticket_id
   text_column: body
   steps:
-    - {id: triples, op: extract, method: llm, model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+    - {id: triples, op: extract, method: llm, model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
     - {id: resolved, op: resolve, min_mentions: 2}
     - {id: graph, op: write_graph, provider: networkx, path: /tmp/support_kg.json}
 ---

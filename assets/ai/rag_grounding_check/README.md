@@ -20,7 +20,7 @@ The attached asset check fails the run when the mean `grounding_score` drops bel
 ## Two ways to check groundedness
 
 - **`mode: overlap`** (default): deterministic, free, no API key. Scores each answer by n-gram overlap (`ngram_size`, default trigrams) against its source chunks, plus a **fabricated-number check** — any number in the answer that doesn't appear anywhere in the sources (a concrete, common hallucination pattern: an invented or transposed statistic, e.g. "grew 45%" when the source says "grew 12%"). This matches dbt Labs' own stated philosophy for "grounding tests": deterministic and free, not another paid LLM call per test.
-- **`mode: llm_judge`** (opt-in): any litellm-supported model (`llm_model`, default `gpt-4o-mini`) judges whether the answer is fully supported by the sources — costs money per row, but catches paraphrased claims that share no n-grams with their source yet are still ungrounded (or the reverse: claims that share n-grams but assert something the source never actually said).
+- **`mode: llm_judge`** (opt-in): any litellm-supported model (`llm_model`, default `gpt-5.4-mini`) judges whether the answer is fully supported by the sources — costs money per row, but catches paraphrased claims that share no n-grams with their source yet are still ungrounded (or the reverse: claims that share n-grams but assert something the source never actually said).
 
 Both modes always compute the fabricated-number check (it's free either way) and produce a `grounding_score` in `[0, 1]` on the same scale, so the asset check's thresholds mean the same thing regardless of which mode generated them.
 
@@ -134,7 +134,7 @@ recorded `task` are scored with the query argument of their first search call in
 | `per_row_grounded_threshold` | `float` | `0.3` | Per-row grounding_score at or above this is marked `grounded=True` in the output column. |
 | `review_margin` | `float` | — | When set: every row whose grounding_score falls within [per_row_grounded_threshold - review_margin, per_row_grounded_threshold + review_margin] is published as the `review_rows` metadata of the materialization (up to 100… _(full docs in schema.json + component README)_ |
 | `review_output_path` | `str` | — | Optional JSONL file for review_margin's uncertain-band row log (append mode, parent dirs created as needed). A human adds a `label` field (grounded/not_grounded/cant_tell) to a copy of this file and feeds it to the sibli… _(full docs in schema.json + component README)_ |
-| `llm_model` | `str` | `"gpt-4o-mini"` | litellm model name for mode='llm_judge'. |
+| `llm_model` | `str` | `"gpt-5.4-mini"` | litellm model name for mode='llm_judge'. |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `llm_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable holding the API key for mode='llm_judge'. |
 | `llm_max_retries` | `int` | `2` | Retries on transient LLM failures for mode='llm_judge'. |

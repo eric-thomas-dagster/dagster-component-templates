@@ -15,7 +15,7 @@ attributes:
       task: "Summarize this document into a short executive summary and extract key action items."
       required_capabilities: [summarize]
       picker:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
 
   outputs:

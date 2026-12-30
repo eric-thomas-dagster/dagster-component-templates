@@ -84,7 +84,7 @@ pipeline:
         method: "${sentiment_method}"
         model: "distilbert-base-uncased-finetuned-sst-2-english"  # if transformer
         llm_provider: "${llm_provider}"  # if llm
-        llm_model: "gpt-3.5-turbo"  # if llm + openai
+        llm_model: "gpt-5.4-mini"  # if llm + openai
         input_column: "review_text"
         sentiment_categories: ["positive", "negative", "neutral"]
         include_score: true
@@ -98,7 +98,7 @@ pipeline:
       config:
         asset_name: "review_entities"
         source_asset: "review_sentiment"
-        model: "gpt-3.5-turbo"
+        model: "gpt-5.4-mini"
         system_prompt: "Extract product features, topics, and entities mentioned in customer reviews. Return as comma-separated list."
         input_column: "review_text"
         output_column: "entities_mentioned"

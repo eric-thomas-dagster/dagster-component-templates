@@ -13,7 +13,7 @@ attributes:
     country_code: "ISO 3166-1 alpha-2 country code"
 
   # LLM
-  model: "gpt-4o-mini"
+  model: "gpt-5.4-mini"
   api_key_env_var: "OPENAI_API_KEY"
 
   # Context rows sent to LLM

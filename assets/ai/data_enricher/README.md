@@ -84,7 +84,7 @@ sentiment, classification, summarization, entity extraction.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LLM model to use for enrichment |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model to use for enrichment |
 | `keep_columns` | `List[str]` | — | Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last. |
 | `remember_answers_in` | `str` | — | A JSON file to remember the answers in (a path, or an address like s3://bucket/answers.json). A row that was done before, with the same text, questions and model, gets its answer from there instead of asking the model again. |
 | `output_prefix` | `str` | — | Prefix to add to all new enrichment column names |
@@ -118,7 +118,7 @@ Reads the API key from an env var (default `OPENAI_API_KEY`).
 | `upstream_asset_key` | str | Source DataFrame |
 | `context_columns` | list[str] | Columns concatenated into the prompt |
 | `enrichment_fields` | dict[str, str] | `{output_field: instruction}` — LLM returns each |
-| `model` | str | OpenAI model (e.g. `gpt-4o-mini`) |
+| `model` | str | OpenAI model (e.g. `gpt-5.4-mini`) |
 | `output_prefix` | str | Optional prefix for new columns (default `""`) |
 | `max_workers` | int | Concurrent LLM calls per row batch |
 | `api_key_env_var` | str | Env var holding the API key |

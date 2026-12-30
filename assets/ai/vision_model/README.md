@@ -188,7 +188,7 @@ attributes:
   asset_name: moderated_images
   source_asset: user_uploaded_images
   provider: openai
-  model: gpt-4o-mini  # Fast and cost-effective
+  model: gpt-5.4-mini  # Fast and cost-effective
   prompt: |
     Analyze this image for content safety.
     Respond with JSON:
@@ -420,7 +420,7 @@ Controls image resolution sent to the model:
 ### 1. Choose the Right Model
 ```yaml
 # For simple tasks (moderation, basic OCR)
-model: gpt-4o-mini  # 10-20x cheaper than GPT-4o
+model: gpt-5.4-mini  # Much cheaper than the full-size models
 
 # For balanced performance
 model: gpt-4o  # Best price/performance
@@ -504,7 +504,7 @@ max_retries: 5  # Handle transient errors
 
 ### Optimize Latency
 ```yaml
-model: gpt-4o-mini  # Fastest model
+model: gpt-5.4-mini  # Fastest model
 detail_level: low  # Faster processing
 max_tokens: 200  # Shorter responses
 ```
@@ -564,13 +564,13 @@ model: gpt-4o  # Good multilingual support
 ## Troubleshooting
 
 ### Issue: High Cost
-**Solution**: Use `gpt-4o-mini` or `detail_level: low`, reduce `max_tokens`
+**Solution**: Use `gpt-5.4-mini` or `detail_level: low`, reduce `max_tokens`
 
 ### Issue: Poor OCR Accuracy
 **Solution**: Use `detail_level: high`, increase image resolution, use GPT-4o or Claude 3 Opus
 
 ### Issue: Slow Processing
-**Solution**: Increase `batch_size`, reduce `rate_limit_delay`, use faster model (gpt-4o-mini)
+**Solution**: Increase `batch_size`, reduce `rate_limit_delay`, use faster model (gpt-5.4-mini)
 
 ### Issue: Images Not Loading (URLs)
 **Solution**: Verify URLs are publicly accessible, use signed URLs, or switch to `image_type: path`
@@ -580,7 +580,7 @@ model: gpt-4o  # Good multilingual support
 
 ## Best Practices
 
-1. **Choose Model Based on Task**: Use gpt-4o-mini for simple tasks, GPT-4o/Claude for complex
+1. **Choose Model Based on Task**: Use gpt-5.4-mini for simple tasks, GPT-4o/Claude for complex
 2. **Optimize Detail Level**: Use `low` for classification, `high` for OCR
 3. **Write Clear Prompts**: Specific instructions get better results
 4. **Structure Output**: Request JSON for downstream processing

@@ -297,7 +297,7 @@ class ImageLlmExtractorComponent(Component, Model, Resolvable):
     )
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="Vision-capable model name (litellm format)",
     )
     max_tokens: int = Field(default=500, description="Maximum tokens in LLM response")

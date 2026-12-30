@@ -37,7 +37,7 @@ Same dual-mode shape as `agentic_pipeline_authoring_tools`/`dagster_instance_too
 ```yaml
 - id: propose_change
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Draft a Dagster code change that {text}. Call check_dagster_api for every Dagster name before you use it in a snippet; if a name does not exist, use one that does."
   mcp_servers:

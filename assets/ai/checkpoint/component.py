@@ -1213,7 +1213,7 @@ def _verify_judge(
 ) -> Dict[str, Any]:
     criterion = spec["criterion"]
     minimum_score = float(spec.get("minimum_score", 0.7))
-    model = spec.get("model", "gpt-4o-mini")
+    model = spec.get("model", "gpt-5.4-mini")
     api_key_env_var = spec.get("api_key_env_var")
     # llm/* usage of this judge call (model, prompt_version, tokens, cost, calls_made, cache_hits) rides along on
     # the verdict under "llm" -- the artifact asset puts it on this verifier's AssetCheckResult metadata.
@@ -1683,7 +1683,7 @@ class JudgeVerifierSpec(dg.Model, dg.Resolvable):
     # Declared as `model` directly (not `model_id` + alias="model"): Dagster's derived form schema
     # builds ui:order from raw field names but keys properties by alias, so the alias form broke the
     # native add-component form ("uiSchema order list does not contain property 'model'").
-    model: str = Field(default="gpt-4o-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
+    model: str = Field(default="gpt-5.4-mini", description="litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider API key.", json_schema_extra={"ui:widget": "env_var"})
     prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for this judge's criterion/prompt (e.g. 'v2'). Surfaced as llm/prompt_version on this verifier's check-result metadata, next to llm/model, llm/input_tokens, llm/output_tokens, llm/cost_usd, llm/calls_made and llm/cache_hits.")
     severity: Literal["blocking", "warning"] = Field(

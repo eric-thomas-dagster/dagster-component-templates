@@ -34,7 +34,7 @@ attributes:
   personas:
     fast_gen:
       provider: openai
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       temperature: 0.0
       max_tokens: 1024
@@ -227,7 +227,7 @@ attributes:
     kb: {kind: chromadb, path: ./kb, collection_name: support_kb, embedding: {provider: openai, model: text-embedding-3-small}}
   steps:
     - {id: found, op: retrieve, retriever: kb, top_k: 5}
-    - {id: answer, op: generate, source: found, model: gpt-4o-mini}
+    - {id: answer, op: generate, source: found, model: gpt-5.4-mini}
   receipts:
     resource_key: context_receipts      # required: a registered ContextReceiptStoreComponent resource
     caller_id: support-bot
@@ -412,7 +412,7 @@ another entry under `retrievers`, and serve a slice of queries from it. Judge it
 **Generation** — any LiteLLM-backed provider:
 
 ```yaml
-provider: openai    → model: gpt-4o, gpt-4o-mini, o1-mini, o3
+provider: openai    → model: gpt-4o, gpt-5.4-mini, o1-mini, o3
 provider: anthropic → model: claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5-20251001
 provider: gemini    → model: gemini/gemini-2.5-flash, gemini/gemini-2.5-pro
 provider: groq      → model: groq/llama-3.3-70b-versatile

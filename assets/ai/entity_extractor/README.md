@@ -188,7 +188,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: text

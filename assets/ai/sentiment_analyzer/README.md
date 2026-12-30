@@ -125,7 +125,7 @@ attributes:
   asset_name: emotion_analysis
   method: llm
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: "${ANTHROPIC_API_KEY}"
 
   input_column: text

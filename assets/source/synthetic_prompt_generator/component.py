@@ -544,7 +544,7 @@ class SyntheticPromptGeneratorComponent(Component, Model, Resolvable):
     paraphrase_model: Optional[str] = Field(
         default=None,
         description=(
-            "Mode E: LiteLLM model string (e.g. 'gpt-4o-mini', "
+            "Mode E: LiteLLM model string (e.g. 'gpt-5.4-mini', "
             "'claude-haiku-4-5-20251001'). Presence triggers LLM mode — the "
             "same v1.5 levers become natural-language hints instead of enum "
             "lookups."

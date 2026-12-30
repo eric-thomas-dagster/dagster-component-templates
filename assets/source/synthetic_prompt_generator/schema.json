@@ -132,7 +132,7 @@
     "paraphrase_model": {
       "label": "Paraphrase Model",
       "type": "string",
-      "description": "Mode E: LiteLLM model string (e.g. 'gpt-4o-mini', 'claude-haiku-4-5-20251001'). Presence triggers LLM mode."
+      "description": "Mode E: LiteLLM model string (e.g. 'gpt-5.4-mini', 'claude-haiku-4-5-20251001'). Presence triggers LLM mode."
     },
     "resource_key": {
       "x-dagster-resource-type": [

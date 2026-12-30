@@ -60,7 +60,7 @@
       "label": "Llm Model",
       "type": "string",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "api_key_env_var": {
       "label": "API Key Env Var",
@@ -96,7 +96,7 @@
       "type": "boolean",
       "required": false,
       "default": false,
-      "description": "Pre-filter the catalog via one cheap gpt-4o-mini call before the planner iterates. Shortlists the ~40 (prefilter_max_entries) components most likely needed. Trades one ~5s LLM call for massive downstream context savings — often 10x+ faster overall. Cost ~$0.001. Combines well with tpm_budget."
+      "description": "Pre-filter the catalog via one cheap gpt-5.4-mini call before the planner iterates. Shortlists the ~40 (prefilter_max_entries) components most likely needed. Trades one ~5s LLM call for massive downstream context savings — often 10x+ faster overall. Cost ~$0.001. Combines well with tpm_budget."
     },
     "prefilter_max_entries": {
       "label": "Prefilter Max Entries",

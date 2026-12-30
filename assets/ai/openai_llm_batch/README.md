@@ -66,7 +66,7 @@ attributes:
   upstream_asset_key: support_tickets
   prompt_column: body
   id_column: ticket_id
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   system_prompt: "Draft a helpful, concise reply to this support ticket."
   wait_for_completion: false
 ```
@@ -146,7 +146,7 @@ environment.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | OpenAI model id used in each batch request's body. |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI model id used in each batch request's body. |
 | `output_schema` | `str` | — | Dotted path to a Pydantic model for typed output, e.g. 'my_project.schemas:SupportReply' (module.path:ClassName). Each row's raw_output is parsed as JSON and validated against this model; on success the model's fields ar… _(full docs in schema.json + component README)_ |
 
 ### Other

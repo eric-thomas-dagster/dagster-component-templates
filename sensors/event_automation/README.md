@@ -753,7 +753,7 @@ throttle:
 throttle:
   strategy: llm
   llm_provider: openai              # openai | anthropic
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   llm_api_key_env_var: OPENAI_API_KEY
   llm_prompt_template: |
     You are the on-call paging engineer.

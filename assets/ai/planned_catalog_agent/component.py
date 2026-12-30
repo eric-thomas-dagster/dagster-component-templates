@@ -58,12 +58,42 @@ _SKIP_COMMON_FIELDS = {
 # `cached` is the discount rate applied to prompt_tokens_details.cached_tokens.
 _OPENAI_PRICING = {
     "gpt-4o":        {"input": 2.50, "cached": 1.25, "output": 10.00},
+    "gpt-5.4-mini":  {"input": 0.75, "cached": 0.075, "output": 4.50},
     "gpt-4o-mini":   {"input": 0.15, "cached": 0.075, "output": 0.60},
     "gpt-4.1":       {"input": 2.00, "cached": 0.50, "output": 8.00},
     "gpt-4.1-mini":  {"input": 0.40, "cached": 0.10, "output": 1.60},
     "gpt-5":         {"input": 1.25, "cached": 0.125, "output": 10.00},
     "gpt-5-mini":    {"input": 0.25, "cached": 0.025, "output": 2.00},
 }
+
+
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
 
 
 def _price_for(model: str) -> Dict[str, float]:
@@ -74,8 +104,8 @@ def _price_for(model: str) -> Dict[str, float]:
     for _k, _v in _OPENAI_PRICING.items():
         if model.startswith(_k):
             return _v
-    # Unknown model → fall back to gpt-4o-mini pricing (conservative).
-    return _OPENAI_PRICING["gpt-4o-mini"]
+    # Unknown model → fall back to gpt-5.4-mini pricing (conservative).
+    return _OPENAI_PRICING["gpt-5.4-mini"]
 
 
 def _short_type(annotation) -> str:
@@ -137,7 +167,7 @@ if _HAS_STATE_BACKED:
                 then store to /tmp/orders_by_customer_month.csv.
               include_categories: [source, ingestion, transformation, sink]
               include_ids: [synthetic_data_generator]
-              llm_model: gpt-4o-mini
+              llm_model: gpt-5.4-mini
               api_key_env_var: OPENAI_API_KEY
               max_iterations: 8
             ```
@@ -178,7 +208,7 @@ if _HAS_STATE_BACKED:
         manifest_url: Optional[str] = "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/manifest.json"
         manifest_path: Optional[str] = None
 
-        llm_model: str = "gpt-4o-mini"
+        llm_model: str = "gpt-5.4-mini"
         api_key_env_var: str = "OPENAI_API_KEY"
         api_base_env_var: Optional[str] = None
         temperature: float = 0.1
@@ -198,7 +228,7 @@ if _HAS_STATE_BACKED:
         #   • None (default) = no trimming; trust the user's include_* filters.
         tpm_budget: Optional[int] = None
 
-        # Pre-filter the catalog with ONE cheap gpt-4o-mini call before the
+        # Pre-filter the catalog with ONE cheap gpt-5.4-mini call before the
         # iterative planner runs. The pre-filter sees (id + description) for
         # every filtered component and returns ~30 IDs it thinks the task
         # actually needs. Effective at semantic matching that keyword scoring
@@ -463,7 +493,7 @@ if _HAS_STATE_BACKED:
                 "1. Inspect the full state file: cat "
                 "`src/<project>/defs/.local_defs_state/PlannedCatalogAgent__*/state`\n"
                 "2. Narrow `include_ids` to the components your task actually needs.\n"
-                "3. Try `llm_model: gpt-4o` (gpt-4o-mini often fails multi-hop / branching reasoning).\n"
+                "3. Try a larger model, e.g. `llm_model: gpt-5.5` (small ones can fail at multi-hop / branching reasoning).\n"
                 "4. Set `available_resources` to exclude components needing credentials you don't have.\n"
                 "5. Set `tpm_budget` if you're hitting OpenAI rate limits.\n"
                 "6. Enable `prefilter_llm: true` for wide catalogs.\n"
@@ -687,7 +717,7 @@ if _HAS_STATE_BACKED:
             return lines
 
         def _llm_prefilter(self, catalog):
-            """Cheap gpt-4o-mini call to shortlist the catalog for the task.
+            """Cheap gpt-5.4-mini call to shortlist the catalog for the task.
 
             Returns (filtered_catalog, notes). If prefilter_llm is False,
             returns the input catalog unchanged.
@@ -732,8 +762,8 @@ if _HAS_STATE_BACKED:
             client = self._client()
             import time as _t
             _start = _t.time()
-            resp = client.chat.completions.create(
-                model="gpt-4o-mini",   # always mini for the pre-filter
+            resp = _openai_create(client.chat.completions.create,
+                model="gpt-5.4-mini",   # always mini for the pre-filter
                 temperature=0.0,
                 max_tokens=2000,
                 response_format={"type": "json_object"},
@@ -1051,7 +1081,7 @@ if _HAS_STATE_BACKED:
                 _attempts = 0
                 while True:
                     try:
-                        resp = client.chat.completions.create(
+                        resp = _openai_create(client.chat.completions.create,
                             model=self.llm_model,
                             temperature=self.temperature,
                             max_tokens=self.planner_max_tokens,

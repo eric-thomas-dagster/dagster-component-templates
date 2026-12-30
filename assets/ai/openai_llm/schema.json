@@ -45,9 +45,9 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "OpenAI model: gpt-4, gpt-4-turbo, gpt-3.5-turbo, gpt-4o, gpt-4o-mini",
+      "description": "OpenAI model: gpt-5.4-mini, gpt-5.5, gpt-4o",
       "required": false,
-      "default": "gpt-3.5-turbo"
+      "default": "gpt-5.4-mini"
     },
     "system_prompt": {
       "type": "string",

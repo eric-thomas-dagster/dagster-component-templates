@@ -117,7 +117,7 @@ attributes:
   partition_start: "2026-01-01"
   source: {kind: file, path: "tickets/{partition_key}.txt"}
   steps:
-    - {id: draft, op: llm_call, model: gpt-4o-mini, prompt_template: "Reply to: {text}"}
+    - {id: draft, op: llm_call, model: gpt-5.4-mini, prompt_template: "Reply to: {text}"}
   outputs:
     assets: [draft]
     json_sinks: [{from: draft, path: "replies/{partition_key}-{receipt_id}.json"}]   # the id feedback must carry back
@@ -177,7 +177,7 @@ Any workflow tool can *run* a chain of LLM calls. What Dagster does that a job-b
 | `<step>__latency_ms` | `IntMetadataValue` | Same — promote via UI, then plot latency over time / alert on regressions. |
 | `<step>__tokens_total` | `IntMetadataValue` | Same — promote via UI, then set token budget alerts. |
 | `<step>__n_llm_calls` | `IntMetadataValue` | Same — promote via UI, then track fan-out drift. |
-| `<step>__model_fingerprint` | `TextMetadataValue` | e.g. `gpt-4o-mini→gpt-4o` — spot when a partition was rerun with a different model. |
+| `<step>__model_fingerprint` | `TextMetadataValue` | e.g. `gpt-5.4-mini→gpt-4o` — spot when a partition was rerun with a different model. |
 | `<step>__materialized_at` | `TimestampMetadataValue` | When the LLM call fired. Rerun-from-cache vs. fresh call is visible. |
 | `<step>__op` | `TextMetadataValue` | Which pipeline op (route / debate / critique_loop / ...). |
 | `<step>__partition_key` | `TextMetadataValue` | Echoes the partition for easy filtering. |
@@ -206,14 +206,14 @@ attributes:
     - id: routed
       op: route
       router:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
       specialists:
         - {name: technical, description: "CS / ML questions.",
            model: gpt-4o, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a senior ML engineer."}
         - {name: general,   description: "General topics.",
-           model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY,
+           model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a helpful assistant."}
       fallback: general
 
@@ -299,7 +299,7 @@ cd agentic-pipeline-demo
 uv run dg dev
 ```
 
-Costs ~$0.001 per full run (10 LLM calls × `gpt-4o-mini`). See the walkthrough for the partition demo, sink layout, and the Dagster+ Insights promotion recipe.
+Costs ~$0.001 per full run (10 LLM calls × `gpt-5.4-mini`). See the walkthrough for the partition demo, sink layout, and the Dagster+ Insights promotion recipe.
 
 ## Second example — chain downstream of another Dagster asset
 
@@ -333,13 +333,13 @@ attributes:
   steps:
     - id: routed
       op: route
-      router: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+      router: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
       specialists:
         - {name: technical, description: "CS / ML questions.",
            model: gpt-4o, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a senior ML engineer."}
         - {name: general, description: "General topics.",
-           model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY,
+           model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a helpful assistant."}
       fallback: general
     - id: critiqued
@@ -865,7 +865,7 @@ from langchain_openai import ChatOpenAI
 def run_research_crew(topic: str, **_) -> dict:
     """Two-agent crew: researcher → writer. Returns the shape the
     `handoff` op expects (final_answer + best-effort cost roll-up)."""
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.2)
+    llm = ChatOpenAI(model="gpt-5.4-mini", temperature=0.2)
 
     researcher = Agent(
         role="Senior Research Analyst",
@@ -943,12 +943,12 @@ attributes:
         topic: "{text}"       # {text} = the upstream literal source
 
     # Adjacent native Dagster step — critique the crew's brief for
-    # accuracy + hedge language. Runs on gpt-4o-mini via LiteLLM.
+    # accuracy + hedge language. Runs on gpt-5.4-mini via LiteLLM.
     - id: critique
       op: critique_loop
       source: crew_research
-      drafter: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
-      critic:  {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+      drafter: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
+      critic:  {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
       iterations: 1
 
   outputs:
@@ -1072,7 +1072,7 @@ Text → label from a fixed set. Simplest, most common enterprise op. Uses `tool
 
 | Field | Required | Default | Description |
 |---|---|---|---|
-| `model` | | — | Small model is fine (`gpt-4o-mini` etc.). Optional if `persona:` on the step resolves it. |
+| `model` | | — | Small model is fine (`gpt-5.4-mini` etc.). Optional if `persona:` on the step resolves it. |
 | `api_key_env_var` |  | — | |
 | `api_base_env_var` |  | — | Custom base URL env var. |
 | `labels` | ✅ | — | Non-empty list of label strings — the enum. |
@@ -1106,7 +1106,7 @@ Fold an LLM over chunks of a list. Solves "list too big for one context window" 
 | `thinking_budget` |  | — | Max reasoning-trace tokens (Gemini 2.5+/Anthropic thinking models). |
 | `prompt_caching` |  | `false` | Anthropic models only: `cache_control: ephemeral` on the system prompt. |
 
-Metadata: `n_items`, `n_chunks`, `chunk_size`, model fingerprint like `gpt-4o-mini@reduce×5`.
+Metadata: `n_items`, `n_chunks`, `chunk_size`, model fingerprint like `gpt-5.4-mini@reduce×5`.
 
 ### `op: self_reflect`
 
@@ -1173,7 +1173,7 @@ steps:
       manifest_path: /path/to/agents.json   # optional -- also merge in an external agent-card manifest
       max_candidates: 20
     picker:
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
     fallback: general_support_agent   # optional -- agent_id to use if the picker fails to pick validly
     validate_mcp_schema: true         # default -- validate tool_args against the picked MCP agent's real inputSchema
@@ -1235,7 +1235,7 @@ steps:
     source: filter_severe
     task: "Triage this batch of severe support tickets."
     required_capabilities: [triage]
-    picker: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+    picker: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
 ```
 
 | Field | Required | Default | Description |
@@ -1601,7 +1601,7 @@ steps:
   - id: flag_patterns
     op: map
     source: by_account
-    model: gpt-4o-mini
+    model: gpt-5.4-mini
     api_key_env_var: OPENAI_API_KEY
     prompt_template: "Does this account show card-testing or duplicate-charge patterns? {item}"
 ```
@@ -1966,7 +1966,7 @@ attributes:
     - id: answer
       op: llm_call
       prompt_template: "{input}"
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
   outputs:
     assets: [answer]
@@ -2021,7 +2021,7 @@ attributes:
     - id: brief
       op: llm_call
       prompt_template: "{text}"
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
   outputs:
     assets: [brief]

@@ -5,7 +5,7 @@ attributes:
   group_name: ai
   image_path_column: image_path
   output_column: caption
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   prompt: Describe this image concisely.
   max_tokens: 200
   api_key_env_var: OPENAI_API_KEY

@@ -5,10 +5,10 @@ attributes:
   system_prompt: "You are a helpful filesystem assistant. Use the available tools to answer questions about the local filesystem precisely."
 
   # LiteLLM routes to 100+ providers — change `model` + `api_key_env_var` to switch:
-  #   model: gpt-4o-mini                          api_key_env_var: OPENAI_API_KEY
+  #   model: gpt-5.4-mini                          api_key_env_var: OPENAI_API_KEY
   #   model: claude-haiku-4-5-20251001            api_key_env_var: ANTHROPIC_API_KEY
   #   model: gemini/gemini-2.5-flash              api_key_env_var: GEMINI_API_KEY
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 
   max_iterations: 10

@@ -77,7 +77,7 @@ itself a stdio MCP server. **Must be invoked with `python -m`, not a bare
 ```yaml
 - id: answer
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Answer the question using search_knowledge: {{ question }}"
   mcp_servers:
@@ -299,7 +299,7 @@ search, over at most `top_k * 4` candidates. Quarantined chunks are dropped befo
 - **Dedicated reranker (best):** `cohere/rerank-english-v3.0` with `COHERE_API_KEY`, or `voyage/rerank-2` with
   `VOYAGE_API_KEY` (Voyage names come from litellm's list and aren't covered by this repo's tests). Set
   `rerank_api_key_env_var` to the matching variable; litellm must be installed in the code location.
-- **Only an OpenAI or Anthropic key:** `llm/gpt-4o-mini` or `llm/anthropic/claude-haiku-5-5` has a chat model
+- **Only an OpenAI or Anthropic key:** `llm/gpt-5.4-mini` or `llm/anthropic/claude-haiku-5-5` has a chat model
   score each passage 0 to 1 in one call. Set `rerank_api_key_env_var` to `OPENAI_API_KEY` or
   `ANTHROPIC_API_KEY`. A reply that isn't a JSON array with one number per passage raises instead of silently
   keeping the old order, and scores are clamped to 0-1. Prefer a small model.
@@ -348,7 +348,7 @@ search, over at most `top_k * 4` candidates. Quarantined chunks are dropped befo
 | `embed_api_base` | `str` | — | Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own. |
 | `vector_store_resource_key` | `str` | — | Name (resource_key) of the vector store connection to use, set up once in this project: Chroma, Pinecone, Qdrant, or Postgres for pgvector. Must match `provider`, and is used instead of connection_string and api_key_env_var. |
 | `embedding_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used to turn questions into embeddings. Its key and address are used instead of embed_api_key_env_var and embed_api_base. |
-| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API… _(full docs in schema.json + component README)_ |
+| `rerank_model` | `str` | — | Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-5.4-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API… _(full docs in schema.json + component README)_ |
 | `rerank_api_key_env_var` | `str` | `"COHERE_API_KEY"` | Only used when rerank_model is set: env var holding the rerank provider's API key. |
 | `text_metadata_key` | `str` | `"chunk_text"` | Metadata key holding chunk text for non-chromadb stores. Must match write_vector_store's own text_column if it was customized -- and that column must have been included in metadata_columns, since write_vector_store exclu… _(full docs in schema.json + component README)_ |
 | `receipts_db_path` | `str` | — | SQLite file path. When set, search_knowledge records a retrieval receipt per search (chunk ids and scores only, never the query or chunk text) and a new record_feedback(receipt_id, signal, user_id?) tool is exposed so an… _(full docs in schema.json + component README)_ |

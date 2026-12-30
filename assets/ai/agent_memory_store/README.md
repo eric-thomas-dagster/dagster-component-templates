@@ -25,7 +25,7 @@ Set `demo_mode: false` for a real Mem0 stack. If `vector_store`/`llm`/`embedder`
 ```yaml
 llm:
   provider: openai
-  config: {model: gpt-4o-mini, temperature: 0.1}
+  config: {model: gpt-5.4-mini, temperature: 0.1}
 ```
 
 To use a fully custom stack instead of Mem0's defaults:
@@ -36,7 +36,7 @@ vector_store:
   config: {host: localhost, port: 6333}
 llm:
   provider: openai
-  config: {model: gpt-4o-mini, temperature: 0.1}
+  config: {model: gpt-5.4-mini, temperature: 0.1}
 ```
 
 ## Validation notes

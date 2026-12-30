@@ -12,7 +12,7 @@ attributes:
     - id: triples
       op: extract
       method: llm
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       entity_types: [person, organization, product, issue]
     - id: resolved

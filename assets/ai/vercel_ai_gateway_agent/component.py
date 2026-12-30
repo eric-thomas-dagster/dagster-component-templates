@@ -7,7 +7,7 @@ automatic fallback, and Vercel-side observability.
 
 Endpoint: https://ai-gateway.vercel.sh/v1/chat/completions
 Model strings use ``<provider>/<model>`` format:
-  - openai/gpt-4o, openai/gpt-4o-mini
+  - openai/gpt-4o, openai/gpt-5.4-mini
   - anthropic/claude-sonnet-4-6, anthropic/claude-haiku-4-5
   - google/gemini-2.5-pro, google/gemini-2.5-flash
   - xai/grok-4, xai/grok-3-mini
@@ -258,10 +258,10 @@ class VercelAIGatewayAgentComponent(Component, Model, Resolvable):
 
     model_id: str = Field(
         alias="model",
-        default="openai/gpt-4o-mini",
+        default="openai/gpt-5.4-mini",
         description=(
             "Vercel AI Gateway model string, format '<provider>/<model>'. "
-            "Examples: openai/gpt-4o-mini, anthropic/claude-sonnet-4-6, "
+            "Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, "
             "google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b."
         ),
     )

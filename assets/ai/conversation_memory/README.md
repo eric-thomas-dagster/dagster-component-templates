@@ -228,7 +228,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: support_response
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: ${ANTHROPIC_API_KEY}
   temperature: 0.7
 ```
@@ -370,7 +370,7 @@ type: dagster_community_components.LLMChainExecutorComponent
 attributes:
   asset_name: document_insights
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: ${ANTHROPIC_API_KEY}
   chain_steps: '[
     {"prompt": "What is the main topic of this document? {document_content}", "output_key": "topic"},

@@ -3,7 +3,7 @@ attributes:
   asset_name: summarized_articles
   upstream_asset_key: raw_articles
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: |
     Summarize the following article in 2-3 sentences:

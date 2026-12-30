@@ -252,7 +252,7 @@ class OpenRouterLLMComponent(Component, Model, Resolvable):
         default="anthropic/claude-haiku-4-5",
         description=(
             "OpenRouter model id ('<provider>/<model>'). Examples: "
-            "anthropic/claude-haiku-4-5, openai/gpt-4o-mini, "
+            "anthropic/claude-haiku-4-5, openai/gpt-5.4-mini, "
             "google/gemini-2.5-flash, meta-llama/llama-3.3-70b-instruct, "
             "deepseek/deepseek-chat-v3, mistralai/mistral-large-latest, "
             "x-ai/grok-2-1212. Full list: https://openrouter.ai/models"

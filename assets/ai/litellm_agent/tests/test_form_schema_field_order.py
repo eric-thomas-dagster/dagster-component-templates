@@ -67,7 +67,7 @@ def test_component_constructs_and_serializes_with_model_field():
 
     # The default still resolves correctly with no `model:` set at all.
     default_component = mod.LiteLLMAgentComponent(asset_name="agent_out", prompt="hi")
-    assert default_component.model == "gpt-4o-mini"
+    assert default_component.model == "gpt-5.4-mini"
 
 
 def test_resolve_from_yaml_accepts_model_key():

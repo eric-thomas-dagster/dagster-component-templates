@@ -642,7 +642,7 @@ class DocumentSectionSplitterComponent(Component, Model, Resolvable):
         description="Maximum number of {field, description} entries requested per section_type's suggested schema.",
     )
     classification_model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description=(
             "LiteLLM model string for the per-document page-classification call. A cheap model is a "
             "reasonable default for this kind of coarse page-level classification; it is not required "

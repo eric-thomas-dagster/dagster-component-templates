@@ -7,5 +7,5 @@ attributes:
   moments_per_video: 3
   shortest_seconds: 15
   longest_seconds: 60
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY

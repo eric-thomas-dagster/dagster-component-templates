@@ -200,7 +200,7 @@ class VantaEvidenceResponseAgentComponent(dg.Component, dg.Model, dg.Resolvable)
 
     model: str = Field(
         default="gpt-4o",
-        description="Model name (provider-specific), e.g. 'gpt-4o', 'claude-3-5-sonnet-20241022'",
+        description="Model name (provider-specific), e.g. 'gpt-4o', 'claude-haiku-4-5-20251001'",
     )
 
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")

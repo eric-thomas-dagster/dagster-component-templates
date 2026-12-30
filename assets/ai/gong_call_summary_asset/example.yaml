@@ -3,7 +3,7 @@ attributes:
   asset_name: gong_call_summaries
   upstream_asset_key: gong_calls
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   transcript_column: transcript
   summary_column: call_summary

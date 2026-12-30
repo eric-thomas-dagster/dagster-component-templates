@@ -496,7 +496,7 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
           upstream_asset_key: support_tickets
           prompt_column: body
           id_column: ticket_id
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           system_prompt: "Draft a helpful, concise reply to this support ticket."
           wait_for_completion: false
         ```
@@ -540,7 +540,7 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
 
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="OpenAI model id used in each batch request's body.",
     )
     system_prompt: Optional[str] = Field(default=None, description="System message prepended to each request.")

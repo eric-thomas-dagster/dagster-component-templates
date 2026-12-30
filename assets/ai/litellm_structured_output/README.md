@@ -76,7 +76,7 @@ Extract structured JSON data from text using LiteLLM's JSON mode. Expands extrac
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string |
 | `output_prefix` | `str` | — | Prefix for extracted column names |
 
 ### Other

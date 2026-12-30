@@ -116,7 +116,7 @@ attributes:
         then research the universe. End with today's proposed trades and the reasoning for each.
     - id: trade_plan
       op: extract
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       source: research
       output_schema:
@@ -138,7 +138,7 @@ attributes:
       mode: park                           # keyed by the partition; the reviewer sees the plan itself
     - id: execute
       op: tool_use_loop
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       source: trade_plan
       mcp_servers:

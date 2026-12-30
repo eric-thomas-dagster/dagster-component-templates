@@ -467,8 +467,8 @@ class ZeroShotClassifierComponent(Component, Model, Resolvable):
         description="HuggingFace zero-shot classification model (mode='zero_shot' only).",
     )
     llm_model: str = Field(
-        default="gpt-4o-mini",
-        description="litellm model name for mode='llm' (e.g. 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'ollama/llama3').",
+        default="gpt-5.4-mini",
+        description="litellm model name for mode='llm' (e.g. 'gpt-5.4-mini', 'claude-3-5-haiku-latest', 'ollama/llama3').",
     )
     llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     llm_api_key_env_var: str = Field(

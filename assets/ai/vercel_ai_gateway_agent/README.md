@@ -134,7 +134,7 @@ doesn't get flagged as a bug.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"openai/gpt-4o-mini"` | Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-4o-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b. |
+| `model` | `str` | `"openai/gpt-5.4-mini"` | Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b. |
 
 ### Other
 
@@ -160,7 +160,7 @@ doesn't get flagged as a bug.
 
 ## Model strings (partial catalog — see Vercel for current list)
 
-- `openai/gpt-4o`, `openai/gpt-4o-mini`
+- `openai/gpt-4o`, `openai/gpt-5.4-mini`
 - `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5`
 - `google/gemini-2.5-pro`, `google/gemini-2.5-flash`
 - `xai/grok-4`, `xai/grok-3-mini`

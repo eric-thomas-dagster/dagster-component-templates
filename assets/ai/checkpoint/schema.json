@@ -157,7 +157,7 @@
           },
           "model": {
             "type": "string",
-            "default": "gpt-4o-mini",
+            "default": "gpt-5.4-mini",
             "description": "litellm model string (e.g. gpt-4o, claude-haiku-4-5-20251001)."
           },
           "api_key_env_var": {

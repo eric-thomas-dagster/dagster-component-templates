@@ -403,7 +403,7 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         attributes:
           asset_name: enriched_support_tickets
           upstream_asset_key: raw_support_tickets
-          model: claude-3-5-sonnet-20241022
+          model: claude-haiku-4-5-20251001
           api_key_env_var: ANTHROPIC_API_KEY
           prompt_template: "Classify the sentiment and urgency of this support ticket: {body}"
           response_column: ai_classification

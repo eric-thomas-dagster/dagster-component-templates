@@ -596,7 +596,7 @@ class ThrottleConfig(dg.Model):
     )
     # LLM strategy fields (only used when strategy=llm)
     llm_provider: str = Field(default="openai", description="openai | anthropic")
-    llm_model: str = Field(default="gpt-4o-mini")
+    llm_model: str = Field(default="gpt-5.4-mini")
     llm_api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     llm_prompt_template: str = Field(
         default=(

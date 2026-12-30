@@ -427,7 +427,7 @@ class DocumentChunkerComponent(Component, Model, Resolvable):
     )
     qa_model: Optional[str] = Field(
         default=None,
-        description="Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-4o-mini'.",
+        description="Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-5.4-mini'.",
     )
     qa_num_pairs: int = Field(
         default=5,

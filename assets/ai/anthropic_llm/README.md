@@ -45,7 +45,7 @@ type: dagster_community_components.AnthropicLLMComponent
 attributes:
   asset_name: document_summaries
   api_key: "${ANTHROPIC_API_KEY}"
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   system_prompt: "You are a document summarization expert."
   input_column: document_text
   output_column: summary
@@ -61,7 +61,7 @@ type: dagster_community_components.AnthropicLLMComponent
 attributes:
   asset_name: legal_document_analysis
   api_key: "${ANTHROPIC_API_KEY}"
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
 
   # System prompt is cached across all requests
   system_prompt: |
@@ -97,7 +97,7 @@ type: dagster_community_components.AnthropicLLMComponent
 attributes:
   asset_name: research_paper_analysis
   api_key: "${ANTHROPIC_API_KEY}"
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
 
   system_prompt: "You are a research paper analyst. Extract methodology, findings, and implications."
 
@@ -128,7 +128,7 @@ type: dagster_community_components.AnthropicLLMComponent
 attributes:
   asset_name: data_lookup_enhanced
   api_key: "${ANTHROPIC_API_KEY}"
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
 
   system_prompt: "You are a data assistant. Use the lookup_customer tool to get customer details."
 
@@ -205,7 +205,7 @@ attributes:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `model` | string | `claude-3-5-sonnet-20241022` | Model: claude-3-5-sonnet, claude-3-opus, claude-3-sonnet, claude-3-haiku |
+| `model` | string | `claude-haiku-4-5-20251001` | Model: claude-haiku-4-5-20251001, claude-sonnet-5-5, claude-opus-5-5 |
 | `temperature` | float | `1.0` | Response randomness (0.0-1.0) |
 | `top_p` | float | `None` | Nucleus sampling parameter |
 | `top_k` | int | `None` | Top-K sampling parameter |
@@ -360,7 +360,7 @@ Process Claude outputs with:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"claude-3-5-sonnet-20241022"` | Claude model: claude-3-5-sonnet-20241022, claude-3-opus-20240229, claude-3-sonnet-20240229, claude-3-haiku-20240307 |
+| `model` | `str` | `"claude-haiku-4-5-20251001"` | Claude model: claude-haiku-4-5-20251001, claude-sonnet-5-5, claude-opus-5-5 |
 | `input_column` | `Union[str, int]` | — | Column name containing input text (for batch processing) |
 | `output_column` | `Union[str, int]` | `"claude_response"` | Column name for Claude responses |
 | `stream` | `bool` | `false` | Use streaming responses (for single prompts only) |
@@ -403,7 +403,7 @@ Process Claude outputs with:
   attributes:
     asset_name: contract_analysis
     api_key: "${ANTHROPIC_API_KEY}"
-    model: claude-3-5-sonnet-20241022
+    model: claude-haiku-4-5-20251001
     system_prompt: "You are a legal analyst. Identify risks and obligations."
     user_prompt_template: "Contract:\n{contract_text}\n\nAnalyze for risks and key obligations."
     input_column: contract_text

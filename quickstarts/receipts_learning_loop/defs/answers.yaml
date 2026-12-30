@@ -7,7 +7,7 @@ attributes:
     kb: {kind: chromadb, path: "${WORKDIR}/chroma_live", collection_name: support_kb}
   steps:
     - {id: found, op: retrieve, retriever: kb, top_k: 3}
-    - {id: ans, op: generate, source: found, model: gpt-4o-mini}   # stubbed in the demo: no LLM call
+    - {id: ans, op: generate, source: found, model: gpt-5.4-mini}   # stubbed in the demo: no LLM call
   receipts:
     resource_key: context_receipts
     context_name: support_kb

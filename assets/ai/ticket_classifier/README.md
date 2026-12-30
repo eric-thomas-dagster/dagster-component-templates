@@ -89,7 +89,7 @@ The Ticket Classifier Component automatically classifies support tickets across 
 |---|---|---|---|
 | `method` | `str` | `"llm"` | Classification method: llm (GPT/Claude) or transformer (BERT, RoBERTa) |
 | `llm_provider` | `str` | — | LLM provider: openai or anthropic (for method=llm) |
-| `llm_model` | `str` | — | LLM model: gpt-4o-mini, gpt-4, claude-3-haiku, claude-3-5-sonnet (for method=llm) |
+| `llm_model` | `str` | — | LLM model: gpt-5.4-mini, gpt-4, claude-3-haiku, claude-3-5-sonnet (for method=llm) |
 | `transformer_model` | `str` | — | Transformer model: bert-base-uncased, distilbert-base-uncased, roberta-base (for method=transformer) |
 | `categories` | `str` | `"technical,billing,account,product,general,other"` | Comma-separated list of ticket categories |
 | `urgency_levels` | `str` | `"low,medium,high,critical"` | Comma-separated list of urgency levels |
@@ -150,7 +150,7 @@ The Ticket Classifier Component automatically classifies support tickets across 
 
 ### LLM Method (Recommended for Flexibility)
 
-Using OpenAI GPT-4o-mini (cost-effective):
+Using OpenAI GPT-5.4 mini:
 
 ```yaml
 type: dagster_community_components.TicketClassifierComponent
@@ -159,7 +159,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: ticket_text
@@ -233,7 +233,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: ticket_text
@@ -264,7 +264,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: ticket_text
@@ -382,13 +382,14 @@ Assuming average 100 tokens input, 50 tokens output per ticket:
 
 | Model | Input Cost | Output Cost | Total per 1k | Monthly (10k/day) |
 |-------|------------|-------------|--------------|-------------------|
+| GPT-5.4 mini | $0.075 | $0.225 | $0.300 | $90 |
 | GPT-4o-mini | $0.015 | $0.030 | $0.045 | $13.50 |
 | GPT-4o | $0.50 | $0.75 | $1.25 | $375 |
 | GPT-4 | $3.00 | $3.00 | $6.00 | $1,800 |
 | Claude 3 Haiku | $0.025 | $0.063 | $0.088 | $26.40 |
 | Claude 3.5 Sonnet | $0.30 | $0.75 | $1.05 | $315 |
 
-**Recommendation**: GPT-4o-mini or Claude 3 Haiku for production (best cost/performance)
+**Recommendation**: GPT-5.4 mini or Claude Haiku 5.5 for production (best cost/performance)
 
 ### Transformer Costs
 
@@ -407,7 +408,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: description  # Zendesk field
@@ -451,7 +452,7 @@ attributes:
 
   method: llm
   llm_provider: openai
-  llm_model: gpt-4o-mini
+  llm_model: gpt-5.4-mini
   api_key: "${OPENAI_API_KEY}"
 
   input_column: description
@@ -473,7 +474,7 @@ attributes:
     asset_name: step1_classified
     method: llm
     llm_provider: openai
-    llm_model: gpt-4o-mini
+    llm_model: gpt-5.4-mini
     api_key: "${OPENAI_API_KEY}"
     input_column: ticket_text
     categories: "technical,billing,account,product"
@@ -511,7 +512,7 @@ Use fast transformer for initial classification, then LLM for uncertain cases:
     asset_name: llm_refined
     method: llm
     llm_provider: openai
-    llm_model: gpt-4o-mini
+    llm_model: gpt-5.4-mini
     api_key: "${OPENAI_API_KEY}"
     input_column: ticket_text
     categories: "technical,billing,account,product"
@@ -546,7 +547,7 @@ attributes:
 ```yaml
 attributes:
   method: llm
-  llm_model: gpt-4o-mini  # Most cost-effective
+  llm_model: gpt-5.4-mini  # Most cost-effective
   enable_caching: true  # Cache similar tickets
   batch_size: 100  # Process efficiently
   max_tokens: 150  # Limit response length
@@ -559,7 +560,7 @@ The component provides metadata for monitoring:
 ```python
 {
   "method": "llm",
-  "model": "gpt-4o-mini",
+  "model": "gpt-5.4-mini",
   "num_classified": 1000,
   "category_distribution": {
     "technical": 450,
@@ -610,7 +611,7 @@ The component provides metadata for monitoring:
 **Problem**: API bills are too high
 
 **Solutions**:
-1. Switch to gpt-4o-mini or claude-3-haiku
+1. Switch to gpt-5.4-mini or claude-3-haiku
 2. Enable caching: `enable_caching: true`
 3. Reduce `max_tokens` to minimum needed
 4. Use transformer method for high-volume
@@ -623,7 +624,7 @@ The component provides metadata for monitoring:
 **Solutions**:
 1. Increase `batch_size` (for transformer)
 2. Reduce `rate_limit_delay` if not hitting limits
-3. Use faster model (gpt-4o-mini vs gpt-4)
+3. Use faster model (gpt-5.4-mini vs gpt-4)
 4. Switch to transformer method for large batches
 5. Process tickets asynchronously
 

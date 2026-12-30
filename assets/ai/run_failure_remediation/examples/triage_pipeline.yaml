@@ -19,7 +19,7 @@ attributes:
   steps:
     - id: proposal
       op: extract
-      model: gpt-4o-mini                 # any litellm model, incl. ollama/qwen3 for a fully local triage
+      model: gpt-5.4-mini                 # any litellm model, incl. ollama/qwen3 for a fully local triage
       api_key_env_var: OPENAI_API_KEY
       system_prompt: >
         You triage a failed Dagster run. The input is JSON evidence: the failed steps, the root-cause error, which assets

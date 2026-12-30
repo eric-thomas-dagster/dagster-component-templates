@@ -85,7 +85,7 @@ litellm call per table (not per document):
 attributes:
   classify_tables: true
   table_labels: [balance_sheet, income_statement, cash_flow_statement, other]
-  classification_model: gpt-4o-mini
+  classification_model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```
 
@@ -177,7 +177,7 @@ no litellm call is made.
 | `min_rows` | `int` | `2` | Drop any detected table with fewer than this many rows. pdfplumber's table detector is a known source of single-cell/near-empty false-positive 'tables' (e.g. decorative rules, boxed callouts) -- this filters them out bef… _(full docs in schema.json + component README)_ |
 | `min_cols` | `int` | `2` | Drop any detected table with fewer than this many columns. Same false-positive-filtering rationale as min_rows. |
 | `classify_tables` | `bool` | `false` | Off by default (the default path is fully free/local/zero-LLM-cost). When True, makes ONE litellm call PER DETECTED TABLE asking the model to label it from `table_labels`, attaching the result as `table_label`. |
-| `classification_model` | `str` | `"gpt-4o-mini"` | LLM model name (litellm format) used when classify_tables=True. |
+| `classification_model` | `str` | `"gpt-5.4-mini"` | LLM model name (litellm format) used when classify_tables=True. |
 | `llm_max_retries` | `int` | `2` | Retry a table's classification call up to this many times on transient errors (rate limits, timeouts) before giving up on that table's label -- forwarded to litellm's own num_retries. Only used when classify_tables=True. |
 
 [//]: # (FIELDS:END)

@@ -4,7 +4,7 @@ attributes:
   upstream_asset_key: raw_support_tickets
   text_column: body
   output_column: sentiment_label
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   system_prompt: "Classify the sentiment of this support ticket as positive, neutral, or negative. Respond with one word only."
   prompt_template: "Support ticket: {body}"
   max_tokens: 50

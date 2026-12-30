@@ -190,7 +190,7 @@
       "label": "Model",
       "description": "LLM model to use for SQL generation",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "validate_sql": {
       "type": "boolean",

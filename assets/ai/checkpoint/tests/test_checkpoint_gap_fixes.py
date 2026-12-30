@@ -90,7 +90,7 @@ def test_judge_verifier_spec_form_ui_order_matches_properties():
 def test_judge_verifier_spec_model_key_round_trips():
     spec = mod.JudgeVerifierSpec(name="j", criterion="c", model="gpt-4o")
     assert spec.model_dump(by_alias=True)["model"] == "gpt-4o"
-    assert mod.JudgeVerifierSpec(name="j", criterion="c").model == "gpt-4o-mini"
+    assert mod.JudgeVerifierSpec(name="j", criterion="c").model == "gpt-5.4-mini"
 
 
 # ── 4. context_sql_tool_server reproduction against a `warehouse:` backend ────────────────────

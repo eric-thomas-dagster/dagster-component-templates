@@ -101,7 +101,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_column` | `Union[str, int]` | `"llm_response"` | Column to write LLM responses to |
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string (e.g. "gpt-4o", "claude-3-haiku-20240307", "ollama/llama3") |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string (e.g. "gpt-4o", "claude-3-haiku-20240307", "ollama/llama3") |
 
 ### Other
 
@@ -130,7 +130,7 @@ attributes:
   upstream_asset_key: raw_support_tickets
   text_column: body
   output_column: sentiment_label
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   system_prompt: "Classify the sentiment as positive, neutral, or negative."
   max_tokens: 50
   max_workers: 8

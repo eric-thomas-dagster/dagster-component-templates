@@ -76,9 +76,9 @@
     "llm_model": {
       "type": "string",
       "label": "LLM Model",
-      "description": "litellm model name for mode='llm' (e.g. 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'ollama/llama3').",
+      "description": "litellm model name for mode='llm' (e.g. 'gpt-5.4-mini', 'claude-3-5-haiku-latest', 'ollama/llama3').",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "llm_resource_key": {
       "x-dagster-resource-type": [

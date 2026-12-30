@@ -226,7 +226,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: recommendations_text
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   prompt: "List 5 best practices for data engineering. Format as a numbered list."
   api_key: ${ANTHROPIC_API_KEY}
 
@@ -392,7 +392,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: document_metadata
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   prompt: "Extract metadata from this document. Format as 'Key: Value' pairs."
   api_key: ${ANTHROPIC_API_KEY}
 

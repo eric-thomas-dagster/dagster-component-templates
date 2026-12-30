@@ -145,6 +145,14 @@
       "default": true,
       "description": "Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from failure goes on where the step was cut off instead of paying for and doing them again. A new run always starts fresh."
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Everything this pipeline keeps in a bucket of that kind uses it: finished calls, approvals, parked runs and the spending ledger. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": ["S3Resource", "S3BucketResource", "MinIOResource", "GCSResource", "GcsObjectResource", "GcsBucketResource", "AdlsResource"]
+    },
     "finished_calls_dir": {
       "type": "string",
       "label": "Folder For Finished Calls",

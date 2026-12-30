@@ -8357,6 +8357,71 @@ def _do_decide(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
 
 # ── approve ──────────────────────────────────────────────────────────────────
 
+_BUCKET_LOGIN: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("agentic_bucket_login", default=None)
+
+
+def _bucket_login(connection: Any) -> Dict[str, Any]:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    def get(name: str) -> Any:
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options: Any) -> Dict[str, Any]:
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), endpoint_url=address, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            endpoint_url=get("endpoint_url"), client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key: Optional[str]) -> None:
+    """Every op, check and sensor of a pipeline starts with this, so none keeps the sign-in of another pipeline."""
+    _BUCKET_LOGIN.set(_bucket_login(getattr(context.resources, resource_key)) if resource_key else None)
+
+
+def _bucket_options(url: str) -> Dict[str, Any]:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
 class _ApprovalStore:
     """Read/write approval tokens + review-queue records on a local directory OR any fsspec URI (s3://, gs://, abfs://,
     memory://). Remote storage is what makes approvals usable where the worker filesystem is ephemeral (Dagster+ Serverless,
@@ -8366,7 +8431,8 @@ class _ApprovalStore:
         self.is_uri = "://" in root
         if self.is_uri:
             import fsspec
-            self.fs, self.root = fsspec.core.url_to_fs(root)
+            self.fs, self.root = fsspec.core.url_to_fs(root, **_bucket_options(root))
+            self.fs.invalidate_cache()  # drivers remember listings, and other machines write here too
             self.root = self.root.rstrip("/")
         else:
             self.fs, self.root = None, os.path.abspath(os.path.expanduser(root))
@@ -8380,6 +8446,8 @@ class _ApprovalStore:
         return "/".join([self.display, *parts]) if self.is_uri else self.path(*parts)
 
     def exists(self, p: str) -> bool:
+        if self.is_uri:
+            self.fs.invalidate_cache()
         return self.fs.exists(p) if self.is_uri else os.path.exists(p)
 
     def read_text(self, p: str) -> str:
@@ -8421,6 +8489,7 @@ class _ApprovalStore:
         d = self.path(*parts)
         try:
             if self.is_uri:
+                self.fs.invalidate_cache()
                 return sorted(x.rstrip("/").rsplit("/", 1)[-1] for x in self.fs.ls(d, detail=False))
             return sorted(os.listdir(d))
         except (OSError, FileNotFoundError):
@@ -9007,13 +9076,15 @@ def _park_pending(dirs: List[str], prefix: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _build_pending_approvals_check(asset_key: "dg.AssetKey", prefix: str, dirs: List[str], warn_after_hours: float):
+def _build_pending_approvals_check(asset_key: "dg.AssetKey", prefix: str, dirs: List[str], warn_after_hours: float,
+                                   bucket_resource_key: Optional[str] = None):
     """WARN check `pending_approvals` on the pipeline's first asset (only built when an approve step is `mode: park`). A run whose steps all
     park ends SUCCESS with assets partly materialized; this is what says work is pending. In a partitioned run it judges that partition."""
-    @dg.asset_check(asset=asset_key, name="pending_approvals",
+    @dg.asset_check(asset=asset_key, name="pending_approvals", required_resource_keys={bucket_resource_key} if bucket_resource_key else None,
                     description="Pipeline runs parked at an approve gate (mode: park), waiting for a decision. WARN while any is parked "
                                 "(or longer than park_warn_after_hours); metadata: count, oldest age, partitions, waiting step(s).")
     def pending_approvals(context):
+        _sign_in_to_buckets(context, bucket_resource_key)
         now = _park_now()
         try:
             my_part = (context.run.tags or {}).get("dagster/partition")
@@ -13290,6 +13361,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from "
                     "failure goes on where the step was cut off instead of paying for and doing them again. A new run always starts fresh.",
     )
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Everything this pipeline keeps in a bucket of that kind uses it: finished calls, approvals, parked runs and the spending ledger. Default: the machine's own sign-in.")
     finished_calls_dir: Optional[str] = Field(
         default=None,
         description="Where they are kept: a folder or a bucket (`s3://`, `gs://`, `abfs://`). Default: Dagster's own storage folder. Set a bucket "
@@ -13630,11 +13702,13 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         _exp_check = _build_experiment_check(_experiment, _receipts_cfg, dg.AssetKey([_receipt_asset]))
         _asset_checks = [_exp_check] if _exp_check is not None else []
         if _park_dirs(steps):  # a run whose steps all park ends SUCCESS: this is what says work is pending (both build paths take _asset_checks)
-            _asset_checks.append(_build_pending_approvals_check(dg.AssetKey([_receipt_asset]), prefix, _park_dirs(steps), float(self.park_warn_after_hours)))
+            _asset_checks.append(_build_pending_approvals_check(dg.AssetKey([_receipt_asset]), prefix, _park_dirs(steps), float(self.park_warn_after_hours),
+                                                               self.bucket_resource_key))
         _required_keys = {_receipts_cfg["resource_key"]} if _receipts_cfg else set()
         _required_keys |= _collect_mcp_server_resource_keys(steps)
         _required_keys |= _collect_skill_resource_keys(steps)
         _required_keys |= {self.llm_resource_key} if self.llm_resource_key else set()
+        _required_keys |= {self.bucket_resource_key} if self.bucket_resource_key else set()
 
         # ── Branch: per_step_ops selects the emitted shape ────────────
         # (True → graph_multi_asset with N+2 ops; False → single multi_asset)
@@ -13970,6 +14044,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             # must be active for the whole body (steps re-activate it with the same shared usage counters).
             usage: Dict[str, Any] = {}
             _fs: Dict[str, str] = {"step": "ingest"}
+            _sign_in_to_buckets(context, self.bucket_resource_key)
             # A failure logs a failure observation for every selected asset that was not yielded yet, then re-raises the original
             # exception. A park gate is NOT a failure: it ends the run successfully without raising.
             with _policy_scope(self.policy, usage):
@@ -14002,10 +14077,13 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         job = dg.define_asset_job(name=f"{prefix}_approval_resume_job", selection=sel | check_sel)
         interval = int(self.park_sensor_interval_seconds)
 
-        @dg.sensor(name=f"{prefix}_approval_resume_sensor", job=job, minimum_interval_seconds=interval,
+        bucket_keys = {self.bucket_resource_key} if self.bucket_resource_key else None
+
+        @dg.sensor(name=f"{prefix}_approval_resume_sensor", job=job, minimum_interval_seconds=interval, required_resource_keys=bucket_keys,
                    default_status=dg.DefaultSensorStatus.RUNNING,
                    description="Resumes pipelines parked at an approve step (mode: park) once their approval is written.")
         def _resume_sensor(context: dg.SensorEvaluationContext):
+            _sign_in_to_buckets(context, self.bucket_resource_key)
             reqs, notes = _park_scan(dirs, prefix, context.instance, partitions_def=partitions_def,
                                      steps=steps, personas=self.personas, policy=self.policy)
             out = []
@@ -14029,11 +14107,12 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         check_job = dg.define_asset_job(name=f"{prefix}_pending_approvals_job", selection=dg.AssetSelection.checks_for_assets(first_key))
         warn_after = float(self.park_warn_after_hours)
 
-        @dg.sensor(name=f"{prefix}_pending_approvals_sensor", job=check_job, minimum_interval_seconds=interval,
+        @dg.sensor(name=f"{prefix}_pending_approvals_sensor", job=check_job, minimum_interval_seconds=interval, required_resource_keys=bucket_keys,
                    default_status=dg.DefaultSensorStatus.RUNNING,
                    description="Re-evaluates the pending_approvals asset check when the pipeline's parked runs change (a run parks, a resume finishes, "
                                "a parked run passes park_warn_after_hours).")
         def _pending_sensor(context: dg.SensorEvaluationContext):
+            _sign_in_to_buckets(context, self.bucket_resource_key)
             now = _park_now()
             rows = []
             for c in _park_pending(dirs, prefix):
@@ -14104,6 +14183,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 @functools.wraps(fn)
                 def wrapper(context, *a, **kw):
                     try:
+                        _sign_in_to_buckets(context, _self.bucket_resource_key)
                         return fn(context, *a, **kw)
                     except Exception as exc:
                         _fo_emit(context, exc, counter=_FO_COUNTER, asset_keys=lambda: context.selected_asset_keys, failed_step=step_label)
@@ -14256,6 +14336,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
 
         @dg.op(name=f"{prefix}_extract", out=extract_outs, required_resource_keys=required_keys)
         def _extract_op(context: dg.OpExecutionContext, state: Dict[str, Any]):
+            _sign_in_to_buckets(context, _self.bucket_resource_key)
             yield from _fo_gen(context, _extract_body(context, state), counter=_FO_COUNTER,
                                asset_keys=lambda: context.selected_asset_keys, output_key=lambda n: dg.AssetKey([n]),
                                failed_step=f"{prefix}_extract")

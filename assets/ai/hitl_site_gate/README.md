@@ -157,3 +157,7 @@ attributes:
 ## Requirements
 
 `sqlalchemy`, and `psycopg2-binary` or `psycopg` (v3; used when psycopg2 isn't installed); `fsspec` plus a driver when `approval_dir` is a cloud URI.
+
+## A connection for the bucket
+
+`bucket_resource_key`: name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in.

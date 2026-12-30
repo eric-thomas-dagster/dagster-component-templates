@@ -33,6 +33,14 @@
       "required": true,
       "description": "Local path or fsspec URI (s3://, gs://, abfs://). Cloud URIs recommended on Dagster+ Serverless."
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dir is a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": ["S3Resource", "S3BucketResource", "MinIOResource", "GCSResource", "GcsObjectResource", "GcsBucketResource", "AdlsResource"]
+    },
     "required_approvers": {
       "type": "integer",
       "label": "Required Approvers",

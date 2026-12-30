@@ -64,6 +64,7 @@ See `example.yaml`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in. |
 | `group_name` | `str` | `"governance"` | Asset group. Default: 'governance'. |
 | `kinds` | `List[str]` | — | Asset kinds. Default: ['audit', 'approval', 'governance']. |
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | — |

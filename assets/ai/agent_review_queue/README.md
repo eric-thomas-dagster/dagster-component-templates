@@ -59,6 +59,7 @@ overdue-by-age, overdue-by-expiry, and the asset check. Not run against a live c
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dirs` is a bucket of that kind. Default: the machine's own sign-in. |
 | `asset_name` | `str` | `"agent_review_queue"` | Dagster asset name |
 | `group_name` | `str` | `"agents"` | Asset group |
 | `description` | `str` | — | Asset description |

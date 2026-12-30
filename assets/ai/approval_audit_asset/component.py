@@ -33,6 +33,87 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), endpoint_url=address, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            endpoint_url=get("endpoint_url"), client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    _BUCKET_LOGIN.set(_bucket_login(getattr(context.resources, resource_key)) if resource_key else None)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
+
+
 # ── Inline fs helper: local + cloud (s3://, gs://, abfs://) via fsspec ──
 # Kept inline per DCC's self-contained convention — no cross-component imports.
 class _ApprovalFS:
@@ -42,8 +123,7 @@ class _ApprovalFS:
     `adlfs` — install what you need)."""
     def __init__(self, root: str):
         if "://" in root:
-            import fsspec
-            fs, rt = fsspec.core.url_to_fs(root)
+            fs, rt = _open_bucket(root)
             self.fs, self.root, self.is_uri = fs, rt.rstrip("/"), True
         else:
             self.fs, self.root, self.is_uri = None, str(Path(root).expanduser().resolve()), False
@@ -51,6 +131,8 @@ class _ApprovalFS:
         pieces = [self.root, *[p.strip("/") for p in parts if p]]
         return "/".join(pieces) if self.is_uri else str(Path(*pieces))
     def exists(self, p: str) -> bool:
+        if self.is_uri:
+            self.fs.invalidate_cache()
         return bool(self.fs.exists(p)) if self.is_uri else Path(p).exists()
     def read_text(self, p: str) -> str:
         if self.is_uri:
@@ -144,6 +226,7 @@ class ApprovalAuditAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "components write into). Absolute path recommended."
         ),
     )
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dir is a bucket of that kind. Default: the machine's own sign-in.")
     recursive: bool = Field(
         default=False,
         description="If true, walk subdirectories under `approval_dir`.",
@@ -220,6 +303,7 @@ class ApprovalAuditAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
         @dg.asset(
+            required_resource_keys={self.bucket_resource_key} if self.bucket_resource_key else None,
             key=dg.AssetKey.from_user_string(asset_name),
             description=self.description or f"Approval audit — every token in {approval_dir}",
             group_name=self.group_name,
@@ -228,6 +312,7 @@ class ApprovalAuditAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             freshness_policy=freshness,
         )
         def _audit(context: dg.AssetExecutionContext):
+            _sign_in_to_buckets(context, self.bucket_resource_key)
             import pandas as pd
             fs = _ApprovalFS(approval_dir)
             root_display = fs.root

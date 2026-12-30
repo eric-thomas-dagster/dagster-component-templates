@@ -144,6 +144,7 @@ Three options make it fit "one run per item" flows, such as an agent that propos
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in. |
 | `poll_interval_seconds` | `int` | `30` | Sensor cadence — how often to poll Slack for new reactions. 30s default; lower for demos, higher (60-120s) at scale to stay under Slack rate limits. |
 
 ### Catalog metadata

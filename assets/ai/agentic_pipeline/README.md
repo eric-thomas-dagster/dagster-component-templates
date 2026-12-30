@@ -762,6 +762,30 @@ Each registers a resource you reference with `- server_resource_key: <key>`.
 | `on_required_tool_calls_missing` |  | `fail` | What happens when `required_tool_calls` is set and still unsatisfied after the one reminder. `fail` raises (the run fails, naming what's missing); `warn` never raises — the result carries `required_tools_missing` instead (empty list when everything required was called). |
 | `required_tool_calls_unless_empty` |  | `false` | With `required_tool_calls` set: skip enforcement entirely (no reminder, no fail/warn) when this step's own `source`/`inputs` resolves to an empty list (same empty-list rule `mcp_call`/`map`/`route`'s `per_item` use). For the common "driven by an upstream per-item step's 0-item findings list" shape — when there's nothing to call a tool about, there's nothing to require a call over either. The result carries `required_tool_calls_skipped_empty_source` (`true`/`false`) so this is never silent. |
 
+#### Keeping it in a bucket
+
+Finished calls (`finished_calls_dir`), approvals (`approval_dir`), parked runs (`checkpoint_dir`) and the spending ledger (`budget.ledger.dir`)
+can each be a bucket URL. `bucket_resource_key` names the connection they sign in with:
+
+```yaml
+type: dagster_community_components.S3ResourceComponent
+attributes:
+  resource_key: agent_bucket
+  region_name: us-east-1
+  aws_access_key_id_env_var: AGENT_BUCKET_KEY_ID
+  aws_secret_access_key_env_var: AGENT_BUCKET_SECRET
+---
+type: dagster_community_components.AgenticPipelineComponent
+attributes:
+  bucket_resource_key: agent_bucket
+  finished_calls_dir: s3://my-bucket/agents
+  # ...
+```
+
+It works with the S3 (also Cloudflare R2, Neon and others, through `endpoint_url`), MinIO, Google Cloud Storage and Azure connections, and with a
+resource of your own that has a `storage_options()`. It is used for buckets of its own kind; without it, the machine's own sign-in is used. Install the
+driver: `s3fs`, `gcsfs` or `adlfs`.
+
 #### Cut off midway
 
 A tool-using step keeps each finished model call and tool call in a small file until the run is done. When the step is
@@ -2165,6 +2189,7 @@ This is the "compose it all yourself in one YAML" alternative — the AI-side ma
 | `park_warn_after_hours` | `float` | `0.0` | The `pending_approvals` WARN asset check (generated when an approve step has `mode: park`) fails once a parked run has waited this many hours. 0 (default) = any parked run warns. |
 | `park_sensor_interval_seconds` | `int` | `30` | How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines (only generated when an approve step has `mode: park`). |
 | `remember_finished_calls` | `bool` | `true` | Tool-using steps go on where they were cut off (see [Cut off midway](#cut-off-midway)). |
+| `bucket_resource_key` | `str` | — | Bucket connection for everything the pipeline keeps in a bucket (see [Keeping it in a bucket](#keeping-it-in-a-bucket)). |
 | `finished_calls_dir` | `str` | — | Folder or bucket for them. Default: Dagster's own storage folder. |
 | `run_input_tag` | `str` | `"agentic/input"` | Run tag name carrying a per-run input value for this pipeline's prompts -- a `{input}` placeholder (usable anywhere {partition_key} is: prompt_template, system_prompt, tool_args, source.text/path/url, sink paths, ...) su… _(full docs in schema.json + component README)_ |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by every step, and part of a step, that has no api_key_env_var or api_base_env_var of its own. |

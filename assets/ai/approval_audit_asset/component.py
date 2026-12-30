@@ -96,7 +96,12 @@ def _bucket_login(connection) -> dict:
 
 def _sign_in_to_buckets(context, resource_key) -> None:
     """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
-    _BUCKET_LOGIN.set(_bucket_login(getattr(context.resources, resource_key)) if resource_key else None)
+    login = None
+    if resource_key:
+        # An op gets the client of some connections (dagster-aws, dagster-gcp) in their place: the connection itself is kept beside it.
+        kept = getattr(context.resources, "original_resource_dict", None) or {}
+        login = _bucket_login(kept.get(resource_key) or getattr(context.resources, resource_key))
+    _BUCKET_LOGIN.set(login)
 
 
 def _bucket_options(url: str) -> dict:

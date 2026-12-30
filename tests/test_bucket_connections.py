@@ -180,3 +180,21 @@ def test_a_gate_reads_the_answer_and_the_list_shows_what_waits(bucket):
     bucket.put("pending/k1.json", {"key": "k1", "step": "gate", "requested_at": "2026-01-01T00:00:00+00:00"})
     rows = _runs("agent_review_queue", bucket, bucket_resource_key="store")["queue"].asset_value("queue")
     assert list(rows["key"]) == ["k1"]
+
+
+@pytest.mark.parametrize("case", ["human_approval_gate", "rejection_feedback_loop"])
+def test_a_connection_that_dagster_swaps_for_its_client(case, bucket, monkeypatch):
+    """What S3Resource of dagster-aws and GCSResource of dagster-gcp do: a step gets the client, not the connection."""
+    class Swapped(dg.ConfigurableResource, dg.IAttachDifferentObjectToOpContext):
+        aws_access_key_id: str
+        aws_secret_access_key: str
+
+        def get_object_to_set_on_execution_context(self):
+            return object()
+
+    monkeypatch.setattr(sys.modules[__name__], "connection", lambda: dg.Definitions(resources={"store": Swapped(
+        aws_access_key_id=dg.EnvVar("BUCKET_KEY"), aws_secret_access_key=dg.EnvVar("BUCKET_SECRET"))}))
+    bucket.put("default.json", {"approved": True, "approver": "eric"})
+    bucket.opened.clear()
+    found = _runs(case, bucket, bucket_resource_key="store")
+    assert bucket.opened and not {k: repr(e) for k, e in found.items() if isinstance(e, Exception)}

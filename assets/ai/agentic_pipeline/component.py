@@ -8357,12 +8357,18 @@ def _do_decide(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
 
 # ── approve ──────────────────────────────────────────────────────────────────
 
-_BUCKET_LOGIN: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("agentic_bucket_login", default=None)
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
 
 
-def _bucket_login(connection: Any) -> Dict[str, Any]:
+def _bucket_login(connection) -> dict:
     """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
-    def get(name: str) -> Any:
+    import json
+    import os
+
+    def get(name):
         """A setting of the connection, or the variable its `<name>_env_var` names."""
         value = getattr(connection, name, None)
         variable = None if value else getattr(connection, f"{name}_env_var", None)
@@ -8372,7 +8378,7 @@ def _bucket_login(connection: Any) -> Dict[str, Any]:
                 raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
         return value or None
 
-    def filled(**options: Any) -> Dict[str, Any]:
+    def filled(**options):
         return {k: v for k, v in options.items() if v not in (None, "", {})}
 
     has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
@@ -8412,14 +8418,24 @@ def _bucket_login(connection: Any) -> Dict[str, Any]:
                     "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
 
 
-def _sign_in_to_buckets(context, resource_key: Optional[str]) -> None:
-    """Every op, check and sensor of a pipeline starts with this, so none keeps the sign-in of another pipeline."""
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
     _BUCKET_LOGIN.set(_bucket_login(getattr(context.resources, resource_key)) if resource_key else None)
 
 
-def _bucket_options(url: str) -> Dict[str, Any]:
+def _bucket_options(url: str) -> dict:
     login = _BUCKET_LOGIN.get()
     return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
 
 
 class _ApprovalStore:
@@ -8430,9 +8446,7 @@ class _ApprovalStore:
     def __init__(self, root: str):
         self.is_uri = "://" in root
         if self.is_uri:
-            import fsspec
-            self.fs, self.root = fsspec.core.url_to_fs(root, **_bucket_options(root))
-            self.fs.invalidate_cache()  # drivers remember listings, and other machines write here too
+            self.fs, self.root = _open_bucket(root)
             self.root = self.root.rstrip("/")
         else:
             self.fs, self.root = None, os.path.abspath(os.path.expanduser(root))

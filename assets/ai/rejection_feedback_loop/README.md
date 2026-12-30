@@ -109,6 +109,7 @@ steps:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in. |
 | `minimum_interval_seconds` | `int` | `30` | Sensor polling cadence. |
 | `default_status` | `str` | `"running"` | 'running' (default) or 'stopped'. |
 

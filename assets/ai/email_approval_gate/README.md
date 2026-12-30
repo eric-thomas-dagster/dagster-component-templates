@@ -122,6 +122,7 @@ If nothing may run for 90 days, renew it on a schedule with [`McpTokenRefresherC
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in. |
 | `poll_interval_seconds` | `int` | `60` | Sensor cadence — how often to poll IMAP for new replies. 60s default; lower for demos, higher for shared corporate mailboxes with rate limits. |
 
 ### Catalog metadata

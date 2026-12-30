@@ -26,6 +26,14 @@
       "description": "Approval directories to scan -- the same `approval_dir:` values your `approve` steps use. Local paths or fsspec URIs (s3://, gs://, abfs://). Pending records live in `<dir>/pending/*.json`.",
       "required": true
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dirs is a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": ["S3Resource", "S3BucketResource", "MinIOResource", "GCSResource", "GcsObjectResource", "GcsBucketResource", "AdlsResource"]
+    },
     "overdue_after_minutes": {
       "type": "number",
       "label": "Overdue After Minutes",

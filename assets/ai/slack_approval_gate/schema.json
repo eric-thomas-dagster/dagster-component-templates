@@ -29,6 +29,14 @@
       "label": "Approval Dir",
       "description": "Required for target: human_approval_gate / agentic_pipeline; unused (and may be left unset) for target: run_request, which writes no file at all. target: human_approval_gate -- when quorum is reached, writes `<safe_partition_key>.json` here, matching `HumanApprovalGateComponent`'s own `approval_dir` so the existing gate + sensor pipeline just works. target: agentic_pipeline -- the SAME `approval_dir` your pipeline's `approve` step uses; this component reads `<approval_dir>/pending/*.json` from it and writes `<approval_dir>/<key>.json` decisions back into it."
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dir is a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": ["S3Resource", "S3BucketResource", "MinIOResource", "GCSResource", "GcsObjectResource", "GcsBucketResource", "AdlsResource"]
+    },
     "slack_channel": {
       "type": "string",
       "required": true,

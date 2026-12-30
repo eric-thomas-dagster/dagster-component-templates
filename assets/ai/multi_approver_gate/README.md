@@ -124,6 +124,7 @@ Second approval (`.bob@example.com.json`) unblocks the gate; the third is option
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when `approval_dir` is a bucket of that kind. Default: the machine's own sign-in. |
 | `group_name` | `str` | — | Asset group |
 | `description` | `str` | — | Asset description |
 | `owners` | `List[str]` | — | Asset owners |

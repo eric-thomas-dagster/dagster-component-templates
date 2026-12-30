@@ -39,6 +39,87 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), endpoint_url=address, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            endpoint_url=get("endpoint_url"), client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    _BUCKET_LOGIN.set(_bucket_login(getattr(context.resources, resource_key)) if resource_key else None)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
+
+
 # ── Inline fs helper: local + cloud (s3://, gs://, abfs://) via fsspec ──
 # Kept inline per DCC's self-contained convention (same helper as slack_approval_gate / teams_approval_gate).
 class _ApprovalFS:
@@ -46,8 +127,7 @@ class _ApprovalFS:
     `abfs://`) route through fsspec + the appropriate driver (`s3fs` / `gcsfs` / `adlfs`)."""
     def __init__(self, root: str):
         if "://" in root:
-            import fsspec
-            fs, rt = fsspec.core.url_to_fs(root)
+            fs, rt = _open_bucket(root)
             self.fs, self.root, self.is_uri = fs, rt.rstrip("/"), True
         else:
             self.fs, self.root, self.is_uri = None, str(Path(root).expanduser().resolve()), False
@@ -55,6 +135,8 @@ class _ApprovalFS:
         pieces = [self.root, *[p.strip("/") for p in parts if p]]
         return "/".join(pieces) if self.is_uri else str(Path(*pieces))
     def exists(self, p: str) -> bool:
+        if self.is_uri:
+            self.fs.invalidate_cache()
         return bool(self.fs.exists(p)) if self.is_uri else Path(p).exists()
     def read_json(self, p: str) -> Any:
         if self.is_uri:
@@ -439,6 +521,7 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(default=None, description="target human_approval_gate: the asset reviewers look at "
                                                                         "(the same one the gate passes through).")
     approval_dir: str = Field(description="Where tokens go: the same approval_dir as the gate or pipeline (local path, s3://, gs://, abfs://).")
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dir is a bucket of that kind. Default: the machine's own sign-in.")
     db_url_env_var: str = Field(default="HITL_DATABASE_URL", description="Env var with the Postgres URL the site also uses "
                                                                          "(the site gets it through static_site_publish vercel_env).",
                                 json_schema_extra={"ui:widget": "env_var"})
@@ -691,12 +774,14 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
             upstream_key = dg.AssetKey.from_user_string(self.upstream_asset_key)
 
             @dg.asset(
+                required_resource_keys={comp.bucket_resource_key} if comp.bucket_resource_key else None,
                 name=f"{self.asset_name}_posted", ins={"upstream": dg.AssetIn(key=upstream_key)}, partitions_def=partitions_def,
                 group_name=self.group_name, owners=self.owners, kinds=set(self.kinds or ["hitl"]), tags=self.tags or None,
                 description=self.description or f"Files a review request for {self.upstream_asset_key} on the HITL site; "
                                                  f"{self.asset_name}_watcher writes the decision to {self.approval_dir}.",
             )
             def _posted(context: dg.AssetExecutionContext, upstream):
+                _sign_in_to_buckets(context, comp.bucket_resource_key)
                 raw = context.partition_key if context.has_partition_key else "default"
                 key = _safe_partition_key(raw)
                 fs = _ApprovalFS(comp.approval_dir)
@@ -716,12 +801,14 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
         if self.deliver == "run":
             @dg.asset(
+                required_resource_keys={comp.bucket_resource_key} if comp.bucket_resource_key else None,
                 name=f"{self.asset_name}_decision", partitions_def=partitions_def, group_name=self.group_name, owners=self.owners,
                 kinds=set(self.kinds or ["hitl"]), tags=self.tags or None,
                 description=f"Writes the review site's decision for {self.upstream_asset_key} to {self.approval_dir} inside the "
                             f"run, so the gate that runs next in the same run reads it (deliver: run).",
             )
             def _decision(context: dg.AssetExecutionContext):
+                _sign_in_to_buckets(context, comp.bucket_resource_key)
                 raw = context.partition_key if context.has_partition_key else "default"
                 key = _safe_partition_key(raw)
                 eng = comp._db()
@@ -743,12 +830,14 @@ class HitlSiteGateComponent(dg.Component, dg.Model, dg.Resolvable):
         rerun_keys = [dg.AssetKey.from_user_string(k) for k in rerun_list]
         rerun_key = rerun_keys[0] if rerun_keys else None
 
-        @dg.sensor(name=f"{self.asset_name}_watcher", minimum_interval_seconds=self.poll_interval_seconds,
+        @dg.sensor(required_resource_keys={comp.bucket_resource_key} if comp.bucket_resource_key else None,
+                   name=f"{self.asset_name}_watcher", minimum_interval_seconds=self.poll_interval_seconds,
                    default_status=dg.DefaultSensorStatus.RUNNING,
                    asset_selection=([dg.AssetKey(f"{self.asset_name}_decision")] if self.deliver == "run" else []) + rerun_keys
                    if rerun_keys else None,
                    description=f"Polls the HITL site's store and writes decisions to {self.approval_dir}.")
         def _watcher(context: dg.SensorEvaluationContext):
+            _sign_in_to_buckets(context, comp.bucket_resource_key)
             out = comp.tick(comp._db())
             for a in out["actions"]:
                 context.log.info(a)

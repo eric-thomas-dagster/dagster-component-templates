@@ -40,6 +40,14 @@
       "required": true,
       "description": "Where tokens go: the same approval_dir as the gate or pipeline (local path, s3://, gs://, abfs://)."
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Used when approval_dir is a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": ["S3Resource", "S3BucketResource", "MinIOResource", "GCSResource", "GcsObjectResource", "GcsBucketResource", "AdlsResource"]
+    },
     "db_url_env_var": {
       "type": "string",
       "label": "DB URL Env Var",

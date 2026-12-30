@@ -98,16 +98,17 @@ def _bucket_login(connection) -> dict:
     if has("storage_options"):  # a connection of one's own
         own = connection.storage_options
         return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    # The address of a store goes into client_kwargs: s3fs before 2023.9 takes it nowhere else.
     if has("access_key") and has("endpoint"):  # MinIO
         address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
         return {"protocols": ("s3", "s3a"), "options": filled(
-            key=get("access_key"), secret=get("secret_key"), endpoint_url=address, config_kwargs={"s3": {"addressing_style": "path"}})}
+            key=get("access_key"), secret=get("secret_key"), client_kwargs={"endpoint_url": address}, config_kwargs={"s3": {"addressing_style": "path"}})}
     if has("aws_access_key_id", "aws_access_key_id_env_var"):
         style = getattr(connection, "addressing_style", None)
-        client = filled(region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        client = filled(endpoint_url=get("endpoint_url"), region_name=get("region_name"), verify=getattr(connection, "verify", None))
         return {"protocols": ("s3", "s3a"), "options": filled(
             key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
-            endpoint_url=get("endpoint_url"), client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
             use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
             config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
     if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does

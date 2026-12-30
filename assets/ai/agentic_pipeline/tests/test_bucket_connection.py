@@ -58,11 +58,11 @@ def login(mod, defs):
 
 @pytest.mark.parametrize("folder, cls, settings, protocol, options", [
     ("s3_bucket_resource", "S3BucketResourceComponent", {"aws_access_key_id_env_var": "K", "aws_secret_access_key_env_var": "S", "endpoint_url": "https://r2", "region_name": "auto"},
-     "s3", {"key": "kk", "secret": "ss", "endpoint_url": "https://r2", "client_kwargs": {"region_name": "auto"}}),
+     "s3", {"key": "kk", "secret": "ss", "client_kwargs": {"endpoint_url": "https://r2", "region_name": "auto"}}),
     ("aws_s3_resource", "S3ResourceComponent", {"aws_access_key_id_env_var": "K", "aws_secret_access_key_env_var": "S", "addressing_style": "path"},
      "s3", {"key": "kk", "secret": "ss", "config_kwargs": {"s3": {"addressing_style": "path"}}}),
     ("minio_resource", "MinIOResourceComponent", {"endpoint": "minio:9000", "access_key_env_var": "K", "secret_key_env_var": "S"},
-     "s3", {"key": "kk", "secret": "ss", "endpoint_url": "http://minio:9000", "config_kwargs": {"s3": {"addressing_style": "path"}}}),
+     "s3", {"key": "kk", "secret": "ss", "client_kwargs": {"endpoint_url": "http://minio:9000"}, "config_kwargs": {"s3": {"addressing_style": "path"}}}),
     ("gcs_object_resource", "GcsObjectResourceComponent", {"credentials_env_var": "K"}, "gs", {"token": "kk"}),
     ("adls_resource", "AdlsResourceComponent", {"storage_account_name": "lake", "account_key_env_var": "K"}, "abfs", {"account_name": "lake", "account_key": "kk"}),
     ("adls_resource", "AdlsResourceComponent", {"storage_account_name": "lake"}, "az", {"account_name": "lake", "anon": False}),

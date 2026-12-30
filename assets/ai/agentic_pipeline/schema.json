@@ -139,6 +139,17 @@
       "default": 30,
       "description": "How often the generated `<asset>_approval_resume_sensor` looks for approvals of pipelines parked at an `approve` step with `mode: park`. Only generated when such a step exists."
     },
+    "remember_finished_calls": {
+      "type": "boolean",
+      "label": "Remember Finished Calls",
+      "default": true,
+      "description": "Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from failure goes on where the step was cut off instead of paying for and doing them again. A new run always starts fresh."
+    },
+    "finished_calls_dir": {
+      "type": "string",
+      "label": "Folder For Finished Calls",
+      "description": "Where they are kept: a folder or a bucket (`s3://`, `gs://`, `abfs://`). Default: Dagster's own storage folder. Set a bucket when a retry can land on another machine (Dagster+ Serverless re-executions, Kubernetes)."
+    },
     "partition_key_parser": {
       "type": "string",
       "label": "Partition Key Parser",

@@ -10288,7 +10288,7 @@
   },
   "AdaptiveResearchBriefComponent": {
     "deps_missing": false,
-    "doc": "Planner LLM decides N sub-topics; row-wise researcher writes a note per subtopic; synthesizer combines.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.AdaptiveResearchBriefComponent\n        attributes:\n          plan_asset_name: research_plan\n          notes_asset_name: subtopic_notes\n          brief_asset_name: research_brief\n          topic: |\n            Prepare a competitive brief on Anthropic. Cover product,\n            pricing, safety approach, and recent research directions.\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_subtopics: 8\n        ```\n\n    The planner outputs a JSON array \u2014 one entry per subtopic with an\n    `angle` (short heading) and a `focus` (what the researcher should\n    focus on). N is decided by the LLM, capped at `max_subtopics`.\n    ",
+    "doc": "Planner LLM decides N sub-topics; row-wise researcher writes a note per subtopic; synthesizer combines.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.AdaptiveResearchBriefComponent\n        attributes:\n          plan_asset_name: research_plan\n          notes_asset_name: subtopic_notes\n          brief_asset_name: research_brief\n          topic: |\n            Prepare a competitive brief on Anthropic. Cover product,\n            pricing, safety approach, and recent research directions.\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_subtopics: 8\n        ```\n\n    The planner outputs a JSON array \u2014 one entry per subtopic with an\n    `angle` (short heading) and a `focus` (what the researcher should\n    focus on). N is decided by the LLM, capped at `max_subtopics`.\n    ",
     "module": "dagster_community_components.assets.ai.adaptive_research_brief.component",
     "schema": {
       "additionalProperties": false,
@@ -10427,7 +10427,7 @@
           "title": "Max Subtopics"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -15882,7 +15882,7 @@
                 }
               ],
               "default": null,
-              "description": "Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
+              "description": "Small model is fine (gpt-5.4-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "op": {
@@ -33711,7 +33711,7 @@
   },
   "AnthropicLLMComponent": {
     "deps_missing": false,
-    "doc": "Component for processing text with Anthropic's Claude models.\n\n    This component processes text using Anthropic's Claude API (Sonnet, Opus, Haiku).\n    It supports both single prompt execution and batch processing of DataFrame columns.\n\n    Features:\n    - Claude 3.5 Sonnet, Claude 3 Opus, Claude 3 Haiku models\n    - Streaming responses\n    - Tool use (function calling)\n    - Token counting and cost tracking\n    - Prompt caching for repeated contexts (reduces costs by 90%)\n    - Batch processing with rate limiting\n    - Response caching to reduce costs\n    - Retry logic with exponential backoff\n    - Extended context windows (up to 200K tokens)\n\n    Use Cases:\n    - Long document analysis and summarization\n    - Complex reasoning and analysis\n    - Code generation and review\n    - Research and fact-checking\n    - Creative writing\n    - Data extraction from documents\n\n    Example:\n        ```yaml\n        type: dagster_community_components.AnthropicLLMComponent\n        attributes:\n          asset_name: document_summaries\n          api_key: \"${ANTHROPIC_API_KEY}\"\n          model: claude-3-5-sonnet-20241022\n          system_prompt: \"You are a document summarization expert.\"\n          input_column: document_text\n          output_column: summary\n          max_tokens: 1000\n        ```\n    ",
+    "doc": "Component for processing text with Anthropic's Claude models.\n\n    This component processes text using Anthropic's Claude API (Sonnet, Opus, Haiku).\n    It supports both single prompt execution and batch processing of DataFrame columns.\n\n    Features:\n    - Claude 3.5 Sonnet, Claude 3 Opus, Claude 3 Haiku models\n    - Streaming responses\n    - Tool use (function calling)\n    - Token counting and cost tracking\n    - Prompt caching for repeated contexts (reduces costs by 90%)\n    - Batch processing with rate limiting\n    - Response caching to reduce costs\n    - Retry logic with exponential backoff\n    - Extended context windows (up to 200K tokens)\n\n    Use Cases:\n    - Long document analysis and summarization\n    - Complex reasoning and analysis\n    - Code generation and review\n    - Research and fact-checking\n    - Creative writing\n    - Data extraction from documents\n\n    Example:\n        ```yaml\n        type: dagster_community_components.AnthropicLLMComponent\n        attributes:\n          asset_name: document_summaries\n          api_key: \"${ANTHROPIC_API_KEY}\"\n          model: claude-haiku-4-5-20251001\n          system_prompt: \"You are a document summarization expert.\"\n          input_column: document_text\n          output_column: summary\n          max_tokens: 1000\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.anthropic_llm.component",
     "schema": {
       "additionalProperties": false,
@@ -34009,7 +34009,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "claude-3-5-sonnet-20241022",
+          "default": "claude-haiku-4-5-20251001",
           "title": "Model",
           "type": "string"
         },
@@ -54360,7 +54360,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The three cron-tick shapes also take 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
+          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once when a cron tick has passed AND every dependency has updated since the last run, in either order), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The three cron-tick shapes also take 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
           "title": "Rules"
         }
       },
@@ -62706,7 +62706,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -83870,7 +83870,7 @@
   },
   "CatalogAgentComponent": {
     "deps_missing": false,
-    "doc": "Catalog agent \u2014 per-step planner + real component materialization from the live registry, with schema discovery.\n\n    Example \u2014 schema-agnostic pipeline (planner discovers real columns after step 1):\n\n        ```yaml\n        type: dagster_community_components.CatalogAgentComponent\n        attributes:\n          step_asset_prefix: catalog_step\n          synthesis_asset_name: catalog_final_answer\n          task: |\n            Generate 100 synthetic support tickets. Then figure out which\n            columns exist and use them to filter to tickets from a\n            specific channel \u2014 pick any channel that appears in the data.\n            Then summarize by that channel-picked column.\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          include_ids: [synthetic_data_generator, filter, summarize]\n          max_iterations: 5\n        ```\n\n    The planner picks step 1 (`synthetic_data_generator`), executes it,\n    inspects the real columns (`ticket_id, channel, priority, ticket_text, ...`),\n    then picks step 2 (`filter`) with knowledge of the real column names.\n    ",
+    "doc": "Catalog agent \u2014 per-step planner + real component materialization from the live registry, with schema discovery.\n\n    Example \u2014 schema-agnostic pipeline (planner discovers real columns after step 1):\n\n        ```yaml\n        type: dagster_community_components.CatalogAgentComponent\n        attributes:\n          step_asset_prefix: catalog_step\n          synthesis_asset_name: catalog_final_answer\n          task: |\n            Generate 100 synthetic support tickets. Then figure out which\n            columns exist and use them to filter to tickets from a\n            specific channel \u2014 pick any channel that appears in the data.\n            Then summarize by that channel-picked column.\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          include_ids: [synthetic_data_generator, filter, summarize]\n          max_iterations: 5\n        ```\n\n    The planner picks step 1 (`synthetic_data_generator`), executes it,\n    inspects the real columns (`ticket_id, channel, priority, ticket_text, ...`),\n    then picks step 2 (`filter`) with knowledge of the real column names.\n    ",
     "module": "dagster_community_components.assets.ai.catalog_agent.component",
     "schema": {
       "additionalProperties": false,
@@ -84094,7 +84094,7 @@
           "title": "Max Iterations"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -88810,7 +88810,7 @@
               "title": "Minimum Score"
             },
             "model": {
-              "default": "gpt-4o-mini",
+              "default": "gpt-5.4-mini",
               "title": "Model",
               "type": "string"
             },
@@ -115134,7 +115134,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -140029,7 +140029,7 @@
           "title": "Max Workers"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -195218,7 +195218,7 @@
           "title": "Backfill Policy Max Partitions Per Run"
         },
         "classification_model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Classification Model",
           "type": "string"
         },
@@ -203616,7 +203616,7 @@
   },
   "DspyProgramComponent": {
     "deps_missing": false,
-    "doc": "Run a DSPy program against a DataFrame column for automatic prompt optimization.\n\n    Configures dspy.settings with the chosen LLM, instantiates the selected program type\n    with the given signature, and runs .forward() on each row. Output fields from the\n    signature are written as new columns.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DspyProgramComponent\n        attributes:\n          asset_name: summarized_articles\n          upstream_asset_key: raw_articles\n          text_column: body\n          signature: \"document -> summary, key_points\"\n          program_type: chain_of_thought\n          model: gpt-4o-mini\n        ```\n    ",
+    "doc": "Run a DSPy program against a DataFrame column for automatic prompt optimization.\n\n    Configures dspy.settings with the chosen LLM, instantiates the selected program type\n    with the given signature, and runs .forward() on each row. Output fields from the\n    signature are written as new columns.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DspyProgramComponent\n        attributes:\n          asset_name: summarized_articles\n          upstream_asset_key: raw_articles\n          text_column: body\n          signature: \"document -> summary, key_points\"\n          program_type: chain_of_thought\n          model: gpt-5.4-mini\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.dspy_program.component",
     "schema": {
       "additionalProperties": false,
@@ -203828,7 +203828,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -205444,7 +205444,7 @@
   },
   "DurableOpenAIAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot `openai-agents` SDK agent with a retry-safe replay journal.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DurableOpenAIAgentComponent\n        attributes:\n          asset_name: support_triage_agent\n          prompt: \"Triage the latest support ticket and recommend a next action.\"\n          instructions: \"You are a support triage assistant. Be concise.\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          enable_web_search: true\n          retry_policy_max_retries: 3\n          retry_policy_delay_seconds: 30\n        ```\n    ",
+    "doc": "Single-shot `openai-agents` SDK agent with a retry-safe replay journal.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.DurableOpenAIAgentComponent\n        attributes:\n          asset_name: support_triage_agent\n          prompt: \"Triage the latest support ticket and recommend a next action.\"\n          instructions: \"You are a support triage assistant. Be concise.\"\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          enable_web_search: true\n          retry_policy_max_retries: 3\n          retry_policy_delay_seconds: 30\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.durable_openai_agent.component",
     "schema": {
       "additionalProperties": false,
@@ -205681,7 +205681,7 @@
           "title": "Max Turns"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -230494,7 +230494,7 @@
               "type": "integer"
             },
             "llm_model": {
-              "default": "gpt-4o-mini",
+              "default": "gpt-5.4-mini",
               "title": "Llm Model",
               "type": "string"
             },
@@ -233815,7 +233815,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -255863,7 +255863,7 @@
   },
   "FilesystemMonitorSensorComponent": {
     "deps_missing": false,
-    "doc": "Component for monitoring filesystem directories for new files.\n\n    This sensor monitors a local directory for new files matching a pattern and triggers\n    jobs when files are detected. File information is passed to downstream assets via run_config.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.FilesystemMonitorSensorComponent\n        attributes:\n          sensor_name: data_files_sensor\n          directory_path: /data/incoming\n          file_pattern: \".*\\.csv$\"\n          job_name: process_files_job\n          minimum_interval_seconds: 30\n        ```\n    ",
+    "doc": "Component for monitoring filesystem directories for new files.\n\n    This sensor monitors a local directory for new files matching a pattern and triggers\n    jobs when files are detected. Set run_config_template to pass the file to the job.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.FilesystemMonitorSensorComponent\n        attributes:\n          sensor_name: data_files_sensor\n          directory_path: /data/incoming\n          file_pattern: \".*\\.csv$\"\n          job_name: process_files_job\n          minimum_interval_seconds: 30\n        ```\n    ",
     "module": "dagster_community_components.sensors.filesystem_monitor.component",
     "schema": {
       "additionalProperties": false,
@@ -256091,6 +256091,22 @@
           "default": false,
           "title": "Require Stable Size"
         },
+        "run_config_template": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Config Template"
+        },
         "sensor_name": {
           "description": "Unique name for this sensor",
           "title": "Sensor Name",
@@ -256126,6 +256142,7 @@
         "recursive",
         "default_status",
         "partition_mode",
+        "run_config_template",
         "partition_key_template",
         "partition_dimensions",
         "dynamic_partitions_name",
@@ -256767,7 +256784,7 @@
           "title": "Backfill Policy Max Partitions Per Run"
         },
         "classification_model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Classification Model",
           "type": "string"
         },
@@ -265011,7 +265028,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -291757,7 +291774,7 @@
   },
   "GongCallSummaryAssetComponent": {
     "deps_missing": false,
-    "doc": "Summarize each call transcript into a short summary + action items.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.GongCallSummaryAssetComponent\n        attributes:\n          asset_name: gong_call_summaries\n          upstream_asset_key: gong_calls\n          llm_provider: openai\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          transcript_column: transcript\n        ```\n    ",
+    "doc": "Summarize each call transcript into a short summary + action items.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.GongCallSummaryAssetComponent\n        attributes:\n          asset_name: gong_call_summaries\n          upstream_asset_key: gong_calls\n          llm_provider: openai\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          transcript_column: transcript\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.gong_call_summary_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -291914,7 +291931,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -324992,7 +325009,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -326500,7 +326517,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -330478,7 +330495,7 @@
               "type": "string"
             }
           ],
-          "description": "LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, resource_key (a model connection set up once in this project, instead of those two), system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the asset name suffix. `model` is LiteLLM-compatible: `gpt-4o-mini`, `claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, `openai/<hf-model>` (for vLLM / LM Studio / TGI). `cost_per_1k_tokens_override` optional for local endpoints where the real cost is amortized GPU-hour rather than token pricing.",
+          "description": "LLM providers to compare. Each: `{alias, model, [api_key_env_var, api_base_env_var, resource_key (a model connection set up once in this project, instead of those two), system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}`. `alias` becomes the asset name suffix. `model` is LiteLLM-compatible: `gpt-5.4-mini`, `claude-3-5-haiku-latest`, `ollama/qwen2.5:14b`, `openai/<hf-model>` (for vLLM / LM Studio / TGI). `cost_per_1k_tokens_override` optional for local endpoints where the real cost is amortized GPU-hour rather than token pricing.",
           "title": "Providers"
         },
         "system_prompt": {
@@ -335680,7 +335697,7 @@
           "title": "Max Retries"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -336269,7 +336286,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -339760,7 +339777,7 @@
   },
   "IterativeSupervisorAgentComponent": {
     "deps_missing": false,
-    "doc": "Iterative / chained supervisor \u2014 planner loops, seeing prior tool outputs.\n\n    Example (multi-step math + translate task):\n\n        ```yaml\n        type: dagster_community_components.IterativeSupervisorAgentComponent\n        attributes:\n          step_asset_prefix: agent_step\n          synthesis_asset_name: agent_final_answer\n          task: |\n            Compute 149 euros \u00d7 12 months to find the annual cost. THEN\n            translate the answer to French. Return the French sentence.\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 5\n          tools:\n            - name: math_expert\n              description: \"Do arithmetic on numbers. Args: a math expression as string.\"\n              system_message: \"You are a calculator. Given a math expression, return the number and a one-line explanation.\"\n            - name: translator\n              description: \"Translate text between languages. Args: {text, target_language}.\"\n              system_message: \"You are a translator. Given text + target language, return the translated text.\"\n        ```\n\n    Emits 6 assets: `agent_step_1` \u2026 `agent_step_5` + `agent_final_answer`.\n    The planner might finish in 2 steps (math \u2192 translate \u2192 done at step 3),\n    leaving steps 4 and 5 as no-ops.\n    ",
+    "doc": "Iterative / chained supervisor \u2014 planner loops, seeing prior tool outputs.\n\n    Example (multi-step math + translate task):\n\n        ```yaml\n        type: dagster_community_components.IterativeSupervisorAgentComponent\n        attributes:\n          step_asset_prefix: agent_step\n          synthesis_asset_name: agent_final_answer\n          task: |\n            Compute 149 euros \u00d7 12 months to find the annual cost. THEN\n            translate the answer to French. Return the French sentence.\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 5\n          tools:\n            - name: math_expert\n              description: \"Do arithmetic on numbers. Args: a math expression as string.\"\n              system_message: \"You are a calculator. Given a math expression, return the number and a one-line explanation.\"\n            - name: translator\n              description: \"Translate text between languages. Args: {text, target_language}.\"\n              system_message: \"You are a translator. Given text + target language, return the translated text.\"\n        ```\n\n    Emits 6 assets: `agent_step_1` \u2026 `agent_step_5` + `agent_final_answer`.\n    The planner might finish in 2 steps (math \u2192 translate \u2192 done at step 3),\n    leaving steps 4 and 5 as no-ops.\n    ",
     "module": "dagster_community_components.assets.ai.iterative_supervisor_agent.component",
     "schema": {
       "$defs": {
@@ -339945,7 +339962,7 @@
           "title": "Max Iterations"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -346184,7 +346201,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -359250,7 +359267,7 @@
   },
   "LLMEvaluatorComponent": {
     "deps_missing": false,
-    "doc": "LLM-as-judge evaluator for agent / LLM outputs.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LLMEvaluatorComponent\n        attributes:\n          asset_name: agent_eval\n          upstream_asset_key: dagster_plus_agent_run\n          # Standard agent dict has 'final_answer' + 'prompt' (we infer 'prompt'\n          # from the upstream's first user message in the transcript).\n          evaluations:\n            - answer_relevance\n            - helpfulness\n            - harmfulness\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
+    "doc": "LLM-as-judge evaluator for agent / LLM outputs.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LLMEvaluatorComponent\n        attributes:\n          asset_name: agent_eval\n          upstream_asset_key: dagster_plus_agent_run\n          # Standard agent dict has 'final_answer' + 'prompt' (we infer 'prompt'\n          # from the upstream's first user message in the transcript).\n          evaluations:\n            - answer_relevance\n            - helpfulness\n            - harmfulness\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.llm_evaluator.component",
     "schema": {
       "additionalProperties": false,
@@ -359424,7 +359441,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -360532,7 +360549,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "description": "Model name (e.g., 'gpt-4', 'claude-3-5-sonnet-20241022', 'command-r-plus')",
+          "description": "Model name (e.g., 'gpt-4', 'claude-haiku-4-5-20251001', 'command-r-plus')",
           "title": "Model",
           "type": "string"
         },
@@ -363247,7 +363264,7 @@
   },
   "LangChainChainAssetComponent": {
     "deps_missing": false,
-    "doc": "Run a LangChain chain over rows from an upstream asset DataFrame and return enriched DataFrame.\n\n    Configures a LangChain prompt + LLM + optional output parser chain. Each row\n    is formatted using the prompt_template and passed to the chain. The response\n    is written to response_column.\n\n    Supports OpenAI, Anthropic, Azure OpenAI, Google, Ollama, and any other\n    LangChain-compatible LLM provider.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LangChainChainAssetComponent\n        attributes:\n          asset_name: summarized_articles\n          upstream_asset_key: raw_articles\n          llm_provider: openai\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          prompt_template: |\n            Summarize the following article in 2-3 sentences:\n            {content}\n          response_column: summary\n        ```\n    ",
+    "doc": "Run a LangChain chain over rows from an upstream asset DataFrame and return enriched DataFrame.\n\n    Configures a LangChain prompt + LLM + optional output parser chain. Each row\n    is formatted using the prompt_template and passed to the chain. The response\n    is written to response_column.\n\n    Supports OpenAI, Anthropic, Azure OpenAI, Google, Ollama, and any other\n    LangChain-compatible LLM provider.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LangChainChainAssetComponent\n        attributes:\n          asset_name: summarized_articles\n          upstream_asset_key: raw_articles\n          llm_provider: openai\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          prompt_template: |\n            Summarize the following article in 2-3 sentences:\n            {content}\n          response_column: summary\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.langchain_chain_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -363482,7 +363499,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -363838,7 +363855,7 @@
   },
   "LangGraphAgentComponent": {
     "deps_missing": false,
-    "doc": "Run a LangGraph pipeline as one Dagster asset \u2014 either a declarative\n    prompt chain (`steps`) or your own pre-built graph (`graph_fn`). Exactly\n    one of the two must be set.\n\n    Example A \u2014 declarative prompt chain (3-step research pipeline). Linear\n    by default; supports conditional routing via `condition_regex`. Every\n    step is hardcoded to \"template a prompt, call one LLM\":\n        ```yaml\n        type: dagster_community_components.LangGraphAgentComponent\n        attributes:\n          asset_name: research_report\n          input_prompt: \"How do vector databases handle high-cardinality metadata filters?\"\n          llm_provider: openai\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          system_message: \"You are a rigorous technical researcher.\"\n          steps:\n            - name: plan\n              prompt: |\n                Break the question below into 3 focused sub-questions.\n                Output ONLY a numbered list.\n\n                Question: {input}\n              next: research\n            - name: research\n              prompt: |\n                Answer each sub-question below in 2-3 sentences. Cite\n                specifics (algorithms, papers, techniques) where relevant.\n\n                Sub-questions:\n                {outputs.plan}\n              next: synthesize\n            - name: synthesize\n              prompt: |\n                Combine the research findings below into a single-paragraph\n                answer to the original question.\n\n                Original question: {input}\n                Findings:\n                {outputs.research}\n        ```\n\n    Example B \u2014 bring your own graph. `build_graph` is real Python you own,\n    using LangGraph's full API (tool calls, custom node logic, subgraphs,\n    checkpointers) \u2014 this component just invokes it:\n        ```yaml\n        type: dagster_community_components.LangGraphAgentComponent\n        attributes:\n          asset_name: support_triage\n          input_prompt: \"{run_id}: escalation queue sweep\"\n          graph_fn: \"myproject.graphs.support:build_graph\"\n        ```\n        ```python\n        # myproject/graphs/support.py\n        from langgraph.graph import StateGraph, END\n\n        def build_graph(context):\n            graph = StateGraph(dict)\n            graph.add_node(\"triage\", my_triage_node)   # real logic, tool calls, etc.\n            graph.add_node(\"escalate\", my_escalate_node)\n            graph.set_entry_point(\"triage\")\n            graph.add_conditional_edges(\"triage\", my_router, {\"escalate\": \"escalate\", END: END})\n            graph.add_edge(\"escalate\", END)\n            return graph.compile()\n        ```\n\n    Output metadata: `steps` mode surfaces the final answer, per-step\n    outputs (as a collapsible JSON block), model, and steps_run. `graph_fn`\n    mode surfaces the raw final state (JSON-safe coerced) and, if present, a\n    `final` key as the markdown answer.\n    ",
+    "doc": "Run a LangGraph pipeline as one Dagster asset \u2014 either a declarative\n    prompt chain (`steps`) or your own pre-built graph (`graph_fn`). Exactly\n    one of the two must be set.\n\n    Example A \u2014 declarative prompt chain (3-step research pipeline). Linear\n    by default; supports conditional routing via `condition_regex`. Every\n    step is hardcoded to \"template a prompt, call one LLM\":\n        ```yaml\n        type: dagster_community_components.LangGraphAgentComponent\n        attributes:\n          asset_name: research_report\n          input_prompt: \"How do vector databases handle high-cardinality metadata filters?\"\n          llm_provider: openai\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          system_message: \"You are a rigorous technical researcher.\"\n          steps:\n            - name: plan\n              prompt: |\n                Break the question below into 3 focused sub-questions.\n                Output ONLY a numbered list.\n\n                Question: {input}\n              next: research\n            - name: research\n              prompt: |\n                Answer each sub-question below in 2-3 sentences. Cite\n                specifics (algorithms, papers, techniques) where relevant.\n\n                Sub-questions:\n                {outputs.plan}\n              next: synthesize\n            - name: synthesize\n              prompt: |\n                Combine the research findings below into a single-paragraph\n                answer to the original question.\n\n                Original question: {input}\n                Findings:\n                {outputs.research}\n        ```\n\n    Example B \u2014 bring your own graph. `build_graph` is real Python you own,\n    using LangGraph's full API (tool calls, custom node logic, subgraphs,\n    checkpointers) \u2014 this component just invokes it:\n        ```yaml\n        type: dagster_community_components.LangGraphAgentComponent\n        attributes:\n          asset_name: support_triage\n          input_prompt: \"{run_id}: escalation queue sweep\"\n          graph_fn: \"myproject.graphs.support:build_graph\"\n        ```\n        ```python\n        # myproject/graphs/support.py\n        from langgraph.graph import StateGraph, END\n\n        def build_graph(context):\n            graph = StateGraph(dict)\n            graph.add_node(\"triage\", my_triage_node)   # real logic, tool calls, etc.\n            graph.add_node(\"escalate\", my_escalate_node)\n            graph.set_entry_point(\"triage\")\n            graph.add_conditional_edges(\"triage\", my_router, {\"escalate\": \"escalate\", END: END})\n            graph.add_edge(\"escalate\", END)\n            return graph.compile()\n        ```\n\n    Output metadata: `steps` mode surfaces the final answer, per-step\n    outputs (as a collapsible JSON block), model, and steps_run. `graph_fn`\n    mode surfaces the raw final state (JSON-safe coerced) and, if present, a\n    `final` key as the markdown answer.\n    ",
     "module": "dagster_community_components.assets.ai.langgraph_agent.component",
     "schema": {
       "$defs": {
@@ -364138,7 +364155,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -368108,7 +368125,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -376903,7 +376920,7 @@
   },
   "LiteLLMAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot LiteLLM agent with MCP tool support.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LiteLLMAgentComponent\n        attributes:\n          asset_name: filesystem_agent\n          prompt: \"Find the three largest files in /tmp and return their paths.\"\n          system_prompt: \"You are a helpful filesystem assistant.\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 10\n          mcp_servers:\n            - name: fs\n              type: stdio\n              command:\n                - npx\n                - -y\n                - \"@modelcontextprotocol/server-filesystem\"\n                - /tmp\n        ```\n    ",
+    "doc": "Single-shot LiteLLM agent with MCP tool support.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LiteLLMAgentComponent\n        attributes:\n          asset_name: filesystem_agent\n          prompt: \"Find the three largest files in /tmp and return their paths.\"\n          system_prompt: \"You are a helpful filesystem assistant.\"\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 10\n          mcp_servers:\n            - name: fs\n              type: stdio\n              command:\n                - npx\n                - -y\n                - \"@modelcontextprotocol/server-filesystem\"\n                - /tmp\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.litellm_agent.component",
     "schema": {
       "$defs": {
@@ -377308,7 +377325,7 @@
           "title": "Mcp Servers"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -378351,7 +378368,7 @@
   },
   "LiteLLMInferenceAssetComponent": {
     "deps_missing": false,
-    "doc": "Read rows from an upstream asset DataFrame, enrich via LiteLLM, return enriched DataFrame.\n\n    Each row is formatted using prompt_template (a Python format string with column names\n    as variables), sent to the configured LLM, and the response is added as response_column.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LiteLLMInferenceAssetComponent\n        attributes:\n          asset_name: enriched_support_tickets\n          upstream_asset_key: raw_support_tickets\n          model: claude-3-5-sonnet-20241022\n          api_key_env_var: ANTHROPIC_API_KEY\n          prompt_template: \"Classify the sentiment and urgency of this support ticket: {body}\"\n          response_column: ai_classification\n        ```\n    ",
+    "doc": "Read rows from an upstream asset DataFrame, enrich via LiteLLM, return enriched DataFrame.\n\n    Each row is formatted using prompt_template (a Python format string with column names\n    as variables), sent to the configured LLM, and the response is added as response_column.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LiteLLMInferenceAssetComponent\n        attributes:\n          asset_name: enriched_support_tickets\n          upstream_asset_key: raw_support_tickets\n          model: claude-haiku-4-5-20251001\n          api_key_env_var: ANTHROPIC_API_KEY\n          prompt_template: \"Classify the sentiment and urgency of this support ticket: {body}\"\n          response_column: ai_classification\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.litellm_inference_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -379594,7 +379611,7 @@
   },
   "LitellmBatchCompletionComponent": {
     "deps_missing": false,
-    "doc": "Process a DataFrame column row-by-row through any LLM using LiteLLM.\n\n    Supports 100+ providers (OpenAI, Anthropic, Azure, Bedrock, Gemini, etc.)\n    with automatic fallback, cost tracking, and parallel thread execution.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LitellmBatchCompletionComponent\n        attributes:\n          asset_name: classified_tickets\n          upstream_asset_key: raw_tickets\n          text_column: body\n          model: gpt-4o-mini\n          system_prompt: \"Classify the sentiment as positive, neutral, or negative.\"\n          output_column: sentiment\n        ```\n    ",
+    "doc": "Process a DataFrame column row-by-row through any LLM using LiteLLM.\n\n    Supports 100+ providers (OpenAI, Anthropic, Azure, Bedrock, Gemini, etc.)\n    with automatic fallback, cost tracking, and parallel thread execution.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LitellmBatchCompletionComponent\n        attributes:\n          asset_name: classified_tickets\n          upstream_asset_key: raw_tickets\n          text_column: body\n          model: gpt-5.4-mini\n          system_prompt: \"Classify the sentiment as positive, neutral, or negative.\"\n          output_column: sentiment\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.litellm_batch_completion.component",
     "schema": {
       "additionalProperties": false,
@@ -379872,7 +379889,7 @@
           "title": "Max Workers"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -381091,7 +381108,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -382017,7 +382034,7 @@
   },
   "LitellmStructuredOutputComponent": {
     "deps_missing": false,
-    "doc": "Extract structured JSON data from text using LiteLLM's JSON mode.\n\n    Uses response_format={\"type\": \"json_object\"} to ensure structured extraction.\n    Each key from the JSON response is expanded as a new DataFrame column.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LitellmStructuredOutputComponent\n        attributes:\n          asset_name: extracted_entities\n          upstream_asset_key: raw_documents\n          text_column: content\n          schema_definition:\n            name: {type: string}\n            age: {type: integer}\n            email: {type: string}\n          model: gpt-4o-mini\n        ```\n    ",
+    "doc": "Extract structured JSON data from text using LiteLLM's JSON mode.\n\n    Uses response_format={\"type\": \"json_object\"} to ensure structured extraction.\n    Each key from the JSON response is expanded as a new DataFrame column.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LitellmStructuredOutputComponent\n        attributes:\n          asset_name: extracted_entities\n          upstream_asset_key: raw_documents\n          text_column: content\n          schema_definition:\n            name: {type: string}\n            age: {type: integer}\n            email: {type: string}\n          model: gpt-5.4-mini\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.litellm_structured_output.component",
     "schema": {
       "additionalProperties": false,
@@ -382241,7 +382258,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -384770,7 +384787,7 @@
           "title": "Max Iterations"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -388862,7 +388879,7 @@
   },
   "MCPToolPickerComponent": {
     "deps_missing": false,
-    "doc": "Planner LLM picks MCP tools to invoke; each pick becomes an asset; synthesizer writes the answer.\n\n    Example (filesystem MCP server):\n\n        ```yaml\n        type: dagster_community_components.MCPToolPickerComponent\n        attributes:\n          plan_asset_name: mcp_plan\n          synthesis_asset_name: mcp_final_answer\n          task: \"Find the largest .py file under /tmp/demo and show its first 20 lines.\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          tools:\n            - name: list_dir\n              description: \"List files and sizes in a directory.\"\n              args_schema_hint: '{path: string}'\n              server:\n                name: fs\n                type: stdio\n                command: [\"npx\", \"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp/demo\"]\n              mcp_tool_name: list_directory_with_sizes\n            - name: read_head\n              description: \"Read a file's contents (first N lines).\"\n              args_schema_hint: '{path: string, head: int}'\n              server:\n                name: fs\n                type: stdio\n                command: [\"npx\", \"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp/demo\"]\n              mcp_tool_name: read_text_file\n        ```\n    ",
+    "doc": "Planner LLM picks MCP tools to invoke; each pick becomes an asset; synthesizer writes the answer.\n\n    Example (filesystem MCP server):\n\n        ```yaml\n        type: dagster_community_components.MCPToolPickerComponent\n        attributes:\n          plan_asset_name: mcp_plan\n          synthesis_asset_name: mcp_final_answer\n          task: \"Find the largest .py file under /tmp/demo and show its first 20 lines.\"\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          tools:\n            - name: list_dir\n              description: \"List files and sizes in a directory.\"\n              args_schema_hint: '{path: string}'\n              server:\n                name: fs\n                type: stdio\n                command: [\"npx\", \"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp/demo\"]\n              mcp_tool_name: list_directory_with_sizes\n            - name: read_head\n              description: \"Read a file's contents (first N lines).\"\n              args_schema_hint: '{path: string, head: int}'\n              server:\n                name: fs\n                type: stdio\n                command: [\"npx\", \"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp/demo\"]\n              mcp_tool_name: read_text_file\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.mcp_tool_picker.component",
     "schema": {
       "$defs": {
@@ -389165,7 +389182,7 @@
           "title": "Max Picks"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -404676,7 +404693,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -445220,7 +445237,7 @@
   },
   "OpenAIAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot agent using the OpenAI SDK directly + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenAIAgentComponent\n        attributes:\n          asset_name: dagster_plus_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 8\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
+    "doc": "Single-shot agent using the OpenAI SDK directly + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenAIAgentComponent\n        attributes:\n          asset_name: dagster_plus_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          max_iterations: 8\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.openai_agent.component",
     "schema": {
       "$defs": {
@@ -445630,7 +445647,7 @@
           "title": "Mcp Servers"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -446001,7 +446018,7 @@
   },
   "OpenAILLMComponent": {
     "deps_missing": false,
-    "doc": "Component for processing text with OpenAI's GPT models.\n\n    This component processes text using OpenAI's API (GPT-4, GPT-3.5-turbo, etc.).\n    It supports both single prompt execution and batch processing of DataFrame columns.\n\n    Features:\n    - Multiple GPT models (gpt-4, gpt-3.5-turbo, gpt-4-turbo, etc.)\n    - Streaming responses\n    - Function calling / tool use\n    - Token counting and cost tracking\n    - Batch processing with rate limiting\n    - Response caching to reduce costs\n    - Retry logic with exponential backoff\n    - Temperature and max_tokens control\n\n    Use Cases:\n    - Text generation and completion\n    - Classification and categorization\n    - Entity extraction\n    - Summarization\n    - Translation\n    - Question answering\n    - Data enrichment\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenAILLMComponent\n        attributes:\n          asset_name: product_descriptions_enriched\n          api_key: \"${OPENAI_API_KEY}\"\n          model: gpt-4-turbo\n          system_prompt: \"You are a product description expert.\"\n          input_column: product_name\n          output_column: description\n          temperature: 0.7\n          max_tokens: 500\n        ```\n    ",
+    "doc": "Component for processing text with OpenAI's GPT models.\n\n    This component processes text using OpenAI's API (GPT-4, GPT-3.5-turbo, etc.).\n    It supports both single prompt execution and batch processing of DataFrame columns.\n\n    Features:\n    - Multiple GPT models (gpt-5.4-mini, gpt-5.5, etc.)\n    - Streaming responses\n    - Function calling / tool use\n    - Token counting and cost tracking\n    - Batch processing with rate limiting\n    - Response caching to reduce costs\n    - Retry logic with exponential backoff\n    - Temperature and max_tokens control\n\n    Use Cases:\n    - Text generation and completion\n    - Classification and categorization\n    - Entity extraction\n    - Summarization\n    - Translation\n    - Question answering\n    - Data enrichment\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenAILLMComponent\n        attributes:\n          asset_name: product_descriptions_enriched\n          api_key: \"${OPENAI_API_KEY}\"\n          model: gpt-4-turbo\n          system_prompt: \"You are a product description expert.\"\n          input_column: product_name\n          output_column: description\n          temperature: 0.7\n          max_tokens: 500\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.openai_llm.component",
     "schema": {
       "additionalProperties": false,
@@ -446326,7 +446343,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-3.5-turbo",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -449166,7 +449183,7 @@
   },
   "OpenaiLlmBatchComponent": {
     "deps_missing": false,
-    "doc": "Submit a DataFrame of prompts to OpenAI's async Batch API, with the\n    submit->poll->parse lifecycle bundled into one component.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenaiLlmBatchComponent\n        attributes:\n          asset_name: support_reply_results\n          upstream_asset_key: support_tickets\n          prompt_column: body\n          id_column: ticket_id\n          model: gpt-4o-mini\n          system_prompt: \"Draft a helpful, concise reply to this support ticket.\"\n          wait_for_completion: false\n        ```\n    ",
+    "doc": "Submit a DataFrame of prompts to OpenAI's async Batch API, with the\n    submit->poll->parse lifecycle bundled into one component.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.OpenaiLlmBatchComponent\n        attributes:\n          asset_name: support_reply_results\n          upstream_asset_key: support_tickets\n          prompt_column: body\n          id_column: ticket_id\n          model: gpt-5.4-mini\n          system_prompt: \"Draft a helpful, concise reply to this support ticket.\"\n          wait_for_completion: false\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.openai_llm_batch.component",
     "schema": {
       "additionalProperties": false,
@@ -449291,7 +449308,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -481025,7 +481042,7 @@
   },
   "PlannedCatalogAgentComponent": {
     "deps_missing": false,
-    "doc": "StateBackedComponent \u2014 runs the LLM planner at prepare time, emits real assets.\n\n        Example (Dagster+ UI or defs.yaml):\n\n            ```yaml\n            type: dagster_community_components.PlannedCatalogAgentComponent\n            attributes:\n              task: |\n                Generate synthetic orders + customers, join them, group by\n                first_name, email, and month, sum total and count orders,\n                then store to /tmp/orders_by_customer_month.csv.\n              include_categories: [source, ingestion, transformation, sink]\n              include_ids: [synthetic_data_generator]\n              llm_model: gpt-4o-mini\n              api_key_env_var: OPENAI_API_KEY\n              max_iterations: 8\n            ```\n\n        Load flow:\n          1. `dagster dev` (auto) or `dg utils refresh-defs-state` triggers\n             `write_state_to_path`.\n          2. Component fetches manifest, iterates planner + real\n             dg.materialize per pick to discover columns, records the final\n             plan (list of picks + configs) to a state file.\n          3. `build_defs_from_state` reads the state and instantiates each\n             picked component, returning real Dagster assets.\n          4. Assets appear in `dg dev` / Dagster+ UI with their real names\n             (synthetic_orders, orders_with_customers, ...) and lineage.\n          5. Materialize normally \u2014 zero LLM cost from this point.\n\n        To re-plan: edit the task, save the YAML, refresh state.\n        ",
+    "doc": "StateBackedComponent \u2014 runs the LLM planner at prepare time, emits real assets.\n\n        Example (Dagster+ UI or defs.yaml):\n\n            ```yaml\n            type: dagster_community_components.PlannedCatalogAgentComponent\n            attributes:\n              task: |\n                Generate synthetic orders + customers, join them, group by\n                first_name, email, and month, sum total and count orders,\n                then store to /tmp/orders_by_customer_month.csv.\n              include_categories: [source, ingestion, transformation, sink]\n              include_ids: [synthetic_data_generator]\n              llm_model: gpt-5.4-mini\n              api_key_env_var: OPENAI_API_KEY\n              max_iterations: 8\n            ```\n\n        Load flow:\n          1. `dagster dev` (auto) or `dg utils refresh-defs-state` triggers\n             `write_state_to_path`.\n          2. Component fetches manifest, iterates planner + real\n             dg.materialize per pick to discover columns, records the final\n             plan (list of picks + configs) to a state file.\n          3. `build_defs_from_state` reads the state and instantiates each\n             picked component, returning real Dagster assets.\n          4. Assets appear in `dg dev` / Dagster+ UI with their real names\n             (synthetic_orders, orders_with_customers, ...) and lineage.\n          5. Materialize normally \u2014 zero LLM cost from this point.\n\n        To re-plan: edit the task, save the YAML, refresh state.\n        ",
     "module": "dagster_community_components.assets.ai.planned_catalog_agent.component",
     "schema": {
       "$defs": {
@@ -481225,7 +481242,7 @@
           "title": "Kinds"
         },
         "llm_model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Llm Model",
           "type": "string"
         },
@@ -489156,7 +489173,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -500377,7 +500394,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -509814,7 +509831,7 @@
   },
   "RAGPipelineComponent": {
     "deps_missing": false,
-    "doc": "One YAML, whole RAG pipeline \u2014 retrieve, (optional) rerank, generate.\n\n    Pipeline shape: `personas:` + `retrievers:` + `rerankers:` + `steps:`.\n    Every row in the upstream DataFrame's `query_column` gets its own\n    trip through the ops chain. Family sibling of AgenticPipeline /\n    MLPipeline / PolarsPipeline.\n\n    Ops menu:\n      - retrieve         \u2014 vector search against a named retriever\n      - hybrid_search    \u2014 BM25 + vector combined via RRF\n      - rerank           \u2014 Voyage rerank-2.5 / Cohere rerank-3.5 over docs\n      - expand_query     \u2014 HyDE \u2014 LLM writes a hypothetical answer to embed\n      - generate         \u2014 LLM answer using retrieved docs as context;\n                           full reasoning + prompt-caching support\n\n    Example:\n        ```yaml\n        type: dagster_community_components.RAGPipelineComponent\n        attributes:\n          asset_name: docs_qa\n          upstream_asset_key: user_questions\n\n          retrievers:\n            docs_vs:\n              kind: chromadb\n              collection_name: product_docs\n              path: ./chroma_db\n              embedding:\n                provider: voyage\n                model: voyage-3-large\n                input_type: query\n                api_key_env_var: VOYAGE_API_KEY\n\n          rerankers:\n            voyage_rr:\n              provider: voyage\n              model: rerank-2.5\n              api_key_env_var: VOYAGE_API_KEY\n\n          steps:\n            - {id: retrieved, op: retrieve, retriever: docs_vs, top_k: 20}\n            - {id: reranked, op: rerank, source: retrieved, reranker: voyage_rr, top_k: 5}\n            - id: answered\n              op: generate\n              source: reranked\n              provider: openai\n              model: gpt-4o-mini\n              api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
+    "doc": "One YAML, whole RAG pipeline \u2014 retrieve, (optional) rerank, generate.\n\n    Pipeline shape: `personas:` + `retrievers:` + `rerankers:` + `steps:`.\n    Every row in the upstream DataFrame's `query_column` gets its own\n    trip through the ops chain. Family sibling of AgenticPipeline /\n    MLPipeline / PolarsPipeline.\n\n    Ops menu:\n      - retrieve         \u2014 vector search against a named retriever\n      - hybrid_search    \u2014 BM25 + vector combined via RRF\n      - rerank           \u2014 Voyage rerank-2.5 / Cohere rerank-3.5 over docs\n      - expand_query     \u2014 HyDE \u2014 LLM writes a hypothetical answer to embed\n      - generate         \u2014 LLM answer using retrieved docs as context;\n                           full reasoning + prompt-caching support\n\n    Example:\n        ```yaml\n        type: dagster_community_components.RAGPipelineComponent\n        attributes:\n          asset_name: docs_qa\n          upstream_asset_key: user_questions\n\n          retrievers:\n            docs_vs:\n              kind: chromadb\n              collection_name: product_docs\n              path: ./chroma_db\n              embedding:\n                provider: voyage\n                model: voyage-3-large\n                input_type: query\n                api_key_env_var: VOYAGE_API_KEY\n\n          rerankers:\n            voyage_rr:\n              provider: voyage\n              model: rerank-2.5\n              api_key_env_var: VOYAGE_API_KEY\n\n          steps:\n            - {id: retrieved, op: retrieve, retriever: docs_vs, top_k: 20}\n            - {id: reranked, op: rerank, source: retrieved, reranker: voyage_rr, top_k: 5}\n            - id: answered\n              op: generate\n              source: reranked\n              provider: openai\n              model: gpt-5.4-mini\n              api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.rag_pipeline.component",
     "schema": {
       "additionalProperties": false,
@@ -513435,7 +513452,7 @@
           "title": "Llm Max Retries"
         },
         "llm_model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Llm Model",
           "type": "string"
         },
@@ -516882,7 +516899,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -526327,7 +526344,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -553473,7 +553490,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -554626,7 +554643,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -566820,6 +566837,59 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "env_from_config": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env From Config"
+        },
+        "env_from_upstream": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env From Upstream"
+        },
         "env_vars": {
           "anyOf": [
             {
@@ -566943,6 +567013,24 @@
           ],
           "default": "continue",
           "title": "On Skip Exit Code"
+        },
+        "on_success_asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Success Asset Keys"
         },
         "on_window_closed": {
           "anyOf": [
@@ -567453,6 +567541,9 @@
         "kinds",
         "freshness_max_lag_minutes",
         "freshness_cron",
+        "env_from_config",
+        "env_from_upstream",
+        "on_success_asset_keys",
         "automation_condition"
       ],
       "x-app-managed": true
@@ -567915,7 +568006,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -602232,7 +602323,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -624064,7 +624155,7 @@
   },
   "SupervisorAgentComponent": {
     "deps_missing": false,
-    "doc": "Supervisor agent that picks tools from a bounded set and executes each.\n\n    Emits `2 + len(tools)` assets from one YAML block: the plan, one asset\n    per tool, and the final synthesis.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.SupervisorAgentComponent\n        attributes:\n          plan_asset_name: supervisor_plan\n          synthesis_asset_name: final_answer\n          task: \"How does Dagster compare to Airflow for ML pipelines?\"\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          tools:\n            - name: web_search\n              description: \"Search the current web for recent info + citations.\"\n              system_message: |\n                You are a web search agent. Return 2-3 relevant factual\n                snippets with source names for the given query.\n            - name: kb_expert\n              description: \"Query internal docs / KB for authoritative product answers.\"\n              system_message: |\n                You are a docs-QA agent. Answer strictly from the following\n                Dagster+Airflow context: (embedded doc summary here). If\n                unsure, say so.\n            - name: math_expert\n              description: \"Do arithmetic on numbers cited in the task.\"\n              system_message: |\n                You are a calculation agent. Given a math request, return\n                just the number and a one-line explanation.\n        ```\n\n    The planner is prompted with the task + the tool descriptions. It emits\n    a JSON list of `{tool, tool_input, reason}` \u2014 one entry per pick. The\n    component uses that list to invoke each picked tool's LLM with its\n    persona and `tool_input`. The synthesis asset reads all tool outputs +\n    the original task and writes the final grounded answer.\n    ",
+    "doc": "Supervisor agent that picks tools from a bounded set and executes each.\n\n    Emits `2 + len(tools)` assets from one YAML block: the plan, one asset\n    per tool, and the final synthesis.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.SupervisorAgentComponent\n        attributes:\n          plan_asset_name: supervisor_plan\n          synthesis_asset_name: final_answer\n          task: \"How does Dagster compare to Airflow for ML pipelines?\"\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          tools:\n            - name: web_search\n              description: \"Search the current web for recent info + citations.\"\n              system_message: |\n                You are a web search agent. Return 2-3 relevant factual\n                snippets with source names for the given query.\n            - name: kb_expert\n              description: \"Query internal docs / KB for authoritative product answers.\"\n              system_message: |\n                You are a docs-QA agent. Answer strictly from the following\n                Dagster+Airflow context: (embedded doc summary here). If\n                unsure, say so.\n            - name: math_expert\n              description: \"Do arithmetic on numbers cited in the task.\"\n              system_message: |\n                You are a calculation agent. Given a math request, return\n                just the number and a one-line explanation.\n        ```\n\n    The planner is prompted with the task + the tool descriptions. It emits\n    a JSON list of `{tool, tool_input, reason}` \u2014 one entry per pick. The\n    component uses that list to invoke each picked tool's LLM with its\n    persona and `tool_input`. The synthesis asset reads all tool outputs +\n    the original task and writes the final grounded answer.\n    ",
     "module": "dagster_community_components.assets.ai.supervisor_agent.component",
     "schema": {
       "$defs": {
@@ -624247,7 +624338,7 @@
           "title": "Max Picks"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -628245,7 +628336,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -649141,7 +649232,7 @@
   },
   "TicketClassifierComponent": {
     "deps_missing": false,
-    "doc": "Component for classifying support tickets.\n\n    This component performs multi-class classification of support tickets,\n    assigning categories, urgency levels, departments, and sentiment.\n    It supports both LLM-based (GPT/Claude) and transformer-based (BERT, RoBERTa) methods.\n\n    Features:\n    - Multi-class classification (category, urgency, department, sentiment)\n    - LLM-based or transformer-based methods\n    - Custom category definitions\n    - Confidence scores for each prediction\n    - Batch processing\n    - Multi-language support\n    - Integration with ticketing systems (Zendesk, Intercom, Freshdesk)\n    - Cost tracking and estimation\n\n    Use Cases:\n    - Support ticket routing and prioritization\n    - Automated triage for customer support\n    - Ticket categorization for analytics\n    - Department assignment\n    - Urgency detection for SLA management\n    - Multi-channel support ticket processing\n\n    Example:\n        ```yaml\n        type: dagster_community_components.TicketClassifierComponent\n        attributes:\n          asset_name: classified_tickets\n          method: llm\n          llm_provider: openai\n          llm_model: gpt-4o-mini\n          api_key: \"${OPENAI_API_KEY}\"\n          input_column: ticket_text\n          categories: \"technical,billing,account,product,other\"\n          urgency_levels: \"low,medium,high,critical\"\n          departments: \"engineering,finance,customer_success,sales\"\n          include_confidence: true\n        ```\n    ",
+    "doc": "Component for classifying support tickets.\n\n    This component performs multi-class classification of support tickets,\n    assigning categories, urgency levels, departments, and sentiment.\n    It supports both LLM-based (GPT/Claude) and transformer-based (BERT, RoBERTa) methods.\n\n    Features:\n    - Multi-class classification (category, urgency, department, sentiment)\n    - LLM-based or transformer-based methods\n    - Custom category definitions\n    - Confidence scores for each prediction\n    - Batch processing\n    - Multi-language support\n    - Integration with ticketing systems (Zendesk, Intercom, Freshdesk)\n    - Cost tracking and estimation\n\n    Use Cases:\n    - Support ticket routing and prioritization\n    - Automated triage for customer support\n    - Ticket categorization for analytics\n    - Department assignment\n    - Urgency detection for SLA management\n    - Multi-channel support ticket processing\n\n    Example:\n        ```yaml\n        type: dagster_community_components.TicketClassifierComponent\n        attributes:\n          asset_name: classified_tickets\n          method: llm\n          llm_provider: openai\n          llm_model: gpt-5.4-mini\n          api_key: \"${OPENAI_API_KEY}\"\n          input_column: ticket_text\n          categories: \"technical,billing,account,product,other\"\n          urgency_levels: \"low,medium,high,critical\"\n          departments: \"engineering,finance,customer_success,sales\"\n          include_confidence: true\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.ticket_classifier.component",
     "schema": {
       "additionalProperties": false,
@@ -674709,7 +674800,7 @@
           "title": "Mcp Servers"
         },
         "model": {
-          "default": "openai/gpt-4o-mini",
+          "default": "openai/gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -679479,7 +679570,7 @@
   },
   "VideoMomentPickerComponent": {
     "deps_missing": false,
-    "doc": "Pick the best moments of each video from its transcript, one row per moment with its times and a title.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VideoMomentPickerComponent\n        attributes:\n          asset_name: talk_moments\n          upstream_asset_key: talk_transcripts\n          model: gpt-4o-mini\n          api_key_env_var: OPENAI_API_KEY\n          moments_per_video: 3\n        ```\n    ",
+    "doc": "Pick the best moments of each video from its transcript, one row per moment with its times and a title.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VideoMomentPickerComponent\n        attributes:\n          asset_name: talk_moments\n          upstream_asset_key: talk_transcripts\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          moments_per_video: 3\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.video_moment_picker.component",
     "schema": {
       "additionalProperties": false,
@@ -679559,7 +679650,7 @@
           "type": "string"
         },
         "model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -705321,7 +705412,7 @@
           "title": "Llm Max Retries"
         },
         "llm_model": {
-          "default": "gpt-4o-mini",
+          "default": "gpt-5.4-mini",
           "title": "Llm Model",
           "type": "string"
         },

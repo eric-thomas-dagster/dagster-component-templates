@@ -283,6 +283,8 @@ import base64
 import contextlib
 import contextvars
 import functools
+import hashlib
+import shutil
 import threading
 import uuid
 import fnmatch
@@ -4086,6 +4088,7 @@ async def _discover_mcp_tools_async(
                 "name": tname,
                 "description": _mcp_field(t, "description", "") or "",
                 "input_schema": _mcp_field(t, "inputSchema", None) or {"type": "object", "properties": {}},
+                "safe_to_repeat": any(_mcp_field(_mcp_field(t, "annotations", None) or {}, h, None) is True for h in ("readOnlyHint", "idempotentHint")),
             })
     return tools
 
@@ -4158,6 +4161,157 @@ def _required_tools_reminder_text(missing: List[Any]) -> str:
     )
 
 
+# ── Finished calls: a tool-using step that is cut off doesn't start over ─────────────────────────────────────
+#
+# Every finished model call and tool call of a `tool_use_loop` is one small file, in a folder that belongs to the run AND to what
+# continues it: a Dagster retry, a re-execution from failure, the next attempt of an approved run. Doing the step again reads
+# them back in order and goes on with the first call that isn't there. A new run (also "re-execute all") starts fresh, and the
+# folder goes when the run is done. Layout: <dir>/agentic_calls/<run it started with>/<step + what it was asked>-<n>/{m1,t1.0,...}.json
+
+_CALLS_SETTING: "contextvars.ContextVar[Dict[str, Any]]" = contextvars.ContextVar("agentic_finished_calls", default={})
+_CALLS_KEEP_DAYS = 7  # what a run that was never continued leaves behind
+_CALLS_SEEN: Dict[Any, int] = {}
+_CALLS_LOCK = threading.Lock()
+_CALL_CUT_OFF = ("ERROR: this call was cut off before its result arrived. It may or may not have gone through. "
+                 "Check that before you do it again. If you can't check, say so in your answer.")
+
+
+def _calls_run(context) -> Optional[str]:
+    """The run whose finished calls count: its own, or the one it continues."""
+    run, instance = getattr(context, "run", None), getattr(context, "instance", None)
+    if run is None or instance is None:
+        return None
+    for _ in range(50):
+        tags = run.tags or {}
+        if tags.get(_PARK_TAG_CHECKPOINT):
+            return _approval_key(f"{tags[_PARK_TAG_CHECKPOINT]}.{tags.get(_PARK_TAG_OF_RUN)}")
+        tagged = tags.get("dagster/parent_run_id")
+        parent = tagged or getattr(run, "parent_run_id", None)
+        # "Re-execute all" carries the parent tag and none of these. A re-execution started from Python carries no tags at all and
+        # doesn't say which kind it is: it goes on too, since doing a tool's work twice is the worse mistake.
+        if not parent or tagged and not (tags.get("dagster/retry_number") or "true" in (
+                tags.get("dagster/is_resume_retry"), tags.get("dagster/is_asset_resume_retry"))):
+            break
+        before = instance.get_run_by_id(parent)
+        if before is None:
+            break
+        run = before
+    return _approval_key(run.run_id)
+
+
+def _calls_store(context, setting: Dict[str, Any]) -> "_ApprovalStore":
+    chosen = setting.get("dir")
+    if chosen:
+        _pol_url(chosen) if "://" in chosen else _pol_path(chosen, "write")
+    return _ApprovalStore(f"{(chosen or context.instance.storage_directory()).rstrip('/')}/agentic_calls")
+
+
+def _calls_prune(store: "_ApprovalStore") -> None:
+    """Folders of runs nobody continued. (A bucket has its own expiry rules.)"""
+    if store.is_uri:
+        return
+    for name in store.list_names():
+        p = store.path(name)
+        try:
+            if os.path.isdir(p) and time.time() - os.path.getmtime(p) > _CALLS_KEEP_DAYS * 86400:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def _calls_forget(context, setting: Dict[str, Any]) -> None:
+    """The run is done: nothing will continue it."""
+    try:
+        run = _calls_run(context) if setting.get("on", True) else None
+        if run:
+            store = _calls_store(context, setting)
+            store.fs.rm(store.path(run), recursive=True) if store.is_uri and store.exists(store.path(run)) else shutil.rmtree(store.path(run), ignore_errors=True)
+    except Exception as e:  # noqa: BLE001 - only housekeeping
+        context.log.debug(f"finished calls not removed: {e}")
+
+
+class _FinishedCalls:
+    """What one tool-using step finished so far. Off (it keeps and knows nothing) outside a Dagster run, or when it can't be written."""
+
+    def __init__(self, step: Dict[str, Any], state: Dict[str, Any], context, asked: Any):
+        self.log, self.run_id, self.store, self.known = context.log, getattr(context, "run_id", None), None, set()
+        setting = _ctx_of(state).get("finished_calls") or _CALLS_SETTING.get()
+        if not setting.get("on", True) or not self.run_id:
+            return
+        try:
+            run = _calls_run(context)
+            if run is None:
+                return
+            store = _calls_store(context, setting)
+        except (PolicyViolation, ImportError):
+            raise
+        except Exception as e:  # noqa: BLE001
+            return self._off(e)
+        op = getattr(context, "op_execution_context", context)
+        try:
+            where = op.get_step_execution_context().step.key
+        except Exception:  # noqa: BLE001
+            where = ""
+        which = hashlib.sha256(json.dumps([where, _STEP_STACK.get(), step.get("id"), asked], sort_keys=True, default=str).encode("utf-8")).hexdigest()[:20]
+        seen = (self.run_id, getattr(op, "retry_number", 0), run, which)
+        with _CALLS_LOCK:  # asked the very same thing twice in one run: two different answers
+            n = _CALLS_SEEN[seen] = _CALLS_SEEN.get(seen, -1) + 1
+        self.folder = (run, f"{which}-{n}")
+        self.store = store
+        if not store.list_names(run):
+            _calls_prune(store)
+        self.known = set(store.list_names(*self.folder))
+        if self.known:
+            self.log.info(f"[tool_use_loop:{step.get('id', '?')}] continues after {sum(k.endswith('.json') for k in self.known)} finished call(s) of an earlier attempt")
+
+    def _off(self, why: Any) -> None:
+        self.store = None
+        self.log.warning(f"finished calls can't be remembered ({why}); if this step is cut off, it starts over")
+
+    def _read(self, name: str) -> Optional[Dict[str, Any]]:
+        if self.store is None or name not in self.known:
+            return None
+        try:
+            return json.loads(self.store.read_text(self.store.path(*self.folder, name)))
+        except (OSError, ValueError):
+            return None
+
+    def _write(self, name: str, data: Dict[str, Any]) -> None:
+        if self.store is None:
+            return
+        try:
+            self.store.write_atomic(self.store.path(*self.folder, name), json.dumps({"run_id": self.run_id, **data}, default=str))
+            self.known.add(name)
+        except Exception as e:  # noqa: BLE001 - it must never cost the step its work
+            self._off(e)
+
+    def get(self, name: str) -> Optional[Dict[str, Any]]:
+        return self._read(f"{name}.json")
+
+    def keep(self, name: str, **data: Any) -> None:
+        self._write(f"{name}.json", data)
+
+    def from_here(self, iteration: int) -> None:
+        """The model was asked anew: what is kept for this turn and later ones answered something else."""
+        self.known = {k for k in self.known if int(re.match(r"[mt](\d+)", k)[1]) < iteration}
+
+    def begin(self, name: str) -> None:
+        self._write(f"{name}.begun", {})
+
+    def cut_off(self, name: str) -> bool:
+        return f"{name}.begun" in self.known and f"{name}.json" not in self.known
+
+    def mine(self, kept: Dict[str, Any]) -> bool:
+        """Made by an earlier try of this same run, so it's part of what this run used."""
+        return kept.get("run_id") == self.run_id
+
+    def drop(self) -> None:
+        """The step came to its end and that end is no good: the next attempt has to do it differently."""
+        for name in list(self.known) if self.store is not None else []:
+            self.store.remove(self.store.path(*self.folder, name))
+        self.known = set()
+
+
 def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """Open-ended tool-use loop. LLM picks tools, executes them via MCP,
     sees results, picks next tool — bounded by `max_iterations` OR the
@@ -4167,7 +4321,8 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
     Emits ONE Dagster asset with the final answer text in `text` +
     the full tool-call trajectory in `tool_call_trace` metadata. Cost /
     latency / tokens are aggregated across all LLM calls + tool calls
-    in the loop.
+    in the loop. Finished calls are kept until the run is done, so an attempt
+    that is cut off is continued, not repeated (see _FinishedCalls).
 
     Config:
       model, api_key_env_var: LLM the agent runs on
@@ -4419,6 +4574,10 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
     loaded_skill_names: "set[str]" = set()
     skill_load_count = 0
     required_tools_reminder_sent = False
+    calls = _FinishedCalls(step, state, context, [
+        model, messages, sorted(json.dumps(t, sort_keys=True, default=str) for t in tool_schemas), temperature,
+        max_tokens_per_call, reasoning_effort, thinking_budget, max_result_chars])
+    remembered = {"llm": 0, "tool": 0, "cost": 0.0}  # paid for by an earlier run, not by this one
 
     def _called_tool_names() -> "List[tuple[str, str]]":
         """[(bare_name, namespaced_name), ...] for every tool call attempted this loop -- `tool_name` in the
@@ -4431,6 +4590,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         ]
 
     for iteration in range(1, max_iterations + 1):
+        _resume_still_mine(state, context)
         kwargs: Dict[str, Any] = {
             "model": _ollama_chat_model(model, True),
             "messages": messages,
@@ -4455,43 +4615,58 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         kwargs.update(_connection_login(api_key_env_var, api_base_env_var))
 
         _p = _pol()
-        if _p is not None:
-            _p.before_llm_call()
-        t0 = _time.time()
-        response = _complete(litellm, kwargs)
-        llm_ms = int((_time.time() - t0) * 1000)
-        n_llm_calls += 1
-        total_llm_latency_ms += llm_ms
-        iter_cost = None
-        try:
-            iter_cost = float(litellm.completion_cost(completion_response=response))
-            total_cost_usd += iter_cost
-        except Exception:  # noqa: BLE001
-            pass
-        usage = getattr(response, "usage", None) or {}
-        total_tokens_in += (
-            getattr(usage, "prompt_tokens", 0)
-            or (usage.get("prompt_tokens", 0) if isinstance(usage, dict) else 0)
-        )
-        total_tokens_out += (
-            getattr(usage, "completion_tokens", 0)
-            or (usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0)
-        )
-
-        msg = response.choices[0].message
+        kept = calls.get(f"m{iteration}")
+        if kept is not None:
+            llm_ms, iter_cost, _tokens_in, _tokens_out, _iter_tokens = (kept[k] for k in ("ms", "cost", "tokens_in", "tokens_out", "tokens"))
+            msg = SimpleNamespace(content=kept["content"], tool_calls=[
+                SimpleNamespace(id=c["id"], function=SimpleNamespace(name=c["name"], arguments=c["arguments"])) for c in kept["tool_calls"]])
+        else:
+            if _p is not None:
+                _p.before_llm_call()
+            t0 = _time.time()
+            response = _complete(litellm, kwargs)
+            llm_ms = int((_time.time() - t0) * 1000)
+            iter_cost = None
+            try:
+                iter_cost = float(litellm.completion_cost(completion_response=response))
+            except Exception:  # noqa: BLE001
+                pass
+            usage = getattr(response, "usage", None) or {}
+            _tokens_in = (
+                getattr(usage, "prompt_tokens", 0)
+                or (usage.get("prompt_tokens", 0) if isinstance(usage, dict) else 0)
+            )
+            _tokens_out = (
+                getattr(usage, "completion_tokens", 0)
+                or (usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0)
+            )
+            _iter_tokens = (
+                getattr(usage, "total_tokens", None)
+                or (usage.get("total_tokens") if isinstance(usage, dict) else None)
+            )
+            msg = response.choices[0].message
+            calls.from_here(iteration)
+            calls.keep(f"m{iteration}", content=msg.content, ms=llm_ms, cost=iter_cost, tokens_in=_tokens_in, tokens_out=_tokens_out,
+                       tokens=_iter_tokens, tool_calls=[{"id": tc.id, "name": tc.function.name, "arguments": tc.function.arguments}
+                                                        for tc in getattr(msg, "tool_calls", None) or []])
         tool_calls = getattr(msg, "tool_calls", None) or []
-        _iter_tokens = (
-            getattr(usage, "total_tokens", None)
-            or (usage.get("total_tokens") if isinstance(usage, dict) else None)
-        )
-        if _p is not None:
-            _p.after_llm_call(iter_cost, _iter_tokens)
-        # Roll this call into the step's own __spend__ bucket (agentic_step_cost_usd/_tokens
-        # and the pipeline-level agentic_cost_usd/agentic_tokens roll-up both read from this) --
-        # every other LLM-calling op goes through _completion(), which already does this; this
-        # loop calls litellm directly (it needs tool_calls/tool_choice turn-by-turn) and was the
-        # one path that never told _STEP_SPEND about its calls.
-        _note_spend(iter_cost, _iter_tokens)
+        if kept is not None and not calls.mine(kept):
+            remembered["llm"] += 1
+            remembered["cost"] += iter_cost or 0.0
+        else:
+            n_llm_calls += 1
+            total_llm_latency_ms += llm_ms
+            total_cost_usd += iter_cost or 0.0
+            total_tokens_in += _tokens_in
+            total_tokens_out += _tokens_out
+            # Roll this call into the step's own __spend__ bucket (agentic_step_cost_usd/_tokens
+            # and the pipeline-level agentic_cost_usd/agentic_tokens roll-up both read from this) --
+            # every other LLM-calling op goes through _completion(), which already does this; this
+            # loop calls litellm directly (it needs tool_calls/tool_choice turn-by-turn) and was the
+            # one path that never told _STEP_SPEND about its calls.
+            if _p is not None:
+                _p.after_llm_call(iter_cost, _iter_tokens)
+            _note_spend(iter_cost, _iter_tokens)
         _content_clean, _think = _split_reasoning(msg.content or "")
         _note_reasoning(model, _think)
         if not tool_calls:
@@ -4549,7 +4724,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         # (LLMs typically emit ONE tool call per iteration in agent loops;
         # we handle N to be safe.)
         done_this_iter = False
-        for tc in tool_calls:
+        for _nth, tc in enumerate(tool_calls):
             tool_name = tc.function.name
             try:
                 tool_args = json.loads(tc.function.arguments or "{}")
@@ -4702,6 +4877,30 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
                 })
                 continue
 
+            _call = f"t{iteration}.{_nth}"
+            kept = calls.get(_call)
+            if kept is not None:
+                messages.append({"role": "tool", "tool_call_id": tc.id, "content": kept["content"]})
+                trajectory.append({**kept["step"], "remembered": True})
+                if not calls.mine(kept):
+                    remembered["tool"] += 1
+                    continue
+                n_tool_calls += 1
+                total_tool_latency_ms += kept["step"].get("tool_latency_ms") or 0
+                if kept["step"]["phase"] != "tool_call_blocked":
+                    _note_tool_call()
+                    if _p is not None:
+                        _p.usage["tool_calls"] += 1
+                continue
+            if calls.cut_off(_call) and not tool_meta.get("safe_to_repeat"):
+                messages.append({"role": "tool", "tool_call_id": tc.id, "content": _CALL_CUT_OFF})
+                trajectory.append({"iteration": iteration, "phase": "tool_call_cut_off", "tool_name": tool_name, "tool_args": tool_args, "error": _CALL_CUT_OFF})
+                calls.keep(_call, content=_CALL_CUT_OFF, step=trajectory[-1])
+                context.log.warning(f"[tool_use_loop iter={iteration}] {tool_name} was cut off in an earlier attempt and may have gone through; "
+                                    "the model is told, and it isn't repeated by itself")
+                n_tool_calls += 1
+                continue
+
             if _p is not None:
                 _refusal = _p.guard_tool(tool_name, tool_meta["name"], tool_args)
                 if _refusal:
@@ -4711,10 +4910,12 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
                         "tool_name": tool_name, "tool_args": tool_args, "error": _refusal,
                     })
                     context.log.warning(f"[tool_use_loop iter={iteration}] {tool_name} blocked by policy: {_refusal}")
+                    calls.keep(_call, content=messages[-1]["content"], step=trajectory[-1])
                     n_tool_calls += 1
                     continue
 
             _note_tool_call()
+            calls.begin(_call)
             t_tool = _time.time()
             try:
                 tool_result = asyncio.run(_call_mcp_tool_async(
@@ -4777,6 +4978,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
                     "tool_name": tool_name, "tool_args": tool_args, "error": error_msg,
                 })
                 context.log.warning(f"[tool_use_loop iter={iteration}] {tool_name} failed: {error_msg}")
+            calls.keep(_call, content=messages[-1]["content"], step=trajectory[-1])
 
         if done_this_iter:
             break
@@ -4812,6 +5014,9 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         "tools_available": sorted(tool_index.keys()),
         "materialized_at": materialized_at,
     }
+    if remembered["llm"] or remembered["tool"]:
+        result["remembered_llm_calls"], result["remembered_tool_calls"] = remembered["llm"], remembered["tool"]
+        result["remembered_cost_usd"] = round(remembered["cost"], 6)
     if required_tool_calls_unless_empty:
         result["required_tool_calls_skipped_empty_source"] = required_tool_calls_skipped_empty_source
     # Only surfaced when skill_keys was actually configured for this step --
@@ -4824,6 +5029,7 @@ def _do_tool_use_loop(step: dict, state: Dict[str, Any], context) -> Dict[str, A
         required_tools_missing = _missing_required_tool_groups(_called_tool_names(), required_tool_calls)
         result["required_tools_missing"] = required_tools_missing
         if required_tools_missing and on_required_tool_calls_missing == "fail":
+            calls.drop()
             raise RuntimeError(
                 f"[tool_use_loop:{step.get('id', '?')}] required_tool_calls not satisfied: "
                 + _required_tools_reminder_text(required_tools_missing)
@@ -11277,6 +11483,7 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     _notes = state.get("__context_notes__")
     cn_token = _CONTEXT_NOTES.set(_notes) if _notes else None
     ch_token = _CHANGE.set(change) if change else None
+    fc_token = _CALLS_SETTING.set(_ctx["finished_calls"]) if _ctx.get("finished_calls") else None
     _connection = state.get("__llm_resource_key__")
     ml_token = None
     if _connection or _parent_spend is None:  # a nested step keeps what its pipeline set
@@ -11288,6 +11495,8 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
         _REASONING_TRACE.reset(r_token)
         if ch_token is not None:
             _CHANGE.reset(ch_token)
+        if fc_token is not None:
+            _CALLS_SETTING.reset(fc_token)
         if cn_token is not None:
             _CONTEXT_NOTES.reset(cn_token)
         if ml_token is not None:
@@ -13076,6 +13285,16 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         description="How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines "
                     "(only generated when an approve step has `mode: park`).",
     )
+    remember_finished_calls: bool = Field(
+        default=True,
+        description="Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from "
+                    "failure goes on where the step was cut off instead of paying for and doing them again. A new run always starts fresh.",
+    )
+    finished_calls_dir: Optional[str] = Field(
+        default=None,
+        description="Where they are kept: a folder or a bucket (`s3://`, `gs://`, `abfs://`). Default: Dagster's own storage folder. Set a bucket "
+                    "when a retry can land on another machine (Dagster+ Serverless re-executions, Kubernetes).",
+    )
     partition_key_parser: Optional[str] = Field(
         default=None,
         description=(
@@ -13183,6 +13402,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         # the YAML, "from"/"not"/"in" restored from their Python-safe aliases) -- no schema
         # default gets fabricated into a key that was never set.
         steps = [s.model_dump(exclude_unset=True, by_alias=True) for s in self.steps]
+        _finished_calls = {"on": self.remember_finished_calls, "dir": self.finished_calls_dir}
         source_config = dict(self.source)
         if source_config.get("kind") == "upstream_asset" and not source_config.get("upstream_asset_key"):
             # `asset_key` is the name other components use; accept it rather than fail with a bare KeyError.
@@ -13547,6 +13767,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                         "partition_key": partition_key,
                         "partition_fields": partition_fields,
                         "run_input": run_input,
+                        "finished_calls": _finished_calls,
                     },
                     **_base_state,
                     "__t0__": _t0,
@@ -13731,6 +13952,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     yield dg.AssetObservation(asset_key=dg.AssetKey([f"{prefix}_{_gate}"]), metadata=_park_metadata(state))
             elif state.get("__resume__"):
                 _resume_archive(state, context, "completed")
+            _calls_forget(context, _finished_calls)
 
         @dg.multi_asset(
             outs=outs,
@@ -13861,6 +14083,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         required_keys: Optional[set] = None,
     ) -> dg.Definitions:
         _self = self  # captured for closure use in ops
+        _finished_calls = {"on": self.remember_finished_calls, "dir": self.finished_calls_dir}
         required_keys = required_keys or set()
         discovered_sibling_cards = discovered_sibling_cards or []
         _park_cfg_dirs = _park_dirs(steps)
@@ -13931,6 +14154,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                         "partition_key": partition_key,
                         "partition_fields": partition_fields,
                         "run_input": run_input,
+                        "finished_calls": _finished_calls,
                     },
                     **_base_state(),
                     "__t0__": time.time(),
@@ -13967,6 +14191,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                         "partition_key": partition_key,
                         "partition_fields": partition_fields,
                         "run_input": run_input,
+                        "finished_calls": _finished_calls,
                     },
                     **_base_state(),
                     "__policy_usage__": _usage,
@@ -14103,6 +14328,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     yield dg.AssetObservation(asset_key=dg.AssetKey([f"{prefix}_{_gate}"]), metadata=_park_metadata(state))
             elif state.get("__resume__"):
                 _resume_archive(state, context, "completed")
+            _calls_forget(context, _finished_calls)
 
         # --- wire the graph ---
         # graph_multi_asset derives asset-to-asset deps from the graph

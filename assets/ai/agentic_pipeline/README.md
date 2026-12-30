@@ -762,6 +762,26 @@ Each registers a resource you reference with `- server_resource_key: <key>`.
 | `on_required_tool_calls_missing` |  | `fail` | What happens when `required_tool_calls` is set and still unsatisfied after the one reminder. `fail` raises (the run fails, naming what's missing); `warn` never raises — the result carries `required_tools_missing` instead (empty list when everything required was called). |
 | `required_tool_calls_unless_empty` |  | `false` | With `required_tool_calls` set: skip enforcement entirely (no reminder, no fail/warn) when this step's own `source`/`inputs` resolves to an empty list (same empty-list rule `mcp_call`/`map`/`route`'s `per_item` use). For the common "driven by an upstream per-item step's 0-item findings list" shape — when there's nothing to call a tool about, there's nothing to require a call over either. The result carries `required_tool_calls_skipped_empty_source` (`true`/`false`) so this is never silent. |
 
+#### Cut off midway
+
+A tool-using step keeps each finished model call and tool call in a small file until the run is done. When the step is
+cut off (Dagster or the machine restarts, the model provider is down), the next attempt reads them back and goes on with
+the first call that isn't there: nothing is paid for or done twice. That holds for a Dagster retry, a re-execution **from
+failure** (or from asset failure), and the next attempt of an approved (`mode: park`) run. A new run, also "re-execute all", starts
+fresh. A failed run re-executed from Python (`ReexecutionOptions`) always goes on: Dagster doesn't record which kind it was.
+
+- **A tool that was in the middle of its work** may have done it. A tool whose server marks it read-only or idempotent is
+  called again. For any other, the model is told the call was cut off and has to check before doing it again.
+- **Changed instructions, model or tools** start the step over.
+- **A step that ended without its `required_tool_calls`** starts over too: the same calls would end the same way.
+- `remembered_llm_calls`, `remembered_tool_calls` and `remembered_cost_usd` say what an earlier *run* did; the step's own
+  cost and call counts are this run's.
+- The files hold what the model was shown, so also what tools returned. They are removed when the run succeeds, and after 7 days otherwise
+  (in a bucket, set an expiry rule). Turn it off with `remember_finished_calls: false`.
+- **Where the machine changes between attempts** (Kubernetes, a re-execution on Dagster+ Serverless), set `finished_calls_dir` to a bucket.
+- It covers `tool_use_loop`, `plan` tasks that use tools, and `route` specialists that use tools. `claude_code`, `codex`, `opencode` and `vibe` steps run
+  their own loop and start over.
+
 Emitted metadata includes `tool_call_trace`, `n_llm_calls`, `n_tool_calls`, `stop_reason` (`finalize_called` | `final_answer_no_tool` | `max_iterations`), plus per-turn latency + cost. When `required_tool_calls` is set, also `required_tools_missing`.
 
 #### `skill_keys` — Agent Skills (progressive disclosure)
@@ -2144,6 +2164,8 @@ This is the "compose it all yourself in one YAML" alternative — the AI-side ma
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. Must be unset or 1: a run with several partitions has no single partition_key. |
 | `park_warn_after_hours` | `float` | `0.0` | The `pending_approvals` WARN asset check (generated when an approve step has `mode: park`) fails once a parked run has waited this many hours. 0 (default) = any parked run warns. |
 | `park_sensor_interval_seconds` | `int` | `30` | How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines (only generated when an approve step has `mode: park`). |
+| `remember_finished_calls` | `bool` | `true` | Tool-using steps go on where they were cut off (see [Cut off midway](#cut-off-midway)). |
+| `finished_calls_dir` | `str` | — | Folder or bucket for them. Default: Dagster's own storage folder. |
 | `run_input_tag` | `str` | `"agentic/input"` | Run tag name carrying a per-run input value for this pipeline's prompts -- a `{input}` placeholder (usable anywhere {partition_key} is: prompt_template, system_prompt, tool_args, source.text/path/url, sink paths, ...) su… _(full docs in schema.json + component README)_ |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by every step, and part of a step, that has no api_key_env_var or api_base_env_var of its own. |
 | `context_notes` | `str` | — | Free text appended to the system prompt of every LLM-calling step in this pipeline (llm_call, route, conditional_route, debate, critique_loop, synthesize, map, classify, extract, reduce, self_reflect, best_of_n, cascade… _(full docs in schema.json + component README)_ |

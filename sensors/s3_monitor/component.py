@@ -40,6 +40,11 @@ from pydantic import Field
 
 
 # BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def _for_any_job(request):
     """The run request, with settings any job can take.
 
@@ -505,7 +510,7 @@ class S3MonitorSensorComponent(Component, Model, Resolvable):
             # Connect to S3 — via resource or inline
             try:
                 if resource_key:
-                    s3_client = getattr(context.resources, resource_key).get_client()
+                    s3_client = _s3_client_of(getattr(context.resources, resource_key))
                 else:
                     s3_client = boto3.client("s3", region_name=region_name)
             except Exception as e:

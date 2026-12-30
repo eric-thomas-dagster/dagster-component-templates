@@ -15,6 +15,11 @@ from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
     if not isinstance(data, dict):
@@ -106,7 +111,7 @@ class S3ListKeysAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _s3_list_keys(context: dg.AssetExecutionContext):
             if component.resource_key:
-                s3 = getattr(context.resources, component.resource_key).get_client()
+                s3 = _s3_client_of(getattr(context.resources, component.resource_key))
             else:
                 import boto3
                 s3 = boto3.client("s3", region_name=component.region_name)

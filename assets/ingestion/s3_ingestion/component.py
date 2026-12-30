@@ -106,6 +106,11 @@ from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
     if not isinstance(data, dict):
@@ -794,7 +799,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                         _res = getattr(context.resources, resource_key, None)
                         if _res is None:
                             return dg.SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
-                        s3_client = _res.get_client()
+                        s3_client = _s3_client_of(_res)
                     else:
                         s3_client = _get_client()
                 except Exception as e:
@@ -903,7 +908,7 @@ class S3IngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 _res = getattr(context.resources, resource_key, None)
                 if _res is None:
                     raise ValueError(f"Resource {resource_key!r} is not registered in this project's Definitions.")
-                s3_client = _res.get_client()
+                s3_client = _s3_client_of(_res)
             else:
                 s3_client = _get_client()
 

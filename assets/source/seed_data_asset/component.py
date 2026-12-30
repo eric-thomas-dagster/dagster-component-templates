@@ -69,6 +69,11 @@ from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
 
 
+def _s3_client_of(connection):
+    """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
+    return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
     """Accept the shapes people (and LLMs) naturally write for common boilerplate fields."""
     if not isinstance(data, dict):
@@ -268,7 +273,7 @@ def _parse_s3_path(path: str):
 def _s3_object_exists(path: str, resource, region_name: Optional[str]) -> bool:
     bucket, key = _parse_s3_path(path)
     if resource is not None:
-        client = resource.get_client()
+        client = _s3_client_of(resource)
         try:
             client.head_object(Bucket=bucket, Key=key)
             return True
@@ -288,7 +293,7 @@ def _write_s3(path: str, df, resource, region_name: Optional[str]) -> None:
     buf.seek(0)
     if resource is not None:
         bucket, key = _parse_s3_path(path)
-        client = resource.get_client()
+        client = _s3_client_of(resource)
         client.put_object(Bucket=bucket, Key=key, Body=buf.getvalue())
         return
     storage_options = {"client_kwargs": {"region_name": region_name}} if region_name else None

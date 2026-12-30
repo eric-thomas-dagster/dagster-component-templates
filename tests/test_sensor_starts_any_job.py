@@ -17,7 +17,7 @@ BEGIN, END = "# BEGIN run settings helper", "# END run settings helper"
 SOURCES = {p.parent.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "sensors").glob("*/component.py"))}
 FITTED = [name for name, text in SOURCES.items() if BEGIN in text]
 # These start assets, or put settings only on an op the user names.
-OTHER = {"jira_issue_sensor", "zendesk_ticket_sensor", "slack_agent_request_sensor", "teams_agent_request_sensor"}
+OTHER = {"jira_issue_sensor", "zendesk_ticket_sensor", "slack_agent_request_sensor", "teams_agent_request_sensor", "filesystem_monitor"}
 EITHER = {
     "commit_watch_sensor": {"github_repo": "o/r"}, "github_event_sensor": {"repo": "o/r"}, "gitlab_event_sensor": {"project_id": "1"},
     "http_poll_sensor": {"url": "https://example.com"}, "jira_issue_sensor": {"jql": "x", "base_url": "https://j", "email": "e"}, "linear_issue_sensor": {},

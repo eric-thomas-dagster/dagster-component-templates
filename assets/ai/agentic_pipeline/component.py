@@ -9406,6 +9406,12 @@ def _load_resumed_state(context, *, dirs: List[str], ckpt_id: str, base_state: D
         context.log.warning(f"[park] on_config_change: continue -- {msg} Continuing with the NEW configuration.")
     n = int(ck.get("resume_count", 0))
     instance = getattr(context, "instance", None)
+    # The attempt that is already counted may be a run that is going right now: it raised the count after claiming, before this one read it.
+    counted = _park_claim_path(store, ckpt_id, n)
+    if n >= 1 and store.exists(counted):
+        held = _ParkFiles(store).get(counted) or {"run_id": None, "claimed_at": _park_now().isoformat()}  # can't be read right now: not free
+        if held.get("run_id") != run_id and _park_claim_live(held, instance, store, counted):
+            raise RuntimeError(f"resume: checkpoint {ckpt_id!r} is already being resumed by run {held.get('run_id')}")
     k = n + 1
     while True:
         if k > int(ck.get("max_resumes", 3)):
@@ -9420,6 +9426,13 @@ def _load_resumed_state(context, *, dirs: List[str], ckpt_id: str, base_state: D
         if _park_claim_live(other, instance, store, cp):
             raise RuntimeError(f"resume: checkpoint {ckpt_id!r} is already being resumed by run {(other or {}).get('run_id')}")
         k += 1  # that attempt's run is dead (it failed or was killed): this one is the next attempt
+    # Between reading the checkpoint and claiming it, another run may have finished (the checkpoint and its claims are gone, so the claim
+    # was free again) or died after saving more progress. Only what is there now, with the claim held, counts.
+    now_there = _ParkFiles(store).get(store.path(f"{ckpt_id}.json"))
+    if now_there is None or any(now_there.get(x) != ck.get(x) for x in ("run_id", "created_at")):
+        store.remove(cp)
+        raise RuntimeError(f"resume: checkpoint {ckpt_id!r} was finished or replaced by another run while this one was starting")
+    ck = now_there
     ck["resume_count"] = k
     ck["last_resume_run_id"] = run_id
     for x in ("stalled_at", "stalled_reason"):

@@ -789,6 +789,91 @@ def test_two_real_resume_runs_at_once_do_the_downstream_work_once(mod, fk, tmp_p
     assert json.loads(pathlib.Path(p.ap, "k1.json").read_text(encoding="utf-8"))["consumed_at"]   # `once` consumed by the single winner
 
 
+def _resume_ctx(p, run_id, instance=None):
+    return SimpleNamespace(run_id=run_id, instance=instance, log=SimpleNamespace(info=lambda *a, **k: None, warning=lambda *a, **k: None))
+
+
+def _load(mod, p, ctx):
+    return mod._load_resumed_state(ctx, dirs=[str(pathlib.Path(p.ap) / "checkpoints")], ckpt_id=p.ckid, base_state={}, partition_key=None,
+                                   pipeline_version="v")
+
+
+def _before_first_claim(mod, monkeypatch, meanwhile):
+    """Run `meanwhile` once, at the moment a resume has read the checkpoint and is about to claim it."""
+    real, todo = mod._ApprovalStore.create_exclusive, [meanwhile]
+
+    def create(self, path, text):
+        if todo:
+            todo.pop()()
+        return real(self, path, text)
+    monkeypatch.setattr(mod._ApprovalStore, "create_exclusive", create)
+
+
+def test_a_resume_that_reads_the_checkpoint_after_another_one_claimed_it_is_refused(mod, fk, tmp_path):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.ckid = p.ckpts()[0].stem
+    assert _load(mod, p, _resume_ctx(p, "first"))["__resume__"]["count"] == 1
+    with pytest.raises(RuntimeError, match="already being resumed by run first"):   # reads resume_count 1: not a free attempt 2
+        _load(mod, p, _resume_ctx(p, "second"))
+    ck = json.loads(p.ckpts()[0].read_text(encoding="utf-8"))
+    assert ck["resume_count"] == 1 and ck["last_resume_run_id"] == "first"
+    claim = p.ckpts()[0].with_name(f"{p.ckid}.claim.1")
+    kept = claim.read_text(encoding="utf-8")
+    claim.write_text("", encoding="utf-8")                                           # it is there but can't be read: not free either
+    with pytest.raises(RuntimeError, match="already being resumed"):
+        _load(mod, p, _resume_ctx(p, "second"))
+    claim.write_text(kept, encoding="utf-8")
+    assert _load(mod, p, _resume_ctx(p, "first"))["__resume__"]["count"] == 2        # the same run starting over (an op retry) may
+
+
+def test_a_resume_that_starts_while_another_one_is_working_leaves_it_alone(mod, fk, tmp_path):
+    p = Pipe(mod, tmp_path, gate={"reuse": "once"})
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    out, real = [], fk.fake.completion
+
+    def completion(**kw):
+        if "Publish:" in json.dumps(kw.get("messages")) and not out:
+            out.append(None)
+            out[0] = p.resume(rr, raise_on_error=False)
+        return real(**kw)
+    fk.fake.completion = completion
+    assert p.resume(rr).success
+    assert not out[0].success and "already being resumed" in err_text(out[0])
+    assert fk.n("Publish:") == 1 and [a["outcome"] for a in p.archived()] == ["completed"]
+
+
+def test_a_resume_that_claims_after_another_one_finished_does_nothing(mod, fk, tmp_path, monkeypatch):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    _before_first_claim(mod, monkeypatch, lambda: p.resume(rr))      # finishes, and removes the checkpoint and its claims
+    late = p.resume(rr, raise_on_error=False)
+    assert not late.success and "finished or replaced" in err_text(late)
+    assert fk.n("Publish:") == 1 and p.ckpts() == [] and not list((pathlib.Path(p.ap) / "checkpoints").glob("*.claim.*"))
+
+
+def test_a_resume_that_claims_after_another_one_died_continues_from_what_that_one_finished(mod, fk, tmp_path, monkeypatch):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.ckid = p.ckpts()[0].stem
+    dead = p.inst.create_run_for_job(dg.job(name="j")(lambda: None), status=dg.DagsterRunStatus.STARTED)
+
+    def meanwhile():
+        ctx = _resume_ctx(p, dead.run_id, p.inst)
+        state = _load(mod, p, ctx)
+        state["paid"] = {"text": "a paid answer"}
+        mod._resume_save_progress(state, ctx)
+        p.inst.report_run_failed(dead)
+    _before_first_claim(mod, monkeypatch, meanwhile)
+    state = _load(mod, p, _resume_ctx(p, "next", p.inst))
+    assert state["__resume__"]["count"] == 2 and state["paid"]["text"] == "a paid answer"
+    assert "paid" in json.loads(p.ckpts()[0].read_text(encoding="utf-8"))["state"]
+
+
 # ── invoke_component before a park gate (numpy/pandas types must checkpoint as real JSON) ──────────────────────────
 
 def test_invoke_component_before_a_park_gate_checkpoints_real_numpy_pandas_typed_rows(mod, tmp_path):

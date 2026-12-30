@@ -62,7 +62,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.327"
+    __version__ = "0.10.328"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 
@@ -2008,7 +2008,9 @@ def _load_real_class(name: str):
         return _unavailable(
             name, f"class not found in {path} — registry/source mismatch (renamed or removed?)"
         )
-    _loaded[name] = cls
+    from ._text_values import keep_text
+
+    _loaded[name] = keep_text(cls)      # "5" and "3.10" stay text where a field asks for text
     return cls
 
 

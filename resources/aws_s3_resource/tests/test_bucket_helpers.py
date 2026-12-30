@@ -189,3 +189,24 @@ def test_bucket_helper_signatures_match_s3_bucket_resource(mod):
     for name in ("create_bucket", "ensure_bucket", "delete_bucket"):
         new_sig, old_sig = inspect.signature(getattr(new, name)), inspect.signature(getattr(old.S3BucketResource, name))
         assert new_sig.parameters == old_sig.parameters, name
+
+
+def test_the_documented_example_reaches_the_resource_and_not_the_client(mod, monkeypatch):
+    """`context.resources.<key>` is the boto3 client; a parameter named after the key is the registered resource."""
+    import dagster as dg
+
+    monkeypatch.setattr("dagster_aws.s3.S3Resource.get_client", lambda self: object())
+    resources = mod.S3ResourceComponent().build_defs(context=None).resources
+    seen = {}
+
+    @dg.asset
+    def by_parameter(s3_resource: dg.ResourceParam[object]):
+        seen["parameter"] = hasattr(s3_resource, "ensure_bucket")
+
+    @dg.asset(required_resource_keys={"s3_resource"})
+    def by_context(context):
+        seen["client"] = hasattr(context.resources.s3_resource, "ensure_bucket")
+        seen["original"] = hasattr(context.resources.original_resource_dict["s3_resource"], "ensure_bucket")
+
+    assert dg.materialize([by_parameter, by_context], resources=resources).success
+    assert seen == {"parameter": True, "client": False, "original": True}

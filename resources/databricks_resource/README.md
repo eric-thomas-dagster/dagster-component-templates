@@ -65,13 +65,15 @@ Call these from your own asset or op. Each waits for a terminal state and return
 ```python
 import dagster as dg
 
-@dg.asset(required_resource_keys={"databricks_resource"})
-def nightly_etl(context):
-    result = context.resources.databricks_resource.run_now_and_wait(
-        job_name="nightly-etl", job_parameters={"run_date": context.partition_key},
+@dg.asset
+def nightly_etl(databricks_resource: dg.ResourceParam[object]):
+    result = databricks_resource.run_now_and_wait(
+        job_name="nightly-etl", job_parameters={"region": "emea"},
     )
     return result["notebook_output"]
 ```
+
+Take the resource as a function parameter named after its `resource_key`, as above. `context.resources.databricks_resource` is not this object: Dagster puts the `DatabricksClient` from dagster-databricks there, which has no `run_now_and_wait`. With `required_resource_keys`, use `context.resources.original_resource_dict["databricks_resource"]`.
 
 ## Authentication
 

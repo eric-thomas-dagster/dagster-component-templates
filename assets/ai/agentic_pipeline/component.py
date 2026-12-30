@@ -3216,6 +3216,8 @@ def _collect_mcp_server_resource_keys(steps: List[Dict[str, Any]]) -> "set[str]"
     `plan` steps forward `executor.mcp_servers` into a synthetic `tool_use_loop` step dict
     at RUN time (see `_do_plan`), not via `self.steps`, so they are covered here too --
     `executor` is just a step-level dict, same as any other op's config.
+    `route`/`conditional_route` specialists do the same with `specialists[].mcp_servers` (see
+    `_run_specialist_completion`), so those are covered as well.
 
     `delegate` steps are deliberately NOT covered: their MCP server comes from a
     DISCOVERED AgentCardComponent's `invocation.mcp_server`, owned by that sibling
@@ -3231,9 +3233,8 @@ def _collect_mcp_server_resource_keys(steps: List[Dict[str, Any]]) -> "set[str]"
                 keys.add(entry["server_resource_key"])
         if step.get("github_resource_key"):
             keys.add(step["github_resource_key"])
-        executor = step.get("executor")
-        if isinstance(executor, dict):
-            for entry in (executor.get("mcp_servers") or []):
+        for nested in [step.get("executor"), *(step.get("specialists") or [])]:
+            for entry in ((nested.get("mcp_servers") or []) if isinstance(nested, dict) else []):
                 if isinstance(entry, dict) and entry.get("server_resource_key"):
                     keys.add(entry["server_resource_key"])
         if step.get("op") == "sub_pipeline":

@@ -86,7 +86,7 @@ def bucket(monkeypatch):
         monkeypatch.setenv(k, v)
 
     def put(name, what):
-        with fsspec.open(f"{DIR}/{name}", "w", key="the-key", secret="the-secret") as f:
+        with fsspec.open(f"{DIR}/{name}", "w", encoding="utf-8", key="the-key", secret="the-secret") as f:
             json.dump(what, f)
 
     LockedBucket.put = staticmethod(put)

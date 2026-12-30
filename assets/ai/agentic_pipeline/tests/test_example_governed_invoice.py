@@ -52,7 +52,7 @@ def test_exception_path_is_stopped_at_the_gate_with_a_review_queue_entry(mod, fa
     assert "timeout_default_reject" in failure_message(result)         # it failed AT THE GATE, for the right reason
     pending = json.loads((tmp_path / "approvals" / "pending" / "INV-2291.json").read_text(encoding="utf-8"))
     assert pending["outcome"] == "timeout_default_reject"              # stays queued (marked) so a reviewer can still approve it as written
-    assert [c["model"] for c in fake_litellm.calls][:2] == ["ollama/qwen3:8b", "gpt-4o-mini"]   # cascade order
+    assert [c["model"] for c in fake_litellm.calls][:2] == ["ollama/qwen3:8b", "gpt-5.4-mini"]   # cascade order
     assert len(fake_litellm.calls) == 4                                # facts x2, decision, verify -- and NO audit-record call
 
 

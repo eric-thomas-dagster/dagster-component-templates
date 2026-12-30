@@ -1104,6 +1104,31 @@ def _resource_gate_hold(context, spec):
 # END resource_gate step hold
 
 
+def _env_text(value) -> str:
+    """An upstream value as the text of an environment variable."""
+    import json
+
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list, tuple, bool)):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    return str(value)
+
+
+def _latest_metadata_value(context, source_key, metadata_key: str, name: str):
+    """env_from_upstream's metadata form: one metadata entry of an asset's latest materialization."""
+    event = context.instance.get_latest_materialization_event(source_key)
+    materialization = event.asset_materialization if event else None
+    if materialization is None:
+        raise dg.Failure(description=f"env_from_upstream[{name!r}]: asset {source_key.to_user_string()!r} has never been materialized.")
+    if metadata_key not in materialization.metadata:
+        raise dg.Failure(description=(
+            f"env_from_upstream[{name!r}]: the latest materialization of {source_key.to_user_string()!r} has no metadata "
+            f"{metadata_key!r} (it has: {', '.join(sorted(materialization.metadata)) or 'none'})."
+        ))
+    return materialization.metadata[metadata_key].value
+
+
 class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a shell command as a Dagster asset via `subprocess.Popen(..., shell=True, executable="/bin/bash")`
     -- the Airflow `BashOperator` / `@task.bash` equivalent. `interpreter` / `script` run it
@@ -1393,7 +1418,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_rows: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Row-valued static partitions (a RunMyJobs loop over a table): a list of rows, each "
+            "Row-valued static partitions (a loop over a table): a list of rows, each "
             "`{key: <partition key>, <column>: <value>, ...}`. The row keys become a static "
             "partitions definition (leave partition_type unset or 'static', and partition_values / "
             "partition_dimensions unset). On a run of one partition, `{partition.<column>}` is "
@@ -1421,6 +1446,33 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     kinds: Optional[List[str]] = Field(default=None, description="Asset kinds for the catalog. Auto-inferred from component name when unset.")
     freshness_max_lag_minutes: Optional[int] = Field(default=None, description="Maximum acceptable lag in minutes before the asset is considered stale.")
     freshness_cron: Optional[str] = Field(default=None, description="Cron schedule string for the freshness policy.")
+    env_from_config: Optional[Dict[str, Optional[str]]] = Field(
+        default=None,
+        description=(
+            "Environment variables whose values are given when the run is launched, as this step's run config: "
+            "{NAME: default}. A null default makes the value required: the run can't be launched without it, and an "
+            "empty value fails the step before the command starts. Overrides env_vars with the same name."
+        ),
+    )
+    env_from_upstream: Optional[Dict[str, Union[str, Dict[str, str]]]] = Field(
+        default=None,
+        description=(
+            "Environment variables filled from upstream assets: {NAME: asset_key} passes the asset's value (its IO "
+            "manager output, e.g. of a shell_command_asset with return_last_stdout_line), {NAME: {asset: asset_key, "
+            "metadata_key: file_path}} a metadata entry of its latest materialization. Text and numbers are passed as "
+            "text, lists and objects as JSON, null as an empty string. Adds the asset as a dependency. Overrides "
+            "env_vars and env_from_config with the same name."
+        ),
+    )
+    on_success_asset_keys: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Extra assets materialized only when the command really ran and succeeded: not on a failure (even with "
+            "continue_on_failure), a skip exit code, a closed run window or a dry run. Assets that depend on them "
+            "react to the success itself, not to this step having finished. A job that selects this asset must "
+            "select them too."
+        ),
+    )
     automation_condition: Optional[Any] = Field(
         default=None,
         description=(
@@ -1447,6 +1499,22 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _validate_command_source(self):
         if not self.command and not self.command_asset_key and not self.script:
             raise ValueError("ShellCommandAssetComponent: set `command`, `script` or `command_asset_key`.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_env_sources_and_success_assets(self):
+        import re as _re
+
+        for field in ("env_from_config", "env_from_upstream"):
+            for name in getattr(self, field) or {}:
+                if not _re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+                    raise ValueError(f"{field}: {name!r} is not a valid environment variable name.")
+        for name, source in (self.env_from_upstream or {}).items():
+            if isinstance(source, dict) and (set(source) != {"asset", "metadata_key"} or not all(source.values())):
+                raise ValueError(f"env_from_upstream[{name!r}]: give an asset key, or {{asset: ..., metadata_key: ...}}.")
+        keys = [k.strip("/") for k in self.on_success_asset_keys or []]
+        if len(set(keys)) != len(keys) or self.asset_name.strip("/") in keys:
+            raise ValueError("on_success_asset_keys: each key must be listed once and differ from asset_name.")
         return self
 
     @model_validator(mode="after")
@@ -1495,9 +1563,35 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         continue_on_failure = self.continue_on_failure
         deps_keys = [dg.AssetKey.from_user_string(k) for k in (self.deps or [])]
 
-        ins = None
+        asset_key = dg.AssetKey.from_user_string(self.asset_name)
+        ins = {}
         if self.command_asset_key:
-            ins = {"_command_upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.command_asset_key))}
+            ins["_command_upstream"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.command_asset_key))
+        # env_from_upstream: one input per asset whose VALUE is used (an asset can be only one input of a step);
+        # an asset of which only metadata is read is a plain dependency.
+        env_inputs: Dict[str, str] = {}
+        env_metadata: Dict[str, Any] = {}
+        for name, source in (self.env_from_upstream or {}).items():
+            if isinstance(source, dict):
+                env_metadata[name] = (dg.AssetKey.from_user_string(source["asset"]), source["metadata_key"])
+                continue
+            source_key = dg.AssetKey.from_user_string(source)
+            input_name = next((n for n, i in ins.items() if i.key == source_key), None)
+            if input_name is None:
+                input_name = f"_env_upstream_{len(ins)}"
+                ins[input_name] = dg.AssetIn(key=source_key)
+            env_inputs[name] = input_name
+        input_keys = {i.key for i in ins.values()}
+        for source_key, _ in env_metadata.values():
+            if source_key not in input_keys and source_key not in deps_keys:
+                deps_keys.append(source_key)
+        deps_keys = [k for k in deps_keys if k not in input_keys]
+        config_schema = {
+            name: dg.Field(dg.String, is_required=False, default_value=default) if default is not None
+            else dg.Field(dg.String, is_required=True)
+            for name, default in (self.env_from_config or {}).items()
+        }
+        success_keys = [dg.AssetKey.from_user_string(k) for k in self.on_success_asset_keys or []]
 
         partition_rows = self.partition_rows
         partitions_def = _partition_rows_def(partition_rows) if partition_rows else _build_partitions_def(
@@ -1547,11 +1641,21 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 automation_condition=self.automation_condition,
             ),
         }
+        for i, key in enumerate(success_keys):
+            outs[f"on_success_{i}"] = dg.AssetOut(
+                key=key,
+                description=f"Materialized when {self.asset_name} ran and succeeded.",
+                is_required=False,
+                owners=self.owners or None,
+                tags=self.asset_tags or None,
+                kinds=set(self.kinds) if self.kinds else None,
+            )
 
         @dg.multi_asset(
             name=dg.AssetKey.from_user_string(self.asset_name).to_python_identifier(),
             outs=outs,
-            ins=ins,
+            ins=ins or None,
+            config_schema=config_schema or None,
             group_name=self.group_name,
             deps=deps_keys + ([_depends_on_past_dep(dg.AssetKey.from_user_string(self.asset_name), partitions_def)] if self.depends_on_past else []),
             partitions_def=partitions_def,
@@ -1597,7 +1701,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     if return_last_stdout_line:
                         yield dg.Output(None, metadata=metadata)
                     else:
-                        yield dg.MaterializeResult(metadata=metadata)
+                        yield dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
                 return
 
             upstream_cmd = upstream_kwargs.get("_command_upstream")
@@ -1605,7 +1709,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             cmd = str(upstream_cmd) if upstream_cmd else static_cmd
             if not cmd and not script_body:
                 raise dg.Failure(description="command_asset_key's upstream value was empty/falsy and no fallback `command` was set.")
-            run_env_vars = env_vars
+            run_env_vars = dict(env_vars)
             if context.has_partition_key:
                 if cmd:
                     cmd = cmd.replace("{partition_key}", context.partition_key)
@@ -1630,6 +1734,16 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 cmd, script_body, cwd_resolved, run_env_vars = _render_run_template(
                     [cmd, script_body, cwd_resolved, dict(run_env_vars)], tokens,
                 )
+            if config_schema:
+                launch_values = dict(context.op_execution_context.op_config or {})
+                empty = [n for n, default in self.env_from_config.items() if default is None and not launch_values.get(n)]
+                if empty:
+                    raise dg.Failure(description=f"Required run config value(s) empty: {', '.join(empty)}.")
+                run_env_vars.update(launch_values)
+            for name, input_name in env_inputs.items():
+                run_env_vars[name] = _env_text(upstream_kwargs[input_name])
+            for name, (source_key, metadata_key) in ({} if dry_run else env_metadata).items():
+                run_env_vars[name] = _env_text(_latest_metadata_value(context, source_key, metadata_key, name))
             run_as_user = self.run_as_user
             as_user = f" as user {run_as_user!r} (sudo -n -u)" if run_as_user else ""
 
@@ -1642,7 +1756,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if return_last_stdout_line:
                     yield dg.Output(None, metadata=metadata)
                 else:
-                    yield dg.MaterializeResult(metadata=metadata)
+                    yield dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
                 return
 
             merged_env = {**os.environ, **run_env_vars}
@@ -1710,12 +1824,23 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 # Stream stdout/stderr through the parent process so the
                 # ComputeLogManager captures them. Do NOT `capture_output=True` here
                 # — that swallows the streams and starves the CLM.
+                # stderr is read on its own thread: a command that writes more to stderr than the OS pipe
+                # holds would otherwise block, and this step with it, while stdout is still open.
                 stdout_lines = []
+                stderr_lines = []
+
+                def _read_stderr():
+                    for err_line in proc.stderr or []:
+                        stderr_lines.append(err_line)
+
+                stderr_reader = threading.Thread(target=_read_stderr, daemon=True)
+                stderr_reader.start()
                 for line in proc.stdout or []:
                     sys.stdout.write(line)
                     sys.stdout.flush()
                     stdout_lines.append(line)
-                stderr_data = (proc.stderr.read() if proc.stderr else "") or ""
+                stderr_reader.join()
+                stderr_data = "".join(stderr_lines)
                 if stderr_data:
                     sys.stderr.write(stderr_data)
                     sys.stderr.flush()
@@ -1761,7 +1886,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 }
                 if return_last_stdout_line:
                     return dg.Output(_last_line_value(), metadata=metadata)
-                return dg.MaterializeResult(metadata=metadata)
+                return dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
 
             if timed_out["flag"]:
                 yield _failure_outcome(f"Shell command timed out after {timeout_seconds}s and was killed.")
@@ -1803,7 +1928,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if return_last_stdout_line:
                     yield dg.Output(_last_line_value(), metadata=metadata)
                 else:
-                    yield dg.MaterializeResult(metadata=metadata)
+                    yield dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
                 return
             succeeded_on_pattern = False
             if proc.returncode != 0 and not (success_exit_codes and proc.returncode in success_exit_codes):
@@ -1832,7 +1957,9 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if return_last_stdout_line:
                 yield dg.Output(_last_line_value(), metadata=metadata)
             else:
-                yield dg.MaterializeResult(metadata=metadata)
+                yield dg.MaterializeResult(asset_key=asset_key, metadata=metadata)
+            for key in success_keys:
+                yield dg.MaterializeResult(asset_key=key)
 
         defs_kwargs: Dict[str, Any] = {"assets": [_shell_asset]}
         if self.failure_check == "warn":
@@ -1845,7 +1972,7 @@ class ShellCommandAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             _default_job_name = dg.AssetKey.from_user_string(self.asset_name).to_python_identifier()
             job = dg.define_asset_job(
                 name=self.schedule_job_name or f"{_default_job_name}_job",
-                selection=dg.AssetSelection.assets(dg.AssetKey.from_user_string(self.asset_name)),
+                selection=dg.AssetSelection.assets(asset_key, *success_keys),
             )
             schedule = dg.ScheduleDefinition(
                 name=f"{self.schedule_job_name or _default_job_name}_schedule",

@@ -387,6 +387,21 @@ def _apply_dep_selection(condition: dg.AutomationCondition, rule: dict) -> dg.Au
     return condition
 
 
+def _dep_updated_since_last_run_terms(spec, rule_name: str) -> List[dg.AutomationCondition]:
+    """One condition per dependency of the asset: updated since the asset was last requested."""
+    dep_keys: List[dg.AssetKey] = []
+    for dep in (spec.deps or []):
+        key = dep if isinstance(dep, dg.AssetKey) else getattr(dep, "asset_key", None)
+        if isinstance(key, dg.AssetKey):
+            dep_keys.append(key)
+    if not dep_keys:
+        raise ValueError(f"{rule_name} requires at least one upstream dependency on this asset.")
+    return [
+        dg.AutomationCondition.asset_matches(k, dg.AutomationCondition.newly_updated()).since_last_handled()
+        for k in dep_keys
+    ]
+
+
 def _build_condition_for_rule(
     rule: dict,
     spec: Any,  # AssetSpec or _SpecView — duck-typed (.key / .deps / .metadata / ...)
@@ -497,23 +512,7 @@ def _build_condition_for_rule(
             # all_deps_match's inner condition isn't tracked independently per
             # dependency the way an explicit per-key asset_matches() term is. Needs the
             # asset's own dependency keys, not a deps-generic combinator.
-            dep_keys: List[dg.AssetKey] = []
-            for dep in (spec.deps or []):
-                if isinstance(dep, dg.AssetKey):
-                    dep_keys.append(dep)
-                else:
-                    ak = getattr(dep, "asset_key", None)
-                    if isinstance(ak, dg.AssetKey):
-                        dep_keys.append(ak)
-            if not dep_keys:
-                raise ValueError(
-                    "preset='all_of_updated_since_last_run' requires at least one "
-                    "upstream dependency on this asset."
-                )
-            per_dep_terms = [
-                dg.AutomationCondition.asset_matches(k, dg.AutomationCondition.newly_updated()).since_last_handled()
-                for k in dep_keys
-            ]
+            per_dep_terms = _dep_updated_since_last_run_terms(spec, "preset='all_of_updated_since_last_run'")
             all_updated = per_dep_terms[0]
             for term in per_dep_terms[1:]:
                 all_updated = all_updated & term
@@ -594,11 +593,26 @@ def _build_condition_for_rule(
         )
         condition = _apply_dep_selection(condition, rule)
 
+    # ---- A cron tick AND an update of every dependency, in either order ----
+    elif rule.get("cron_and_all_deps_updated"):
+        # Both are counted since this asset was last requested, so an update that came
+        # before the tick is kept for it (on_cron only counts updates after the tick), and a
+        # late one runs the asset when it arrives. Each term is sticky on its own, for the
+        # reason given at 'all_of_updated_since_last_run'.
+        _cron = rule["cron_and_all_deps_updated"]
+        _tz = rule.get("cron_timezone") or "UTC"
+        condition = dg.AutomationCondition.cron_tick_passed(_cron, _tz).since_last_handled()
+        for term in _dep_updated_since_last_run_terms(spec, "cron_and_all_deps_updated"):
+            condition = condition & term
+        condition = (condition & ~dg.AutomationCondition.in_progress()).with_label(
+            f"cron_and_all_deps_updated({_cron}, {_tz})"
+        )
+
     else:
         raise ValueError(
             f"rule {rule.get('name', '<unnamed>')!r}: must specify one of "
             "'python', 'preset', 'cron', 'all_deps_updated_since_cron', "
-            "'any_deps_updated_since_cron', or 'derive_from_upstreams'."
+            "'any_deps_updated_since_cron', 'cron_and_all_deps_updated', or 'derive_from_upstreams'."
         )
 
     if condition is None:
@@ -1358,7 +1372,9 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             "'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), "
             "'all_deps_updated_since_cron' (wait for every dependency since a cron "
             "tick, then run once), 'any_deps_updated_since_cron' (run once when ANY "
-            "dependency has updated since a cron tick), 'derive_from_upstreams: true' "
+            "dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once "
+            "when a cron tick has passed AND every dependency has updated since the last run, "
+            "in either order), 'derive_from_upstreams: true' "
             "(+ optional 'strategy'), or 'python' (escape hatch). Any rule can also "
             "set 'require_blocking_checks_passed: true' to additionally gate on "
             "all_deps_blocking_checks_passed(). The three cron-tick shapes also take "

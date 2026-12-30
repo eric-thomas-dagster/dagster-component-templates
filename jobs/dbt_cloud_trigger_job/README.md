@@ -171,7 +171,7 @@ On the job shape, `continue_on_failure` makes the op succeed with that output me
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static or multi partitioning, e.g. 'customer_a,customer_b'. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides the flat partition fields. |
-| `partition_rows` | `List[Dict[str, Any]]` | — | Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in c… _(full docs in schema.json + component README)_ |
+| `partition_rows` | `List[Dict[str, Any]]` | — | Row-valued static partitions (a loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in c… _(full docs in schema.json + component README)_ |
 
 ### Retry policy
 

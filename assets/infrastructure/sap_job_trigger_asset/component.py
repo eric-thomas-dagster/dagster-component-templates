@@ -1152,11 +1152,11 @@ class SapJobTriggerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_rows: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: "
+            "Row-valued static partitions (a loop over a table): [{key: ..., <column>: "
             "<value>, ...}]. One static partition per row's `key`; a run of a partition substitutes "
             "`{partition.<column>}` with that row's value in job_name, program_name, variant_name, "
             "copy_target_job_name, process_chain_id and trigger_params values (`{partition.key}` is the "
-            "key) -- e.g. a RunMyJobs loop of SAP_AbapRun over rows of program + variant. "
+            "key) -- e.g. a loop of SAP_AbapRun over rows of program + variant. "
             "Leave partition_type unset (or 'static') and partition_values / partition_dimensions "
             "unset. A run must target one partition. Unset (default): no row values."
         ),

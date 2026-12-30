@@ -1,7 +1,7 @@
 """Filesystem Monitor Sensor Component.
 
 Monitors a local filesystem directory for new files and triggers jobs when files are detected.
-Passes file information via run_config to downstream assets.
+Can hand the detected file to the launched job (run_config_template), or record it as an asset (emit: materialization).
 """
 
 import hashlib
@@ -10,7 +10,7 @@ import os
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 import re
 
 from dagster import (
@@ -119,6 +119,32 @@ def _write_json_state(state_path, state):
 # END file-size-stability check
 
 
+def _file_run_config(template, file_path: str, directory_path: str, size, mtime):
+    """run_config_template with the detected file filled in; None when unset. Only the known names are
+    replaced, in one pass, so other braces and a file name that contains braces stay as they are."""
+    if not template:
+        return None
+    file_name = os.path.basename(file_path)
+    values = {
+        "file_path": file_path, "file_name": file_name, "file_stem": os.path.splitext(file_name)[0],
+        "directory_path": directory_path, "file_size": size, "modified_time": int(mtime),
+    }
+    pattern = re.compile(r"\{(" + "|".join(values) + r")\}")
+
+    def fill(node):
+        if isinstance(node, dict):
+            return {k: fill(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [fill(v) for v in node]
+        if isinstance(node, str):
+            if node in ("{file_size}", "{modified_time}"):
+                return values[node[1:-1]]
+            return pattern.sub(lambda m: str(values[m.group(1)]), node)
+        return node
+
+    return fill(template)
+
+
 # BEGIN move-after-processing (local to this component -- see move_after_processing/archive_directory)
 def _archive_file(file_path: str, archive_directory: str, mtime: float) -> str:
     """Moves file_path into archive_directory and returns the final archived path.
@@ -161,7 +187,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
     """Component for monitoring filesystem directories for new files.
 
     This sensor monitors a local directory for new files matching a pattern and triggers
-    jobs when files are detected. File information is passed to downstream assets via run_config.
+    jobs when files are detected. Set run_config_template to pass the file to the job.
 
     Example:
         ```yaml
@@ -227,11 +253,20 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         default="run_config",
         description=(
             "How the sensor surfaces detected files: 'run_config' (default — "
-            "embed file metadata in run_config), 'static_partition' (yield "
+            "one unpartitioned run per file; set run_config_template to hand it the file), 'static_partition' (yield "
             "RunRequest(partition_key=<from partition_key_template>) — use when "
             "the target asset has a static/dynamic partitions_def), or "
             "'dynamic_partition' (also registers each key on the given "
             "DynamicPartitionsDefinition first)."
+        ),
+    )
+    run_config_template: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Run config for each launched run, with the detected file filled in: {file_path} (where the file is after "
+            "archiving, when move_after_processing is set), {file_name}, {file_stem}, {directory_path}, {file_size}, "
+            "{modified_time}. E.g. {ops: {load_file: {config: {IN_FILE: '{file_path}'}}}}. A value that is only one of "
+            "{file_size} / {modified_time} is passed as a number. Not with batch_into_one_run or emit='materialization'."
         ),
     )
     partition_key_template: str = Field(
@@ -393,6 +428,7 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         file_stability_state_path = self.file_stability_state_path or f"./{sensor_name}_file_stability_state.json"
         move_after_processing = self.move_after_processing
         archive_directory = self.archive_directory
+        run_config_template = self.run_config_template
 
         if move_after_processing and not archive_directory:
             raise ValueError(
@@ -410,6 +446,12 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                 "filesystem_monitor: partition_mode='dynamic_partition' requires "
                 "dynamic_partitions_name (must match downstream asset's "
                 "dynamic_partition_name)."
+            )
+
+        if run_config_template and (batch_into_one_run or emit == "materialization"):
+            raise ValueError(
+                "filesystem_monitor: run_config_template describes one file's run, so it can't be combined with "
+                "batch_into_one_run or emit='materialization'."
             )
 
         if emit == "run_request" and not job_name:
@@ -646,24 +688,20 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                             RunRequest(
                                 run_key=f"{partition_key}-{mtime}",
                                 partition_key=partition_key,
+                                run_config=_file_run_config(run_config_template, final_file_path, directory_path, size, mtime),
                                 tags={"dagster/filesystem_monitor_archived_path": final_file_path}
                                 if move_after_processing else None,
                             )
                         )
                     else:
-                        # Default: launch the job with no run_config. Modern
-                        # Dagster requires `ops` config to be keyed by op
-                        # name (`{ops: {<op_name>: {config: ...}}}`), which
-                        # we can't compute generically from a job_name alone.
-                        # If your job needs file metadata as config, wire the
-                        # sensor's target job to accept a `resources: {run_files:
-                        # ...}` block instead of ops config, or use
-                        # partition_mode='static_partition' + a partition key
-                        # derived from the filename. When move_after_processing is set, the
-                        # archived path is at least available via this tag.
+                        # One unpartitioned run per file. Run config is keyed by op name, which a
+                        # job_name alone doesn't give, so the file is passed only through the
+                        # user's own `run_config_template`. When move_after_processing is set, the
+                        # archived path is also available via this tag.
                         run_requests.append(
                             RunRequest(
                                 run_key=f"{file_path}-{mtime}",
+                                run_config=_file_run_config(run_config_template, final_file_path, directory_path, size, mtime),
                                 tags={"dagster/filesystem_monitor_archived_path": final_file_path}
                                 if move_after_processing else None,
                             )

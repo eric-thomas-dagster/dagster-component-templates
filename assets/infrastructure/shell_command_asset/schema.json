@@ -167,7 +167,7 @@
     },
     "partition_rows": {
       "label": "Partition Rows",
-      "description": "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in command, script, cwd and env_vars values (`{partition.key}` is the key). Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
+      "description": "Row-valued static partitions (a loop over a table): [{key: ..., <column>: <value>, ...}]. One static partition per row's `key`; a run of a partition substitutes `{partition.<column>}` with that row's value in command, script, cwd and env_vars values (`{partition.key}` is the key). Leave partition_type unset (or 'static') and partition_values / partition_dimensions unset. A run must target one partition. Unset (default): no row values.",
       "required": false,
       "default": null,
       "type": "array",
@@ -421,6 +421,27 @@
       "type": "object",
       "label": "Resource Gate",
       "description": "Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this step runs (Control-M quantitative and control resources: several units, several resources, shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate (default), counters: {db_connections: 3}, locks: {gl_ledger: exclusive \\| shared}, timeout_seconds: 3600 (unset waits forever)}. The step waits until everything is free, then holds it all; a dry run or a closed run window takes nothing. Default: none.",
+      "required": false
+    },
+    "env_from_config": {
+      "type": "object",
+      "label": "Env From Config",
+      "description": "Environment variables whose values are given when the run is launched, as this step's run config: {NAME: default}. A null default makes the value required: the run can't be launched without it, and an empty value fails the step before the command starts. Overrides env_vars with the same name.",
+      "required": false
+    },
+    "env_from_upstream": {
+      "type": "object",
+      "label": "Env From Upstream",
+      "description": "Environment variables filled from upstream assets: {NAME: asset_key} passes the asset's value (its IO manager output, e.g. of a shell_command_asset with return_last_stdout_line), {NAME: {asset: asset_key, metadata_key: file_path}} a metadata entry of its latest materialization. Text and numbers are passed as text, lists and objects as JSON, null as an empty string. Adds the asset as a dependency. Overrides env_vars and env_from_config with the same name.",
+      "required": false
+    },
+    "on_success_asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "On Success Asset Keys",
+      "description": "Extra assets materialized only when the command really ran and succeeded: not on a failure (even with continue_on_failure), a skip exit code, a closed run window or a dry run. Assets that depend on them react to the success itself, not to this step having finished. A job that selects this asset must select them too.",
       "required": false
     }
   },

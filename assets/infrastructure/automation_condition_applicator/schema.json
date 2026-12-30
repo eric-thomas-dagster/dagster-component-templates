@@ -38,7 +38,8 @@
           "allow_selection": {"type": "string", "description": "Passed to .allow() on the cron or preset condition — only these deps take part in its dependency checks. E.g. preset: eager + allow_selection: the upstream pipeline assets, so an asset that also depends on a never-materialized external asset still runs when those upstreams update."},
           "all_deps_updated_since_cron": {"type": "string", "description": "Wait for every dependency to report an update since this cron tick, then run once — all_deps_updated_since_cron(cron) & ~any_deps_in_progress() & ~in_progress(). How an asset waits for work it doesn't own (e.g. a job started outside Dagster)."},
           "any_deps_updated_since_cron": {"type": "string", "description": "Run once when ANY dependency has updated since this cron tick (the OR counterpart of all_deps_updated_since_cron), then wait for the next tick. Takes allow_selection / ignore_selection."},
-          "cron_timezone": {"type": "string", "description": "IANA timezone for the rule's cron (cron / all_deps_updated_since_cron / any_deps_updated_since_cron) and its calendar_condition. Default UTC."},
+          "cron_and_all_deps_updated": {"type": "string", "description": "Run once when a tick of this cron has passed AND every dependency has updated since this asset's last run, in either order: an update that came before the tick waits for it, a later one runs the asset when it arrives. Takes cron_timezone."},
+          "cron_timezone": {"type": "string", "description": "IANA timezone for the rule's cron (cron / all_deps_updated_since_cron / any_deps_updated_since_cron / cron_and_all_deps_updated) and its calendar_condition. Default UTC."},
           "calendar_condition": {"type": "string", "description": "Cron-tick rules only: gate on the date of the cron's latest tick, with cron_schedule's vocabulary (business_day, first_business_day, last_business_day, month_start, month_end, weekend, holiday, mon..sun, day_of_month:N). Evaluated on the code server: the applicator adds an AutomationConditionSensorDefinition (use_user_code_server) for gated assets."},
           "holidays": {"type": "array", "items": {"type": "string"}, "description": "ISO dates treated as holidays by calendar_condition's business-day rules and matched by 'holiday'."},
           "holiday_calendar": {"type": "string", "description": "Public-holiday calendar from the optional `holidays` package ('US', 'DE-BY', 'NYSE'), added to holidays."},
@@ -60,7 +61,7 @@
         }
       },
       "label": "Rules",
-      "description": "Ordered list — first selection-match wins (fall-through). Each rule needs `selection` + one of `cron` / `all_deps_updated_since_cron` / `any_deps_updated_since_cron` / `preset` / `derive_from_upstreams` / `python`. Optional modifiers: `label`, `business_hours_only`, `min_interval_minutes`, `require_blocking_checks_passed`. The cron-tick shapes also take `cron_timezone` and `calendar_condition` (+ `holidays` / `holiday_calendar`).",
+      "description": "Ordered list — first selection-match wins (fall-through). Each rule needs `selection` + one of `cron` / `all_deps_updated_since_cron` / `any_deps_updated_since_cron` / `cron_and_all_deps_updated` / `preset` / `derive_from_upstreams` / `python`. Optional modifiers: `label`, `business_hours_only`, `min_interval_minutes`, `require_blocking_checks_passed`. The cron-tick shapes also take `cron_timezone` and `calendar_condition` (+ `holidays` / `holiday_calendar`).",
       "required": true
     },
     "if_not_applied": {

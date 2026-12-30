@@ -1217,7 +1217,7 @@ class TaskChainAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_rows: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Row-valued static partitions (a RunMyJobs loop over a table): a list of rows, each "
+            "Row-valued static partitions (a loop over a table): a list of rows, each "
             "`{key: <partition key>, <column>: <value>, ...}`. The row keys become a static "
             "partitions definition (leave partition_type unset or 'static', and partition_values / "
             "partition_dimensions unset). On a run of one partition, `{partition.<column>}` is "

@@ -572,6 +572,98 @@ def test_a_resume_is_not_duplicated_while_its_run_is_alive_and_is_retried_when_i
     assert len(reqs) == 1 and reqs[0].run_key.endswith(":1")            # the next attempt is allowed
 
 
+def _requested(p, rr, status=None):
+    """The run the daemon creates for a request, left in `status` and never executed (Dagster was restarted under it)."""
+    return p.inst.create_run_for_job(job_def=p.defs.resolve_job_def("p_approval_resume_job"), tags={**rr.tags, "dagster/run_key": rr.run_key},
+                                     **({"status": status} if status else {}))
+
+
+def _later(mod, monkeypatch, seconds):
+    real = mod._park_now()
+    monkeypatch.setattr(mod, "_park_now", lambda: real + timedelta(seconds=seconds))
+
+
+@BOTH
+def test_a_resume_that_died_before_it_claimed_is_requested_again_under_a_new_run_key_and_finishes(mod, fk, tmp_path, per_step_ops):
+    p = Pipe(mod, tmp_path, per_step_ops)
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    p.inst.report_run_failed(_requested(p, rr))                         # never started: no claim, resume_count still 0
+    (again,), _ = p.tick()
+    assert again.run_key == rr.run_key + ":r1"                          # the old key is spent: Dagster would not launch it again
+    assert p.resume(again).success and fk.n("Publish:") == 1 and fk.n("Draft:") == 1
+    assert p.ckpts() == [] and p.tick()[0] == []
+
+
+@pytest.mark.parametrize("status", ["NOT_STARTED", "STARTING", "STARTED", "CANCELING"])
+def test_a_resume_that_never_gets_going_is_lost_after_a_while(mod, fk, tmp_path, monkeypatch, status):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    _requested(p, rr, dg.DagsterRunStatus[status])
+    reqs, why = p.tick()
+    assert reqs == [] and "starting" in why                             # give it time first
+    _later(mod, monkeypatch, 11 * 60)
+    (again,), _ = p.tick()
+    assert again.run_key.endswith(":r1") and p.resume(again).success
+
+
+def test_a_resume_waiting_in_the_queue_is_never_lost(mod):
+    # A queued run needs a deployed code location to exist, so the instance is a stand-in here.
+    long_ago = mod._park_now() - timedelta(hours=5)
+
+    def look(status):
+        run = SimpleNamespace(is_finished=False, status=dg.DagsterRunStatus[status], tags={"dagster/run_key": "c:f:0"})
+        rec = SimpleNamespace(dagster_run=run, create_timestamp=long_ago, update_timestamp=long_ago)
+        return mod._park_unclaimed_runs(SimpleNamespace(get_run_records=lambda filters: [rec]), "c", "c:f:0", mod._park_now())
+    assert look("QUEUED") == (True, 0, 0)
+    assert look("STARTING") == (False, 1, 0)
+
+
+def test_approving_again_does_not_wait_for_a_lost_resume(mod, fk, tmp_path, monkeypatch):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    _requested(p, rr, dg.DagsterRunStatus.STARTING)
+    p.approve()                                                         # a double click asks for nothing new
+    assert p.tick()[0] == []
+    tok = pathlib.Path(p.ap, "k1.json")
+    data = json.loads(tok.read_text(encoding="utf-8"))
+    tok.write_text(json.dumps({**data, "approved_at": (mod._park_now() + timedelta(minutes=2)).isoformat()}), encoding="utf-8")
+    assert p.tick()[0][0].run_key.endswith(":r1")
+
+
+def test_resumes_that_keep_dying_early_stop_until_somebody_approves_again(mod, fk, tmp_path):
+    p = Pipe(mod, tmp_path, gate={"max_resumes": 2})
+    p.run()
+    p.approve()
+    for _ in range(2):
+        (rr,), _why = p.tick()
+        p.inst.report_run_failed(_requested(p, rr))
+    reqs, why = p.tick()
+    assert reqs == [] and "approve it again" in why
+    p.approve()
+    (rr,), _ = p.tick()
+    assert rr.run_key.endswith(":r2") and p.resume(rr).success
+
+
+def test_a_claimed_resume_that_was_stopped_but_never_confirmed_it_is_retried(mod, fk, tmp_path, monkeypatch):
+    p = Pipe(mod, tmp_path)
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    run, ck = _requested(p, rr, dg.DagsterRunStatus.CANCELING), p.ckpts()[0]
+    store = mod._ApprovalStore(str(pathlib.Path(p.ap) / "checkpoints"))
+    store.write_text(store.path(f"{ck.stem}.claim.1"), json.dumps({"run_id": run.run_id, "claimed_at": mod._now_iso()}))
+    assert p.tick()[0] == []                                            # claimed, but the count was never raised: same spent key
+    _later(mod, monkeypatch, 11 * 60)
+    (again,), _ = p.tick()
+    assert again.run_key.endswith(":r1") and p.resume(again).success and fk.n("Publish:") == 1
+
+
 # ── concurrency ───────────────────────────────────────────────────────────────
 
 def test_two_resumes_of_one_checkpoint_exactly_one_wins(mod, fk, tmp_path):

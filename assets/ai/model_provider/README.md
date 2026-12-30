@@ -79,7 +79,7 @@ on-call engineer's agent run happens to need it first.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name. |
-| `provider` | `str` | LiteLLM provider id, e.g. openai, anthropic, gemini, azure, bedrock, groq, mistral, cohere, vertex_ai -- same vocabulary litellm_agent's `model` field implies (e.g. 'gemini/gemini-2.5-flash' -> provider 'gemini'). |
+| `provider` | `str` | LiteLLM provider id, e.g. openai, anthropic, gemini, azure, bedrock, groq, mistral, cohere, vertex_ai -- same vocabulary litellm_agent's `model` field implies (e.g. 'gemini/gemini-3.8-flash' -> provider 'gemini'). |
 | `api_key_env_var` | `str` | Env var holding this provider's API key. Only its presence is checked and only its name is ever stored in this component's config -- the value is read fresh from the environment at check time, never templated into a typed field or logged. |
 
 ### Catalog metadata

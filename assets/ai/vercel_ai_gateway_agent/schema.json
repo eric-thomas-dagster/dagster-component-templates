@@ -172,7 +172,7 @@
     "reasoning_effort": {
       "type": "string",
       "label": "Reasoning Effort",
-      "description": "Reasoning-model effort level: 'low' \\| 'medium' \\| 'high'. Forwarded to OpenAI o-series (openai/o1, openai/o3) and Gemini 2.5+ (google/gemini-2.5-*) via the Vercel gateway. Filtered client-side by provider prefix; ignored for other providers.",
+      "description": "Reasoning-model effort level: 'low' \\| 'medium' \\| 'high'. Forwarded to OpenAI o-series (openai/o1, openai/o3) and Gemini 2.5 and later (google/gemini-*) via the Vercel gateway. Filtered client-side by provider prefix; ignored for other providers.",
       "required": false
     },
     "thinking_budget": {
@@ -224,7 +224,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b.",
+      "description": "Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-3.8-flash, xai/grok-4, groq/llama-3.3-70b.",
       "required": false,
       "default": "openai/gpt-5.4-mini"
     }

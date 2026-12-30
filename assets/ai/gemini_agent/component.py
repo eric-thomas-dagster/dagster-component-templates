@@ -12,12 +12,13 @@ Gemini's tool-calling shape differs from OpenAI/Anthropic:
   - Tool results go back as a `user` Content with `Part.from_function_response`
     blocks.
 
-`thinking_budget` defaults to 0 because thinking tokens come out of
-`max_output_tokens` on Gemini 2.5+ and silently truncate short outputs.
+`thinking_budget` defaults to 0, as little thinking as the model allows, because
+thinking comes out of `max_output_tokens` and can cut a short answer off.
 For long multi-step plans you may want to raise it; see Field doc.
 
 Output: same dict shape as the other *_agent components.
 """
+import re
 from typing import Any, Dict, List, Literal, Optional
 import dagster as dg
 from dagster import (
@@ -340,6 +341,36 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+def _gemini_version(model: str) -> tuple:
+    """(3, 8) for gemini-3.8-flash. A name without a number (gemini-flash-latest, gemini-helium) is one of the newest."""
+    found = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
+    return (int(found.group(1)), int(found.group(2) or 0)) if found else (99, 0)
+
+
+def _takes_sampling(model: str) -> bool:
+    """From 3.5 on, Gemini ignores temperature and top_p and refuses top_k; Google says to leave all three out."""
+    return _gemini_version(model) < (3, 5)
+
+
+def _thinking(model: str, budget: Optional[int], effort: Optional[str] = None) -> Dict[str, Any]:
+    """The ThinkingConfig fields for this model: a number of tokens before Gemini 3, a level from there on. Empty: the model decides."""
+    if effort and not (budget and budget > 0):
+        effort = effort.strip().lower()
+        if _gemini_version(model) >= (3, 0):
+            return {"thinking_level": effort}
+        tokens = {"minimal": 0, "low": 1024, "medium": 8192, "high": 24576}
+        if effort not in tokens:
+            raise ValueError(f"reasoning_effort must be low, medium or high, not {effort!r}")
+        return {"thinking_budget": tokens[effort]}
+    if budget is None:
+        return {}
+    if _gemini_version(model) < (3, 0):
+        return {"thinking_budget": int(budget)}
+    if budget < 0:  # "decide for yourself" on 2.5
+        return {}
+    return {"thinking_level": "low" if budget <= 1024 else "medium" if budget <= 8192 else "high"}
+
+
 class GeminiAgentComponent(Component, Model, Resolvable):
     """Single-shot agent using the Google Gen AI SDK + MCP tools.
 
@@ -349,11 +380,10 @@ class GeminiAgentComponent(Component, Model, Resolvable):
         attributes:
           asset_name: dagster_plus_gemini_agent
           prompt: "Summarize the last 5 runs in this Dagster+ deployment."
-          model: gemini-2.5-flash
+          model: gemini-3.8-flash
           api_key_env_var: GEMINI_API_KEY
           max_iterations: 8
-          # Gemini-2.5: thinking tokens eat into max_output_tokens.
-          # Default 0 (no thinking) is safest for short structured outputs.
+          # Thinking counts towards max_output_tokens. 0 (the default) is as little as the model allows.
           thinking_budget: 0
           mcp_servers:
             - name: dgp
@@ -386,8 +416,8 @@ class GeminiAgentComponent(Component, Model, Resolvable):
     )
     model_id: str = Field(
         alias="model",
-        default="gemini-2.5-flash",
-        description="Gemini model id (e.g. gemini-2.5-pro, gemini-2.5-flash, gemini-2.5-flash-lite).",
+        default="gemini-3.8-flash",
+        description="Gemini model id (e.g. gemini-3.8-flash, gemini-3.5-flash-lite, gemini-4-carbon).",
     )
     resource_key: Optional[str] = Field(
         default=None,
@@ -395,20 +425,17 @@ class GeminiAgentComponent(Component, Model, Resolvable):
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Env var with the Gemini API key.", json_schema_extra={"ui:widget": "env_var"})
-    temperature: float = Field(default=0.0, description="Sampling temperature.")
-    max_output_tokens: int = Field(default=2048, description="Max output tokens per model call.")
+    temperature: float = Field(default=0.0, description="Sampling temperature. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent.")
+    max_output_tokens: int = Field(default=8192, description="Max output tokens per model call. The model's thinking counts too, so a low limit can cut the answer off.")
     thinking_budget: Optional[int] = Field(
         default=0,
-        description="Gemini 2.5+ thinking budget. Defaults to 0 — thinking tokens come out of max_output_tokens and can silently truncate short outputs. Raise (e.g. 1024) only if your prompt needs multi-step reasoning beyond what the iteration loop already provides.",
+        description="How many tokens the model may think with before it answers; they count towards max_output_tokens. Gemini 2.5 takes the number, and 0 (the default) turns thinking off. Newer models take a level and always think a little: up to 1024 is sent as low, up to 8192 as medium, more as high. Raise it only if your prompt needs more reasoning than the iteration loop already provides.",
     )
     reasoning_effort: Optional[str] = Field(
         default=None,
         description=(
-            "Gemini 2.5+ reasoning effort: 'low' | 'medium' | 'high'. "
-            "Applied via the underlying `thinking_config.include_thoughts` "
-            "+ implicit budget scaling on models that support it. Prefer "
-            "explicit `thinking_budget` for fine-grained control; use "
-            "`reasoning_effort` as a coarse-grained alternative."
+            "How much the model thinks: 'low' | 'medium' | 'high'. Sent as the thinking level, or on "
+            "Gemini 2.5 as 1024, 8192 or 24576 tokens. A `thinking_budget` above 0 is used instead."
         ),
     )
     max_iterations: int = Field(default=10, ge=1, le=100, description="Max tool-call rounds.")
@@ -1224,23 +1251,16 @@ async def _run_agent(
         ]
 
         cfg_kwargs: Dict[str, Any] = {
-            "temperature": temperature,
             "max_output_tokens": max_output_tokens,
         }
+        if _takes_sampling(model):
+            cfg_kwargs["temperature"] = temperature
         if system_prompt:
             cfg_kwargs["system_instruction"] = system_prompt
         if gemini_tools:
             cfg_kwargs["tools"] = gemini_tools
-        if thinking_budget is not None or reasoning_effort is not None:
-            # Both fields flow through gtypes.ThinkingConfig. reasoning_effort
-            # is Gemini 2.5+ only and is normalized upstream by google-genai
-            # into an implicit budget; explicit thinking_budget always wins
-            # when both are set.
-            _tk = {}
-            if thinking_budget is not None:
-                _tk["thinking_budget"] = int(thinking_budget)
-            if reasoning_effort is not None:
-                _tk["reasoning_effort"] = reasoning_effort
+        _tk = _thinking(model, thinking_budget, reasoning_effort)
+        if _tk:
             cfg_kwargs["thinking_config"] = gtypes.ThinkingConfig(**_tk)
 
         tool_call_details: List[Dict[str, Any]] = []
@@ -1260,6 +1280,12 @@ async def _run_agent(
             candidate = response.candidates[0] if response.candidates else None
             if candidate is None:
                 stopped_reason = "no_candidate"
+                break
+            if candidate.content is None or (not candidate.content.parts and "MAX_TOKENS" in str(candidate.finish_reason)):
+                cut_off = "MAX_TOKENS" in str(candidate.finish_reason)
+                stopped_reason = "max_output_tokens" if cut_off else "no_content"
+                log.warning("The model used all of max_output_tokens before it answered; raise it." if cut_off
+                            else f"The model answered nothing (finish_reason: {candidate.finish_reason}).")
                 break
 
             # Walk parts: collect text + function_calls. Append the assistant

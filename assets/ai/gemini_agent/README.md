@@ -19,15 +19,24 @@ Standard tool-calling loop adapted to Gemini's content/parts shape:
 
 ## `thinking_budget` — read this if outputs are getting cut off
 
-On Gemini 2.5+, thinking tokens come out of `max_output_tokens`. If the model decides to think for 1500 tokens and your `max_output_tokens` is 2048, you have only ~550 tokens left for the answer + tool calls — and the output silently truncates.
+The model's thinking counts towards `max_output_tokens`. When it uses them all, the answer is cut off, or there is none: `stopped_reason` then says `max_output_tokens`.
 
-This component defaults `thinking_budget=0` (no thinking) because the **iteration loop already gives the model multi-step reasoning** — each tool round is itself a planning step. You rarely need both.
+This component defaults to `thinking_budget: 0` (as little as the model allows) because the **iteration loop already gives the model multi-step reasoning**: each tool round is itself a planning step. You rarely need both.
 
-If your task really needs deeper reasoning per turn (e.g. complex SQL synthesis), raise it explicitly:
+Gemini 2.5 takes the number of tokens, and 0 turns thinking off. Newer models take a level instead and always think a little:
+
+| `thinking_budget` | Sent to Gemini 3 and later |
+|---|---|
+| 0 to 1024 | `low` |
+| 1025 to 8192 | `medium` |
+| above 8192 | `high` |
+| empty | nothing: the model decides |
+
+If your task really needs deeper reasoning per turn (e.g. complex SQL synthesis), raise it, or set `reasoning_effort: high`:
 
 ```yaml
-thinking_budget: 1024     # ¼ of max_output_tokens is a safe ratio
-max_output_tokens: 4096   # bump this too if you do
+thinking_budget: 8192
+max_output_tokens: 16384   # leave room for the answer
 ```
 
 ## Output
@@ -42,7 +51,7 @@ Same dict shape as `litellm_agent` / `openai_agent` / `anthropic_agent`:
     "tool_call_details": [...],
     "transcript": [...],
     "stopped_reason": "final_answer" | "max_iterations",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.8-flash",
     "mcp_servers": ["dgp"],
     "combined_server_instructions": "## dgp\n...",  # or None
 }
@@ -134,7 +143,7 @@ The asset is also tagged `dagster-community/skill` with the configured `skill_ke
 
 ## When to use vs `openai_agent` / `anthropic_agent` / `litellm_agent`
 
-- **`gemini_agent`** — Gemini-only. `google-genai`+`mcp` deps only. Cheapest tier (gemini-2.5-flash) has a generous free quota.
+- **`gemini_agent`** — Gemini-only. `google-genai`+`mcp` deps only. `gemini-3.8-flash` is the default; the Gemini 4 models have no free tier.
 - **`openai_agent`** — OpenAI / Azure OpenAI. `openai`+`mcp`.
 - **`anthropic_agent`** — Claude. `anthropic`+`mcp`.
 - **`litellm_agent`** — Multi-vendor + model routing + fallbacks. `litellm`+`mcp`.
@@ -243,13 +252,13 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on failure. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries. |
-| `retry_policy_backoff` | `str` | `"exponential"` | 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gemini-2.5-flash"` | Gemini model id (e.g. gemini-2.5-pro, gemini-2.5-flash, gemini-2.5-flash-lite). |
+| `model` | `str` | `"gemini-3.8-flash"` | Gemini model id (e.g. gemini-3.8-flash, gemini-3.5-flash-lite, gemini-4-carbon). |
 
 ### Other
 
@@ -257,10 +266,10 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 |---|---|---|---|
 | `system_prompt` | `str` | — | System instruction. |
 | `context_notes` | `str` | — | Free text appended to the system prompt under its own heading, naming what's deliberate in the repo/environment this agent reviews -- a demo's artificial flakiness, a test fixture that's supposed to fail, a known limitat… _(full docs in schema.json + component README)_ |
-| `temperature` | `float` | `0.0` | Sampling temperature. |
-| `max_output_tokens` | `int` | `2048` | Max output tokens per model call. |
-| `thinking_budget` | `int` | `0` | Gemini 2.5+ thinking budget. Defaults to 0 — thinking tokens come out of max_output_tokens and can silently truncate short outputs. Raise (e.g. 1024) only if your prompt needs multi-step reasoning beyond what the iterati… _(full docs in schema.json + component README)_ |
-| `reasoning_effort` | `str` | — | Gemini 2.5+ reasoning effort: 'low' \| 'medium' \| 'high'. Applied via the underlying `thinking_config.include_thoughts` + implicit budget scaling on models that support it. Prefer explicit `thinking_budget` for fine-gra… _(full docs in schema.json + component README)_ |
+| `temperature` | `float` | `0.0` | Sampling temperature. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent. |
+| `max_output_tokens` | `int` | `8192` | Max output tokens per model call. The model's thinking counts too, so a low limit can cut the answer off. |
+| `thinking_budget` | `int` | `0` | How many tokens the model may think with before it answers; they count towards max_output_tokens. Gemini 2.5 takes the number, and 0 (the default) turns thinking off. Newer models take a level and always think a little… _(full docs in schema.json + component README)_ |
+| `reasoning_effort` | `str` | — | How much the model thinks: 'low' \| 'medium' \| 'high'. Sent as the thinking level, or on Gemini 2.5 as 1024, 8192 or 24576 tokens. A `thinking_budget` above 0 is used instead. |
 | `max_iterations` | `int` | `10` | Max tool-call rounds. |
 | `mcp_servers` | `List[MCPServerSpec]` | `list()` | MCP servers to expose as tools. |
 | `allowed_tools` | `List[str]` | — | Optional allowlist of namespaced tool names (e.g. 'dagster_plus__list_runs'), '*' wildcards supported (fnmatch), applied across every mcp_servers entry. Default: all discovered tools. A server can expose many tools the a… _(full docs in schema.json + component README)_ |

@@ -50,23 +50,23 @@
       "ui:widget": "env_var"
     },
     "temperature": {
-      "description": "Sampling temperature.",
+      "description": "Sampling temperature. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent.",
       "type": "number",
       "label": "Temperature",
       "required": false,
       "default": 0.0
     },
     "max_output_tokens": {
-      "description": "Max output tokens per model call.",
+      "description": "Max output tokens per model call. The model's thinking counts too, so a low limit can cut the answer off.",
       "type": "integer",
       "label": "Max Output Tokens",
       "required": false,
-      "default": 2048
+      "default": 8192
     },
     "thinking_budget": {
       "type": "integer",
       "label": "Thinking Budget",
-      "description": "Gemini 2.5+ thinking budget. Default 0 — thinking tokens come out of max_output_tokens and can silently truncate. Raise only if multi-step reasoning is required beyond the iteration loop.",
+      "description": "How many tokens the model may think with before it answers; they count towards max_output_tokens. Gemini 2.5 takes the number, and 0 (the default) turns thinking off. Newer models take a level and always think a little: up to 1024 is sent as low, up to 8192 as medium, more as high. Raise it only if your prompt needs more reasoning than the iteration loop already provides.",
       "required": false,
       "default": 0
     },
@@ -160,7 +160,7 @@
     "reasoning_effort": {
       "type": "string",
       "label": "Reasoning Effort",
-      "description": "Gemini 2.5+ reasoning effort: 'low' \\| 'medium' \\| 'high'. Applied via the underlying `thinking_config.include_thoughts` + implicit budget scaling on models that support it. Prefer explicit `thinking_budget` for fine-grained control; use `reasoning_effort` as a coarse-grained alternative.",
+      "description": "How much the model thinks: 'low' | 'medium' | 'high'. Sent as the thinking level, or on Gemini 2.5 as 1024, 8192 or 24576 tokens. A `thinking_budget` above 0 is used instead.",
       "required": false
     },
     "kinds": {
@@ -340,9 +340,9 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Gemini model id (e.g. gemini-2.5-pro, gemini-2.5-flash, gemini-2.5-flash-lite).",
+      "description": "Gemini model id (e.g. gemini-3.8-flash, gemini-3.5-flash-lite, gemini-4-carbon).",
       "required": false,
-      "default": "gemini-2.5-flash"
+      "default": "gemini-3.8-flash"
     }
   },
   "tags": [

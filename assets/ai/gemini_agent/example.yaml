@@ -4,14 +4,13 @@ attributes:
   prompt: "Summarize the last 5 runs in this Dagster Cloud deployment."
   system_prompt: "You are a Dagster Cloud operator assistant. Use the available tools precisely."
 
-  model: gemini-2.5-flash
+  model: gemini-3.8-flash
   api_key_env_var: GEMINI_API_KEY
   max_iterations: 8
-  max_output_tokens: 2048
+  max_output_tokens: 8192
 
-  # Gemini-2.5: thinking tokens come out of max_output_tokens.
-  # Keep at 0 for short structured outputs; raise (e.g. 1024) for multi-step
-  # planning if the iteration loop alone isn't enough.
+  # Thinking counts towards max_output_tokens. 0 is as little as the model allows;
+  # raise it (e.g. 8192) for multi-step planning if the iteration loop alone isn't enough.
   thinking_budget: 0
 
   mcp_servers:

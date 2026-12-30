@@ -22294,7 +22294,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -22769,7 +22769,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "name": {
@@ -23012,7 +23012,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "pattern": {
@@ -278865,7 +278865,7 @@
   },
   "GeminiAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot agent using the Google Gen AI SDK + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GeminiAgentComponent\n        attributes:\n          asset_name: dagster_plus_gemini_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gemini-2.5-flash\n          api_key_env_var: GEMINI_API_KEY\n          max_iterations: 8\n          # Gemini-2.5: thinking tokens eat into max_output_tokens.\n          # Default 0 (no thinking) is safest for short structured outputs.\n          thinking_budget: 0\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
+    "doc": "Single-shot agent using the Google Gen AI SDK + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GeminiAgentComponent\n        attributes:\n          asset_name: dagster_plus_gemini_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gemini-3.8-flash\n          api_key_env_var: GEMINI_API_KEY\n          max_iterations: 8\n          # Gemini-2.5: thinking tokens eat into max_output_tokens.\n          # Default 0 (no thinking) is safest for short structured outputs.\n          thinking_budget: 0\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.gemini_agent.component",
     "schema": {
       "$defs": {
@@ -279238,7 +279238,7 @@
           "title": "Mcp Servers"
         },
         "model": {
-          "default": "gemini-2.5-flash",
+          "default": "gemini-3.8-flash",
           "title": "Model",
           "type": "string"
         },
@@ -280603,7 +280603,7 @@
           "title": "Temperature"
         },
         "text_model": {
-          "default": "gemini-2.5-flash",
+          "default": "gemini-3.8-flash",
           "title": "Text Model",
           "type": "string"
         },
@@ -280940,7 +280940,7 @@
           "ui:widget": "env_var"
         },
         "model": {
-          "default": "gemini-2.5-flash",
+          "default": "gemini-3.8-flash",
           "title": "Model",
           "type": "string"
         },
@@ -413623,7 +413623,7 @@
           "title": "Owners"
         },
         "provider": {
-          "description": "LiteLLM provider id, e.g. openai, anthropic, gemini, azure, bedrock, groq, mistral, cohere, vertex_ai -- same vocabulary litellm_agent's `model` field implies (e.g. 'gemini/gemini-2.5-flash' -> provider 'gemini').",
+          "description": "LiteLLM provider id, e.g. openai, anthropic, gemini, azure, bedrock, groq, mistral, cohere, vertex_ai -- same vocabulary litellm_agent's `model` field implies (e.g. 'gemini/gemini-3.8-flash' -> provider 'gemini').",
           "title": "Provider",
           "type": "string"
         },
@@ -674623,7 +674623,7 @@
   },
   "VercelAIGatewayAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot LLM agent via Vercel AI Gateway.\n\n    OpenAI-compatible: swap ``model`` strings to route to any provider Vercel\n    supports without changing your API key or endpoint. Supports MCP tool calls.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VercelAIGatewayAgentComponent\n        attributes:\n          asset_name: research_agent\n          prompt: \"Summarize the latest Dagster+ release notes.\"\n          model: anthropic/claude-sonnet-4-6\n          api_key_env_var: VERCEL_API_TOKEN\n          max_iterations: 6\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n\n    Fallback example \u2014 route to Claude, fall back to OpenAI on failure:\n        ```yaml\n        attributes:\n          model: anthropic/claude-sonnet-4-6\n          fallback_models:\n            - openai/gpt-4o\n            - google/gemini-2.5-flash\n        ```\n    ",
+    "doc": "Single-shot LLM agent via Vercel AI Gateway.\n\n    OpenAI-compatible: swap ``model`` strings to route to any provider Vercel\n    supports without changing your API key or endpoint. Supports MCP tool calls.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.VercelAIGatewayAgentComponent\n        attributes:\n          asset_name: research_agent\n          prompt: \"Summarize the latest Dagster+ release notes.\"\n          model: anthropic/claude-sonnet-4-6\n          api_key_env_var: VERCEL_API_TOKEN\n          max_iterations: 6\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n\n    Fallback example \u2014 route to Claude, fall back to OpenAI on failure:\n        ```yaml\n        attributes:\n          model: anthropic/claude-sonnet-4-6\n          fallback_models:\n            - openai/gpt-4o\n            - google/gemini-3.8-flash\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.vercel_ai_gateway_agent.component",
     "schema": {
       "$defs": {

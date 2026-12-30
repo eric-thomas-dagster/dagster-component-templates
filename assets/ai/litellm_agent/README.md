@@ -375,7 +375,7 @@ locations:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash). |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash). |
 
 ### Other
 

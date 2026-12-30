@@ -12,7 +12,7 @@ The community registry ships **3 Vercel components** today.
 |---|---|---|---|
 | [`vercel_deployment_sensor`](https://dagster-component-ui.vercel.app/c/vercel_deployment_sensor) | sensor | Polls Vercel `/v6/deployments` for a project (`production` / `preview` / `development`). On terminal `READY`, emits `AssetMaterialization` / `AssetObservation` with commit SHA + branch + deployment URL + commit message, and fires a downstream Dagster job. Optionally fires on `ERROR` too for alert / rollback flows. | `live` |
 | [`external_vercel_deployment`](https://dagster-component-ui.vercel.app/c/external_vercel_deployment) | external asset | Declare-only `AssetSpec` — surfaces a Vercel project's deployment stream in the Dagster catalog with clickable Vercel dashboard + production URLs. Downstream `deps:` work, lineage shows up. No execution. | `live` |
-| [`vercel_ai_gateway_agent`](https://dagster-component-ui.vercel.app/c/vercel_ai_gateway_agent) | ai | Single-shot LLM agent via `https://ai-gateway.vercel.sh/v1` — OpenAI-compatible under the hood, so one Vercel key routes to any provider (`openai/gpt-4o`, `anthropic/claude-sonnet-4-6`, `google/gemini-2.5-flash`, `xai/grok-4`, `groq/llama-3.3-70b`, …). Optional `fallback_models:` chain for automatic retry across providers on rate-limit / outage. Full MCP tool-calling support. | `live` |
+| [`vercel_ai_gateway_agent`](https://dagster-component-ui.vercel.app/c/vercel_ai_gateway_agent) | ai | Single-shot LLM agent via `https://ai-gateway.vercel.sh/v1` — OpenAI-compatible under the hood, so one Vercel key routes to any provider (`openai/gpt-4o`, `anthropic/claude-sonnet-4-6`, `google/gemini-3.8-flash`, `xai/grok-4`, `groq/llama-3.3-70b`, …). Optional `fallback_models:` chain for automatic retry across providers on rate-limit / outage. Full MCP tool-calling support. | `live` |
 
 ## Two independent surfaces, one vendor
 
@@ -43,7 +43,7 @@ Same one-owner rule as the Temporal / Argo patterns: don't try to "trigger" Verc
 ## Walkthroughs
 
 - [Vercel Deployment](https://dagster-component-ui.vercel.app/examples/vercel_deployment) — sensor + external asset live-validated against a real Vercel project. Observed the `dagster-component-ui` production deployment (commit SHA + branch + URL) in one tick.
-- [Vercel AI Gateway Agent](https://dagster-component-ui.vercel.app/examples/vercel_ai_gateway_agent) — three-provider demo: same Vercel key routes `openai/gpt-5.4-mini`, `anthropic/claude-haiku-4-5`, and `google/gemini-2.5-flash` in one project.
+- [Vercel AI Gateway Agent](https://dagster-component-ui.vercel.app/examples/vercel_ai_gateway_agent) — three-provider demo: same Vercel key routes `openai/gpt-5.4-mini`, `anthropic/claude-haiku-4-5`, and `google/gemini-3.8-flash` in one project.
 
 ## Where Dagster adds value that Vercel alone doesn't
 

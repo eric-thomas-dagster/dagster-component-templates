@@ -9,7 +9,7 @@ Endpoint: https://ai-gateway.vercel.sh/v1/chat/completions
 Model strings use ``<provider>/<model>`` format:
   - openai/gpt-4o, openai/gpt-5.4-mini
   - anthropic/claude-sonnet-4-6, anthropic/claude-haiku-4-5
-  - google/gemini-2.5-pro, google/gemini-2.5-flash
+  - google/gemini-4-carbon, google/gemini-3.8-flash
   - xai/grok-4, xai/grok-3-mini
   - groq/llama-3.3-70b, groq/mixtral-8x7b
   - (see https://vercel.com/ai-gateway/models for current list)
@@ -233,7 +233,7 @@ class VercelAIGatewayAgentComponent(Component, Model, Resolvable):
           model: anthropic/claude-sonnet-4-6
           fallback_models:
             - openai/gpt-4o
-            - google/gemini-2.5-flash
+            - google/gemini-3.8-flash
         ```
     """
 
@@ -262,7 +262,7 @@ class VercelAIGatewayAgentComponent(Component, Model, Resolvable):
         description=(
             "Vercel AI Gateway model string, format '<provider>/<model>'. "
             "Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, "
-            "google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b."
+            "google/gemini-3.8-flash, xai/grok-4, groq/llama-3.3-70b."
         ),
     )
     fallback_models: Optional[List[str]] = Field(
@@ -293,7 +293,7 @@ class VercelAIGatewayAgentComponent(Component, Model, Resolvable):
         description=(
             "Reasoning-model effort level: 'low' | 'medium' | 'high'. "
             "Forwarded to OpenAI o-series (openai/o1, openai/o3) and "
-            "Gemini 2.5+ (google/gemini-2.5-*) via the Vercel gateway. "
+            "Gemini 2.5 and later (google/gemini-*) via the Vercel gateway. "
             "Filtered client-side by provider prefix; ignored for other providers."
         ),
     )

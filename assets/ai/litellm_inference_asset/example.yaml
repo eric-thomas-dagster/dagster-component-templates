@@ -6,7 +6,7 @@ attributes:
   # LiteLLM routes to 100+ providers via the same component — change the
   # model + api_key_env_var to switch:
   #   model: gpt-5.4-mini                          api_key_env_var: OPENAI_API_KEY
-  #   model: gemini/gemini-2.5-flash              api_key_env_var: GEMINI_API_KEY
+  #   model: gemini/gemini-3.8-flash              api_key_env_var: GEMINI_API_KEY
   #   model: claude-haiku-4-5-20251001            api_key_env_var: ANTHROPIC_API_KEY
   #   model: groq/llama-3.3-70b-versatile         api_key_env_var: GROQ_API_KEY
   #   model: openrouter/anthropic/claude-3.5-sonnet  api_key_env_var: OPENROUTER_API_KEY

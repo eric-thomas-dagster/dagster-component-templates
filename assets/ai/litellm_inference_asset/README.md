@@ -29,7 +29,7 @@ LiteLLM routes to 100+ providers using a unified `model` string:
 | Anthropic        | `claude-haiku-4-5-20251001`, `claude-3-haiku-20240307` |
 | Azure OpenAI     | `azure/my-deployment-name`                    |
 | AWS Bedrock      | `bedrock/anthropic.claude-3-sonnet-20240229`  |
-| Google Gemini    | `gemini/gemini-1.5-pro`                       |
+| Google Gemini    | `gemini/gemini-3.8-flash`                       |
 | Mistral          | `mistral/mistral-large-latest`                |
 | Cohere           | `cohere/command-r-plus`                       |
 | Groq             | `groq/llama-3.1-70b-versatile`               |
@@ -72,7 +72,7 @@ You will also need any provider-specific SDK your chosen model requires (e.g. `b
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, `gemini/gemini-1.5-pro`) |
+| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, `gemini/gemini-3.8-flash`) |
 | `api_key_env_var` | `str` | No | — | Env var holding the provider API key |
 | `api_base_env_var` | `str` | No | — | Env var holding a custom API base URL (for proxies or self-hosted endpoints) |
 | `litellm_resource_key` | `str` | No | — | Key of a `LiteLLMResource` in the Dagster resources dict (alternative to inline config) |

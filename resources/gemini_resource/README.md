@@ -21,7 +21,7 @@ Register a dagster-gemini GeminiResource for use by other components
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gemini-2.5-flash"` | Gemini model used by code that asks this connection for a model. Most components name their own model. |
+| `model` | `str` | `"gemini-3.8-flash"` | Gemini model used by code that asks this connection for a model. Most components name their own model. |
 
 [//]: # (FIELDS:END)
 

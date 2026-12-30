@@ -1,7 +1,7 @@
 """GeminiLLMComponent — native (no-LiteLLM) Google Gemini text LLM.
 
-Per-row text generation with Gemini models (gemini-2.5-flash, gemini-2.5-pro,
-gemini-2.0-flash-lite, etc.) via the `google-genai` SDK directly.
+Per-row text generation with Gemini models (gemini-3.8-flash, gemini-3.5-flash-lite,
+gemini-4-carbon, etc.) via the `google-genai` SDK directly.
 
 Sister of `openai_llm` / `anthropic_llm`. Drop-in field shape so you can
 swap providers by changing the `type:` line and the api_key env var.
@@ -10,6 +10,7 @@ For multi-vendor / model-switching workflows, see `litellm_inference_asset`.
 """
 
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Union
 
@@ -312,6 +313,28 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+def _gemini_version(model: str) -> tuple:
+    """(3, 8) for gemini-3.8-flash. A name without a number (gemini-flash-latest, gemini-helium) is one of the newest."""
+    found = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
+    return (int(found.group(1)), int(found.group(2) or 0)) if found else (99, 0)
+
+
+def _takes_sampling(model: str) -> bool:
+    """From 3.5 on, Gemini ignores temperature and top_p and refuses top_k; Google says to leave all three out."""
+    return _gemini_version(model) < (3, 5)
+
+
+def _thinking(model: str, budget: Optional[int]) -> Dict[str, Any]:
+    """The ThinkingConfig fields for this model: a number of tokens before Gemini 3, a level from there on. Empty: the model decides."""
+    if budget is None:
+        return {}
+    if _gemini_version(model) < (3, 0):
+        return {"thinking_budget": int(budget)}
+    if budget < 0:  # "decide for yourself" on 2.5
+        return {}
+    return {"thinking_level": "low" if budget <= 1024 else "medium" if budget <= 8192 else "high"}
+
+
 class GeminiLLMComponent(Component, Model, Resolvable):
     """Per-row text generation with Google's Gemini text models, native SDK.
 
@@ -338,10 +361,10 @@ class GeminiLLMComponent(Component, Model, Resolvable):
     )
 
     text_model: str = Field(
-        default="gemini-2.5-flash",
+        default="gemini-3.8-flash",
         description=(
-            "Gemini text model. Common ids: gemini-2.5-flash (fast, cheap), "
-            "gemini-2.5-pro (most capable), gemini-2.0-flash-lite (cheapest), "
+            "Gemini text model. Common ids: gemini-3.8-flash (fast), "
+            "gemini-4-carbon (most capable, no free tier), gemini-3.5-flash-lite (cheapest), "
             "gemini-flash-latest, gemini-pro-latest. "
             "Run client.models.list() against your key for the live set."
         ),
@@ -364,18 +387,17 @@ class GeminiLLMComponent(Component, Model, Resolvable):
         description="Column for the model's text response.",
     )
 
-    max_output_tokens: int = Field(default=1024, description="Max output tokens per response.")
-    temperature: float = Field(default=0.0, description="Temperature (0.0–2.0). 0 = deterministic.")
-    top_p: Optional[float] = Field(default=None, description="Optional nucleus sampling parameter.")
-    top_k: Optional[int] = Field(default=None, description="Optional top-k sampling parameter.")
+    max_output_tokens: int = Field(default=8192, description="Max output tokens per response. The model's thinking counts too, so a low limit can cut the answer off.")
+    temperature: float = Field(default=0.0, description="Temperature (0.0–2.0). 0 = deterministic. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent.")
+    top_p: Optional[float] = Field(default=None, description="Optional nucleus sampling parameter. Only for models before Gemini 3.5.")
+    top_k: Optional[int] = Field(default=None, description="Optional top-k sampling parameter. Only for models before Gemini 3.5: newer ones refuse it, so it isn't sent.")
     thinking_budget: Optional[int] = Field(
         default=None,
         description=(
-            "Tokens reserved for internal reasoning on Gemini 2.5+ thinking models. "
-            "max_output_tokens is the budget for thinking + visible output combined; "
-            "if thinking burns most of it, the visible response gets truncated. Set to 0 "
-            "to disable thinking entirely (recommended for short, structured outputs "
-            "like one-sentence summaries or labels). Leave unset to let the model decide."
+            "How many tokens the model may think with before it answers; they count towards "
+            "max_output_tokens. Gemini 2.5 takes the number, and 0 turns thinking off. Newer models "
+            "take a level and always think a little: up to 1024 is sent as low, up to 8192 as medium, "
+            "more as high. Use 0 for short answers such as labels. Leave unset to let the model decide."
         ),
     )
 
@@ -594,7 +616,7 @@ class GeminiLLMComponent(Component, Model, Resolvable):
                 from google import genai
                 from google.genai import types as genai_types
             except ImportError as e:
-                raise ImportError("google-genai required: pip install google-genai>=0.3.0") from e
+                raise ImportError("google-genai required: pip install google-genai>=1.51.0") from e
 
             api_key = os.environ.get(api_key_env_var_local) or os.environ.get("GOOGLE_API_KEY")
             if not api_key:
@@ -632,29 +654,18 @@ class GeminiLLMComponent(Component, Model, Resolvable):
                             f"row columns: {list(df.columns)}"
                         )
 
-                config_kwargs: Dict[str, Any] = {
-                    "temperature": temperature_local,
-                    "max_output_tokens": max_output_tokens_local,
-                }
-                if top_p_local is not None:
-                    config_kwargs["top_p"] = top_p_local
-                if top_k_local is not None:
-                    config_kwargs["top_k"] = top_k_local
+                config_kwargs: Dict[str, Any] = {"max_output_tokens": max_output_tokens_local}
+                if _takes_sampling(text_model_local):
+                    config_kwargs["temperature"] = temperature_local
+                    if top_p_local is not None:
+                        config_kwargs["top_p"] = top_p_local
+                    if top_k_local is not None:
+                        config_kwargs["top_k"] = top_k_local
                 if system_prompt_local:
                     config_kwargs["system_instruction"] = system_prompt_local
-                if thinking_budget_local is not None:
-                    # ThinkingConfig requires the typed object on Gemini 2.5+; it
-                    # silently is a no-op on older models that don't support thinking.
-                    try:
-                        config_kwargs["thinking_config"] = genai_types.ThinkingConfig(
-                            thinking_budget=thinking_budget_local,
-                        )
-                    except AttributeError:
-                        # Older google-genai versions without ThinkingConfig — fall back
-                        # to a plain dict, which the SDK accepts.
-                        config_kwargs["thinking_config"] = {
-                            "thinking_budget": thinking_budget_local,
-                        }
+                thinking = _thinking(text_model_local, thinking_budget_local)
+                if thinking:
+                    config_kwargs["thinking_config"] = genai_types.ThinkingConfig(**thinking)
 
                 attempt = 0
                 last_err: Optional[Exception] = None
@@ -689,8 +700,8 @@ class GeminiLLMComponent(Component, Model, Resolvable):
                     if "404" in err_str or "NOT_FOUND" in err_str:
                         context.log.error(
                             f"row {idx}: model {text_model_local!r} returned 404. "
-                            f"Set `text_model:` to a current id (e.g. gemini-2.5-flash, "
-                            f"gemini-2.5-pro, gemini-2.0-flash-lite, gemini-flash-latest)."
+                            f"Set `text_model:` to a current id (e.g. gemini-3.8-flash, "
+                            f"gemini-3.5-flash-lite, gemini-4-carbon, gemini-flash-latest)."
                         )
                     elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
                         context.log.error(
@@ -716,8 +727,11 @@ class GeminiLLMComponent(Component, Model, Resolvable):
 
                 if text_out is None:
                     responses.append(None)
-                    errors.append("no text in response (possibly safety-blocked)")
-                    context.log.warning(f"row {idx}: response had no text")
+                    cut_off = any("MAX_TOKENS" in str(getattr(c, "finish_reason", "")) for c in (resp.candidates or []))
+                    why = ("used all of max_output_tokens before it answered; raise it or set thinking_budget: 0" if cut_off
+                           else "no text in response (possibly safety-blocked)")
+                    errors.append(why)
+                    context.log.warning(f"row {idx}: {why}")
                     time.sleep(rate_limit_delay_local)
                     continue
 

@@ -612,7 +612,7 @@ The router / specialist / drafter / critic / proposer / arbitrator / synthesizer
 
 | Field | Required | Default | Description |
 |---|---|---|---|
-| `model` | | — | LiteLLM model string (`gpt-4o`, `claude-haiku-4-5-20251001`, `gemini/gemini-2.5-flash`, `ollama/llama3.2`, `bedrock/…`, `groq/…`, …). Optional if `persona:` on the step resolves it (the same holds for every op's top-level `model` field below — marked optional there for the same reason, even where omitting it with no persona would be a real runtime error). |
+| `model` | | — | LiteLLM model string (`gpt-4o`, `claude-haiku-4-5-20251001`, `gemini/gemini-3.8-flash`, `ollama/llama3.2`, `bedrock/…`, `groq/…`, …). Optional if `persona:` on the step resolves it (the same holds for every op's top-level `model` field below — marked optional there for the same reason, even where omitting it with no persona would be a real runtime error). |
 | `api_key_env_var` |  | Provider default (e.g. `OPENAI_API_KEY`) | Env var holding the provider's API key. |
 | `api_base_env_var` |  | — | Env var holding a custom base URL (self-hosted, proxies, Azure OpenAI). |
 | `system_prompt` |  | — | System prompt for this LLM's persona. |
@@ -1858,7 +1858,7 @@ Any provider LiteLLM supports (100+ providers via one API):
 ```yaml
 model: gpt-4o                                      # OpenAI
 model: claude-haiku-4-5-20251001                   # Anthropic
-model: gemini/gemini-2.5-flash                     # Google
+model: gemini/gemini-3.8-flash                     # Google
 model: groq/llama-3.3-70b-versatile                # Groq
 model: bedrock/anthropic.claude-3-5-sonnet-...     # AWS Bedrock
 model: ollama/llama3.2                             # local Ollama

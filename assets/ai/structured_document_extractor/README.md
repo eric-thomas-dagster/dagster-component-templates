@@ -17,7 +17,7 @@ extension:
 - **Images** (`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` / `.bmp` /
   `.tiff`) — base64-encoded into a vision content block, so this only
   works with a vision-capable model (`gpt-5.4-mini`, `claude-3-5-sonnet`,
-  `gemini-1.5-pro`, etc.).
+  `gemini-3.8-flash`, etc.).
 - **PDFs** — text extracted via `pdfplumber`. Works for digitally-
   generated PDFs (text embedded in the file); a scanned/photographed PDF
   has no embedded text and that row fails cleanly (see below) rather than

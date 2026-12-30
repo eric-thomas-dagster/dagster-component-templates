@@ -4,14 +4,13 @@ attributes:
   upstream_asset_key: support_tickets
 
   api_key_env_var: GEMINI_API_KEY
-  text_model: gemini-2.5-flash
+  text_model: gemini-3.8-flash
 
   system_prompt: "You are a customer-support analyst. Output a one-sentence summary under 20 words. No preamble."
   input_column: ticket_text
   output_column: summary
 
-  max_output_tokens: 100
-  temperature: 0.0
+  thinking_budget: 0   # as little as the model allows: enough for one sentence
   rate_limit_delay: 0.2
   max_retries: 3
 

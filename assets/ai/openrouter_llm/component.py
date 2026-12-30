@@ -253,7 +253,7 @@ class OpenRouterLLMComponent(Component, Model, Resolvable):
         description=(
             "OpenRouter model id ('<provider>/<model>'). Examples: "
             "anthropic/claude-haiku-4-5, openai/gpt-5.4-mini, "
-            "google/gemini-2.5-flash, meta-llama/llama-3.3-70b-instruct, "
+            "google/gemini-3.8-flash, meta-llama/llama-3.3-70b-instruct, "
             "deepseek/deepseek-chat-v3, mistralai/mistral-large-latest, "
             "x-ai/grok-2-1212. Full list: https://openrouter.ai/models"
         ),

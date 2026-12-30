@@ -39,12 +39,12 @@ from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
 
 
-# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
 def _s3_client_of(connection):
     """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
     return connection.get_client() if hasattr(connection, "get_client") else connection
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
 def _for_any_job(request):
     """The run request, with settings any job can take.
 

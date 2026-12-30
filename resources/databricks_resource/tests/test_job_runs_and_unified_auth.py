@@ -197,3 +197,25 @@ def test_job_run_signatures_match_databricks_jobs_resource():
     new = type(_resource())
     for name in ("run_now_and_wait", "submit_run_and_wait", "repair_run_and_wait"):
         assert inspect.signature(getattr(new, name)) == inspect.signature(getattr(old.DatabricksJobsResource, name)), name
+
+
+def test_the_documented_example_reaches_the_resource_and_not_the_client(monkeypatch):
+    """`context.resources.<key>` is the dagster-databricks client; a parameter named after the key is the registered resource."""
+    import dagster as dg
+
+    monkeypatch.setattr("dagster_databricks.DatabricksClientResource.get_client", lambda self: object())
+    monkeypatch.setenv("DBX_TOKEN_FOR_TEST", "x")
+    resources = mod.DatabricksResourceComponent(host="https://example.test", token_env_var="DBX_TOKEN_FOR_TEST").build_defs(context=None).resources
+    seen = {}
+
+    @dg.asset
+    def by_parameter(databricks_resource: dg.ResourceParam[object]):
+        seen["parameter"] = hasattr(databricks_resource, "run_now_and_wait")
+
+    @dg.asset(required_resource_keys={"databricks_resource"})
+    def by_context(context):
+        seen["client"] = hasattr(context.resources.databricks_resource, "run_now_and_wait")
+        seen["original"] = hasattr(context.resources.original_resource_dict["databricks_resource"], "run_now_and_wait")
+
+    assert dg.materialize([by_parameter, by_context], resources=resources).success
+    assert seen == {"parameter": True, "client": False, "original": True}

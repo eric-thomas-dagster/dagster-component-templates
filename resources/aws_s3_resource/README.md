@@ -63,10 +63,12 @@ The registered resource is a dagster-aws `S3Resource` (`get_client()` returns a 
 ```python
 import dagster as dg
 
-@dg.asset(required_resource_keys={"s3_resource"})
-def landing_bucket(context):
-    context.resources.s3_resource.ensure_bucket("my-landing-bucket", region="us-west-2")
+@dg.asset
+def landing_bucket(s3_resource: dg.ResourceParam[object]):
+    s3_resource.ensure_bucket("my-landing-bucket", region="us-west-2")
 ```
+
+Take the resource as a function parameter named after its `resource_key`, as above. `context.resources.s3_resource` is not this object: Dagster puts the boto3 S3 client there, which has no `ensure_bucket`. With `required_resource_keys`, use `context.resources.original_resource_dict["s3_resource"]`.
 
 ## Authentication
 

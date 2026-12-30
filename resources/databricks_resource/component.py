@@ -342,9 +342,9 @@ class DatabricksResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     Besides get_client(), the resource runs jobs and waits for them:
 
     ```python
-    @dg.asset(required_resource_keys={"databricks_resource"})
-    def nightly(context):
-        return context.resources.databricks_resource.run_now_and_wait(job_name="nightly-etl")
+    @dg.asset
+    def nightly(databricks_resource: dg.ResourceParam[object]):
+        return databricks_resource.run_now_and_wait(job_name="nightly-etl")
     ```
     """
 

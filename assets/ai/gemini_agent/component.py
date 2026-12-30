@@ -439,6 +439,7 @@ class GeminiAgentComponent(Component, Model, Resolvable):
         ),
     )
     max_iterations: int = Field(default=10, ge=1, le=100, description="Max tool-call rounds.")
+    max_retries: int = Field(default=4, ge=0, le=10, description="How often to ask Gemini again, for each model call, when it is busy or out of reach. It waits 2 seconds, then 4, 8 and so on. Tools that already ran are not run again.")
     mcp_servers: List[MCPServerSpec] = Field(default_factory=list, description="MCP servers to expose as tools.")
     allowed_tools: Optional[List[str]] = Field(
         default=None,
@@ -585,7 +586,7 @@ class GeminiAgentComponent(Component, Model, Resolvable):
             import warnings
             warnings.warn(
                 f"gemini_agent '{self.asset_name}': google-genai is not installed (pip install "
-                "'google-genai>=0.7.0') -- dg check/defs-load succeeds, but every materialization "
+                "'google-genai>=1.51.0') -- dg check/defs-load succeeds, but every materialization "
                 "will fail at run time with this exact error. Install it now instead of waiting "
                 "for the first real run to find out.",
                 stacklevel=2,
@@ -601,6 +602,7 @@ class GeminiAgentComponent(Component, Model, Resolvable):
         thinking_budget = self.thinking_budget
         reasoning_effort = self.reasoning_effort
         max_iterations = self.max_iterations
+        max_retries = self.max_retries
         mcp_servers = self.mcp_servers
         allowed_tools = self.allowed_tools
         required_tool_calls = self.required_tool_calls
@@ -740,6 +742,7 @@ class GeminiAgentComponent(Component, Model, Resolvable):
                         thinking_budget=thinking_budget,
                         reasoning_effort=reasoning_effort,
                         max_iterations=max_iterations,
+                        max_retries=max_retries,
                         mcp_servers=resolved_mcp_servers,
                         run_id=context.run_id,
                         skill_resources=skill_resources,
@@ -1131,6 +1134,24 @@ async def _connect_mcp(stack, log, mcp_servers, allowed_tools=None):
     return tool_index, gemini_tools, servers_used, server_instructions
 
 
+async def _when_busy_again(call, max_retries: int, log) -> Any:
+    """The answer of one model call, asked again while Gemini is busy (429, 5xx) or out of reach. Any other error is raised at once."""
+    import asyncio
+
+    import httpx
+
+    for attempt in range(max_retries + 1):
+        try:
+            return await call()
+        except Exception as e:
+            passing = isinstance(e, httpx.TransportError) or getattr(e, "code", None) in (408, 429, 500, 502, 503, 504)
+            if not passing or attempt == max_retries:
+                raise
+            wait = 2 ** (attempt + 1)
+            log.warning(f"Gemini didn't answer ({type(e).__name__}: {str(e)[:200]}). Asking again in {wait}s ({attempt + 1} of {max_retries}).")
+            await asyncio.sleep(wait)
+
+
 async def _run_agent(
     log,
     prompt: str,
@@ -1147,6 +1168,7 @@ async def _run_agent(
     allowed_tools: Optional[List[str]] = None,
     required_tool_calls: Optional[List[Any]] = None,
     run_id: Optional[str] = None,
+    max_retries: int = 4,
 ) -> Dict[str, Any]:
     import os
     from contextlib import AsyncExitStack
@@ -1155,7 +1177,7 @@ async def _run_agent(
         from google import genai
         from google.genai import types as gtypes
     except ImportError:
-        raise ImportError("pip install 'google-genai>=0.7.0'")
+        raise ImportError("pip install 'google-genai>=1.51.0'")
 
     api_key = os.environ.get(api_key_env_var)
     if not api_key:
@@ -1271,10 +1293,14 @@ async def _run_agent(
 
         for i in range(max_iterations):
             iterations = i + 1
-            response = await client.aio.models.generate_content(
-                model=model,
-                contents=contents,
-                config=gtypes.GenerateContentConfig(**cfg_kwargs),
+            response = await _when_busy_again(
+                lambda: client.aio.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=gtypes.GenerateContentConfig(**cfg_kwargs),
+                ),
+                max_retries,
+                log,
             )
 
             candidate = response.candidates[0] if response.candidates else None

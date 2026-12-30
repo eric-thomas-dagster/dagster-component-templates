@@ -336,6 +336,11 @@
               "type": {
                 "const": "asset_check_failed"
               },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
+              },
               "check_names": {
                 "type": "array",
                 "items": {
@@ -577,6 +582,11 @@
               "type": {
                 "const": "asset_observation"
               },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
+              },
               "asset_keys": {
                 "oneOf": [
                   {
@@ -606,6 +616,11 @@
             "properties": {
               "type": {
                 "const": "step_error"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "job_name": {
                 "type": "string"
@@ -655,6 +670,11 @@
             "properties": {
               "type": {
                 "const": "metadata_match"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "asset_key": {
                 "type": "string"
@@ -815,6 +835,11 @@
               "type": {
                 "const": "hook_fired"
               },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
+              },
               "hook_name_pattern": {
                 "type": "string"
               },
@@ -855,6 +880,11 @@
             "properties": {
               "type": {
                 "const": "asset_partition_materialized"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "asset_keys": {
                 "oneOf": [
@@ -930,6 +960,11 @@
             "properties": {
               "type": {
                 "const": "asset_wipe"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "asset_keys": {
                 "oneOf": [
@@ -1009,6 +1044,11 @@
               "type": {
                 "const": "unhandled_exception"
               },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
+              },
               "job_name": {
                 "type": "string"
               },
@@ -1026,6 +1066,11 @@
             "properties": {
               "type": {
                 "const": "asset_check_severity"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "severity": {
                 "type": "string",
@@ -1070,6 +1115,11 @@
               "type": {
                 "const": "op_output"
               },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
+              },
               "step_key_pattern": {
                 "type": "string",
                 "description": "Regex on step key."
@@ -1092,6 +1142,11 @@
             "properties": {
               "type": {
                 "const": "materialization_planned"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "asset_keys": {
                 "oneOf": [
@@ -1122,6 +1177,11 @@
             "properties": {
               "type": {
                 "const": "asset_check_started"
+              },
+              "skip_past_events": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start from now: events stored before the sensor's first look never fire."
               },
               "check_names": {
                 "type": "array",
@@ -1691,7 +1751,8 @@
                 "type": "string"
               },
               "smtp_user_env_var": {
-                "type": "string"
+                "type": "string",
+                "description": "Env var for the login. Leave both this and smtp_password_env_var out for a server that needs no login."
               },
               "smtp_password_env_var": {
                 "type": "string"
@@ -1720,8 +1781,6 @@
             "required": [
               "type",
               "smtp_host_env_var",
-              "smtp_user_env_var",
-              "smtp_password_env_var",
               "from_addr",
               "to"
             ]

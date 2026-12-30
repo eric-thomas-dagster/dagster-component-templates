@@ -426,12 +426,25 @@ waits for the next tick. Takes `allow_selection` / `ignore_selection` to scope w
 Runs once when a cron tick has passed **and** every dependency has updated since the asset last ran. The
 order doesn't matter: an update at 10:00 waits for the 23:00 tick, and one at 23:30 runs the asset at 23:30.
 Then both are needed again. `cron` (`on_cron`) and `all_deps_updated_since_cron` only count updates that come
-**after** the tick, so they would miss the one at 10:00. Doesn't take `calendar_condition`.
+**after** the tick, so they would miss the one at 10:00.
+
+**Only updates from the current period.** Every update since the last run counts, however old: an asset that
+runs on Sundays would accept Saturday's update of a dependency that failed on Sunday. `updates_reset_cron`
+starts a new period at each of its ticks: updates from before it no longer count, and neither does a
+`cron_and_all_deps_updated` tick that is still waiting.
+
+```yaml
+- name: weekly_purge
+  selection: "key:purge"
+  cron_and_all_deps_updated: "0 2 * * 0"    # Sunday from 02:00 ...
+  updates_reset_cron: "0 0 * * *"           # ... on an update from Sunday itself; dropped at midnight
+  cron_timezone: America/Chicago
+```
 
 ### Calendar conditions on cron rules: `calendar_condition` / `holidays`
 
-The three cron-tick shapes (`cron`, `all_deps_updated_since_cron`, `any_deps_updated_since_cron`)
-take `calendar_condition`, with `cron_schedule`'s vocabulary (`business_day`, `first_business_day`,
+The four cron-tick shapes (`cron`, `all_deps_updated_since_cron`, `any_deps_updated_since_cron`,
+`cron_and_all_deps_updated`) take `ignore_selection` / `allow_selection` and `calendar_condition`, with `cron_schedule`'s vocabulary (`business_day`, `first_business_day`,
 `last_business_day`, `month_start`, `month_end`, `weekend`, `holiday`, `mon`..`sun`,
 `day_of_month:N`), optionally holiday-aware via `holidays` (ISO dates) / `holiday_calendar`
 (`US`, `DE-BY`, `NYSE`; needs `pip install holidays`), and `cron_timezone` (default UTC):

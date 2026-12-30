@@ -481,7 +481,7 @@ def _cron_restricts_days(cron_expression: str) -> bool:
     return any(f not in ("*", "*/1") for f in parts[2:5])
 
 
-def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None, skip_first=False,
+def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None, skip_on=None, skip_first=False,
                       sched_name=None, cal=None, hol=None, hol_cal=None, if_running="allow",
                       job_name=None):
     """The per-tick gates shared by both execution functions; a SkipReason, or None to run."""
@@ -492,6 +492,8 @@ def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None
     day = tick.date()
     if only_on and day.isoformat() not in only_on:
         return dg.SkipReason(f"{day.isoformat()} is not in only_on_dates")
+    if skip_on and day.isoformat() in skip_on:
+        return dg.SkipReason(f"{day.isoformat()} is in skip_dates")
     if skip_first and not _schedule_already_fired_before(sched_context, sched_name):
         return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
     if cal:
@@ -785,7 +787,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this "
             "schedule does not fire: each tick whose scheduled_execution_time is earlier is "
-            "skipped (Control-M StartDate / ACTIVE_FROM). Does not change partition_start. "
+            "skipped. Does not change partition_start. "
             "Only valid with cadence='scheduled'."
         ),
     )
@@ -794,9 +796,18 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own "
             "scheduled_execution_time, in execution_timezone) is not listed is skipped. For a "
-            "named calendar of run dates (Control-M DAYSCAL, a month-days calendar). Combines "
+            "named calendar of run dates. Combines "
             "with calendar_condition (both must match) and with the cron, which must still fire "
             "on those days. Only valid with cadence='scheduled'."
+        ),
+    )
+    skip_dates: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Never run on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own "
+            "scheduled_execution_time, in execution_timezone) is listed is skipped. The opposite of "
+            "only_on_dates; combines with it, with calendar_condition and with the cron. Only valid "
+            "with cadence='scheduled'."
         ),
     )
     if_running: str = Field(
@@ -909,7 +920,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('only_on_dates',), csv=('partition_values',), tags=('tags',))
+        return coerce_field_shapes(data, lists=('only_on_dates', 'skip_dates'), csv=('partition_values',), tags=('tags',))
 
     @model_validator(mode="after")
     def _validate_cadence(self):
@@ -930,8 +941,8 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("cadence='once' has only one tick, ever -- skip_first_tick would skip it entirely. Unset skip_first_tick.")
             if self.calendar_condition:
                 raise ValueError("cadence='once' has no recurring calendar to gate -- unset calendar_condition.")
-            if self.start_date or self.only_on_dates:
-                raise ValueError("cadence='once' has no recurring ticks to gate -- unset start_date/only_on_dates.")
+            if self.start_date or self.only_on_dates or self.skip_dates:
+                raise ValueError("cadence='once' has no recurring ticks to gate -- unset start_date/only_on_dates/skip_dates.")
             if self.if_running != "allow":
                 raise ValueError("cadence='once' fires a single run -- unset if_running.")
         if self.if_running not in _IF_RUNNING_MODES:
@@ -941,11 +952,12 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 _parse_iso_datetime(self.start_date)
             except ValueError:
                 raise ValueError(f"start_date: {self.start_date!r} is not an ISO date or datetime.")
-        for d in self.only_on_dates or []:
-            try:
-                datetime.strptime(str(d).strip(), "%Y-%m-%d")
-            except ValueError:
-                raise ValueError(f"only_on_dates: {d!r} is not an ISO 'YYYY-MM-DD' date.")
+        for field in ("only_on_dates", "skip_dates"):
+            for d in getattr(self, field) or []:
+                try:
+                    datetime.strptime(str(d).strip(), "%Y-%m-%d")
+                except ValueError:
+                    raise ValueError(f"{field}: {d!r} is not an ISO 'YYYY-MM-DD' date.")
         if self.add_interval_tags and not (self.partition_type or self.partition_dimensions):
             raise ValueError("add_interval_tags requires partition_type/partition_dimensions -- the un-partitioned path has no interval, only a single trigger instant.")
         if self.calendar_condition:
@@ -1067,17 +1079,18 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         _end_dt = _parse_iso_datetime(self.end_date) if self.end_date else None
         _start_dt = _parse_iso_datetime(self.start_date) if self.start_date else None
         _only_on = frozenset(str(d).strip() for d in self.only_on_dates) if self.only_on_dates else None
+        _skip_on = frozenset(str(d).strip() for d in self.skip_dates) if self.skip_dates else None
         _target_job = self.existing_job_name or _job_name
         _tags_eff = dict(self.tags) if isinstance(self.tags, dict) else (self.tags or {})
         if self.if_running == "queue" and isinstance(_tags_eff, dict):
             _tags_eff[IF_RUNNING_TAG_KEY] = _target_job
         _gates = dict(
-            end=_end_dt, start=_start_dt, only_on=_only_on, skip_first=self.skip_first_tick,
+            end=_end_dt, start=_start_dt, only_on=_only_on, skip_on=_skip_on, skip_first=self.skip_first_tick,
             sched_name=self.schedule_name, cal=self.calendar_condition, hol=self.holidays,
             hol_cal=self.holiday_calendar, if_running=self.if_running, job_name=_target_job,
         )
         _advanced = bool(
-            _end_dt or _start_dt or _only_on or self.add_logical_date_tag or self.add_interval_tags
+            _end_dt or _start_dt or _only_on or _skip_on or self.add_logical_date_tag or self.add_interval_tags
             or self.skip_first_tick or self.calendar_condition or self.if_running == "skip"
         )
 
@@ -1173,7 +1186,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
                 # execution_fn + evaluate_tick against a real partitioned job.
                 if not self.cron_expression:
                     raise ValueError(
-                        "cron_expression is required when using end_date/start_date/only_on_dates/"
+                        "cron_expression is required when using end_date/start_date/only_on_dates/skip_dates/"
                         "add_logical_date_tag/skip_first_tick/calendar_condition/run_config/"
                         "if_running=skip with a partitioned schedule -- the "
                         "auto-inferred-cadence cron used when none of those is set doesn't apply "

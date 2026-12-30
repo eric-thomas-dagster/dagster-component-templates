@@ -196,7 +196,7 @@
     "start_date": {
       "type": "string",
       "label": "Start Date",
-      "description": "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped (Control-M StartDate / ACTIVE_FROM). Does not change partition_start. Only valid with cadence='scheduled'.",
+      "description": "ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped. Does not change partition_start. Only valid with cadence='scheduled'.",
       "required": false
     },
     "only_on_dates": {
@@ -205,7 +205,16 @@
         "type": "string"
       },
       "label": "Only On Dates",
-      "description": "Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates (Control-M DAYSCAL, a month-days calendar). Combines with calendar_condition (both must match) and with the cron, which must still fire on those days. Only valid with cadence='scheduled'.",
+      "description": "Run only on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is not listed is skipped. For a named calendar of run dates. Combines with calendar_condition (both must match) and with the cron, which must still fire on those days. Only valid with cadence='scheduled'.",
+      "required": false
+    },
+    "skip_dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Skip Dates",
+      "description": "Never run on these dates (ISO 'YYYY-MM-DD'): a tick whose date (the tick's own scheduled_execution_time, in execution_timezone) is listed is skipped. The opposite of only_on_dates; combines with it, with calendar_condition and with the cron. Only valid with cadence='scheduled'.",
       "required": false
     },
     "if_running": {

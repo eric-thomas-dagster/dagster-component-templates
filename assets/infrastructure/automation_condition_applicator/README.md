@@ -410,10 +410,23 @@ This differs from `strategy: any_dep_updated` / `all_deps_updated` (under [Shape
   any_deps_updated_since_cron: "0 6 * * *"   # run once ANY dependency updated since 06:00
 ```
 
-Fires once per tick, as soon as one dependency has updated since the latest tick (Control-M's OR
-between in-conditions). Built as `any_deps_match(newly_updated().since(cron_tick_passed(cron)))
+Fires once per tick, as soon as one dependency has updated since the latest tick. Built as `any_deps_match(newly_updated().since(cron_tick_passed(cron)))
 & cron_tick_passed(cron).since_last_handled() & ~in_progress()`: once the asset is requested it
 waits for the next tick. Takes `allow_selection` / `ignore_selection` to scope which deps count.
+
+#### `cron_and_all_deps_updated`: a time and an event, in either order
+
+```yaml
+- name: archive_nightly
+  selection: "key:archive"
+  cron_and_all_deps_updated: "0 23 * * *"   # after 23:00, once load_done has updated since the last archive run
+  cron_timezone: Europe/Brussels
+```
+
+Runs once when a cron tick has passed **and** every dependency has updated since the asset last ran. The
+order doesn't matter: an update at 10:00 waits for the 23:00 tick, and one at 23:30 runs the asset at 23:30.
+Then both are needed again. `cron` (`on_cron`) and `all_deps_updated_since_cron` only count updates that come
+**after** the tick, so they would miss the one at 10:00. Doesn't take `calendar_condition`.
 
 ### Calendar conditions on cron rules: `calendar_condition` / `holidays`
 

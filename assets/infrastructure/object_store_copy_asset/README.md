@@ -173,7 +173,9 @@ nothing); without `wildcard`, `dest_url` is the destination file as usual. The r
 | `sftp_monitor` | `op_name: <op name>` | `{remote_path}` (the full path) |
 | `gcs_monitor` | `partition_mode: dynamic_partition`, `dynamic_partitions_name: gcs_files`, `partition_key_template: "{name}"` | none (its run config always goes to an op named `config`, which an asset never is), so the object name arrives as the partition key: `partition_type: dynamic`, `dynamic_partition_name: gcs_files`, `source_url: "gs://bucket/{partition_key}"`, `template_vars: true` |
 
-Any run can also pass `source_url` (a full URL) in the run config.
+Any run can also pass `source_url` (a full URL) in the run config, and `dest_url` to replace the destination for that
+run: `{source_url: /data/out/a.csv, dest_url: "sftp://loader@files.example.com:22/in/a.csv"}`. Credentials still come from
+the component's storage options, and `sftp_known_hosts` still applies.
 
 ```yaml
 type: dagster_community_components.ObjectStoreCopyAssetComponent

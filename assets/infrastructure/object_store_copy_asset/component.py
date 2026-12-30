@@ -1726,9 +1726,10 @@ class ObjectStoreCopyRunConfig(dg.Config):
     """Run config the storage monitor sensors send (each field optional). The file it names replaces source_url's
     bucket/container and path: s3_monitor {bucket, key, ...}, gcs_monitor {bucket, name, ...}, adls_monitor
     (target_op_name) {container_name, blob_name, blob_size}, sftp_monitor {remote_path, filename, ...}, or a full
-    `source_url`. `files` is a list of such entries (s3_monitor's business_key_batch mode)."""
+    `source_url`. `dest_url` replaces the component's dest_url. `files` is a list of such entries (s3_monitor's business_key_batch mode)."""
 
     source_url: Optional[str] = None
+    dest_url: Optional[str] = None  # replaces the component's dest_url for this run (sftp://user@host:port/path too)
     bucket: Optional[str] = None
     key: Optional[str] = None
     name: Optional[str] = None
@@ -1799,6 +1800,8 @@ def _apply_run_config(component, config):
     if config is None or component.operation != "copy":
         return component, []
     data = {k: getattr(config, k, None) for k in type(config).model_fields} if not isinstance(config, dict) else dict(config)
+    if data.get("dest_url"):
+        component = component.model_copy(update={"dest_url": data["dest_url"]})
     entries = [dict(f) for f in (data.get("files") or [])] or [data]
     urls = [u for u in (_run_config_url(component.source_url, e) for e in entries) if u]
     if not urls:

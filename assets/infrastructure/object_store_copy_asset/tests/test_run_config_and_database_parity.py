@@ -445,3 +445,24 @@ def test_new_options_default_to_todays_behaviour(mod):
             c.sftp_known_hosts, c.include_preview_metadata, c.partition_date_column) == (
         "copy", "insert", False, False, None, None, None, False, None)
     assert json.dumps(mod._storage_options(c, "source")) == "{}"
+
+
+def test_run_config_dest_url_replaces_the_destination(tmp_path):
+    import importlib.util
+    import pathlib
+
+    import dagster as dg
+
+    path = pathlib.Path(__file__).resolve().parent.parent / "component.py"
+    spec = importlib.util.spec_from_file_location("osca_dest_url", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+    c = mod.ObjectStoreCopyAssetComponent(asset_name="copy", source_url=str(tmp_path / "a.txt"), dest_url=str(tmp_path / "x.txt"))
+    defs = c.build_defs(None)
+    for config, dest, text in (({"dest_url": str(tmp_path / "y.txt")}, "y.txt", "a"),
+                               ({"source_url": str(tmp_path / "b.txt"), "dest_url": str(tmp_path / "z.txt")}, "z.txt", "b")):
+        assert dg.materialize(list(defs.assets), run_config={"ops": {"copy": {"config": config}}}).success
+        assert (tmp_path / dest).read_text(encoding="utf-8") == text
+    assert not (tmp_path / "x.txt").exists()

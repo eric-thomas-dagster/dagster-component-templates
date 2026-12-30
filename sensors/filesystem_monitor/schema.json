@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.FilesystemMonitorSensorComponent",
-  "description": "Monitor a local filesystem directory for new files matching a pattern and trigger jobs with file metadata passed via run_config.",
+  "description": "Monitor a local filesystem directory for new files matching a pattern and launch a job for each one, optionally with the file in its run config.",
   "summary": "Watch a local directory for new matching files and trigger a job.",
   "category": "sensor",
   "icon": "Radar",
@@ -112,7 +112,7 @@
     "partition_mode": {
       "type": "string",
       "label": "Partition Mode",
-      "description": "How the sensor surfaces detected files: 'run_config' (default \u2014 embed file metadata in run_config), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) \u2014 use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
+      "description": "How the sensor surfaces detected files: 'run_config' (default \u2014 one unpartitioned run per file; set run_config_template to hand it the file), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) \u2014 use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
       "required": false
     },
     "partition_key_template": {
@@ -170,6 +170,12 @@
       "type": "string",
       "label": "File Stability State Path",
       "description": "Where require_stable_size persists its {file_path: last_seen_size} state. Defaults to './{sensor_name}_file_stability_state.json'. Ignored when require_stable_size is false.",
+      "required": false
+    },
+    "run_config_template": {
+      "type": "object",
+      "label": "Run Config",
+      "description": "Run config for each launched run, with the detected file filled in: {file_path} (where the file is after archiving, when move_after_processing is set), {file_name}, {file_stem}, {directory_path}, {file_size}, {modified_time}. E.g. {ops: {load_file: {config: {IN_FILE: '{file_path}'}}}}. A value that is only one of {file_size} / {modified_time} is passed as a number. Not with batch_into_one_run or emit='materialization'.",
       "required": false
     }
   },

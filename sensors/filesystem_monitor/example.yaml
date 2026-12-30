@@ -8,6 +8,13 @@ attributes:
   recursive: false
   default_status: running
 
+  # --- Example: hand the detected file to the job's step (keyed by step name). ---
+  # run_config_template:
+  #   ops:
+  #     process_file:
+  #       config:
+  #         IN_FILE: "{file_path}"
+
   # --- Example: another scheduler/process already writes these files -- record
   # arrival as an AssetMaterialization, never trigger a run (uncomment and
   # remove job_name above) ---

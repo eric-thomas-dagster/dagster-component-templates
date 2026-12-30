@@ -91,6 +91,55 @@ return_last_stdout_line: true
 parse_json_output: true
 ```
 
+## `env_from_config`: values given when the run is launched
+
+```yaml
+asset_name: send_file
+command: ./send_file.sh "$IN_FILE" "$REGION"
+env_from_config:
+  IN_FILE: null     # required: the run can't be launched without it
+  REGION: EMEA      # default
+```
+
+The values are this step's run config, shown in the Launchpad: `ops: {send_file: {config: {IN_FILE: /data/a.csv}}}`
+(the step name is the asset key with `/` replaced by `__`). A schedule or sensor can set them too. They are not for
+secrets: run config is stored with the run and shown in the UI. Quote the variables in the command, as above.
+
+## `env_from_upstream`: values from earlier steps
+
+```yaml
+env_from_upstream:
+  ROWS: orders/count                                          # the asset's value
+  IN_FILE: {asset: landing/orders_file, metadata_key: file_path}   # metadata of its latest materialization
+```
+
+`ROWS: orders/count` works with any asset that returns a value, such as another `shell_command_asset` with
+`return_last_stdout_line: true`. The upstream assets become dependencies. Lists and objects arrive as JSON, null as
+an empty string. The metadata form reads the **latest** materialization: when several files can arrive before the
+step runs, launch one run per file instead (`filesystem_monitor`'s `run_config_template` with `env_from_config`).
+
+To run the command only for some values, test them in the script and use `skip_on_exit_code`:
+
+```yaml
+command: |
+  [ "$ROWS" = "42" ] || exit 99
+  ./report.sh
+skip_on_exit_code: 99
+```
+
+## `on_success_asset_keys`: signal that the command really succeeded
+
+An asset that was skipped, or failed with `continue_on_failure`, is still materialized so the steps after it run.
+Anything that must react only to a real success can depend on an extra asset instead:
+
+```yaml
+asset_name: report
+on_success_asset_keys: [events/report_done]
+```
+
+`events/report_done` is materialized only when the command ran and succeeded: not when it failed, was skipped,
+was outside its run window, or was a dry run. A job that selects `report` must select `events/report_done` too.
+
 ## `timeout_seconds`
 
 Kills the process and fails the run if it runs longer than this many seconds. Unset (default): no timeout.
@@ -391,6 +440,9 @@ depends_on_past: true
 | `script` | `str` | — | Script body (multi-line) written to a temporary file with the interpreter's usual extension (.sh, .ps1, .cmd, .pl, .py, ...), run as `<interpreter> <file>`, then deleted. Use instead of `command` for scripts that need a… _(full docs in schema.json + component README)_ |
 | `cwd` | `str` | — | Working directory for the command. |
 | `env_vars` | `Dict[str, str]` | — | Additional env vars to pass to the shell (merged with the parent process's own environment). |
+| `env_from_config` | `Dict[str, Optional[str]]` | — | Environment variables whose values are given when the run is launched, as this step's run config: {NAME: default}. A null default makes the value required: the run can't be launched without it, and an empty value fails t… _(full docs in schema.json + component README)_ |
+| `env_from_upstream` | `Dict[str, Union[str, Dict[str, str]]]` | — | Environment variables filled from upstream assets: {NAME: asset_key} passes the asset's value (its IO manager output, e.g. of a shell_command_asset with return_last_stdout_line), {NAME: {asset: asset_key, metadata_key: f… _(full docs in schema.json + component README)_ |
+| `on_success_asset_keys` | `List[str]` | — | Extra assets materialized only when the command really ran and succeeded: not on a failure (even with continue_on_failure), a skip exit code, a closed run window or a dry run. Assets that depend on them react to the succ… _(full docs in schema.json + component README)_ |
 | `template_vars` | `bool` | `false` | Opt-in: besides {partition_key} (always substituted on a partitioned run, as before), substitute these run-time values written as `{name}` into command, script, cwd and env_vars values: {partition_date}, {partition_start… _(full docs in schema.json + component README)_ |
 | `skip_on_exit_code` | `int` | — | Exit code treated as a no-op success instead of a failure (unset by default, so every nonzero exit code fails the run; set it to opt in, e.g. 99). The asset still materializes successfully; metadata records `skipped: tru… _(full docs in schema.json + component README)_ |
 | `on_skip_exit_code` | `Literal['continue', 'skip_downstream']` | `"continue"` | What the skip_on_exit_code exit code does to the assets after this one: 'continue' (default) materializes with `skipped: true` so downstream runs; 'skip_downstream' does not materialize, so Dagster skips the downstream assets. |

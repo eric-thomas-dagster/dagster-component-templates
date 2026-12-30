@@ -1,4 +1,4 @@
-"""Partition fields (incl. partition_rows: a RunMyJobs loop over a table of program + variant rows feeding
+"""Partition fields (incl. partition_rows: a loop over a table of program + variant rows feeding
 SAP_AbapRun), continue_on_failure + failure_check. Uses the strict XBP fake from the main test module."""
 import dagster as dg
 import pytest

@@ -4,7 +4,7 @@ Monitor local filesystem directories for new files and trigger jobs automaticall
 
 ## Purpose
 
-This sensor continuously monitors a specified directory for new files matching a pattern. When files are detected, it automatically triggers a job and passes file information via run_config to downstream assets.
+This sensor continuously monitors a specified directory for new files matching a pattern. When files are detected, it launches a job, and can hand the file to it (`run_config_template`), or records the arrival as an asset.
 
 Perfect for:
 - Processing files as they arrive in a directory
@@ -116,7 +116,7 @@ earlier file or raising an error.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `partition_mode` | `str` | `"run_config"` | How the sensor surfaces detected files: 'run_config' (default — embed file metadata in run_config), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) — use when the target asset has a stat… _(full docs in schema.json + component README)_ |
+| `partition_mode` | `str` | `"run_config"` | How the sensor surfaces detected files: 'run_config' (default — one unpartitioned run per file; set run_config_template to hand it the file), 'static_partition' (yield RunRequest(partition_key=<from partition_key_templat… _(full docs in schema.json + component README)_ |
 | `partition_key_template` | `str` | `"{file_stem}"` | Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` — e.g. `/tmp/approvals/t3.json` → `t3`. |
 | `partition_dimensions` | `list` | — | Named regex groups in file_pattern to combine into a MultiPartitionKey, for a multi-dimension partitions_def -- e.g. partition_dimensions: [site, date] with file_pattern: '(?P<site>dc_\d+)/(?P<date>\d{4}-\d{2}-\d{2})/.*\… _(full docs in schema.json + component README)_ |
 
@@ -135,9 +135,10 @@ earlier file or raising an error.
 | `file_pattern` | `str` | `".*"` | Regex pattern to match files (e.g., '.*\.csv$' for CSV files) |
 | `emit` | `str` | `"run_request"` | 'run_request' (default) launches job_name via RunRequest for each detected file -- this sensor causes execution. 'materialization' instead emits an AssetMaterialization for asset_key -- for files another scheduler or pro… _(full docs in schema.json + component README)_ |
 | `recursive` | `bool` | `false` | Whether to recursively search subdirectories |
+| `run_config_template` | `Dict[str, Any]` | — | Run config for each launched run, with the detected file filled in: {file_path} (where the file is after archiving, when move_after_processing is set), {file_name}, {file_stem}, {directory_path}, {file_size}, {modified_t… _(full docs in schema.json + component README)_ |
 | `dynamic_partitions_name` | `str` | — | Required when partition_mode='dynamic_partition'. Must match the downstream asset's `dynamic_partition_name:` field. |
-| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small JSON state file (d… _(full docs in schema.json + component README)_ |
-| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an fsspec URL (s3://bucket/state.json, gs://..., az://...; needs the matching fsspec filesystem package). The local default does not survive code-server restarts or redeploys (Dagster+ Serverless and Kubernetes start fresh containers), so ages reset and pruning may never fire there: use an object-store URL. |
+| `dynamic_partition_keep_days` | `int` | — | When set (partition_mode='dynamic_partition'), partitions this sensor registered are deleted once older than this many days -- dynamic partitions otherwise accumulate forever. Tracked via a small JSON state file (dynamic… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_state_path` | `str` | — | Where dynamic_partition_keep_days persists its {partition_key: first_seen} state. Defaults to './{sensor_name}_dynamic_partition_state.json'. Ignored when dynamic_partition_keep_days is unset. Accepts a local path or an… _(full docs in schema.json + component README)_ |
 | `min_age_seconds` | `int` | — | Skip a file whose mtime is younger than this many seconds -- it may still be being written or transferred in. Checked against the file's mtime at the time of this tick, not when it first appeared. Unset (default): no age check. |
 | `min_size_bytes` | `int` | — | Skip a file smaller than this many bytes -- catches a file that exists but hasn't finished being written/copied yet. Unset (default): no size check. |
 | `require_stable_size` | `bool` | `false` | Skip a file whose size has changed since the last tick this sensor ran (tracked via file_stability_state_path, independent of the mtime cursor) -- catches an in-progress write/transfer even when mtime keeps advancing (e… _(full docs in schema.json + component README)_ |
@@ -145,7 +146,7 @@ earlier file or raising an error.
 | `move_after_processing` | `bool` | `false` | After a matching file is successfully identified as new and its RunRequest/AssetMaterialization has been built for this tick, move it out of directory_path into archive_directory -- so it physically can't be rescanned or… _(full docs in schema.json + component README)_ |
 | `archive_directory` | `str` | — | Required when move_after_processing is true. Directory a matching file is moved into once it has triggered -- created automatically if it doesn't exist. The move happens BEFORE the RunRequest/AssetMaterialization is emit… _(full docs in schema.json + component README)_ |
 | `batch_into_one_run` | `bool` | `false` | Launch ONE run per check that found new files, instead of one per file -- for a job that processes the whole folder each time (e.g. an extractor listing a directory), where a run per file would repeat the same work. Whil… _(full docs in schema.json + component README)_ |
-| `track_each_file` | `bool` | `false` | Remember each file instead of the newest modification time. Use it for a folder people drop files into: a copied file keeps its old modification time, and would be missed otherwise. A file is new when it wasn't there at the last check, or was changed since. |
+| `track_each_file` | `bool` | `false` | Remember each file instead of the newest modification time. Use it for a folder people drop files into: a copied file keeps its old modification time, and would be missed otherwise. A file is new when it wasn't there at… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 
@@ -216,114 +217,63 @@ attributes:
   job_name: process_reports
 ```
 
-## Run Config Schema
+## Passing the file to the job (`run_config_template`)
 
-This sensor passes file information to downstream assets via run_config:
-
-```python
-{
-  "ops": {
-    "config": {
-      "file_path": str,           # Full path to the file
-      "file_name": str,           # Base filename
-      "file_size": int,           # File size in bytes
-      "file_modified_time": float, # Unix timestamp
-      "directory_path": str       # Parent directory path
-    }
-  }
-}
-```
-
-## Usage with Assets
-
-### Create Asset That Accepts File Info
+By default each new file launches one run of `job_name` and the run doesn't know which file it was for.
+`run_config_template` is the run config of that run, with the file filled in. Run config goes under the name
+of the step that reads it (for an asset: its key with `/` replaced by `__`):
 
 ```yaml
-# File: defs/components/file_processor.yaml
-type: dagster_community_components.FileTransformerAssetComponent
-attributes:
-  asset_name: process_incoming_files
-  # This asset will receive file info from sensor
-```
-
-Or create a custom Python asset:
-
-```python
-from dagster import asset, Config, AssetExecutionContext
-
-class FileConfig(Config):
-    file_path: str
-    file_name: str
-    file_size: int
-    file_modified_time: float
-    directory_path: str
-
-@asset
-def process_file(context: AssetExecutionContext, config: FileConfig):
-    context.log.info(f"Processing file: {config.file_path}")
-    context.log.info(f"File size: {config.file_size} bytes")
-
-    # Read and process the file
-    with open(config.file_path, 'r') as f:
-        data = f.read()
-        # Process data...
-
-    return data
-```
-
-### Create Job
-
-```yaml
-# File: defs/components/file_processing_job.yaml
-type: dagster_designer_components.JobComponent
-attributes:
-  job_name: process_csv_files
-  asset_selection: ["process_incoming_files"]
-```
-
-## Complete Example Pipeline
-
-### 1. Filesystem Sensor
-
-```yaml
-# defs/components/data_files_sensor.yaml
 type: dagster_community_components.FilesystemMonitorSensorComponent
 attributes:
-  sensor_name: data_files_sensor
+  sensor_name: orders_file_sensor
   directory_path: /data/incoming
-  file_pattern: "data_.*\\.csv$"
-  job_name: data_ingestion_job
-  minimum_interval_seconds: 30
-```
-
-### 2. File Processing Asset
-
-```yaml
-# defs/components/ingest_file.yaml
-type: dagster_community_components.FileTransformerAssetComponent
+  file_pattern: "orders_.*\\.csv$"
+  job_name: load_orders_job
+  run_config_template:
+    ops:
+      load_orders:
+        config:
+          IN_FILE: "{file_path}"
+---
+type: dagster_community_components.ShellCommandAssetComponent
 attributes:
-  asset_name: ingest_data_file
-  output_format: parquet
-  output_directory: /data/processed
-```
-
-### 3. Job
-
-```yaml
-# defs/components/data_ingestion_job.yaml
-type: dagster_designer_components.JobComponent
+  asset_name: load_orders
+  command: ./load_orders.sh "$IN_FILE"
+  env_from_config: {IN_FILE: null}   # null: required
+---
+type: dagster_community_components.AssetJobComponent
 attributes:
-  job_name: data_ingestion_job
-  asset_selection: ["ingest_data_file"]
+  job_name: load_orders_job
+  asset_keys: [load_orders]
 ```
 
-### How It Works
+| Name | Value |
+|---|---|
+| `{file_path}` | Full path. With `move_after_processing`, the path after the move |
+| `{file_name}` / `{file_stem}` | Name with / without the last extension |
+| `{directory_path}` | The monitored directory |
+| `{file_size}` | Size in bytes (a number when it is the whole value) |
+| `{modified_time}` | Unix timestamp in whole seconds (a number when it is the whole value) |
 
-1. **File Arrives**: New file `data_20240115.csv` appears in `/data/incoming`
-2. **Sensor Detects**: Sensor checks directory every 30 seconds, finds new file
-3. **Job Triggered**: Sensor creates RunRequest with file information
-4. **Asset Processes**: Asset receives file path and processes the file
-5. **Output Created**: Processed data saved to `/data/processed`
+A Python asset reads the same values through a `dg.Config` class with fields of those names:
+
+```python
+import dagster as dg
+
+
+class FileConfig(dg.Config):
+    file_path: str
+
+
+@dg.asset
+def process_file(context: dg.AssetExecutionContext, config: FileConfig):
+    context.log.info(f"Processing {config.file_path}")
+```
+
+Not available with `batch_into_one_run` (one run for many files) or `emit: materialization` (no run). With
+`emit: materialization` the path is in the asset's `file_path` metadata, which `shell_command_asset` can read
+with `env_from_upstream: {IN_FILE: {asset: <asset_key>, metadata_key: file_path}}`.
 
 ## Pattern Examples
 
@@ -413,54 +363,6 @@ chmod 644 /data/incoming/*.csv
 3. **Deep Directory Trees**: Set recursive=false if you don't need subdirectory scanning
 
 4. **File Processing Time**: Ensure your job can complete before the next sensor evaluation
-
-## Integration Examples
-
-### With S3 Upload
-
-Monitor local directory, then upload to S3:
-
-```python
-@asset
-def upload_to_s3(context: AssetExecutionContext, config: FileConfig):
-    import boto3
-    s3 = boto3.client('s3')
-    s3.upload_file(config.file_path, 'my-bucket', config.file_name)
-```
-
-### With Database Loading
-
-Monitor for CSV files, load into database:
-
-```python
-@asset
-def load_to_database(context: AssetExecutionContext, config: FileConfig):
-    import pandas as pd
-    from sqlalchemy import create_engine
-
-    df = pd.read_csv(config.file_path)
-    engine = create_engine(context.resources.database_url)
-    df.to_sql('data_table', engine, if_exists='append')
-```
-
-### With Data Validation
-
-Monitor files and validate before processing:
-
-```python
-@asset
-def validate_and_process(context: AssetExecutionContext, config: FileConfig):
-    import pandas as pd
-
-    df = pd.read_csv(config.file_path)
-
-    # Validate
-    assert len(df) > 0, "Empty file"
-    assert 'id' in df.columns, "Missing id column"
-
-    # Process
-    # ...
-```
 
 ## Monitoring
 

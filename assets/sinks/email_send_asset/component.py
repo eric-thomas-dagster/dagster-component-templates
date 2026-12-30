@@ -1253,7 +1253,7 @@ class EmailSendAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     partition_rows: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
-            "Row-valued static partitions (a RunMyJobs loop over a table): [{key: ..., <column>: "
+            "Row-valued static partitions (a loop over a table): [{key: ..., <column>: "
             "<value>, ...}]. One static partition per row's `key`; a run of a partition substitutes "
             "`{partition.<column>}` with that row's value in to / cc / bcc, subject, body, html_body "
             "and attachment_paths (`{partition.key}` is the key), whether or not template_vars is on. "

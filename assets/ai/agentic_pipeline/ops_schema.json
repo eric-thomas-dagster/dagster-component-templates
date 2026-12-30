@@ -1432,7 +1432,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "pattern": {
@@ -2239,7 +2239,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "pattern": {
@@ -6205,7 +6205,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "name": {
@@ -6767,7 +6767,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -7385,7 +7385,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -8519,7 +8519,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -15118,7 +15118,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -15436,7 +15436,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "pattern": {
@@ -16654,7 +16654,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "prompt_caching": {
@@ -17129,7 +17129,7 @@
                 }
               ],
               "default": null,
-              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
+              "description": "LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/\u2026, groq/\u2026, \u2026). Optional if `persona:` on the step resolves it.",
               "title": "Model"
             },
             "name": {

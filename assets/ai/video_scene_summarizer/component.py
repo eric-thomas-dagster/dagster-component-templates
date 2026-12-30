@@ -11,7 +11,7 @@ LLM via litellm — emitting one row per scene: timestamp, frame path, and
 a short description of what's happening.
 
 Requires `ffmpeg` in PATH and a vision-capable model (gpt-5.4-mini,
-claude-3-5-sonnet, gemini-1.5-pro, etc.).
+claude-3-5-sonnet, gemini-3.8-flash, etc.).
 """
 
 import base64

@@ -1,6 +1,6 @@
 # Gemini LLM (text)
 
-Native single-vendor text LLM component for Google's Gemini text models — `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash-lite`, etc. Goes directly through `google-genai`; no LiteLLM dependency.
+Native single-vendor text LLM component for Google's Gemini text models — `gemini-3.8-flash`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, etc. Goes directly through `google-genai`; no LiteLLM dependency.
 
 Drop-in peer of [`openai_llm`](../openai_llm/README.md) and [`anthropic_llm`](../anthropic_llm/README.md). Field shape matches so you can swap providers by changing `type:` and the api-key env var.
 
@@ -70,6 +70,8 @@ Get a key at <https://aistudio.google.com/app/apikey>.
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream rows to the current date partition (time partitions). |
@@ -83,7 +85,7 @@ Get a key at <https://aistudio.google.com/app/apikey>.
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -96,14 +98,14 @@ Get a key at <https://aistudio.google.com/app/apikey>.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `text_model` | `str` | `"gemini-2.5-flash"` | Gemini text model. Common ids: gemini-2.5-flash (fast, cheap), gemini-2.5-pro (most capable), gemini-2.0-flash-lite (cheapest), gemini-flash-latest, gemini-pro-latest. Run client.models.list() against your key for the live set. |
+| `text_model` | `str` | `"gemini-3.8-flash"` | Gemini text model. Common ids: gemini-3.8-flash (fast), gemini-4-carbon (most capable, no free tier), gemini-3.5-flash-lite (cheapest), gemini-flash-latest, gemini-pro-latest. Run client.models.list() against your key for the live set. |
 | `system_prompt` | `str` | — | System instruction sent on every call (Gemini 'system_instruction'). |
 | `user_prompt_template` | `str` | — | Static template with {column_name} placeholders. Mutually exclusive with input_column. |
-| `max_output_tokens` | `int` | `1024` | Max output tokens per response. |
-| `temperature` | `float` | `0.0` | Temperature (0.0–2.0). 0 = deterministic. |
-| `top_p` | `float` | — | Optional nucleus sampling parameter. |
-| `top_k` | `int` | — | Optional top-k sampling parameter. |
-| `thinking_budget` | `int` | — | Tokens reserved for internal reasoning on Gemini 2.5+ thinking models. max_output_tokens is the budget for thinking + visible output combined; if thinking burns most of it, the visible response gets truncated. Set to 0 t… _(full docs in schema.json + component README)_ |
+| `max_output_tokens` | `int` | `8192` | Max output tokens per response. The model's thinking counts too, so a low limit can cut the answer off. |
+| `temperature` | `float` | `0.0` | Temperature (0.0–2.0). 0 = deterministic. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent. |
+| `top_p` | `float` | — | Optional nucleus sampling parameter. Only for models before Gemini 3.5. |
+| `top_k` | `int` | — | Optional top-k sampling parameter. Only for models before Gemini 3.5: newer ones refuse it, so it isn't sent. |
+| `thinking_budget` | `int` | — | How many tokens the model may think with before it answers; they count towards max_output_tokens. Gemini 2.5 takes the number, and 0 turns thinking off. Newer models take a level and always think a little: up to 1024 is… _(full docs in schema.json + component README)_ |
 | `rate_limit_delay` | `float` | `0.2` | Seconds to sleep between API calls. |
 | `dynamic_partition_name` | `str` | — | — |
 
@@ -115,12 +117,14 @@ Run `client.models.list()` against your key for the live set, or pick one of:
 
 | Model | Strength | Notes |
 |---|---|---|
-| `gemini-2.5-flash` | Fast, cheap (default) | Best price/perf for most jobs |
-| `gemini-2.5-pro` | Most capable | Long-context analysis, complex reasoning |
-| `gemini-2.0-flash-lite` | Cheapest | Bulk classification / summarization |
+| `gemini-3.8-flash` | Fast (default) | Good for most jobs |
+| `gemini-4-carbon` | Most capable | No free tier. Long-context analysis, complex reasoning |
+| `gemini-3.5-flash-lite` | Cheapest | Bulk classification / summarization |
 | `gemini-flash-latest` | Auto-track latest flash | Stays on the freshest minor version |
 | `gemini-pro-latest` | Auto-track latest pro | Same, for the pro tier |
-| `gemini-3-pro-preview` | Preview of next-gen | Use only if Google's preview tier is enabled on your key |
+
+Google has shut down the 1.5 and 2.0 models, and sends `gemini-2.5-flash` and `gemini-2.5-pro` on to newer ones. See
+https://aistudio.google.com/docs/deprecations.
 
 ## Failed rows
 
@@ -140,12 +144,11 @@ attributes:
   asset_name: ticket_summaries
   upstream_asset_key: support_tickets
   api_key_env_var: GEMINI_API_KEY
-  text_model: gemini-2.5-flash
+  text_model: gemini-3.8-flash
   system_prompt: "You are a customer-support analyst. Output a one-sentence summary under 20 words. No preamble."
   input_column: ticket_text
   output_column: summary
-  max_output_tokens: 100
-  temperature: 0.0
+  thinking_budget: 0   # as little as the model allows: enough for one sentence
   group_name: ai
 ```
 

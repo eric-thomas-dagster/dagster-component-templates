@@ -537,7 +537,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
     )
     model: str = Field(
         default="gpt-5.4-mini",
-        description="LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
+        description="LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash).",
     )
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")
     api_key_env_var: Optional[str] = Field(

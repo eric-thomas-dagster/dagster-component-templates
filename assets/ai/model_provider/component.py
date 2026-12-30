@@ -164,7 +164,7 @@ class ModelProviderComponent(Component, Model, Resolvable):
         description=(
             "LiteLLM provider id, e.g. openai, anthropic, gemini, azure, bedrock, groq, "
             "mistral, cohere, vertex_ai -- same vocabulary litellm_agent's `model` field "
-            "implies (e.g. 'gemini/gemini-2.5-flash' -> provider 'gemini')."
+            "implies (e.g. 'gemini/gemini-3.8-flash' -> provider 'gemini')."
         ),
     )
     api_key_env_var: str = Field(

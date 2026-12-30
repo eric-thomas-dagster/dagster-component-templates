@@ -414,7 +414,7 @@ another entry under `retrievers`, and serve a slice of queries from it. Judge it
 ```yaml
 provider: openai    → model: gpt-4o, gpt-5.4-mini, o1-mini, o3
 provider: anthropic → model: claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5-20251001
-provider: gemini    → model: gemini/gemini-2.5-flash, gemini/gemini-2.5-pro
+provider: gemini    → model: gemini/gemini-3.8-flash, gemini/gemini-4-carbon
 provider: groq      → model: groq/llama-3.3-70b-versatile
 provider: bedrock   → model: bedrock/anthropic.claude-3-5-sonnet-…
 provider: ollama    → model: ollama/llama3.2

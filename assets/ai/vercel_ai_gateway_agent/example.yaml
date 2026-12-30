@@ -12,7 +12,7 @@ attributes:
   # Automatic fallback across providers on rate-limit / outage.
   fallback_models:
     - openai/gpt-4o
-    - google/gemini-2.5-flash
+    - google/gemini-3.8-flash
 
   # Optional MCP tools (same shape as anthropic_agent / openai_agent).
   mcp_servers:

@@ -88,7 +88,7 @@ class LiteLLMResource(dg.ConfigurableResource):
     """
     model_id: str = Field(
         alias="model",
-        description="LiteLLM model string (e.g. gpt-5.4-mini, anthropic/claude-opus-5-6, gemini/gemini-2.5-flash)")
+        description="LiteLLM model string (e.g. gpt-5.4-mini, anthropic/claude-opus-5-6, gemini/gemini-3.8-flash)")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL (for proxies)", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature")

@@ -6,7 +6,7 @@ Single-shot LLM agent via **Vercel AI Gateway** — an OpenAI-compatible proxy t
 
 ## Why route through Vercel AI Gateway
 
-- **One key, any model.** Swap `model: openai/gpt-4o` for `anthropic/claude-sonnet-4-6` or `google/gemini-2.5-pro` without changing your API key or endpoint.
+- **One key, any model.** Swap `model: openai/gpt-4o` for `anthropic/claude-sonnet-4-6` or `google/gemini-4-carbon` without changing your API key or endpoint.
 - **Automatic fallback.** Set `fallback_models: [...]` — on rate-limit or provider outage, the agent retries with each in order.
 - **Unified billing + observability.** All spend rolls up in your Vercel dashboard. Every call is visible in Vercel's AI Gateway analytics.
 - **Same shape as native agents.** Reuses the openai SDK with a custom `base_url`; MCP tool support is identical to `openai_agent`/`anthropic_agent`.
@@ -24,7 +24,7 @@ attributes:
 
   fallback_models:
     - openai/gpt-4o
-    - google/gemini-2.5-flash
+    - google/gemini-3.8-flash
 
   mcp_servers:
     - name: dgp
@@ -134,7 +134,7 @@ doesn't get flagged as a bug.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"openai/gpt-5.4-mini"` | Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b. |
+| `model` | `str` | `"openai/gpt-5.4-mini"` | Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-3.8-flash, xai/grok-4, groq/llama-3.3-70b. |
 
 ### Other
 
@@ -146,7 +146,7 @@ doesn't get flagged as a bug.
 | `api_base_url` | `str` | `"https://ai-gateway.vercel.sh/v1"` | Vercel AI Gateway base URL (rarely overridden). |
 | `temperature` | `float` | `0.0` | Sampling temperature. |
 | `max_tokens` | `int` | `2048` | Max tokens per model call. |
-| `reasoning_effort` | `str` | — | Reasoning-model effort level: 'low' \| 'medium' \| 'high'. Forwarded to OpenAI o-series (openai/o1, openai/o3) and Gemini 2.5+ (google/gemini-2.5-*) via the Vercel gateway. Filtered client-side by provider prefix; ignore… _(full docs in schema.json + component README)_ |
+| `reasoning_effort` | `str` | — | Reasoning-model effort level: 'low' \| 'medium' \| 'high'. Forwarded to OpenAI o-series (openai/o1, openai/o3) and Gemini 2.5 and later (google/gemini-*) via the Vercel gateway. Filtered client-side by provider prefix; i… _(full docs in schema.json + component README)_ |
 | `thinking_budget` | `int` | — | Max reasoning-trace tokens. Forwarded as `thinking_budget` for Gemini 2.5+ models or `thinking: {type: enabled, budget_tokens: N}` for Anthropic models routed through the gateway. Ignored for other providers. |
 | `prompt_caching` | `bool` | `false` | Anthropic prompt caching. When true AND the model prefix is 'anthropic/', wraps the system prompt with `cache_control: {type: ephemeral}` so subsequent calls within ~5 min hit the cache. Ignored for non-Anthropic models… _(full docs in schema.json + component README)_ |
 | `max_iterations` | `int` | `10` | Max tool-call rounds. |
@@ -162,7 +162,7 @@ doesn't get flagged as a bug.
 
 - `openai/gpt-4o`, `openai/gpt-5.4-mini`
 - `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5`
-- `google/gemini-2.5-pro`, `google/gemini-2.5-flash`
+- `google/gemini-4-carbon`, `google/gemini-3.8-flash`
 - `xai/grok-4`, `xai/grok-3-mini`
 - `groq/llama-3.3-70b`
 - `mistral/mistral-large`

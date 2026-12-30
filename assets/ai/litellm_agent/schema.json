@@ -370,7 +370,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
+      "description": "LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash).",
       "required": false
     },
     "tool_result_preview_chars": {

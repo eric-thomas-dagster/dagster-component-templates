@@ -44,8 +44,8 @@
       "type": "string",
       "label": "Text Model",
       "required": false,
-      "default": "gemini-2.5-flash",
-      "description": "Gemini text model id (gemini-2.5-flash, gemini-2.5-pro, gemini-2.0-flash-lite, gemini-flash-latest, etc.)"
+      "default": "gemini-3.8-flash",
+      "description": "Gemini text model. Common ids: gemini-3.8-flash (fast), gemini-4-carbon (most capable, no free tier), gemini-3.5-flash-lite (cheapest), gemini-flash-latest, gemini-pro-latest. Run client.models.list() against your key for the live set."
     },
     "system_prompt": {
       "description": "System instruction sent on every call (Gemini 'system_instruction').",
@@ -80,28 +80,28 @@
       "x-dagster-widget": "column"
     },
     "max_output_tokens": {
-      "description": "Max output tokens per response.",
+      "description": "Max output tokens per response. The model's thinking counts too, so a low limit can cut the answer off.",
       "type": "integer",
       "label": "Max Output Tokens",
       "required": false,
-      "default": 1024
+      "default": 8192
     },
     "temperature": {
       "type": "number",
       "label": "Temperature",
       "required": false,
       "default": 0.0,
-      "description": "Temperature (0.0–2.0). 0 = deterministic."
+      "description": "Temperature (0.0–2.0). 0 = deterministic. Only for models before Gemini 3.5: newer ones ignore it, so it isn't sent."
     },
     "top_p": {
-      "description": "Optional nucleus sampling parameter.",
+      "description": "Optional nucleus sampling parameter. Only for models before Gemini 3.5.",
       "type": "number",
       "label": "Top-P",
       "required": false,
       "default": null
     },
     "top_k": {
-      "description": "Optional top-k sampling parameter.",
+      "description": "Optional top-k sampling parameter. Only for models before Gemini 3.5: newer ones refuse it, so it isn't sent.",
       "type": "integer",
       "label": "Top-K",
       "required": false,
@@ -232,7 +232,7 @@
     "thinking_budget": {
       "type": "integer",
       "label": "Thinking Budget",
-      "description": "Tokens reserved for internal reasoning on Gemini 2.5+ thinking models. max_output_tokens is the budget for thinking + visible output combined; if thinking burns most of it, the visible response gets truncated. Set to 0 to disable thinking entirely (recommended for short, structured outputs like one-sentence summaries or labels). Leave unset to let the model decide.",
+      "description": "How many tokens the model may think with before it answers; they count towards max_output_tokens. Gemini 2.5 takes the number, and 0 turns thinking off. Newer models take a level and always think a little: up to 1024 is sent as low, up to 8192 as medium, more as high. Use 0 for short answers such as labels. Leave unset to let the model decide.",
       "required": false
     },
     "retry_policy_max_retries": {

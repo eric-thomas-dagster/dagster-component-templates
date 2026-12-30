@@ -12174,7 +12174,7 @@ class _LLMSubConfig(BaseModel):
     e.g. debate's arbitrator defaults to max_tokens=512) rather than the model asserting one
     fixed default that wouldn't be accurate everywhere this shape is reused."""
     model_config = ConfigDict(extra="allow")
-    model: Optional[str] = Field(default=None, description="LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash, ollama/llama3.2, bedrock/…, groq/…, …). Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/…, groq/…, …). Optional if `persona:` on the step resolves it.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider's API key (default: the provider's conventional env var name).", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var holding a custom base URL (self-hosted, proxies, Azure OpenAI).", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="System prompt for this LLM's persona.")

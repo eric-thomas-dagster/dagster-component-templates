@@ -8,7 +8,7 @@ class GeminiResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="gemini_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     api_key_env_var: str = Field(default="GEMINI_API_KEY", description="Environment variable holding the Google Gemini API key", json_schema_extra={"ui:widget": "env_var"})
-    model: str = Field(default="gemini-2.5-flash", description="Gemini model used by code that asks this connection for a model. Most components name their own model.")
+    model: str = Field(default="gemini-3.8-flash", description="Gemini model used by code that asks this connection for a model. Most components name their own model.")
 
     @classmethod
     def get_form_config(cls):

@@ -8542,6 +8542,8 @@ _PARK_TAG_REASON = "agentic/resume_reason"
 # state entries that are rebuilt from the component's own config on every run (never checkpointed) vs. the ones that carry the run
 _PARK_CARRIED_KEYS = ("source", "__ctx__", "__experiment__", "__receipts__", "__policy_usage__", "__emitted__")
 _PARK_CLAIM_LEASE_S = 2 * 3600  # a claim whose run cannot be looked up is considered dead after this long
+_PARK_START_GRACE_S = 10 * 60  # a resume run that has not claimed its checkpoint (or finished cancelling) after this long is lost
+_PARK_ASK_AGAIN_S = 60  # an approval written this long after a resume run last moved asks for another one straight away
 
 
 def _park_now() -> datetime:
@@ -8852,10 +8854,46 @@ def _park_claim_live(claim: Optional[Dict[str, Any]], instance) -> bool:
         except Exception:
             run = None
         if run is not None:
-            return not run.is_finished
+            return not run.is_finished and not _park_cancel_lost(run, instance)
         return False  # the instance has never heard of that run: it cannot be executing
     t = _parse_iso(claim.get("claimed_at"))
     return t is not None and (_park_now() - t).total_seconds() < _PARK_CLAIM_LEASE_S
+
+
+def _park_cancel_lost(run, instance) -> bool:
+    """A run that was asked to stop and never confirmed it: its process is gone (Dagster was restarted under it)."""
+    if run.status != dg.DagsterRunStatus.CANCELING:
+        return False
+    try:
+        rec = instance.get_run_record_by_id(run.run_id)
+        return (_park_now() - rec.update_timestamp).total_seconds() >= _PARK_START_GRACE_S
+    except Exception:
+        return False
+
+
+def _park_unclaimed_runs(instance, ckpt_id: str, run_key: str, approved_at: Optional[datetime]) -> "tuple[bool, int, int]":
+    """The runs already requested for a checkpoint that nobody holds a live claim on: (is one still on its way?, how many are gone,
+    how many of those since the approval). Dagster never launches the same run_key twice, so a run that ended or got lost BEFORE it
+    claimed the checkpoint (Dagster restarted, the image could not be pulled) would otherwise leave an approved pipeline parked for good.
+    A lost run can stay STARTING / CANCELING forever, hence the grace period. Being wrong about one is harmless: the claim lets exactly
+    one run continue."""
+    try:
+        recs = instance.get_run_records(filters=dg.RunsFilter(tags={_PARK_TAG_CHECKPOINT: ckpt_id}))
+    except Exception:
+        return False, 0, 0
+    now, gone, recent = _park_now(), 0, 0
+    for rec in recs:
+        run = rec.dagster_run
+        if not run.is_finished:
+            moved = rec.update_timestamp
+            asked_again = approved_at is not None and (approved_at - moved).total_seconds() >= _PARK_ASK_AGAIN_S
+            if run.status == dg.DagsterRunStatus.QUEUED or not (asked_again or (now - moved).total_seconds() >= _PARK_START_GRACE_S):
+                return True, 0, 0
+        used = (run.tags or {}).get("dagster/run_key") or ""
+        if used == run_key or used.startswith(run_key + ":r"):
+            gone += 1
+            recent += approved_at is None or rec.create_timestamp >= approved_at
+    return False, gone, recent
 
 
 def _park_live_claim(store: "_ApprovalStore", ckpt_id: str, count: int, instance) -> Optional[Dict[str, Any]]:
@@ -9057,8 +9095,16 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
                         continue
                 except Exception:
                     pass
+            run_key = f"{cid}:{ck['fingerprint']}:{n}" + (f":c{ck['config_blocks']}" if ck.get("config_blocks") else "")
+            on_its_way, gone, recent = _park_unclaimed_runs(instance, cid, run_key, _parse_iso(tok.get("approved_at")) if tstate == "valid" else None)
+            if on_its_way:
+                notes.append(f"{cid}: a resume run is starting")
+                continue
+            if recent >= int(ck.get("max_resumes", 3)):
+                notes.append(f"{cid}: {recent} resume runs ended before they could continue; see why, then approve it again to retry")
+                continue
             reqs.append({
-                "checkpoint": ck, "reason": reason, "partition_key": pk, "run_key": f"{cid}:{ck['fingerprint']}:{n}" + (f":c{ck['config_blocks']}" if ck.get("config_blocks") else ""),
+                "checkpoint": ck, "reason": reason, "partition_key": pk, "run_key": run_key + (f":r{gone}" if gone else ""),
                 "tags": {_PARK_TAG_CHECKPOINT: cid, _PARK_TAG_OF_RUN: str(ck.get("run_id")), _PARK_TAG_REASON: reason},
                 "selected_outputs": ck.get("selected_outputs"),
             })

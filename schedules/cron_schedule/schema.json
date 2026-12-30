@@ -234,6 +234,12 @@
       "label": "Run Config",
       "description": "Dagster run config passed with every run this schedule (or the cadence='once' sensor) requests, e.g. {ops: {my_asset: {config: {mode: full}}}} or {resources: {...}}. In the partitioned path, setting this requires cron_expression (the run config rides on a per-tick execution function, like end_date).",
       "required": false
+    },
+    "move_to_business_day": {
+      "type": "string",
+      "label": "Move To Business Day",
+      "description": "'next' or 'previous': when the day named by calendar_condition ('day_of_month:N', 'month_start', 'month_end' or a weekday) is a weekend day or holiday, run on the next (or previous) business day instead. Unset (default): run on the named day, whatever it is. The cron must also fire on the days it can move to, so use every day, e.g. cron_expression '0 2 * * *' with calendar_condition 'day_of_month:15'.",
+      "required": false
     }
   },
   "tags": [

@@ -458,6 +458,14 @@ The four cron-tick shapes (`cron`, `all_deps_updated_since_cron`, `any_deps_upda
   holidays: ["2026-12-25", "2027-01-01"]
 ```
 
+`move_to_business_day: next` (or `previous`) moves a day named by `calendar_condition`
+(`day_of_month:N`, `month_start`, `month_end` or a weekday) that is a weekend day or holiday to that
+business day. The cron must then fire every day.
+
+Rules with `calendar_condition` run on their own sensor, `automation_condition_applicator_calendar_sensor`,
+which is on as soon as the project is deployed. Set `calendar_sensor_default_status: STOPPED` on the
+component (next to `rules`) to turn it on yourself later.
+
 The gate checks the date of the cron's **latest tick**, so a tick on a non-matching day stays off
 until the next tick (a Saturday tick does not fire at midnight Monday). A calendar gate is
 arbitrary Python, which Dagster's daemon can't evaluate, so `apply_rules` /
@@ -908,6 +916,7 @@ If a rule isn't applying:
 | `preserve_existing` | `bool` | `true` | If true (default): assets that already have automation_condition set by their own component are NOT overwritten. Like CSS !important — explicit per-asset wins over broad rules. |
 | `precedence` | `str` | `"first_match"` | How overlapping rule selections resolve. 'first_match' (default): list narrow rules first, broad catch-alls last — first match wins. 'last_match': list defaults first, overrides later — like CSS cascade / dbt config laye… _(full docs in schema.json + component README)_ |
 | `if_not_applied` | `str` | `"warn"` | What build_defs does when the rules will not be applied, i.e. the project is not loaded through defs_with_automation_rules(__file__) and its definitions.py does not call .apply(...) / apply_rules: 'warn' (default: log a… _(full docs in schema.json + component README)_ |
+| `calendar_sensor_default_status` | `str` | `"RUNNING"` | Rules with calendar_condition are evaluated by their own sensor, 'automation_condition_applicator_calendar_sensor'. 'RUNNING' (default) turns it on when the project is deployed; 'STOPPED' leaves it off until someone turn… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

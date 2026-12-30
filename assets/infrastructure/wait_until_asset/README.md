@@ -138,6 +138,8 @@ as `shell_command_asset`'s `template_vars` (`{ds}`, `{ds_nodash}`, `{ts}`, `{ts_
 and `azure_path`. They are rendered once, at the start of the step. An unpartitioned run's `ds` is its
 schedule tick (else now, UTC). Default `false`: strings are used as written.
 
+`{ts@America/New_York:%Y-%m-%d}` reads the moment in a time zone first, for a run started by hand (whose time is UTC) or a schedule in another zone; it combines with an offset: `{ts@America/New_York:-1d:%Y%m%d}`.
+
 Also: `{try_number}` / `{retry_number}`, day/hour/week offsets such as `{ds:-3d}` or `{ts:-2h:%H}`, and the
 run tags `template_vars/logical_date` (pin the logical date of an unpartitioned run) and
 `template_vars/interval_cron` / `template_vars/interval_timezone` (a data interval from the

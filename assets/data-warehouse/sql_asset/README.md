@@ -104,6 +104,7 @@ string) by the time the run starts; `{ds}` survives to run time.
 | `{{ prev_ds }}` / `{{ next_ds }}` (+ `_nodash`) | `{prev_ds}` / `{next_ds}` (+ `_nodash`) | the calendar day before / after `ds` |
 | `{{ ti.try_number }}` | `{try_number}` / `{retry_number}` | 1-based attempt / 0-based retry of this step (Control-M `%%RUNCOUNT`-style counters) |
 | `{{ macros.ds_add(ds, -3) }}` | `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` | a date/time name shifted by days (`d`), hours (`h`) or weeks (`w`), keeping the name's own layout unless a strftime format follows (`{ds:-3d:%Y%m%d}`) |
+| `{{ logical_date.in_timezone('America/New_York') }}` | `{ts@America/New_York}`, `{ts@America/New_York:%Y-%m-%d}`, `{ts@America/New_York:-1d:%Y%m%d}` | the moment in that time zone, then the offset and format; for `ts`, `logical_date` and `data_interval_start` / `_end` |
 | `{{ run_id }}` | `{run_id}` | the Dagster run id |
 | `{{ params.x }}` / `{{ dag_run.conf }}` | — | use run config / env vars instead |
 | — | `{partition_key}` | the partition key (comma-joined for a single-run backfill range) |

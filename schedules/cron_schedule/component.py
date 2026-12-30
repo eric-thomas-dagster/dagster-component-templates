@@ -363,17 +363,61 @@ def _load_holiday_calendar(name: str, years):
 
 
 def _holiday_set(day, holidays=None, holiday_calendar=None) -> set:
-    """ISO date strings counted as holidays for `day`'s year: `holidays` plus the named calendar's
-    dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
+    """ISO date strings counted as holidays around `day` (its year, and the next or previous one
+    near New Year): `holidays` plus the named calendar's dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
     only the explicit dates are used -- never fails the tick."""
     result = {str(h).strip() for h in (holidays or [])}
     if holiday_calendar:
         try:
-            cal = _load_holiday_calendar(holiday_calendar, [day.year])
+            from datetime import timedelta as _td
+            cal = _load_holiday_calendar(holiday_calendar, sorted({(day + _td(days=n)).year for n in (-15, 0, 15)}))
             result.update(d.isoformat() for d in cal.keys())
         except Exception:
             pass
     return result
+
+
+_MOVES = ("next", "previous")
+_NOT_MOVABLE = ("first_business_day", "last_business_day", "business_day", "weekend", "holiday")
+
+
+def _assert_valid_move(move, condition) -> None:
+    """move_to_business_day: 'next' or 'previous', with a calendar_condition that names a day."""
+    if move is None:
+        return
+    if move not in _MOVES:
+        raise ValueError(f"move_to_business_day must be 'next' or 'previous'; got {move!r}.")
+    if not condition:
+        raise ValueError(
+            "move_to_business_day needs calendar_condition to name the day that moves, e.g. 'day_of_month:15'."
+        )
+    if _normalize_calendar_condition(condition) in _NOT_MOVABLE:
+        raise ValueError(
+            f"move_to_business_day has no effect with calendar_condition={condition!r}: use it with "
+            "'day_of_month:N', 'month_start', 'month_end' or a weekday ('mon'..'sun')."
+        )
+
+
+def _calendar_day_matches(condition: str, day, holiday_set=None, move=None) -> bool:
+    """_calendar_condition_matches, with move_to_business_day: a matching day that is a weekend day
+    or holiday counts on the next (or previous) business day instead."""
+    if not move:
+        return _calendar_condition_matches(condition, day, holiday_set)
+    from datetime import timedelta as _td
+
+    def _is_business(d) -> bool:
+        return _calendar_condition_matches("business_day", d, holiday_set)
+
+    if not _is_business(day):
+        return False
+    step, d = _td(days=-1 if move == "next" else 1), day
+    for _ in range(31):  # this day, then the closed days right before (or after) it
+        if _calendar_condition_matches(condition, d, holiday_set):
+            return True
+        d += step
+        if _is_business(d):
+            return False
+    return False
 
 
 def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
@@ -482,7 +526,7 @@ def _cron_restricts_days(cron_expression: str) -> bool:
 
 
 def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None, skip_on=None, skip_first=False,
-                      sched_name=None, cal=None, hol=None, hol_cal=None, if_running="allow",
+                      sched_name=None, cal=None, hol=None, hol_cal=None, move=None, if_running="allow",
                       job_name=None):
     """The per-tick gates shared by both execution functions; a SkipReason, or None to run."""
     if end and tick >= end:
@@ -498,8 +542,9 @@ def _tick_skip_reason(sched_context, tick, *, end=None, start=None, only_on=None
         return dg.SkipReason("skip_first_tick=true -- skipping this schedule's first-ever tick")
     if cal:
         hs = _holiday_set(day, hol, hol_cal) if (hol or hol_cal) else None
-        if not _calendar_condition_matches(cal, day, hs):
-            return dg.SkipReason(f"calendar_condition={cal!r} doesn't match this tick's date")
+        if not _calendar_day_matches(cal, day, hs, move):
+            moved = f" (moved to the {move} business day)" if move else ""
+            return dg.SkipReason(f"calendar_condition={cal!r}{moved} doesn't match this tick's date")
     if if_running == "skip" and job_name and _target_job_has_active_run(sched_context, job_name):
         return dg.SkipReason(f"if_running=skip: job {job_name!r} already has a queued or in-progress run")
     return None
@@ -758,6 +803,16 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             "cron_expression explicitly in the partitioned path (see end_date)."
         ),
     )
+    move_to_business_day: Optional[str] = Field(
+        default=None,
+        description=(
+            "'next' or 'previous': when the day named by calendar_condition ('day_of_month:N', "
+            "'month_start', 'month_end' or a weekday) is a weekend day or holiday, run on the next "
+            "(or previous) business day instead. Unset (default): run on the named day, whatever it "
+            "is. The cron must also fire on the days it can move to, so use every day, e.g. "
+            "cron_expression '0 2 * * *' with calendar_condition 'day_of_month:15'."
+        ),
+    )
     holidays: Optional[List[str]] = Field(
         default=None,
         description=(
@@ -962,6 +1017,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError("add_interval_tags requires partition_type/partition_dimensions -- the un-partitioned path has no interval, only a single trigger instant.")
         if self.calendar_condition:
             _assert_valid_calendar_condition(self.calendar_condition)
+        _assert_valid_move(self.move_to_business_day, self.calendar_condition)
         if (self.holidays or self.holiday_calendar) and not self.calendar_condition:
             raise ValueError(
                 "holidays / holiday_calendar only affect calendar_condition -- set calendar_condition "
@@ -1087,7 +1143,7 @@ class CronScheduleComponent(dg.Component, dg.Model, dg.Resolvable):
         _gates = dict(
             end=_end_dt, start=_start_dt, only_on=_only_on, skip_on=_skip_on, skip_first=self.skip_first_tick,
             sched_name=self.schedule_name, cal=self.calendar_condition, hol=self.holidays,
-            hol_cal=self.holiday_calendar, if_running=self.if_running, job_name=_target_job,
+            hol_cal=self.holiday_calendar, move=self.move_to_business_day, if_running=self.if_running, job_name=_target_job,
         )
         _advanced = bool(
             _end_dt or _start_dt or _only_on or _skip_on or self.add_logical_date_tag or self.add_interval_tags

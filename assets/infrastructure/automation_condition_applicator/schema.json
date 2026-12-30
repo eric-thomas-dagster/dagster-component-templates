@@ -62,7 +62,7 @@
         }
       },
       "label": "Rules",
-      "description": "Ordered list — first selection-match wins (fall-through). Each rule needs `selection` + one of `cron` / `all_deps_updated_since_cron` / `any_deps_updated_since_cron` / `cron_and_all_deps_updated` / `preset` / `derive_from_upstreams` / `python`. Optional modifiers: `label`, `business_hours_only`, `min_interval_minutes`, `require_blocking_checks_passed`. The cron-tick shapes also take `cron_timezone` and `calendar_condition` (+ `holidays` / `holiday_calendar`).",
+      "description": "Ordered list — first selection-match wins (fall-through). Each rule needs `selection` + one of `cron` / `all_deps_updated_since_cron` / `any_deps_updated_since_cron` / `cron_and_all_deps_updated` / `preset` / `derive_from_upstreams` / `python`. Optional modifiers: `label`, `business_hours_only`, `min_interval_minutes`, `require_blocking_checks_passed`. The cron-tick shapes also take `cron_timezone` and `calendar_condition` (+ `holidays` / `holiday_calendar`, and `move_to_business_day`: `next` or `previous`).",
       "required": true
     },
     "if_not_applied": {
@@ -71,6 +71,12 @@
       "default": "warn",
       "label": "If Not Applied",
       "description": "What build_defs does when the rules will not be applied (project not loaded through defs_with_automation_rules(__file__), and its definitions.py does not call .apply(...) / apply_rules): 'warn' (default: log a warning), 'error' (fail the load, so dg check defs catches it) or 'ignore'.",
+      "required": false
+    },
+    "calendar_sensor_default_status": {
+      "type": "string",
+      "label": "Calendar Sensor Default Status",
+      "description": "Rules with calendar_condition are evaluated by their own sensor, 'automation_condition_applicator_calendar_sensor'. 'RUNNING' (default) turns it on when the project is deployed; 'STOPPED' leaves it off until someone turns it on, e.g. before a cutover. With several components in a project, one 'STOPPED' is enough.",
       "required": false
     }
   },

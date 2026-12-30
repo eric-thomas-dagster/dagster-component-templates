@@ -445,6 +445,7 @@ def _run_template_vars(context, partition_key=None):
     Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
     `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`), and/or an offset
     of days, hours or weeks: `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` (Airflow's `macros.ds_add`).
+    `{ts@America/New_York:%Y-%m-%d}` reads the moment in that time zone first (daylight saving included).
     Logical date: the start of the partition's time window. A partition key that isn't time-based
     but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
     unpartitioned run uses, in order: the `template_vars/logical_date` run tag (ISO date or datetime,
@@ -567,7 +568,10 @@ def _render_run_template(value, tokens):
     `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`;
     `{name:+Nd}` / `{name:-Nh}` / `{name:+Nw}` shifts it by days, hours or weeks first, keeping the
     name's own layout (`{ds_nodash:-3d}` is YYYYMMDD) unless a format follows: `{ds:-3d:%Y%m%d}`.
-    Using either on a name whose value isn't a date/time (run_id, a non-date partition key) raises."""
+    Using either on a name whose value isn't a date/time (run_id, a non-date partition key) raises.
+    `{name@Area/City}` converts the moment to that time zone before the offset and format:
+    `{ts@America/New_York:-1d:%Y%m%d}`. It needs a name with a time and a zone (ts, logical_date,
+    data_interval_start/_end); on others, and for an unknown zone, it raises."""
     import re as _re
     from datetime import datetime as _dt, timedelta as _td
 
@@ -597,8 +601,23 @@ def _render_run_template(value, tokens):
 
     if isinstance(value, str):
         def _one(match):
-            name, fmt = match.group(1), match.group(2)
+            name, zone, fmt = match.group(1), match.group(2), match.group(3)
             if name in tokens:
+                if zone is not None:
+                    from zoneinfo import ZoneInfo as _Zone
+                    when = _parse(name, tokens[name])
+                    if when is None or when.tzinfo is None:
+                        raise ValueError(
+                            f"template_vars: {{{name}@{zone}}} -- {name} ({tokens[name]!r}) has no time zone to convert "
+                            "from; use ts, logical_date, data_interval_start or data_interval_end."
+                        )
+                    try:
+                        moved = when.astimezone(_Zone(zone)).isoformat()
+                    except Exception as exc:
+                        raise ValueError(f"template_vars: {{{name}@{zone}}} -- unknown time zone {zone!r}.") from exc
+                    if fmt is None:
+                        return moved
+                    return _render_run_template("{" + name + ":" + fmt + "}", {**tokens, name: moved})
                 if fmt is None:
                     return tokens[name]
                 offset = _re.fullmatch(r"([+-]\d+)([dhw])(?::(.+))?", fmt)
@@ -626,7 +645,7 @@ def _render_run_template(value, tokens):
                 )
             return match.group(0)
 
-        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}\n]+))?\}", _one, value)
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?:@([A-Za-z][A-Za-z0-9_+/-]*))?(?::([^{}\n]+))?\}", _one, value)
     if isinstance(value, dict):
         return {k: _render_run_template(v, tokens) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

@@ -171,3 +171,17 @@ def test_interval_cron_tag_with_timezone(ns):
     }))
     assert tokens["data_interval_start"] == "2026-12-14T05:00:00+00:00"
     assert tokens["ds"] == "2026-12-14"
+
+
+def test_a_time_zone_on_a_moment(ns):
+    render = ns["_render_run_template"]
+    evening = {"ts": "2026-07-01T02:30:00+00:00", "ds": "2026-07-01", "run_id": "r1"}  # 22:30 on 30 June in New York
+    assert render("{ts@America/New_York:%Y-%m-%d}", evening) == "2026-06-30"
+    assert render("{ts@America/New_York:-1d:%Y%m%d}", evening) == "20260629"
+    assert render("{ts@America/New_York}", evening) == "2026-06-30T22:30:00-04:00"
+    winter = {"ts": "2026-01-15T04:30:00+00:00"}
+    assert render("{ts@America/New_York:%H:%M}", winter) == "23:30"
+    assert render("me@example.com {x@y} ${ts@UTC}", evening) == "me@example.com {x@y} ${ts@UTC}"
+    for bad in ("{ds@America/New_York}", "{run_id@UTC}", "{ts@Mars/Olympus}"):
+        with pytest.raises(ValueError, match="template_vars"):
+            render(bad, evening)

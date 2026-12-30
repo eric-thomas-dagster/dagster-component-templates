@@ -188,17 +188,61 @@ def _load_holiday_calendar(name: str, years):
 
 
 def _holiday_set(day, holidays=None, holiday_calendar=None) -> set:
-    """ISO date strings counted as holidays for `day`'s year: `holidays` plus the named calendar's
-    dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
+    """ISO date strings counted as holidays around `day` (its year, and the next or previous one
+    near New Year): `holidays` plus the named calendar's dates. A calendar that fails at tick time (package missing, unknown code) is skipped and
     only the explicit dates are used -- never fails the tick."""
     result = {str(h).strip() for h in (holidays or [])}
     if holiday_calendar:
         try:
-            cal = _load_holiday_calendar(holiday_calendar, [day.year])
+            from datetime import timedelta as _td
+            cal = _load_holiday_calendar(holiday_calendar, sorted({(day + _td(days=n)).year for n in (-15, 0, 15)}))
             result.update(d.isoformat() for d in cal.keys())
         except Exception:
             pass
     return result
+
+
+_MOVES = ("next", "previous")
+_NOT_MOVABLE = ("first_business_day", "last_business_day", "business_day", "weekend", "holiday")
+
+
+def _assert_valid_move(move, condition) -> None:
+    """move_to_business_day: 'next' or 'previous', with a calendar_condition that names a day."""
+    if move is None:
+        return
+    if move not in _MOVES:
+        raise ValueError(f"move_to_business_day must be 'next' or 'previous'; got {move!r}.")
+    if not condition:
+        raise ValueError(
+            "move_to_business_day needs calendar_condition to name the day that moves, e.g. 'day_of_month:15'."
+        )
+    if _normalize_calendar_condition(condition) in _NOT_MOVABLE:
+        raise ValueError(
+            f"move_to_business_day has no effect with calendar_condition={condition!r}: use it with "
+            "'day_of_month:N', 'month_start', 'month_end' or a weekday ('mon'..'sun')."
+        )
+
+
+def _calendar_day_matches(condition: str, day, holiday_set=None, move=None) -> bool:
+    """_calendar_condition_matches, with move_to_business_day: a matching day that is a weekend day
+    or holiday counts on the next (or previous) business day instead."""
+    if not move:
+        return _calendar_condition_matches(condition, day, holiday_set)
+    from datetime import timedelta as _td
+
+    def _is_business(d) -> bool:
+        return _calendar_condition_matches("business_day", d, holiday_set)
+
+    if not _is_business(day):
+        return False
+    step, d = _td(days=-1 if move == "next" else 1), day
+    for _ in range(31):  # this day, then the closed days right before (or after) it
+        if _calendar_condition_matches(condition, d, holiday_set):
+            return True
+        d += step
+        if _is_business(d):
+            return False
+    return False
 
 
 def _calendar_condition_matches(condition: str, day, holiday_set=None) -> bool:
@@ -259,8 +303,9 @@ class _CalendarGate(dg.AutomationCondition):
     evaluated on the code server (apply_rules adds an AutomationConditionSensorDefinition with
     use_user_code_server=True for the gated assets)."""
 
-    def __init__(self, calendar_condition, cron, cron_timezone="UTC", holidays=(), holiday_calendar=None):
+    def __init__(self, calendar_condition, cron, cron_timezone="UTC", holidays=(), holiday_calendar=None, move_to_business_day=None):
         self.calendar_condition = calendar_condition
+        self.move_to_business_day = move_to_business_day
         self.cron = cron
         self.cron_timezone = cron_timezone or "UTC"
         self.holidays = tuple(str(h).strip() for h in (holidays or ()))
@@ -279,6 +324,8 @@ class _CalendarGate(dg.AutomationCondition):
         extra = ""
         if self.holidays or self.holiday_calendar:
             extra = f", holidays={list(self.holidays)}, holiday_calendar={self.holiday_calendar!r}"
+        if self.move_to_business_day:
+            extra += f", moved to the {self.move_to_business_day} business day"
         return f"calendar_condition({self.calendar_condition!r}) on the latest tick of {self.cron!r} ({self.cron_timezone}){extra}"
 
     def latest_tick_day(self, when):
@@ -290,7 +337,7 @@ class _CalendarGate(dg.AutomationCondition):
     def matches_at(self, when) -> bool:
         day = self.latest_tick_day(when)
         hs = _holiday_set(day, self.holidays, self.holiday_calendar) if (self.holidays or self.holiday_calendar) else None
-        return _calendar_condition_matches(self.calendar_condition, day, hs)
+        return _calendar_day_matches(self.calendar_condition, day, hs, self.move_to_business_day)
 
     def evaluate(self, context):
         if self.matches_at(context.evaluation_time):
@@ -308,6 +355,8 @@ def _calendar_gate_for_rule(rule: dict) -> Optional["_CalendarGate"]:
     if not cond:
         if rule.get("holidays") or rule.get("holiday_calendar"):
             raise ValueError(f"rule {name!r}: holidays / holiday_calendar only affect calendar_condition -- set calendar_condition.")
+        if rule.get("move_to_business_day"):
+            raise ValueError(f"rule {name!r}: move_to_business_day needs calendar_condition to name the day that moves.")
         return None
     cron_key = next((k for k in _CRON_TICK_RULE_KEYS if rule.get(k)), None)
     if cron_key is None:
@@ -316,6 +365,10 @@ def _calendar_gate_for_rule(rule: dict) -> Optional["_CalendarGate"]:
             "'all_deps_updated_since_cron', 'any_deps_updated_since_cron' or 'cron_and_all_deps_updated'."
         )
     _assert_valid_calendar_condition(cond)
+    try:
+        _assert_valid_move(rule.get("move_to_business_day"), cond)
+    except ValueError as exc:
+        raise ValueError(f"rule {name!r}: {exc}") from None
     hol = rule.get("holidays") or []
     if isinstance(hol, str):
         hol = [h.strip() for h in hol.split(",") if h.strip()]
@@ -335,7 +388,7 @@ def _calendar_gate_for_rule(rule: dict) -> Optional["_CalendarGate"]:
             )
     if _normalize_calendar_condition(cond) == "holiday" and not (hol or rule.get("holiday_calendar")):
         raise ValueError(f"rule {name!r}: calendar_condition='holiday' needs holidays and/or holiday_calendar.")
-    return _CalendarGate(cond, rule[cron_key], rule.get("cron_timezone") or "UTC", hol, rule.get("holiday_calendar"))
+    return _CalendarGate(cond, rule[cron_key], rule.get("cron_timezone") or "UTC", hol, rule.get("holiday_calendar"), rule.get("move_to_business_day"))
 
 
 def _contains_calendar_gate(condition) -> bool:
@@ -1093,11 +1146,19 @@ def _cron_period_seconds(cron: str) -> int:
     return 365 * 24 * 60 * 60  # yearly
 
 
+def _calendar_sensor_status(value) -> str:
+    status = str(value or "RUNNING").strip().upper()
+    if status not in ("RUNNING", "STOPPED"):
+        raise ValueError(f"calendar_sensor_default_status must be 'RUNNING' or 'STOPPED'; got {value!r}.")
+    return status
+
+
 def apply_rules(
     defs: dg.Definitions,
     rules: List[dict],
     preserve_existing: bool = True,
     precedence: str = "first_match",
+    calendar_sensor_default_status: str = "RUNNING",
 ) -> dg.Definitions:
     """Apply automation-condition rules to a Definitions. Returns a new Definitions.
 
@@ -1212,13 +1273,21 @@ def apply_rules(
     # the code server (they then leave the default sensor's coverage).
     sensors = list(defs.sensors or [])
     gated_keys = [k for k, c in asset_conditions.items() if _contains_calendar_gate(c)]
-    if gated_keys and not any(getattr(s, "name", None) == CALENDAR_SENSOR_NAME for s in sensors):
+    if gated_keys:
+        # One sensor for the project: rules from another defs.yaml may have made it already.
+        target = dg.AssetSelection.assets(*gated_keys)
+        status = dg.DefaultSensorStatus(_calendar_sensor_status(calendar_sensor_default_status))
+        for s in [s for s in sensors if getattr(s, "name", None) == CALENDAR_SENSOR_NAME]:
+            sensors.remove(s)
+            target = target | s.asset_selection
+            if s.default_status == dg.DefaultSensorStatus.STOPPED:
+                status = dg.DefaultSensorStatus.STOPPED
         sensors.append(
             dg.AutomationConditionSensorDefinition(
                 CALENDAR_SENSOR_NAME,
-                target=dg.AssetSelection.assets(*gated_keys),
+                target=target,
                 use_user_code_server=True,
-                default_status=dg.DefaultSensorStatus.RUNNING,
+                default_status=status,
             )
         )
 
@@ -1406,7 +1475,8 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             "'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: "
             "business_day, last_business_day, month_end, mon..sun, day_of_month:N, "
             "holiday, ...), which gates the rule on the date of the cron's latest "
-            "tick."
+            "tick, and 'move_to_business_day' ('next' | 'previous': a day that is a weekend day or "
+            "holiday moves to that business day; the cron must fire every day)."
         ),
     )
 
@@ -1418,6 +1488,16 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             "does not call .apply(...) / apply_rules: 'warn' (default: log a warning), "
             "'error' (fail the load, so `dg check defs` catches a project assembled without "
             "the wiring), or 'ignore'."
+        ),
+    )
+
+    calendar_sensor_default_status: str = Field(
+        default="RUNNING",
+        description=(
+            "Rules with calendar_condition are evaluated by their own sensor, "
+            "'automation_condition_applicator_calendar_sensor'. 'RUNNING' (default) turns it on when the project is deployed; "
+            "'STOPPED' leaves it off until someone turns it on, e.g. before a cutover. With several "
+            "components in a project, one 'STOPPED' is enough."
         ),
     )
 
@@ -1476,6 +1556,7 @@ class AutomationConditionApplicatorComponent(dg.Component, dg.Model, dg.Resolvab
             self.rules,
             preserve_existing=self.preserve_existing,
             precedence=self.precedence,
+            calendar_sensor_default_status=self.calendar_sensor_default_status,
         )
 
 
@@ -1567,6 +1648,7 @@ def defs_with_automation_rules(dunder_file: str) -> "dg.Definitions":
             rules_cfg["rules"],
             preserve_existing=rules_cfg.get("preserve_existing", True),
             precedence=rules_cfg.get("precedence", "first_match"),
+            calendar_sensor_default_status=rules_cfg.get("calendar_sensor_default_status", "RUNNING"),
         )
     return base
 

@@ -195,3 +195,34 @@ def test_if_not_applied_ignore_is_quiet(caplog):
     with caplog.at_level(logging.WARNING):
         _comp(if_not_applied="ignore").build_defs(None)
     assert not any("does nothing by itself" in r.getMessage() for r in caplog.records)
+
+
+# ---- move_to_business_day, and the calendar sensor's status ----
+def _gated(name, **rule):
+    @dg.asset(name=name)
+    def _a():
+        return 1
+    return _a, {"name": name, "selection": f'key:"{name}"', "cron": "0 2 * * *", **rule}
+
+
+def test_a_rule_moves_the_day():
+    gate = _mod._calendar_gate_for_rule(_gated("a", calendar_condition="day_of_month:15", move_to_business_day="next")[1])
+    utc = datetime.timezone.utc
+    assert [d for d in range(13, 19) if gate.matches_at(datetime.datetime(2026, 8, d, 3, tzinfo=utc))] == [17]
+    with pytest.raises(ValueError, match="move_to_business_day"):
+        _mod._calendar_gate_for_rule(_gated("a", move_to_business_day="next")[1])
+
+
+def test_calendar_sensor_status_and_two_rule_files():
+    a, rule_a = _gated("a", calendar_condition="mon")
+    b, rule_b = _gated("b", calendar_condition="tue")
+    defs = _mod.apply_rules(dg.Definitions(assets=[a, b]), [rule_a], calendar_sensor_default_status="STOPPED")
+    defs = _mod.apply_rules(defs, [rule_b])
+    sensors = [s for s in defs.sensors if s.name == _mod.CALENDAR_SENSOR_NAME]
+    assert len(sensors) == 1 and sensors[0].default_status == dg.DefaultSensorStatus.STOPPED
+    keys = sensors[0].asset_selection.resolve(defs.resolve_asset_graph())
+    assert keys == {dg.AssetKey("a"), dg.AssetKey("b")}
+    only_a = _mod.apply_rules(dg.Definitions(assets=[a]), [rule_a])
+    assert next(s for s in only_a.sensors if s.name == _mod.CALENDAR_SENSOR_NAME).default_status == dg.DefaultSensorStatus.RUNNING
+    with pytest.raises(ValueError, match="calendar_sensor_default_status"):
+        _mod.apply_rules(dg.Definitions(assets=[a]), [rule_a], calendar_sensor_default_status="off")

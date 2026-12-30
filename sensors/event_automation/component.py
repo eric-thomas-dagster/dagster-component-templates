@@ -974,9 +974,9 @@ class StepErrorTrigger(_EventLogMixin, _RunFilterMixin, _TriggerBase):
     recover). Also fires MULTIPLE times per run if multiple steps fail.
 
     When ops have a `RetryPolicy` (or the job has one), STEP_FAILURE events
-    fire on every intermediate attempt. Set `only_final_failures: true` to
-    silence intermediate attempts and only fire when Dagster has stopped
-    retrying (step is in terminal FAILURE with no further attempts pending).
+    are stored for the last attempt; an attempt that will be retried is stored
+    as a retry, not a failure, and does not fire. `only_final_failures: true`
+    also checks the step's current status before firing.
     """
     type: Literal["step_error"] = "step_error"
     job_name: Optional[str] = Field(default=None, description="Optional job filter.")
@@ -1580,10 +1580,35 @@ CompoundTrigger = AllOfTrigger
 # ── Template rendering ─────────────────────────────────────────────────────
 
 def _render_template(template: str, tokens: Dict[str, Any]) -> str:
-    """Simple `{token}` template rendering — no eval, no jinja."""
+    """Simple `{token}` template rendering — no eval, no jinja.
+
+    A token that holds a moment also takes a time zone and a strftime format:
+    `{timestamp:%Y-%m-%d}` (UTC), `{timestamp@America/New_York:%Y-%m-%d %H:%M}`."""
     if not template:
         return template
-    result = template
+    import re as _re
+
+    def _moment(match):
+        name, zone, fmt = match.group(1), match.group(2), match.group(3)
+        if name not in tokens or (zone is None and fmt is None):
+            return match.group(0)
+        raw = tokens[name]
+        if raw in (None, ""):
+            return ""
+        try:
+            if isinstance(raw, (int, float)):
+                when = datetime.fromtimestamp(raw, tz=timezone.utc)
+            else:
+                when = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if zone:
+                from zoneinfo import ZoneInfo
+                if when.tzinfo is not None:  # a plain date (logical_date) stays that date
+                    when = when.astimezone(ZoneInfo(zone))
+            return when.strftime(fmt) if fmt else when.isoformat()
+        except Exception:  # noqa: BLE001 -- not a moment, or an unknown zone: leave the text as written
+            return match.group(0)
+
+    result = _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?:@([A-Za-z][A-Za-z0-9_+/-]*))?(?::([^{}\n]+))?\}", _moment, template)
     for k, v in tokens.items():
         result = result.replace("{" + k + "}", str(v) if v is not None else "")
     return result

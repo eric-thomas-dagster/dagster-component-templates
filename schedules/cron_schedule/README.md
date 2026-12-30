@@ -100,6 +100,25 @@ attributes:
 A missing `holidays` package or an unknown calendar code fails at load time. At tick time, a calendar
 that can't be loaded falls back to the `holidays` list and never fails the tick.
 
+## `move_to_business_day`: the 15th, or the next working day
+
+`calendar_condition` names the day; `move_to_business_day: next` (or `previous`) moves it when it is a
+weekend day or one of the holidays. Let the cron fire every day, since the day can move into the next
+(or previous) month:
+
+```yaml
+attributes:
+  schedule_name: pay_suppliers
+  asset_keys: ["finance/supplier_payments"]
+  cron_expression: "0 2 * * *"
+  calendar_condition: "day_of_month:15"
+  move_to_business_day: next        # Saturday the 15th: runs on Monday the 17th
+  holidays: ["2026-12-25"]
+```
+
+It works with `day_of_month:N`, `month_start`, `month_end` and the weekdays. To skip the run instead of
+moving it, use a cron for the day (`0 2 15 * *`) with `calendar_condition: business_day`.
+
 ## `start_date` / `only_on_dates` / `skip_dates`
 
 ```yaml
@@ -244,6 +263,7 @@ or needs converter-side string parsing (`ProductMapper`) rather than a Dagster p
 | `add_interval_tags` | `bool` | `false` | If true, also tags each run with 'data_interval_start' / 'data_interval_end' (ISO8601) -- the window of data this run covers, for pipelines that process 'the interval that just ended' rather than a single point in time… _(full docs in schema.json + component README)_ |
 | `skip_first_tick` | `bool` | `false` | If true, the first tick this schedule ever fires for is skipped instead of launching a run -- avoids a long/expensive run firing immediately right after a fresh deploy, for a schedule whose cadence (e.g. weekly) means th… _(full docs in schema.json + component README)_ |
 | `calendar_condition` | `str` | — | 'last_day_of_month' \| 'last_business_day_of_month' \| 'first_business_day_of_month', or the run_window calendar vocabulary: 'month_start', 'month_end', 'first_business_day', 'last_business_day', 'business_day', 'weekend… _(full docs in schema.json + component README)_ |
+| `move_to_business_day` | `str` | — | 'next' or 'previous': when the day named by calendar_condition ('day_of_month:N', 'month_start', 'month_end' or a weekday) is a weekend day or holiday, run on the next (or previous) business day instead. Unset (default)… _(full docs in schema.json + component README)_ |
 | `holidays` | `List[str]` | — | Holiday dates (ISO 'YYYY-MM-DD'). Together with holiday_calendar's dates they make calendar_condition's business-day rules (last_business_day_of_month, first_business_day_of_month, business_day) skip holidays, and are wh… _(full docs in schema.json + component README)_ |
 | `holiday_calendar` | `str` | — | Public-holiday calendar by name, from the optional `holidays` package (pip install holidays): an ISO country code with an optional subdivision ('US', 'DE-BY', 'GB-ENG') or a financial market ('NYSE'). Its dates are added… _(full docs in schema.json + component README)_ |
 | `start_date` | `str` | — | ISO date or datetime (e.g. '2026-03-01'; no timezone = UTC) before which this schedule does not fire: each tick whose scheduled_execution_time is earlier is skipped. Does not change partition_start. Only valid with cadence='scheduled'. |

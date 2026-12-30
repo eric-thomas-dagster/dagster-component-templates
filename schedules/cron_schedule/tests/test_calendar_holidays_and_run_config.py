@@ -167,3 +167,46 @@ def test_run_config_partitioned_requires_cron():
         comp.build_defs(None)
     defs = _comp(partition_type="daily", partition_start="2020-01-01", cron_expression="0 1 * * *", run_config=_RC).build_defs(None)
     assert list(defs.schedules)[0].cron_schedule == "0 1 * * *"
+
+
+# ---- move_to_business_day ----
+def _days(cond, move, year, holidays=()):
+    day, out = datetime.date(year, 1, 1), []
+    while day.year == year:
+        if _mod._calendar_day_matches(cond, day, set(holidays), move):
+            out.append(day.isoformat())
+        day += datetime.timedelta(days=1)
+    return out
+
+
+def test_move_to_the_next_business_day():
+    got = _days("day_of_month:15", "next", 2026, ["2026-05-15"])
+    assert got == ["2026-01-15", "2026-02-16", "2026-03-16", "2026-04-15", "2026-05-18", "2026-06-15",
+                   "2026-07-15", "2026-08-17", "2026-09-15", "2026-10-15", "2026-11-16", "2026-12-15"]
+
+
+def test_move_to_the_previous_business_day_and_across_a_month():
+    assert _days("day_of_month:15", "previous", 2026)[1:3] == ["2026-02-13", "2026-03-13"]
+    ends = _days("month_end", "next", 2026)
+    assert "2026-03-02" in ends and "2026-02-28" not in ends  # Saturday 28 February
+
+
+def test_move_a_weekday_past_a_holiday():
+    mondays = _days("mon", "next", 2026, ["2026-05-25"])
+    assert "2026-05-25" not in mondays and "2026-05-26" in mondays and len(mondays) == 52
+
+
+def test_move_gates_the_schedule(asset_def):
+    comp = _comp(cron_expression="0 2 * * *", calendar_condition="day_of_month:15", move_to_business_day="next")
+    ran = [d for d in range(13, 19) if _tick(comp, asset_def, datetime.datetime(2026, 8, d, 2, tzinfo=datetime.timezone.utc)).run_requests]
+    assert ran == [17]
+
+
+@pytest.mark.parametrize("kw", [
+    {"move_to_business_day": "next"},
+    {"move_to_business_day": "later", "calendar_condition": "day_of_month:15"},
+    {"move_to_business_day": "next", "calendar_condition": "first_business_day"},
+])
+def test_move_is_checked_at_load(kw):
+    with pytest.raises(ValueError, match="move_to_business_day"):
+        _comp(cron_expression="0 2 * * *", **kw)

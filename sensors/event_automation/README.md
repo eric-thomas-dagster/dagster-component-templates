@@ -101,6 +101,11 @@ Prefect-Automations-style declarative event → action wiring in one YAML compon
 
 **Template tokens available in every action:** `{event_type}`, `{run_id}`, `{job_name}`, `{asset_key}`, `{step_key}`, `{partition_key}`, `{logical_date}`, `{status}`, `{timestamp}`, `{message}`, `{url}`. Partition-emitting triggers also expose per-dimension tokens like `{partition_date}` / `{partition_region}` when the event is on a `MultiPartitionsDefinition`.
 
+`{timestamp}` is the time of the look in epoch seconds. Give it a format, and a time zone if you like, to make
+it readable: `{timestamp:%Y-%m-%d}` (UTC), `{timestamp@America/New_York:%Y-%m-%d %H:%M}`. `{logical_date}` is
+empty for a run without a schedule tick or a date partition, such as one started by hand or by an automation
+condition.
+
 On `step_error`, `run_status`, `run_duration` and `asset_materialized`, the run-derived tokens are filled from the run: `{job_name}`, `{partition_key}` (the run's `dagster/partition` tag, or the materialized partition) and `{logical_date}` (`YYYY-MM-DD`: the run's `logical_date` tag, as `cron_schedule`'s `add_logical_date_tag` writes it, else the schedule's `dagster/scheduled_execution_time` tag, else a date-shaped partition key, else empty). `step_error` also sets `{step_key}` and `{asset_key}` (the asset the failed step produces, from the run's execution plan; the step key for a plain op). One automation can then mail many jobs with the job and date in the subject (Control-M `%%JOBNAME` / `%%ODATE`).
 
 ## Dagster+ authentication
@@ -447,7 +452,7 @@ default_status: RUNNING
 
 `asset_keys` matches by what the failed step produces (read from the run's execution plan), so it works whatever a component names its op (e.g. `wait_until_asset`'s `_wait_until_<asset>`); it composes with `step_key_pattern`.
 
-Set `only_final_failures: true` when the op has a `RetryPolicy` — otherwise every intermediate attempt fires a pager. Under the hood, the sensor checks `instance.get_run_step_stats()` at fire time and only pages when the step's current status is definitively FAILURE (not `RETRY_REQUESTED` / `IN_PROGRESS` / `SUCCESS`). `run_status: FAILURE` already fires only on terminal runs, so this flag is specific to step-level failures.
+Set `only_final_failures: true` when the op has a `RetryPolicy` to be sure only the last failure pages. (Dagster stores an attempt it will retry as a retry, not a failure, so that attempt does not fire either way.) Under the hood, the sensor checks `instance.get_run_step_stats()` at fire time and only pages when the step's current status is definitively FAILURE (not `RETRY_REQUESTED` / `IN_PROGRESS` / `SUCCESS`). `run_status: FAILURE` already fires only on terminal runs, so this flag is specific to step-level failures.
 
 **`metadata_match`** — materialization/observation carries specific metadata. Three shapes:
 

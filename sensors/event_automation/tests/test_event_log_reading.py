@@ -238,3 +238,26 @@ def test_mail_with_a_login_that_is_not_set_is_not_sent(monkeypatch):
     assert _mail(monkeypatch, **named) == []
     monkeypatch.setenv("SMTP_USER", "u")
     assert ("login", "u") in _mail(monkeypatch, **named)
+
+
+def test_a_readable_time_in_a_message():
+    render, tokens = comp_mod._render_template, {"timestamp": 1782873000, "logical_date": "2026-06-30", "run_id": "r1"}
+    assert render("{timestamp:%Y-%m-%d %H:%M}", tokens) == "2026-07-01 02:30"
+    assert render("{timestamp@America/New_York:%Y-%m-%d %H:%M}", tokens) == "2026-06-30 22:30"
+    assert render("{logical_date@America/New_York:%d/%m/%Y} {timestamp}", tokens) == "30/06/2026 1782873000"
+    same = "a@b.com {run_id:%Y} {timestamp@Mars/X:%Y} {other:%Y}"
+    assert render(same, tokens) == same
+
+
+def test_one_mail_after_all_retries(instance):
+    @dg.asset(retry_policy=dg.RetryPolicy(max_retries=2))
+    def flaky():
+        raise RuntimeError("no")
+
+    sensor = comp_mod._build_step_error_sensor(
+        "t", comp_mod.StepErrorTrigger(), [comp_mod.MaterializeAction(asset_keys=["good"])], dg.DefaultSensorStatus.STOPPED)
+    defs = dg.Definitions(assets=[good, flaky], sensors=[sensor])
+    defs.resolve_implicit_global_asset_job_def().get_subset(asset_selection={dg.AssetKey("flaky")}).execute_in_process(
+        instance=instance, raise_on_error=False)
+    ctx = dg.build_sensor_context(instance=instance, definitions=defs)
+    assert len(defs.resolve_sensor_def("t").evaluate_tick(ctx).run_requests) == 1

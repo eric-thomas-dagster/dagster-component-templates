@@ -82612,13 +82612,13 @@
         "hosts": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             }
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
@@ -82991,7 +82991,7 @@
     }
   },
   "CassandraResource": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": null,
     "module": "dagster_community_components.resources.cassandra_resource.component",
     "schema": null,
@@ -83004,10 +83004,100 @@
     }
   },
   "CassandraResourceComponent": {
-    "deps_missing": true,
+    "deps_missing": false,
     "doc": "Register a Cassandra resource for use by other components.",
     "module": "dagster_community_components.resources.cassandra_resource.component",
-    "schema": null,
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "description": "Comma-separated Cassandra contact points, e.g. 'host1,host2,host3'",
+          "title": "Hosts",
+          "type": "string"
+        },
+        "keyspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "",
+          "title": "Keyspace"
+        },
+        "password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 9042,
+          "title": "Port"
+        },
+        "resource_key": {
+          "default": "cassandra_resource",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "ssl": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Ssl"
+        },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "",
+          "title": "Username"
+        }
+      },
+      "required": [
+        "hosts"
+      ],
+      "title": "Cassandra Resource",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "hosts",
+        "port",
+        "keyspace",
+        "username",
+        "password_env_var",
+        "ssl"
+      ],
+      "x-app-managed": true
+    },
     "spec": {
       "description": null,
       "metadata": {},
@@ -83189,13 +83279,13 @@
         "hosts": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             }
           ],
           "default": "__DAGSTER_UNSET_DEFAULT__",
@@ -83240,6 +83330,22 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "null_values": {
+          "anyOf": [
+            {
+              "enum": [
+                "write",
+                "keep"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "write",
+          "title": "Null Values"
         },
         "owners": {
           "anyOf": [
@@ -83555,6 +83661,7 @@
         "keyspace",
         "table",
         "if_exists",
+        "null_values",
         "username_env_var",
         "password_env_var",
         "resource_key",

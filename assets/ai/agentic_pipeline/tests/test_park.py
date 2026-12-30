@@ -617,7 +617,7 @@ def test_a_resume_waiting_in_the_queue_is_never_lost(mod):
     def look(status):
         run = SimpleNamespace(is_finished=False, status=dg.DagsterRunStatus[status], tags={"dagster/run_key": "c:f:0"})
         rec = SimpleNamespace(dagster_run=run, create_timestamp=long_ago, update_timestamp=long_ago)
-        return mod._park_unclaimed_runs(SimpleNamespace(get_run_records=lambda filters: [rec]), "c", "c:f:0", mod._park_now())
+        return mod._resume_runs(SimpleNamespace(get_run_records=lambda filters: [rec]), {"c": "c"}, "c:f:0", mod._park_now(), mod._park_now())[:3]
     assert look("QUEUED") == (True, 0, 0)
     assert look("STARTING") == (False, 1, 0)
 
@@ -662,6 +662,90 @@ def test_a_claimed_resume_that_was_stopped_but_never_confirmed_it_is_retried(mod
     _later(mod, monkeypatch, 11 * 60)
     (again,), _ = p.tick()
     assert again.run_key.endswith(":r1") and p.resume(again).success and fk.n("Publish:") == 1
+
+
+def _cut_off(p, mod, rr, monkeypatch, at="Publish:"):
+    """Run the resume until the step `at` and lose its process there: Dagster keeps showing the run as STARTED, its signs of life end."""
+    seen = {}
+    real = p.mod._run_step
+
+    def step(st, state, context):
+        if at in str(st.get("prompt_template")) and not seen:
+            seen["run"] = context.run_id
+            raise KeyboardInterrupt
+        return real(st, state, context)
+    monkeypatch.setattr(mod, "_run_step", step)
+    try:
+        p.resume(rr, raise_on_error=False)
+    except BaseException:
+        pass
+    monkeypatch.setattr(mod, "_run_step", real)
+    for stop in mod._RESUME_BEATS.values():
+        stop.set()
+    return seen["run"]
+
+
+@BOTH
+def test_a_resume_cut_off_in_the_middle_continues_after_its_last_finished_step(mod, fk, tmp_path, monkeypatch, per_step_ops):
+    gate = {"id": "gate", "op": "approve", "source": "draft", "approval_dir": str(tmp_path / "approvals"), "mode": "park", "key": "k1",
+            "reuse": "once"}                                            # its decision is used up by the first attempt
+    p = Pipe(mod, tmp_path, per_step_ops, outputs={"assets": ["draft", "gate", "notify", "publish"]},
+             steps=[_llm("draft", "Draft: {text}"), gate, _llm("notify", "Notify: {text}", source="gate"),
+                    _llm("publish", "Publish: {text}", source="gate")])
+    p.run()
+    p.approve()
+    (rr,), _ = p.tick()
+    run_id = _cut_off(p, mod, rr, monkeypatch)
+    assert fk.n("Notify:") == 1 and fk.n("Publish:") == 0
+    going = {"is_finished": False, "status": dg.DagsterRunStatus.STARTED, "run_id": run_id, "tags": rr.tags}
+    real_get = p.inst.get_run_by_id
+    monkeypatch.setattr(p.inst, "get_run_by_id", lambda i, *a: SimpleNamespace(**going) if i == run_id else real_get(i, *a))
+    assert p.tick()[0] == []                                            # it was alive a moment ago
+    _later(mod, monkeypatch, 11 * 60)
+    assert p.tick()[0] == []                                            # silent: look once more before believing it
+    _later(mod, monkeypatch, 2 * 60)
+    (again,), _ = p.tick()
+    r = p.resume(again)
+    assert r.success and fk.n("Notify:") == 1 and fk.n("Publish:") == 1 and fk.n("Draft:") == 1
+    assert {"p_notify", "p_publish"} <= set(mats(r)) and p.ckpts() == []
+
+
+def test_a_run_that_was_replaced_stops_before_its_next_step(mod, tmp_path):
+    store = mod._ApprovalStore(str(tmp_path))
+    state = {"__resume__": {"checkpoint_dir": str(tmp_path), "checkpoint_id": "c", "count": 1}}
+    ctx = SimpleNamespace(run_id="old", instance=None)
+    mod._resume_still_mine(state, ctx)
+    store.write_text(mod._park_claim_path(store, "c", 2), json.dumps({"run_id": "new"}))
+    with pytest.raises(RuntimeError, match="took over"):
+        mod._resume_still_mine(state, ctx)
+
+
+def test_approving_again_gives_an_exhausted_checkpoint_new_attempts(mod, fk, tmp_path):
+    p = Pipe(mod, tmp_path, gate={"max_resumes": 1})
+    p.run()
+    p.approve()
+    fk.fail_on.add("Publish:")
+    (rr,), _ = p.tick()
+    assert not p.resume(rr, raise_on_error=False).success
+    assert p.tick()[0] == []
+    data = json.loads(p.ckpts()[0].read_text(encoding="utf-8"))
+    assert data["stalled_at"] and "exhausted" in data["stalled_reason"]  # where a review screen reads it
+    fk.fail_on.clear()
+    p.approve()
+    (rr,), _ = p.tick()
+    assert p.resume(rr).success and fk.n("Publish:") == 2 and p.pending() is None
+
+
+def test_saying_no_to_another_attempt_ends_it(mod, fk, tmp_path):
+    p = Pipe(mod, tmp_path, gate={"max_resumes": 1})
+    p.run()
+    p.approve()
+    fk.fail_on.add("Publish:")
+    (rr,), _ = p.tick()
+    p.resume(rr, raise_on_error=False)
+    p.tick()
+    p.approve(approved=False)
+    assert p.tick()[0] == [] and p.ckpts() == [] and p.pending() is None and fk.n("Publish:") == 1
 
 
 # ── concurrency ───────────────────────────────────────────────────────────────

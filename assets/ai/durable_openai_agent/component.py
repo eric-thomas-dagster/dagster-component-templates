@@ -362,6 +362,201 @@ class _ApprovalFS:
         return [str(p) for p in Path(self.root).glob(pattern)]
 
 
+# BEGIN resume runs (inlined per component; keep copies identical, see tests/test_resume_runs.py)
+# An approved agent continues in a new run. That run can die: before it picks up the work, or in the middle of it. Dagster never launches
+# the same run_key twice, and a run whose process is gone can stay STARTING / STARTED / CANCELING forever, so neither tells by itself
+# that the work was dropped. A run that picked up the work therefore writes a sign of life next to its claim.
+_RESUME_LOST_S = 10 * 60  # no sign of life for this long (or not begun, or not done cancelling): the run is gone
+_RESUME_ASK_AGAIN_S = 60  # an approval written this long after a run last moved asks for another one straight away
+_RESUME_BEAT_S = 30
+_RESUME_QUIET_S = 90  # seen silent twice, this far apart: a computer that just woke up gets to write its sign of life first
+_RESUME_BEATS: Dict[Any, Any] = {}
+
+
+def _resume_time(value: Any) -> Optional[datetime]:
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _resume_beat(files, claim: str, run_id: str, instance) -> None:
+    """Keep writing a sign of life for the run that holds `claim`, until it ends. `files` has get(path) -> dict | None and put(path, dict)."""
+    import os
+    import threading
+
+    key, stop = (os.getpid(), claim, run_id), threading.Event()
+    if _RESUME_BEATS.setdefault(key, stop) is not stop:
+        return
+
+    def write():
+        files.put(claim + ".beat", {"run_id": run_id, "at": datetime.now(timezone.utc).isoformat()})
+
+    def go():
+        n = 0
+        while not stop.wait(_RESUME_BEAT_S):
+            n += 1
+            try:
+                if files.get(claim) is None:
+                    break
+                run = instance.get_run_by_id(run_id) if instance is not None and n % 10 == 0 else None
+                if run is not None and run.is_finished:
+                    break
+                write()
+            except Exception:
+                pass  # the next one may work
+        _RESUME_BEATS.pop(key, None)
+
+    try:
+        write()
+    except Exception:
+        pass
+    threading.Thread(target=go, daemon=True, name="resume-beat").start()
+
+
+def _resume_beat_stop(claim: str) -> None:
+    for key, stop in list(_RESUME_BEATS.items()):
+        if key[1] == claim:
+            stop.set()
+
+
+def _resume_silent(files, claim: str, held: Dict[str, Any], now: datetime) -> bool:
+    """Has the run that holds this claim stopped giving signs of life? (A claim of an older version never gave any.)"""
+    if not held.get("beats"):
+        return False
+    last = _resume_time((files.get(claim + ".beat") or {}).get("at")) or _resume_time(held.get("claimed_at"))
+    if last is None or (now - last).total_seconds() < _RESUME_LOST_S:
+        return False
+    seen = _resume_time((files.get(claim + ".quiet") or {}).get("at"))
+    if seen is None or seen <= last:
+        files.put(claim + ".quiet", {"at": now.isoformat()})
+        return False
+    return (now - seen).total_seconds() >= _RESUME_QUIET_S
+
+
+def _resume_run_going(run, instance, now: datetime) -> bool:
+    """Not finished, and not asked to stop long ago without ever confirming it."""
+    if run.is_finished:
+        return False
+    if run.status != dg.DagsterRunStatus.CANCELING:
+        return True
+    try:
+        return (now - instance.get_run_record_by_id(run.run_id).update_timestamp).total_seconds() < _RESUME_LOST_S
+    except Exception:
+        return True
+
+
+def _resume_runs(instance, tags: Dict[str, str], run_key: str, approved_at: Optional[datetime], now: datetime) -> "tuple[bool, int, int, List[Any]]":
+    """The runs requested so far for work that nobody holds a live claim on: (is one still on its way?, how many with this run_key are
+    gone, how many of those since the approval, the ones Dagster still shows as going). Being wrong about one is harmless: the claim
+    lets exactly one run continue."""
+    try:
+        recs = instance.get_run_records(filters=dg.RunsFilter(tags=tags))
+    except Exception:
+        return False, 0, 0, []
+    gone, recent, lost = 0, 0, []
+    for rec in recs:
+        run = rec.dagster_run
+        if not run.is_finished:
+            moved = rec.update_timestamp
+            asked_again = approved_at is not None and (approved_at - moved).total_seconds() >= _RESUME_ASK_AGAIN_S
+            if run.status == dg.DagsterRunStatus.QUEUED or not (asked_again or (now - moved).total_seconds() >= _RESUME_LOST_S):
+                return True, 0, 0, []
+            lost.append(run)
+        used = (run.tags or {}).get("dagster/run_key") or ""
+        if used == run_key or used.startswith(run_key + ":r"):
+            gone += 1
+            recent += approved_at is None or rec.create_timestamp >= approved_at
+    return False, gone, recent, lost
+
+
+def _resume_close(instance, runs: List[Any]) -> None:
+    """Dagster shows a run whose process is gone as going forever. Say what happened instead."""
+    for run in runs:
+        try:
+            why = "This run stopped giving signs of life (Dagster or the computer was restarted). The approved work continues in a new run."
+            (instance.report_run_canceled if run.status == dg.DagsterRunStatus.CANCELING else instance.report_run_failed)(run, why)
+        except Exception:
+            pass
+# END resume runs
+
+
+class _ResumeFiles:
+    """The small records of `approval_dir`: claims, signs of life, pending requests."""
+
+    def __init__(self, approval_dir: str):
+        self.fs = _ApprovalFS(approval_dir)
+
+    def pending(self, key: str) -> str:
+        return self.fs.path("pending", f"{key}.json")
+
+    def claim(self, key: str, k: int) -> str:
+        return self.fs.path("checkpoints", f"{key}.claim.{k}")
+
+    def get(self, p: str) -> Optional[Dict[str, Any]]:
+        try:
+            found = self.fs.read_json(p) if self.fs.exists(p) else None
+        except (OSError, ValueError):
+            return None
+        return found if isinstance(found, dict) else None
+
+    def put(self, p: str, data: Dict[str, Any]) -> None:
+        if self.fs.is_uri:
+            return self.fs.write_json(p, data)
+        self.fs.write_json(f"{p}.{os.getpid()}.tmp", data)
+        os.replace(f"{p}.{os.getpid()}.tmp", p)
+
+    def create(self, p: str, data: Dict[str, Any]) -> bool:
+        """Only if it isn't there yet: of two runs that want the same claim, exactly one gets it."""
+        try:
+            if self.fs.is_uri:
+                with self.fs.fs.open(p, "xb") as f:
+                    f.write(json.dumps(data).encode("utf-8"))
+                return True
+            Path(p).parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "x", encoding="utf-8") as f:
+                f.write(json.dumps(data))
+            return True
+        except FileExistsError:
+            return False
+
+
+_MAX_STARTS = 3  # resume runs that died without failing, before somebody has to approve again
+
+
+def _held(files: _ResumeFiles, key: str, k: int, instance, now: datetime) -> "tuple[Optional[Dict[str, Any]], bool]":
+    """Claim number k of a request, and whether its run is still going."""
+    claim = files.get(files.claim(key, k)) if k >= 1 else None
+    if claim is None:
+        return None, False
+    try:
+        run = instance.get_run_by_id(claim.get("run_id"))
+    except Exception:
+        run = None
+    return claim, run is not None and _resume_run_going(run, instance, now) and not _resume_silent(files, files.claim(key, k), claim, now)
+
+
+def _claim_resume(files: _ResumeFiles, key: str, run_id: str, instance) -> str:
+    """Exactly one run continues an approved request. Returns the claim it holds; refuses when another run has it or it is done."""
+    pend = files.get(files.pending(key))
+    if pend is None or pend.get("outcome"):
+        raise RuntimeError(f"resume: request {key!r} was already continued to the end")
+    k = int(pend.get("starts") or 0)
+    while True:
+        claim, going = _held(files, key, k, instance, datetime.now(timezone.utc))
+        if claim and claim.get("run_id") == run_id:
+            break  # a Dagster retry of the same run
+        if going:
+            raise RuntimeError(f"resume: request {key!r} is already being continued by run {claim.get('run_id')}")
+        k += 1
+        if files.create(files.claim(key, k), {"run_id": run_id, "claimed_at": datetime.now(timezone.utc).isoformat(), "beats": True}):
+            files.put(files.pending(key), {**pend, "starts": k})
+            break
+    _resume_beat(files, files.claim(key, k), run_id, instance)
+    return files.claim(key, k)
+
+
 def _clip(s: Any, n: int = 2000) -> str:
     s = "" if s is None else str(s)
     return s if len(s) <= n else s[:n] + f"… [+{len(s) - n} chars]"
@@ -392,7 +587,7 @@ def _describe_interruptions(interruptions: List[Any]) -> str:
 def _park(
     *, approval_dir: str, asset_name: str, state_json: Any, interruptions: List[Any],
     park_expires_hours: Optional[float], on_approval_timeout: str, max_resumes: int,
-    resume_count: int, of_run: str, state_resource=None,
+    resume_count: int, of_run: str, state_resource=None, asked_by: str = "",
 ) -> Dict[str, str]:
     """Writes the RunState checkpoint + the agentic_pipeline-shaped pending record a
     slack_approval_gate/teams_approval_gate `target: agentic_pipeline` instance can already
@@ -404,7 +599,8 @@ def _park(
     `state_resource` when one is configured; `checkpoint_path` in the pending record then holds
     a state-store key instead of a filesystem path -- `checkpoint_backend` says which."""
     fs = _ApprovalFS(approval_dir)
-    fingerprint = _fingerprint([(item.tool_name, _interruption_args(item)) for item in interruptions])
+    # `asked_by` makes each request its own: the same call asked for on another day needs its own yes, and isn't taken for the old one.
+    fingerprint = _fingerprint([(item.tool_name, _interruption_args(item)) for item in interruptions], asked_by)
     key = _approval_key(f"{asset_name}.{fingerprint[:12]}")
     checkpoint_id = key
 
@@ -439,7 +635,7 @@ def _park(
         "checkpoint_id": checkpoint_id, "checkpoint_path": checkpoint_path,
         "checkpoint_backend": checkpoint_backend,
         "expires_at": expires.isoformat() if expires else None, "on_timeout": on_approval_timeout,
-        "resume_count": resume_count, "max_resumes": max_resumes,
+        "resume_count": resume_count, "max_resumes": max_resumes, "tracked": True,
     })
     return {"key": key, "checkpoint_id": checkpoint_id}
 
@@ -784,10 +980,29 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                 if state_store_resource_key else None
             )
 
+            resume_key = run_tags.get("durable_openai_agent/resume_key") or None
+            claim, files = None, _ResumeFiles(approval_dir) if resume_key else None
+
+            def _settled():
+                """This request is answered and used: nothing is left to continue."""
+                if resume_key:
+                    pend = files.get(files.pending(resume_key)) or {}
+                    files.put(files.pending(resume_key), {**pend, "outcome": "done", "completed_by_run": context.run.run_id})
+
+            def _still_mine():
+                newer = files.get(files.fs.path("checkpoints", f"{resume_key}.claim.{int(claim.rsplit('.', 1)[1]) + 1}")) if claim else None
+                if newer and newer.get("run_id") != context.run.run_id:
+                    raise RuntimeError(f"run {newer.get('run_id')} took over while this one gave no sign of life; stopping here so nothing is done twice")
+
             try:
+                if resume_key:
+                    claim = _claim_resume(files, resume_key, context.run.run_id, context.instance)
                 result = _run_durable_agent(
+                    settled=_settled,
+                    still_mine=_still_mine,
                     log=context.log,
-                    run_id=context.run.run_id,
+                    # The memory of finished calls belongs to the request, not to one run: the next run doesn't do them again.
+                    run_id=f"resume.{resume_key}" if resume_key else context.run.run_id,
                     asset_name=asset_name,
                     prompt=prompt,
                     instructions=instructions,
@@ -813,10 +1028,15 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
                     state_resource=state_resource,
                 )
             except Exception as e:  # noqa: BLE001
+                if claim:  # it failed, it wasn't cut off: a person decides whether to try again
+                    files.put(claim, {**(files.get(claim) or {}), "failed_at": datetime.now(timezone.utc).isoformat()})
                 raise Failure(
                     description=f"durable_openai_agent '{asset_name}' failed: {type(e).__name__}: {e}",
                     metadata={"error_class": MetadataValue.text(type(e).__name__)},
                 ) from e
+            finally:
+                if claim:
+                    _resume_beat_stop(claim)
 
             final_output = result["final_output"]
             if result["status"] == "pending_approval":
@@ -865,6 +1085,7 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
         if not fs.is_uri and not Path(fs.root).exists():
             return SensorResult(skip_reason=f"approval_dir does not exist yet: {fs.root}")
 
+        files = _ResumeFiles(approval_dir)
         cursor_data = json.loads(context.cursor) if context.cursor else {}
         resolved = set(cursor_data.get("resolved", []))
 
@@ -883,11 +1104,12 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
             if pend.get("component") != "durable_openai_agent" or pend.get("asset_name") != asset_name:
                 continue  # another component's (or another instance's) pending record in the same dir
             key = pend.get("key")
-            if not key or key in resolved:
+            token_path = fs.path(f"{key}.json")
+            tracked = bool(pend.get("tracked"))  # requests of an older version were only ever continued once
+            if not key or pend.get("outcome") or (key in resolved and not (tracked and fs.exists(token_path))):
                 continue
 
-            decision = None  # (approved: bool, reason: str)
-            token_path = fs.path(f"{key}.json")
+            decision, approved_at = None, None  # (approved: bool, reason: str)
             if fs.exists(token_path):
                 try:
                     tok = fs.read_json(token_path)
@@ -901,6 +1123,7 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
                     )
                     continue
                 decision = (bool(tok.get("approved")), tok.get("reason") or "")
+                approved_at = _resume_time(tok.get("approved_at"))
             else:
                 expires_at = pend.get("expires_at")
                 if expires_at and datetime.now(timezone.utc) > datetime.fromisoformat(expires_at):
@@ -919,8 +1142,32 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
 
             approved, reason = decision
             checkpoint_id = pend.get("checkpoint_id")
+            run_key, extra = f"{asset_name}:resume:{checkpoint_id}", {}
+            if tracked:
+                now, n = datetime.now(timezone.utc), int(pend.get("starts") or 0)
+                after, going = _held(files, key, n + 1, context.instance, now)  # claimed, but the count was never written
+                last, going_too = (after, going) if after else _held(files, key, n, context.instance, now)
+                if going or going_too:
+                    actions.append(f"{key}: a resume run is in flight")
+                    continue
+                failed_at = _resume_time((last or {}).get("failed_at"))
+                if failed_at and not (approved_at and approved_at > failed_at):
+                    actions.append(f"{key}: the resumed run failed; see why, then approve it again to retry")
+                    continue
+                run_key, extra = f"{run_key}:{n}", {"durable_openai_agent/resume_key": key}
+                on_its_way, gone, recent, lost = _resume_runs(context.instance, extra, run_key, approved_at, now)
+                if on_its_way:
+                    actions.append(f"{key}: a resume run is starting")
+                    continue
+                _resume_close(context.instance, lost)
+                claims = [files.get(files.claim(key, k)) or {} for k in range(1, n + 1)]
+                cut_off = [c for c in claims if not c.get("failed_at") and (approved_at is None or (_resume_time(c.get("claimed_at")) or now) >= approved_at)]
+                if recent + len(cut_off) >= _MAX_STARTS:
+                    actions.append(f"{key}: {recent + len(cut_off)} resume runs died before they were done; see why, then approve it again to retry")
+                    continue
+                run_key += f":r{gone}" if gone else ""
             run_requests.append(dg.RunRequest(
-                run_key=f"{asset_name}:resume:{checkpoint_id}",
+                run_key=run_key,
                 asset_selection=[agent_asset_key],
                 tags={
                     "durable_openai_agent/resume_checkpoint": pend.get("checkpoint_path"),
@@ -928,9 +1175,11 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
                     "durable_openai_agent/rejection_message": reason,
                     "durable_openai_agent/resume_count": str(int(pend.get("resume_count", 0)) + 1),
                     "durable_openai_agent/of_run": pend.get("of_run") or "",
+                    **extra,
                 },
             ))
-            newly_resolved.append(key)
+            if not tracked:
+                newly_resolved.append(key)
             actions.append(f"{key}: requested resume ({'approved' if approved else 'rejected'})")
 
         new_cursor = json.dumps({"resolved": sorted(resolved | set(newly_resolved))[-500:]})
@@ -941,6 +1190,22 @@ def _build_approval_resume_sensor(*, asset_name: str, approval_dir: str, agent_a
         return SensorResult(skip_reason="; ".join(actions), cursor=new_cursor)
 
     return _resume_sensor
+
+
+def _checked_first(func, check):
+    """`func`, but only after `check` agrees: a tool may act on the outside world."""
+    if asyncio.iscoroutinefunction(func):
+        @functools.wraps(func)
+        async def _acheck(*a, **k):
+            check()
+            return await func(*a, **k)
+        return _acheck
+
+    @functools.wraps(func)
+    def _check(*a, **k):
+        check()
+        return func(*a, **k)
+    return _check
 
 
 def _run_durable_agent(
@@ -969,6 +1234,8 @@ def _run_durable_agent(
     resume_count: int,
     resume_of_run: Optional[str],
     state_resource=None,
+    settled=lambda: None,
+    still_mine=lambda: None,
 ) -> Dict[str, Any]:
     import agents
     from openai import AsyncOpenAI
@@ -988,7 +1255,7 @@ def _run_durable_agent(
     for path in tool_paths:
         func = _resolve(path, "tools")
         name = getattr(func, "__name__", path)
-        wrapped = _wrap_tool_callable(func, name, journal)
+        wrapped = _wrap_tool_callable(_checked_first(func, still_mine), name, journal)
         # failure_error_function=None (confirmed real SDK default behavior otherwise: a raised
         # exception is caught and turned into an in-band "An error occurred while running the
         # tool." message sent back to the model -- the run keeps going in the SAME process,
@@ -1075,8 +1342,9 @@ def _run_durable_agent(
             interruptions=result.interruptions, park_expires_hours=park_expires_hours,
             on_approval_timeout=on_approval_timeout, max_resumes=max_resumes,
             resume_count=attempt_count, of_run=resume_of_run or run_id,
-            state_resource=state_resource,
+            state_resource=state_resource, asked_by=run_id,
         )
+        settled()
         # The RunState (not the per-call journal) carries everything needed to resume -- its
         # job ends at the park boundary, same as on a normal success.
         journal.clear()
@@ -1093,6 +1361,7 @@ def _run_durable_agent(
             "journal_tool_replays": journal.tool_replays,
         }
 
+    settled()
     # Only clear the journal once the whole run succeeded -- a later unrelated run must
     # never read stale cached turns, but a retry of THIS run still needs it.
     journal.clear()

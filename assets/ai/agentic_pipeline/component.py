@@ -8542,8 +8542,6 @@ _PARK_TAG_REASON = "agentic/resume_reason"
 # state entries that are rebuilt from the component's own config on every run (never checkpointed) vs. the ones that carry the run
 _PARK_CARRIED_KEYS = ("source", "__ctx__", "__experiment__", "__receipts__", "__policy_usage__", "__emitted__")
 _PARK_CLAIM_LEASE_S = 2 * 3600  # a claim whose run cannot be looked up is considered dead after this long
-_PARK_START_GRACE_S = 10 * 60  # a resume run that has not claimed its checkpoint (or finished cancelling) after this long is lost
-_PARK_ASK_AGAIN_S = 60  # an approval written this long after a resume run last moved asks for another one straight away
 
 
 def _park_now() -> datetime:
@@ -8839,12 +8837,150 @@ def _build_pending_approvals_check(asset_key: "dg.AssetKey", prefix: str, dirs: 
     return pending_approvals
 
 
+# BEGIN resume runs (inlined per component; keep copies identical, see tests/test_resume_runs.py)
+# An approved agent continues in a new run. That run can die: before it picks up the work, or in the middle of it. Dagster never launches
+# the same run_key twice, and a run whose process is gone can stay STARTING / STARTED / CANCELING forever, so neither tells by itself
+# that the work was dropped. A run that picked up the work therefore writes a sign of life next to its claim.
+_RESUME_LOST_S = 10 * 60  # no sign of life for this long (or not begun, or not done cancelling): the run is gone
+_RESUME_ASK_AGAIN_S = 60  # an approval written this long after a run last moved asks for another one straight away
+_RESUME_BEAT_S = 30
+_RESUME_QUIET_S = 90  # seen silent twice, this far apart: a computer that just woke up gets to write its sign of life first
+_RESUME_BEATS: Dict[Any, Any] = {}
+
+
+def _resume_time(value: Any) -> Optional[datetime]:
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _resume_beat(files, claim: str, run_id: str, instance) -> None:
+    """Keep writing a sign of life for the run that holds `claim`, until it ends. `files` has get(path) -> dict | None and put(path, dict)."""
+    import os
+    import threading
+
+    key, stop = (os.getpid(), claim, run_id), threading.Event()
+    if _RESUME_BEATS.setdefault(key, stop) is not stop:
+        return
+
+    def write():
+        files.put(claim + ".beat", {"run_id": run_id, "at": datetime.now(timezone.utc).isoformat()})
+
+    def go():
+        n = 0
+        while not stop.wait(_RESUME_BEAT_S):
+            n += 1
+            try:
+                if files.get(claim) is None:
+                    break
+                run = instance.get_run_by_id(run_id) if instance is not None and n % 10 == 0 else None
+                if run is not None and run.is_finished:
+                    break
+                write()
+            except Exception:
+                pass  # the next one may work
+        _RESUME_BEATS.pop(key, None)
+
+    try:
+        write()
+    except Exception:
+        pass
+    threading.Thread(target=go, daemon=True, name="resume-beat").start()
+
+
+def _resume_beat_stop(claim: str) -> None:
+    for key, stop in list(_RESUME_BEATS.items()):
+        if key[1] == claim:
+            stop.set()
+
+
+def _resume_silent(files, claim: str, held: Dict[str, Any], now: datetime) -> bool:
+    """Has the run that holds this claim stopped giving signs of life? (A claim of an older version never gave any.)"""
+    if not held.get("beats"):
+        return False
+    last = _resume_time((files.get(claim + ".beat") or {}).get("at")) or _resume_time(held.get("claimed_at"))
+    if last is None or (now - last).total_seconds() < _RESUME_LOST_S:
+        return False
+    seen = _resume_time((files.get(claim + ".quiet") or {}).get("at"))
+    if seen is None or seen <= last:
+        files.put(claim + ".quiet", {"at": now.isoformat()})
+        return False
+    return (now - seen).total_seconds() >= _RESUME_QUIET_S
+
+
+def _resume_run_going(run, instance, now: datetime) -> bool:
+    """Not finished, and not asked to stop long ago without ever confirming it."""
+    if run.is_finished:
+        return False
+    if run.status != dg.DagsterRunStatus.CANCELING:
+        return True
+    try:
+        return (now - instance.get_run_record_by_id(run.run_id).update_timestamp).total_seconds() < _RESUME_LOST_S
+    except Exception:
+        return True
+
+
+def _resume_runs(instance, tags: Dict[str, str], run_key: str, approved_at: Optional[datetime], now: datetime) -> "tuple[bool, int, int, List[Any]]":
+    """The runs requested so far for work that nobody holds a live claim on: (is one still on its way?, how many with this run_key are
+    gone, how many of those since the approval, the ones Dagster still shows as going). Being wrong about one is harmless: the claim
+    lets exactly one run continue."""
+    try:
+        recs = instance.get_run_records(filters=dg.RunsFilter(tags=tags))
+    except Exception:
+        return False, 0, 0, []
+    gone, recent, lost = 0, 0, []
+    for rec in recs:
+        run = rec.dagster_run
+        if not run.is_finished:
+            moved = rec.update_timestamp
+            asked_again = approved_at is not None and (approved_at - moved).total_seconds() >= _RESUME_ASK_AGAIN_S
+            if run.status == dg.DagsterRunStatus.QUEUED or not (asked_again or (now - moved).total_seconds() >= _RESUME_LOST_S):
+                return True, 0, 0, []
+            lost.append(run)
+        used = (run.tags or {}).get("dagster/run_key") or ""
+        if used == run_key or used.startswith(run_key + ":r"):
+            gone += 1
+            recent += approved_at is None or rec.create_timestamp >= approved_at
+    return False, gone, recent, lost
+
+
+def _resume_close(instance, runs: List[Any]) -> None:
+    """Dagster shows a run whose process is gone as going forever. Say what happened instead."""
+    for run in runs:
+        try:
+            why = "This run stopped giving signs of life (Dagster or the computer was restarted). The approved work continues in a new run."
+            (instance.report_run_canceled if run.status == dg.DagsterRunStatus.CANCELING else instance.report_run_failed)(run, why)
+        except Exception:
+            pass
+# END resume runs
+
+
+class _ParkFiles:
+    """What the resume helpers need of an approval store."""
+
+    def __init__(self, store: "_ApprovalStore"):
+        self.store = store
+
+    def get(self, p: str) -> Optional[Dict[str, Any]]:
+        try:
+            found = json.loads(self.store.read_text(p)) if self.store.exists(p) else None
+        except (OSError, ValueError):
+            return None
+        return found if isinstance(found, dict) else None
+
+    def put(self, p: str, data: Dict[str, Any]) -> None:
+        self.store.write_atomic(p, json.dumps(data))
+
+
 def _park_claim_path(store: "_ApprovalStore", ckpt_id: str, k: int) -> str:
     return store.path(f"{ckpt_id}.claim.{k}")
 
 
-def _park_claim_live(claim: Optional[Dict[str, Any]], instance) -> bool:
-    """Is the run that holds this claim still going? Looked up on the instance when possible; else the claim's age against the lease."""
+def _park_claim_live(claim: Optional[Dict[str, Any]], instance, store: "_ApprovalStore", path: str) -> bool:
+    """Is the run that holds this claim still going? Looked up on the instance when possible (and by its signs of life: a run whose
+    process is gone stays STARTED); else the claim's age against the lease."""
     if not claim:
         return False
     rid = claim.get("run_id")
@@ -8854,46 +8990,10 @@ def _park_claim_live(claim: Optional[Dict[str, Any]], instance) -> bool:
         except Exception:
             run = None
         if run is not None:
-            return not run.is_finished and not _park_cancel_lost(run, instance)
+            return _resume_run_going(run, instance, _park_now()) and not _resume_silent(_ParkFiles(store), path, claim, _park_now())
         return False  # the instance has never heard of that run: it cannot be executing
     t = _parse_iso(claim.get("claimed_at"))
     return t is not None and (_park_now() - t).total_seconds() < _PARK_CLAIM_LEASE_S
-
-
-def _park_cancel_lost(run, instance) -> bool:
-    """A run that was asked to stop and never confirmed it: its process is gone (Dagster was restarted under it)."""
-    if run.status != dg.DagsterRunStatus.CANCELING:
-        return False
-    try:
-        rec = instance.get_run_record_by_id(run.run_id)
-        return (_park_now() - rec.update_timestamp).total_seconds() >= _PARK_START_GRACE_S
-    except Exception:
-        return False
-
-
-def _park_unclaimed_runs(instance, ckpt_id: str, run_key: str, approved_at: Optional[datetime]) -> "tuple[bool, int, int]":
-    """The runs already requested for a checkpoint that nobody holds a live claim on: (is one still on its way?, how many are gone,
-    how many of those since the approval). Dagster never launches the same run_key twice, so a run that ended or got lost BEFORE it
-    claimed the checkpoint (Dagster restarted, the image could not be pulled) would otherwise leave an approved pipeline parked for good.
-    A lost run can stay STARTING / CANCELING forever, hence the grace period. Being wrong about one is harmless: the claim lets exactly
-    one run continue."""
-    try:
-        recs = instance.get_run_records(filters=dg.RunsFilter(tags={_PARK_TAG_CHECKPOINT: ckpt_id}))
-    except Exception:
-        return False, 0, 0
-    now, gone, recent = _park_now(), 0, 0
-    for rec in recs:
-        run = rec.dagster_run
-        if not run.is_finished:
-            moved = rec.update_timestamp
-            asked_again = approved_at is not None and (approved_at - moved).total_seconds() >= _PARK_ASK_AGAIN_S
-            if run.status == dg.DagsterRunStatus.QUEUED or not (asked_again or (now - moved).total_seconds() >= _PARK_START_GRACE_S):
-                return True, 0, 0
-        used = (run.tags or {}).get("dagster/run_key") or ""
-        if used == run_key or used.startswith(run_key + ":r"):
-            gone += 1
-            recent += approved_at is None or rec.create_timestamp >= approved_at
-    return False, gone, recent
 
 
 def _park_live_claim(store: "_ApprovalStore", ckpt_id: str, count: int, instance) -> Optional[Dict[str, Any]]:
@@ -8907,7 +9007,7 @@ def _park_live_claim(store: "_ApprovalStore", ckpt_id: str, count: int, instance
                 cl = json.loads(store.read_text(p))
             except (OSError, ValueError):
                 cl = {"run_id": None, "claimed_at": _park_now().isoformat()}
-            if _park_claim_live(cl, instance):
+            if _park_claim_live(cl, instance, store, p):
                 return cl
     return None
 
@@ -8929,9 +9029,43 @@ def _resume_archive(state: Dict[str, Any], context, outcome: str) -> None:
         return
     store = _ApprovalStore(rs["checkpoint_dir"])
     ck = rs["checkpoint"]
+    _resume_beat_stop(_park_claim_path(store, ck["id"], int(rs["count"])))
     _park_archive(store, {**ck, "resume_count": rs["count"]}, outcome, by_run=getattr(context, "run_id", None))
     state.pop("__resume__", None)
     context.log.info(f"[park] checkpoint {ck['id']} archived ({outcome})")
+
+
+def _resume_still_mine(state: Dict[str, Any], context) -> None:
+    """Before each step of a resumed run: another run may have taken over while this one gave no sign of life (a computer that slept)."""
+    rs = state.get("__resume__")
+    if not rs:
+        return
+    store, run_id = _ApprovalStore(rs["checkpoint_dir"]), getattr(context, "run_id", None) or "local"
+    newer = _ParkFiles(store).get(_park_claim_path(store, rs["checkpoint_id"], int(rs["count"]) + 1))
+    if newer and newer.get("run_id") != run_id:
+        raise RuntimeError(f"resume: run {newer.get('run_id')} took over checkpoint {rs['checkpoint_id']!r} while this one gave no sign of life; "
+                           "stopping here so nothing is done twice")
+    _resume_beat(_ParkFiles(store), _park_claim_path(store, rs["checkpoint_id"], int(rs["count"])), run_id, getattr(context, "instance", None))
+
+
+def _resume_save_progress(state: Dict[str, Any], context) -> None:
+    """After each step of a resumed run: keep its result in the checkpoint, so that the next attempt doesn't do it again if this run dies."""
+    rs = state.get("__resume__")
+    if not rs or state.get("__parked__"):
+        return
+    store = _ApprovalStore(rs["checkpoint_dir"])
+    path = store.path(f"{rs['checkpoint_id']}.json")
+    try:
+        ck = json.loads(store.read_text(path))
+        if ck.get("last_resume_run_id") != (getattr(context, "run_id", None) or "local"):
+            return
+        new = {k: _to_jsonable(v, f"state[{k!r}]") for k, v in state.items()
+               if k == "__policy_usage__" or (not str(k).startswith("__") and k not in ck["state"])}
+        ck["state"].update(new)
+        ck["passed"] = bool(ck.get("passed")) or rs["step"] in new  # the decision was read: it need not still be valid for a retry
+        store.write_atomic(path, json.dumps(ck, indent=2))
+    except (_NotCheckpointable, OSError, ValueError, KeyError) as exc:
+        context.log.warning(f"[park] this step's result can't be kept for a retry ({exc}); if this run dies, the step is done again")
 
 
 def _resume_tag(context) -> Optional[str]:
@@ -8980,17 +9114,25 @@ def _load_resumed_state(context, *, dirs: List[str], ckpt_id: str, base_state: D
         if k > int(ck.get("max_resumes", 3)):
             raise RuntimeError(f"resume: checkpoint {ckpt_id!r} already used its {ck.get('max_resumes')} resume attempts (max_resumes)")
         cp = _park_claim_path(store, ckpt_id, k)
-        if store.create_exclusive(cp, json.dumps({"run_id": run_id, "claimed_at": _park_now().isoformat()})):
+        if store.create_exclusive(cp, json.dumps({"run_id": run_id, "claimed_at": _park_now().isoformat(), "beats": True})):
             break
         try:
             other = json.loads(store.read_text(cp))
         except (OSError, ValueError):
             other = {"run_id": None, "claimed_at": _park_now().isoformat()}  # being written right now: that is a live claim
-        if _park_claim_live(other, instance):
+        if _park_claim_live(other, instance, store, cp):
             raise RuntimeError(f"resume: checkpoint {ckpt_id!r} is already being resumed by run {(other or {}).get('run_id')}")
         k += 1  # that attempt's run is dead (it failed or was killed): this one is the next attempt
     ck["resume_count"] = k
     ck["last_resume_run_id"] = run_id
+    for x in ("stalled_at", "stalled_reason"):
+        ck.pop(x, None)
+    asked = _ApprovalStore(ck["approval_dir"])  # the approve step removes the request once it is answered: keep it, to ask again
+    request = _ParkFiles(asked).get(asked.path("pending", f"{ck['key']}.json"))
+    if request and request.get("fingerprint") == ck["fingerprint"]:
+        ck["request"] = request
+        if ck.get("passed"):  # the approve step doesn't run a second time
+            asked.remove(asked.path("pending", f"{ck['key']}.json"))
     store.write_atomic(store.path(f"{ckpt_id}.json"), json.dumps(ck, indent=2))
     state = {**base_state, **ck["state"]}
     usage = state.setdefault("__policy_usage__", {})
@@ -9007,6 +9149,7 @@ def _load_resumed_state(context, *, dirs: List[str], ckpt_id: str, base_state: D
                             "the remaining steps run with the NEW configuration")
     elif drift == [] and ck.get("pipeline_version") != pipeline_version:
         context.log.info("[park] the configuration changed since it was parked, but not for any step that still has to run; resuming")
+    _resume_beat(_ParkFiles(store), _park_claim_path(store, ckpt_id, k), run_id, instance)
     context.log.info(f"[park] resuming checkpoint {ckpt_id} (attempt {k}/{ck.get('max_resumes')}, parked by run {ck.get('run_id')}); "
                      f"steps already done: {[x for x in ck['state'] if not str(x).startswith('__') and x != 'source']}")
     return state
@@ -9060,9 +9203,6 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
             if cs.exists(cs.path("archive", f"{cid}.json")):
                 continue  # finished (the run archived it; only the cleanup was interrupted)
             n = int(ck.get("resume_count", 0))
-            if n >= int(ck.get("max_resumes", 3)):
-                notes.append(f"{cid}: exhausted its {ck.get('max_resumes')} resume attempts; needs a person")
-                continue
             if _park_live_claim(cs, cid, n, instance) is not None:
                 notes.append(f"{cid}: a resume run is in flight")
                 continue
@@ -9077,8 +9217,33 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
             tok = _read_approval_token(ast, token_path)
             tstate, why = _approval_token_state(tok, ck["fingerprint"], ck.get("reuse", "until_changed"), ck.get("max_age_hours"),
                                                 ast.modified(token_path) if tok else None, now=now)
+            approved_at = _parse_iso(tok.get("approved_at")) if tstate == "valid" else None
+
+            def stalled(why: str) -> None:
+                """Out of attempts: say so in the checkpoint, where a review screen can ask the person again."""
+                notes.append(f"{cid}: {why}; see what went wrong, then approve it again to retry")
+                if since is None or (approved_at is not None and approved_at > since):
+                    cs.write_atomic(cs.path(name), json.dumps({**ck, "stalled_at": now.isoformat(), "stalled_reason": why}, indent=2))
+                    pending = ast.path("pending", f"{ck['key']}.json")
+                    if ck.get("request") and not ast.exists(pending):
+                        ast.write_atomic(pending, json.dumps(ck["request"], indent=2))
+
+            since = _parse_iso(ck.get("stalled_at"))
+            if ck.get("passed") and since is not None and approved_at is not None and approved_at > since and not tok.get("approved"):
+                _park_archive(cs, ck, "rejected", by_run=None)  # asked again whether to retry, and the answer was no
+                ast.remove(ast.path("pending", f"{ck['key']}.json"))
+                notes.append(f"{cid}: not retried, somebody said no")
+                continue
+
+            if n >= int(ck.get("max_resumes", 3)):
+                if since is None or approved_at is None or approved_at <= since:
+                    stalled(f"exhausted its {ck.get('max_resumes')} resume attempts")
+                    continue
+                each = int(ck.get("max_resumes_each") or ck.get("max_resumes", 3))
+                ck = {k: v for k, v in ck.items() if k not in ("stalled_at", "stalled_reason")} | {"max_resumes_each": each, "max_resumes": n + each}
+                cs.write_atomic(cs.path(name), json.dumps(ck, indent=2))
             reason = None
-            if tstate == "valid":
+            if tstate == "valid" or ck.get("passed"):
                 reason = "decision"
             else:
                 exp = _parse_iso(ck.get("expires_at"))
@@ -9096,12 +9261,13 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
                 except Exception:
                     pass
             run_key = f"{cid}:{ck['fingerprint']}:{n}" + (f":c{ck['config_blocks']}" if ck.get("config_blocks") else "")
-            on_its_way, gone, recent = _park_unclaimed_runs(instance, cid, run_key, _parse_iso(tok.get("approved_at")) if tstate == "valid" else None)
+            on_its_way, gone, recent, lost = _resume_runs(instance, {_PARK_TAG_CHECKPOINT: cid}, run_key, approved_at, now)
             if on_its_way:
                 notes.append(f"{cid}: a resume run is starting")
                 continue
-            if recent >= int(ck.get("max_resumes", 3)):
-                notes.append(f"{cid}: {recent} resume runs ended before they could continue; see why, then approve it again to retry")
+            _resume_close(instance, lost)
+            if recent >= int(ck.get("max_resumes_each") or ck.get("max_resumes", 3)):
+                stalled(f"{recent} resume runs ended before they could continue")
                 continue
             reqs.append({
                 "checkpoint": ck, "reason": reason, "partition_key": pk, "run_key": run_key + (f":r{gone}" if gone else ""),
@@ -13405,7 +13571,9 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     if resume_id and step.get("id") in state:
                         continue  # done by the parked run: its result came back with the checkpoint
                     _fs["step"] = step.get("id")
+                    _resume_still_mine(state, context)
                     _run_step(step, state, context)
+                    _resume_save_progress(state, context)
                     if state.get("__parked__"):
                         break  # a park gate ended this run's work; the rest runs in the resumed run
 
@@ -13830,7 +13998,9 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 if new_state.get("__resume__") and step_id in new_state:
                     context.log.info(f"[{step_id}] already done by the parked run; skipped")
                     return new_state
+                _resume_still_mine(new_state, context)
                 _run_step(step, new_state, context)
+                _resume_save_progress(new_state, context)
                 if new_state.get("__parked__"):
                     _park_write_checkpoint(new_state, context, asset_ids=asset_ids, selected_outputs=None, pipeline_version=_pver,
                                            pv=prompt_versions({"steps": _effective_steps(steps, new_state.get("__experiment__")),

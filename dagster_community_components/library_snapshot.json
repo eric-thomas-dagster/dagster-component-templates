@@ -179529,6 +179529,101 @@
             "defer",
             "favor_state"
           ]
+        },
+        "UpstreamDbtProjectModel": {
+          "additionalProperties": false,
+          "properties": {
+            "install_deps": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": true,
+              "title": "Install Deps"
+            },
+            "manifest_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Manifest Path"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Profile"
+            },
+            "profiles_dir": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Profiles Dir"
+            },
+            "project_dir": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Project Dir"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "Upstream Dbt Project",
+          "type": "object",
+          "ui:order": [
+            "name",
+            "project_dir",
+            "manifest_path",
+            "profiles_dir",
+            "profile",
+            "target",
+            "install_deps"
+          ]
         }
       },
       "additionalProperties": false,
@@ -179878,6 +179973,24 @@
           ],
           "default": null,
           "title": "Translation"
+        },
+        "upstream_projects": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/UpstreamDbtProjectModel"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Projects"
         }
       },
       "title": "Enriched Dbt Project",
@@ -179904,6 +180017,7 @@
         "external_packages",
         "external_package_schemas",
         "external_package_manifest_paths",
+        "upstream_projects",
         "dbt_cloud_workspace",
         "job_filter",
         "monitor_runs",
@@ -223625,6 +223739,101 @@
             "defer",
             "favor_state"
           ]
+        },
+        "UpstreamDbtProjectModel": {
+          "additionalProperties": false,
+          "properties": {
+            "install_deps": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": true,
+              "title": "Install Deps"
+            },
+            "manifest_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Manifest Path"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Profile"
+            },
+            "profiles_dir": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Profiles Dir"
+            },
+            "project_dir": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Project Dir"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "Upstream Dbt Project",
+          "type": "object",
+          "ui:order": [
+            "name",
+            "project_dir",
+            "manifest_path",
+            "profiles_dir",
+            "profile",
+            "target",
+            "install_deps"
+          ]
         }
       },
       "additionalProperties": false,
@@ -223974,6 +224183,24 @@
           ],
           "default": null,
           "title": "Translation"
+        },
+        "upstream_projects": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/UpstreamDbtProjectModel"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Projects"
         }
       },
       "title": "Enriched Dbt Project",
@@ -224000,6 +224227,7 @@
         "external_packages",
         "external_package_schemas",
         "external_package_manifest_paths",
+        "upstream_projects",
         "dbt_cloud_workspace",
         "job_filter",
         "monitor_runs",

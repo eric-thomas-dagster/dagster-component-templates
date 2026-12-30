@@ -23441,6 +23441,18 @@
           "default": null,
           "title": "Experiments"
         },
+        "finished_calls_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished Calls Dir"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -23734,6 +23746,18 @@
           "default": null,
           "title": "Receipts"
         },
+        "remember_finished_calls": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Remember Finished Calls"
+        },
         "run_input_tag": {
           "anyOf": [
             {
@@ -23968,6 +23992,8 @@
         "backfill_policy_max_partitions_per_run",
         "park_warn_after_hours",
         "park_sensor_interval_seconds",
+        "remember_finished_calls",
+        "finished_calls_dir",
         "partition_key_parser",
         "run_input_tag",
         "llm_resource_key",

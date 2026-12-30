@@ -5,5 +5,5 @@ attributes:
   source_dialect: postgres
   target_connection_string_env_var: PROD_DATABASE_URL
   target_dialect: postgres
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY

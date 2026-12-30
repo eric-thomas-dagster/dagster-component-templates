@@ -11,7 +11,7 @@ attributes:
     - completeness
   score_column: judge_score
   reason_column: judge_reason
-  model: gpt-4o
+  model: gpt-5.5
   rubric: |
     Score each criterion from 0-10:
     - 0-3: Poor, significantly misses the mark

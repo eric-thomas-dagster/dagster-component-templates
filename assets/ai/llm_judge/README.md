@@ -76,7 +76,7 @@ Evaluate and score LLM outputs against a rubric using another LLM as a judge. Us
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o"` | Judge model (use a strong model for reliable evaluation) |
+| `model` | `str` | `"gpt-5.5"` | Judge model (use a strong model for reliable evaluation) |
 
 ### Other
 
@@ -107,7 +107,7 @@ attributes:
     - accuracy
     - clarity
     - completeness
-  model: gpt-4o
+  model: gpt-5.5
   api_key_env_var: OPENAI_API_KEY
 ```
 

@@ -51,7 +51,7 @@ For Anthropic (`llm_provider: anthropic`): `pip install anthropic`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o"` | Model name (provider-specific), e.g. 'gpt-4o', 'claude-haiku-4-5-20251001' |
+| `model` | `str` | `"gpt-5.4-mini"` | Model name (provider-specific), e.g. 'gpt-5.4-mini', 'claude-haiku-4-5-20251001' |
 
 ### Other
 
@@ -77,7 +77,7 @@ attributes:
   asset_name: vanta_control_narratives
   upstream_asset_key: vanta_soc2_controls
   llm_provider: openai
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   control_id_column: control_id
   control_description_column: description

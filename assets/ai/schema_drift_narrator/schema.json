@@ -106,7 +106,7 @@
     },
     "model": {
       "type": "string",
-      "default": "gpt-4o",
+      "default": "gpt-5.4-mini",
       "label": "Model",
       "description": "LLM model used to narrate the diff (litellm model string).",
       "required": false

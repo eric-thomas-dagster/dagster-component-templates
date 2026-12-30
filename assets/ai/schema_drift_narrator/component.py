@@ -324,7 +324,7 @@ class SchemaDriftNarratorResource(dg.ConfigurableResource):
     target_schema: Optional[str] = Field(default=None, description="Target schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see.")
     include_patterns: Optional[List[str]] = Field(default=None, description="fnmatch glob patterns against 'schema.table' (case-insensitive) -- only matching tables are compared. Applied before exclude_patterns.")
     exclude_patterns: Optional[List[str]] = Field(default=None, description="fnmatch glob patterns against 'schema.table' (case-insensitive) -- matching tables are dropped from the comparison.")
-    model_id: str = Field(alias="model", default="gpt-4o", description="LLM model used to narrate the diff (litellm model string).")
+    model_id: str = Field(alias="model", default="gpt-5.4-mini", description="LLM model used to narrate the diff (litellm model string).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the LLM provider's API key.", json_schema_extra={"ui:widget": "env_var"})
 
     model_config = ConfigDict(populate_by_name=True)
@@ -408,7 +408,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     """Env: SCHEMA_DRIFT_SOURCE_CONNECTION_STRING_ENV_VAR / SCHEMA_DRIFT_SOURCE_DIALECT /
     SCHEMA_DRIFT_SOURCE_SCHEMA, SCHEMA_DRIFT_TARGET_CONNECTION_STRING_ENV_VAR /
     SCHEMA_DRIFT_TARGET_DIALECT / SCHEMA_DRIFT_TARGET_SCHEMA (all required except the two *_SCHEMA
-    vars), SCHEMA_DRIFT_MODEL (default gpt-4o), SCHEMA_DRIFT_API_KEY_ENV_VAR (optional),
+    vars), SCHEMA_DRIFT_MODEL (default gpt-5.4-mini), SCHEMA_DRIFT_API_KEY_ENV_VAR (optional),
     SCHEMA_DRIFT_INCLUDE_PATTERNS / SCHEMA_DRIFT_EXCLUDE_PATTERNS (optional, comma-separated)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
 
@@ -425,7 +425,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         target_schema=os.environ.get("SCHEMA_DRIFT_TARGET_SCHEMA"),
         include_patterns=_csv("SCHEMA_DRIFT_INCLUDE_PATTERNS"),
         exclude_patterns=_csv("SCHEMA_DRIFT_EXCLUDE_PATTERNS"),
-        model=os.environ.get("SCHEMA_DRIFT_MODEL", "gpt-4o"),
+        model=os.environ.get("SCHEMA_DRIFT_MODEL", "gpt-5.4-mini"),
         api_key_env_var=os.environ.get("SCHEMA_DRIFT_API_KEY_ENV_VAR"),
     )
     build_mcp_server(resource).run(transport="stdio")
@@ -451,7 +451,7 @@ class SchemaDriftNarratorComponent(dg.Component, dg.Model, dg.Resolvable):
           source_dialect: postgres
           target_connection_string_env_var: PROD_DATABASE_URL
           target_dialect: postgres
-          model: gpt-4o
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
         ```
     """
@@ -478,7 +478,7 @@ class SchemaDriftNarratorComponent(dg.Component, dg.Model, dg.Resolvable):
     target_schema: Optional[str] = Field(default=None, description="Target schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see.")
     include_patterns: Optional[List[str]] = Field(default=None, description="fnmatch glob patterns against 'schema.table' (case-insensitive) -- only matching tables are compared. Applied before exclude_patterns.")
     exclude_patterns: Optional[List[str]] = Field(default=None, description="fnmatch glob patterns against 'schema.table' (case-insensitive) -- matching tables are dropped from the comparison.")
-    model_id: str = Field(alias="model", default="gpt-4o", description="LLM model used to narrate the diff (litellm model string).")
+    model_id: str = Field(alias="model", default="gpt-5.4-mini", description="LLM model used to narrate the diff (litellm model string).")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the LLM provider's API key.", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description override.")

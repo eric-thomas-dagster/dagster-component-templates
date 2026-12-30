@@ -6,7 +6,7 @@ attributes:
   video_id_column: video_id              # optional -- omit to use row index
   scene_threshold: 0.4                   # lower catches more/subtler cuts; higher only hard cuts
   max_scenes_per_video: 10
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 
   # — tune the sensitivity for a specific kind of footage —

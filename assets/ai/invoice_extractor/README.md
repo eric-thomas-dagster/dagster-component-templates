@@ -82,7 +82,7 @@ The Invoice Extractor Component uses a large language model to parse unstructure
 |---|---|---|---|
 | `input_column` | `Union[str, int]` | `"invoice_text"` | Column with invoice content (text or file path) |
 | `input_type` | `str` | `"text"` | Input type: 'text' (raw invoice text) or 'file' (PDF/image path) |
-| `model` | `str` | `"gpt-4o"` | LLM model name (litellm format) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model name (litellm format) |
 | `output_fields` | `List[str]` | `['invoice_number', 'date', 'vendor', 'total_amount', 'line_items', 'tax', 'currency']` | Fields to extract from each invoice |
 
 ### Other
@@ -128,7 +128,7 @@ attributes:
   asset_name: parsed_invoices
   upstream_asset_key: raw_invoice_text
   input_column: invoice_body
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   output_fields:
     - invoice_number
@@ -172,7 +172,7 @@ attributes:
   upstream_asset_key: invoice_file_list
   input_column: file_path
   input_type: file
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```
 
@@ -184,7 +184,7 @@ attributes:
 | `upstream_asset_key` | string | required | Upstream DataFrame asset key |
 | `input_column` | string | `invoice_text` | Column with invoice content |
 | `input_type` | string | `text` | text or file |
-| `model` | string | `gpt-4o` | litellm model name |
+| `model` | string | `gpt-5.4-mini` | litellm model name |
 | `api_key_env_var` | string | `OPENAI_API_KEY` | Env var for API key |
 | `output_fields` | list | see defaults | Fields to extract |
 | `batch_size` | int | `5` | Invoices per LLM batch |

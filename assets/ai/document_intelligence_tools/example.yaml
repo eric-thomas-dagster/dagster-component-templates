@@ -1,6 +1,6 @@
 type: dagster_community_components.DocumentIntelligenceToolsComponent
 attributes:
-  default_model: gpt-4o
+  default_model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   # api_base_env_var: OLLAMA_API_BASE       # for a self-hosted/local OpenAI-compatible model
   llm_max_retries: 2
@@ -13,4 +13,4 @@ attributes:
   # additional_prompt: "preserve signed amounts exactly as written"
   # detect_selections: true    # checkbox/radio/handwritten-mark detection -- image input only
   # refine: true               # one corrective second pass
-  # refine_model: gpt-4o       # optional -- defaults to the call's own model for both passes
+  # refine_model: gpt-5.4-mini       # optional -- defaults to the call's own model for both passes

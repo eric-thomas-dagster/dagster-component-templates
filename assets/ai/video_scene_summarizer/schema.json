@@ -78,7 +78,7 @@
       "label": "Model",
       "description": "Vision-capable LLM model name (litellm format).",
       "required": false,
-      "default": "gpt-4o"
+      "default": "gpt-5.4-mini"
     },
     "resource_key": {
       "x-dagster-resource-type": [

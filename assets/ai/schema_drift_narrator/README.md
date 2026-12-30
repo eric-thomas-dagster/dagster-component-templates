@@ -1,6 +1,6 @@
 # Schema Drift Narrator
 
-> **🔑 API key required.** This component calls an LLM provider via `litellm`. Set `OPENAI_API_KEY` for OpenAI (default `model: gpt-4o`), or point `api_key_env_var` at a different provider's key and change `model` accordingly.
+> **🔑 API key required.** This component calls an LLM provider via `litellm`. Set `OPENAI_API_KEY` for OpenAI (default `model: gpt-5.4-mini`), or point `api_key_env_var` at a different provider's key and change `model` accordingly.
 
 Introspects a source and target database schema and has an LLM narrate what changed in plain English -- tables/columns added or removed, type/nullability/primary-key changes.
 
@@ -53,7 +53,7 @@ Only columns and primary keys are diffed in this first version (not foreign keys
 |---|---|---|---|
 | `source_schema` | `str` | — | Source schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see. |
 | `target_schema` | `str` | — | Target schema/namespace to scope introspection to. Omit to introspect every non-system schema the connection can see. |
-| `model` | `str` | `"gpt-4o"` | LLM model used to narrate the diff (litellm model string). |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model used to narrate the diff (litellm model string). |
 
 ### Other
 
@@ -75,6 +75,6 @@ attributes:
   source_dialect: postgres
   target_connection_string_env_var: PROD_DATABASE_URL
   target_dialect: postgres
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```

@@ -10,7 +10,7 @@ representative frame per scene, and summarizes each with a vision-capable
 LLM via litellm — emitting one row per scene: timestamp, frame path, and
 a short description of what's happening.
 
-Requires `ffmpeg` in PATH and a vision-capable model (gpt-4o,
+Requires `ffmpeg` in PATH and a vision-capable model (gpt-5.4-mini,
 claude-3-5-sonnet, gemini-1.5-pro, etc.).
 """
 
@@ -298,7 +298,7 @@ class VideoSceneSummarizerComponent(Component, Model, Resolvable):
     output_dir: str = Field(default="/tmp/video_scenes", description="Filesystem directory for extracted scene frames.")
     image_quality: int = Field(default=85, ge=1, le=100, description="JPEG quality 1-100 for extracted frames.")
 
-    model_id: str = Field(alias="model", default="gpt-4o", description="Vision-capable LLM model name (litellm format).")
+    model_id: str = Field(alias="model", default="gpt-5.4-mini", description="Vision-capable LLM model name (litellm format).")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable holding the API key.", json_schema_extra={"ui:widget": "env_var"})
     summary_prompt: str = Field(

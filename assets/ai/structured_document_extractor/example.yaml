@@ -5,7 +5,7 @@ attributes:
   document_type: invoice                  # picks the invoice preset's output_fields
   input_column: local_path                # pairs directly with file_lister's output
   input_type: file
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 
   # — no separate file_lister asset needed: list documents directly —
@@ -37,4 +37,4 @@ attributes:
   # additional_prompt: "preserve signed amounts exactly as written"
   # detect_selections: true    # checkbox/radio/handwritten-mark detection -- image input only
   # refine: true               # one corrective second pass
-  # refine_model: gpt-4o       # optional -- defaults to `model` for both passes
+  # refine_model: gpt-5.4-mini       # optional -- defaults to `model` for both passes

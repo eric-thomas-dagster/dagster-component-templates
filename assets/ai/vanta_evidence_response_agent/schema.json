@@ -40,9 +40,9 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Model name, e.g. 'gpt-4o' or 'claude-haiku-4-5-20251001'",
+      "description": "Model name, e.g. 'gpt-5.4-mini' or 'claude-haiku-4-5-20251001'",
       "required": false,
-      "default": "gpt-4o"
+      "default": "gpt-5.4-mini"
     },
     "resource_key": {
       "x-dagster-resource-type": [

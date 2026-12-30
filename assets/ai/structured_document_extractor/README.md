@@ -16,7 +16,7 @@ extension:
 
 - **Images** (`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` / `.bmp` /
   `.tiff`) — base64-encoded into a vision content block, so this only
-  works with a vision-capable model (`gpt-4o`, `claude-3-5-sonnet`,
+  works with a vision-capable model (`gpt-5.4-mini`, `claude-3-5-sonnet`,
   `gemini-1.5-pro`, etc.).
 - **PDFs** — text extracted via `pdfplumber`. Works for digitally-
   generated PDFs (text embedded in the file); a scanned/photographed PDF
@@ -65,7 +65,7 @@ attributes:
   document_type: invoice
   input_column: local_path
   input_type: file
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```
 
@@ -79,7 +79,7 @@ attributes:
   asset_name: invoice_fields
   path: s3://my-bucket/invoices/**/*.pdf   # or gs://, abfss://, or a local path
   document_type: invoice
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   # download: true                         # default -- caches files locally first
   # download_dir: /data/cache/invoice_fields
@@ -156,7 +156,7 @@ done here.
 
 ```yaml
 refine: true
-refine_model: gpt-4o          # optional -- defaults to `model` for both passes
+refine_model: gpt-5.4-mini          # optional -- defaults to `model` for both passes
 ```
 
 After a document's first-pass extraction succeeds, makes ONE additional LLM call: shown the SAME original
@@ -244,7 +244,7 @@ cost/latency) for every document, so it's off by default.
 |---|---|---|---|
 | `input_column` | `Union[str, int]` | `"local_path"` | Column with document content (text or file path) -- 'local_path' pairs directly with file_lister's output. |
 | `input_type` | `str` | `"file"` | Input type: 'text' (raw document text already in the column) or 'file' (read the file at that path). |
-| `model` | `str` | `"gpt-4o"` | LLM model name (litellm format) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model name (litellm format) |
 | `output_fields` | `List[str]` | — | Fields to extract from each document. Overrides the document_type preset when set. Required when document_type='custom'. |
 
 ### Other

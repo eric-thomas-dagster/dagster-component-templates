@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.LiteLLMInferenceAssetComponent",
-  "description": "Shared LiteLLM configuration for use across multiple components.",
+  "description": "Ask an AI once for every row and keep its answer in a new column: a reply, a summary, a translation. Works with OpenAI, Claude, Mistral, Gemini, NVIDIA and many more through LiteLLM.",
   "summary": "Share one LiteLLM provider configuration across multiple components.",
   "category": "ai",
   "icon": "si:openai",
@@ -68,7 +68,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5'",
+      "description": "LiteLLM model string, e.g. 'gpt-5.4-mini' or 'anthropic/claude-opus-5-6'",
       "required": false,
       "default": null
     },
@@ -328,5 +328,5 @@
     "inference",
     "asset"
   ],
-  "name": "LiteLLM Shared Settings"
+  "name": "Write Text For Each Row"
 }

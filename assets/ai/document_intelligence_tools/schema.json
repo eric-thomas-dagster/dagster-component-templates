@@ -18,7 +18,7 @@
       "label": "Default Model",
       "description": "Fallback LLM model (litellm format) used when a tool call doesn't specify its own `model`.",
       "required": false,
-      "default": "gpt-4o"
+      "default": "gpt-5.4-mini"
     },
     "api_key_env_var": {
       "type": "string",

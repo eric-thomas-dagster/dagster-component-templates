@@ -13,12 +13,12 @@ import dagster as dg
 from pydantic import Field, model_validator
 
 
-# BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
 def _s3_client_of(connection):
     """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
     return connection.get_client() if hasattr(connection, "get_client") else connection
 
 
+# BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
 def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
     """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
     Python threads can't be forcibly killed -- fn keeps running in the background past the

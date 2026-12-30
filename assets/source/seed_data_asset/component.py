@@ -64,14 +64,14 @@ import dagster as dg
 from pydantic import Field, model_validator
 
 
-# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
-from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
-from pydantic import model_validator  # noqa: E402,F401
-
-
 def _s3_client_of(connection):
     """The boto3 client of an S3 connection. For dagster-aws's S3Resource, Dagster hands a step the client itself."""
     return connection.get_client() if hasattr(connection, "get_client") else connection
+
+
+# BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
+from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
+from pydantic import model_validator  # noqa: E402,F401
 
 
 def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):

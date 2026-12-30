@@ -146,6 +146,17 @@ def test_collect_mcp_server_resource_keys_recurses_into_sub_pipeline(mod):
     assert mod._collect_mcp_server_resource_keys(steps) == {"nested_key"}
 
 
+@pytest.mark.parametrize("op", ["route", "conditional_route"])
+def test_collect_mcp_server_resource_keys_includes_specialists(mod, op):
+    step = {"id": "r", "op": op, "specialists": [
+        {"name": "orders", "mcp_servers": [{"server_resource_key": "k1"}, {"name": "inline", "type": "stdio", "command": ["x"]}]},
+        {"name": "billing", "mcp_servers": [{"server_resource_key": "k2"}]},
+        {"name": "plain"},
+    ]}
+    assert mod._collect_mcp_server_resource_keys([step]) == {"k1", "k2"}
+    assert mod._collect_mcp_server_resource_keys([{"id": "outer", "op": "sub_pipeline", "steps": [step]}]) == {"k1", "k2"}
+
+
 def test_collect_mcp_server_resource_keys_empty_for_inline_only(mod):
     steps = [{"id": "a", "op": "mcp_call", "server": {"name": "inline", "type": "stdio", "command": ["x"]}}]
     assert mod._collect_mcp_server_resource_keys(steps) == set()
@@ -173,3 +184,33 @@ def test_pipeline_asset_requires_mcp_resource_key_and_materializes(mod, fake_lit
     )
     assert result.success
     assert mcp_call_capture[0]["name"] == "dgp"
+
+
+@pytest.mark.parametrize("per_step_ops", [False, True])
+def test_specialist_can_use_a_shared_server_in_a_real_run(mod, fake_litellm, tool_use_loop_capture, per_step_ops):
+    """The server's resource has to be declared on the asset, or the run stops with DagsterUnknownResourceError."""
+    from resources.mcp_server_resource.component import MCPServerResource
+
+    fake_litellm.reply("", tool_calls=[tool_call("orders", {"reasoning": "about an order"})])
+    fake_litellm.reply("", tool_calls=[tool_call("finalize", {"answer": "it ships today"}, id="fin")])
+    component = mod.AgenticPipelineComponent(
+        asset_name_prefix="p",
+        source={"kind": "literal", "text": "where is my order?"},
+        steps=[{"id": "r", "op": "route", "router": {"model": "m"}, "specialists": [
+            {"name": "orders", "model": "m", "description": "orders", "mcp_servers": [{"server_resource_key": "shared_mcp"}]},
+            {"name": "other", "model": "m", "description": "anything else"},
+        ]}],
+        outputs={"assets": ["r"]},
+        per_step_ops=per_step_ops,
+    )
+    asset_def = component.build_defs(None).assets[0]
+    assert "shared_mcp" in asset_def.required_resource_keys
+
+    result = dg.materialize(
+        [asset_def],
+        resources={"io_manager": dg.InMemoryIOManager(),
+                   "shared_mcp": MCPServerResource(name="dgp", type="http", url="http://localhost:1/mcp")},
+        raise_on_error=True,
+    )
+    assert result.success
+    assert tool_use_loop_capture[0][0]["name"] == "dgp"

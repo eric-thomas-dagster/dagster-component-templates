@@ -278865,7 +278865,7 @@
   },
   "GeminiAgentComponent": {
     "deps_missing": false,
-    "doc": "Single-shot agent using the Google Gen AI SDK + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GeminiAgentComponent\n        attributes:\n          asset_name: dagster_plus_gemini_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gemini-3.8-flash\n          api_key_env_var: GEMINI_API_KEY\n          max_iterations: 8\n          # Gemini-2.5: thinking tokens eat into max_output_tokens.\n          # Default 0 (no thinking) is safest for short structured outputs.\n          thinking_budget: 0\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
+    "doc": "Single-shot agent using the Google Gen AI SDK + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.GeminiAgentComponent\n        attributes:\n          asset_name: dagster_plus_gemini_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: gemini-3.8-flash\n          api_key_env_var: GEMINI_API_KEY\n          max_iterations: 8\n          # Thinking counts towards max_output_tokens. 0 (the default) is as little as the model allows.\n          thinking_budget: 0\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.gemini_agent.component",
     "schema": {
       "$defs": {
@@ -279219,7 +279219,7 @@
               "type": "string"
             }
           ],
-          "default": 2048,
+          "default": 8192,
           "title": "Max Output Tokens"
         },
         "mcp_servers": {
@@ -280300,7 +280300,7 @@
               "type": "string"
             }
           ],
-          "default": 1024,
+          "default": 8192,
           "title": "Max Output Tokens"
         },
         "max_retries": {

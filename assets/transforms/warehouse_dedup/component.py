@@ -125,6 +125,44 @@ _StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
 
 
 
+# BEGIN duckdb open and close (inlined per component; keep copies identical, see tests/test_sql_connections.py)
+import contextlib  # noqa: E402,F811
+import threading  # noqa: E402,F811
+
+
+class _ConnectionDoor:
+    """Closing the last connection to a DuckDB file shuts that database down, and DuckDB 1.5 can't open the file again in
+    another thread until that is done ("Unique file handle conflict"). So a DuckDB connection closes only while none is
+    being opened, and none opens meanwhile. Queries, and opening connections, still run side by side."""
+
+    def __init__(self):
+        self._changed, self._opening = threading.Condition(), 0
+
+    @contextlib.contextmanager
+    def opening(self):
+        with self._changed:
+            self._opening += 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._opening -= 1
+                self._changed.notify_all()
+
+    @contextlib.contextmanager
+    def closing(self, connection):
+        if "duckdb" not in type(connection).__module__:
+            yield
+            return
+        with self._changed:
+            self._changed.wait_for(lambda: not self._opening)
+            yield
+
+
+_CONNECTION_DOOR = _ConnectionDoor()
+# END duckdb open and close
+
+
 # BEGIN sql engine helper (inlined per component; keep copies identical, see tests/test_sql_connections.py)
 _SQL_PARAM = re.compile(r"(?<!:):([A-Za-z_]\w*)")
 
@@ -197,12 +235,14 @@ class _PlainEngine:
 
     @contextlib.contextmanager
     def _open(self):
-        with contextlib.ExitStack() as stack:
-            opened = self._resource.get_connection()
-            if hasattr(opened, "cursor"):
-                stack.callback(opened.close)
-            else:  # get_connection() is a context manager
-                opened = stack.enter_context(opened)
+        with contextlib.ExitStack() as door, contextlib.ExitStack() as stack:
+            with _CONNECTION_DOOR.opening():
+                opened = self._resource.get_connection()
+                if hasattr(opened, "cursor"):
+                    stack.callback(opened.close)
+                else:  # get_connection() is a context manager
+                    opened = stack.enter_context(opened)
+            stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(opened)))  # runs first, then the close
             yield opened
 
     @contextlib.contextmanager

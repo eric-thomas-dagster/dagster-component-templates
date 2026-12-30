@@ -5,6 +5,9 @@ import importlib.util
 import json
 import re
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import dagster as dg
@@ -138,6 +141,58 @@ def test_warehouse_pipeline_with_control_flow(database):
     assert [database.run(f"SELECT COUNT(*) FROM result_{g}") for g in "ab"] == [[(2,)], [(1,)]]
 
 
+class WatchedDuckDB(dg.ConfigurableResource):
+    """DuckDB, noting each connection that was opened while another one was closing: DuckDB 1.5 sometimes refuses that."""
+    path: str
+
+    @contextlib.contextmanager
+    def get_connection(self):
+        if CLOSING:
+            OVERLAPS.append(threading.current_thread().name)
+        connection = duckdb.connect(self.path)
+        try:
+            yield connection
+        finally:
+            CLOSING.append(1)
+            time.sleep(0.02)  # long enough for the other threads to get to their next connection
+            connection.close()
+            CLOSING.pop()
+
+
+CLOSING, OVERLAPS = [], []
+
+
+@pytest.mark.parametrize("steps", [
+    [{"id": "one", "source": {"upstream_table": "orders"}},
+     {"name": "save", "op": "write", "from": "one", "depends_on": "one", "mode": "replace", "table": "result_@{item().id}"}],
+    [{"name": "look", "op": "lookup", "resource_key": "db", "query": "SELECT @{item().id} AS id"}],
+], ids=["write", "lookup"])
+def test_a_parallel_foreach_never_opens_duckdb_while_it_closes(tmp_path, steps):
+    database = Database("plain", tmp_path)
+    database.run("CREATE TABLE items AS SELECT range AS id FROM range(12)")
+    database.connection = WatchedDuckDB(path=database.connection.path)
+    OVERLAPS.clear()
+    _materialize(database, _defs("warehouse_pipeline", {"asset_name": "out", "resource_key": "db", "dialect": "duckdb", "steps": [
+        {"name": "ids", "op": "lookup", "first_row_only": False, "query": "SELECT id FROM items"},
+        {"name": "each", "op": "foreach", "items": "@activity('ids').output.value", "depends_on": "ids", "batch_count": 4, "steps": steps}]}))
+    assert not OVERLAPS
+
+
+def test_connections_still_open_and_query_side_by_side():
+    door, together = _module("warehouse_pipeline")._ConnectionDoor(), threading.Barrier(2, timeout=10)
+
+    def use():
+        with door.opening():
+            together.wait()  # both threads are opening
+        together.wait()  # both have a connection
+        with door.closing(object()):
+            together.wait()  # only DuckDB connections close one at a time
+
+    with ThreadPoolExecutor(2) as pool:
+        for done in [pool.submit(use) for _ in range(2)]:
+            done.result()
+
+
 def test_warehouse_pipeline_dry_run_needs_no_connection():
     defs = _defs("warehouse_pipeline", {"asset_name": "out", "resource_key": "db", "dialect": "duckdb", "dry_run": True,
                                         "source": {"upstream_table": "orders"}, "operations": [{"op": "filter", "predicate": "1=1"}], "output_table": "r"})
@@ -258,6 +313,12 @@ def test_values_are_quoted():
 def test_the_helper_is_the_same_everywhere():
     found = {n: re.search(r"# BEGIN sql engine helper.*?# END sql engine helper", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S) for n in COPIES}
     assert all(found.values()) and len({m.group(0) for m in found.values()}) == 1
+
+
+def test_the_duckdb_open_and_close_block_is_the_same_everywhere():
+    found = {n: re.findall(r"# BEGIN duckdb open and close.*?# END duckdb open and close", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
+             for n in COPIES}
+    assert all(len(blocks) == 1 for blocks in found.values()) and len({blocks[0] for blocks in found.values()}) == 1
 
 
 @pytest.mark.parametrize("name", COPIES + ["lookup"])

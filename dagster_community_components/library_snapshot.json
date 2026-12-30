@@ -193856,7 +193856,7 @@
   },
   "DocumentIntelligenceToolsComponent": {
     "deps_missing": false,
-    "doc": "Registers the document-intelligence toolset (`extract`, `suggest_schema`, `check_review_decision`) as a\n    resource (default key `document_intelligence_tools`). For an agent (MCP only), run THIS FILE as the stdio\n    MCP server -- see README.md.\n\n    Set `review_queue_approval_dir` to feed a low-confidence/erroring `extract` call into the SAME human review\n    queue `agentic_pipeline`'s `approve` step feeds (`AgentReviewQueueComponent`, which scans\n    `<approval_dir>/pending/*.json`) -- point both components at the same directory. Unset (default), `extract`\n    behaves exactly as before: fully read-only, nothing is ever written.\n\n    `additional_prompt`/`detect_selections`/`refine`/`refine_model` configure `extract`'s extraction core itself\n    (the same core `structured_document_extractor` uses): extra domain/document context appended to the prompt,\n    checkbox/radio/handwritten selection-mark detection (image input only -- see the field's own docs for the\n    honest None-vs-[] distinction), and an optional single corrective \"refine\" pass. All default off/unset, so\n    `extract` behaves exactly as before unless you turn one on.\n\n    Example:\n\n    ```yaml\n    type: dagster_community_components.DocumentIntelligenceToolsComponent\n    attributes:\n      default_model: gpt-4o\n      api_key_env_var: OPENAI_API_KEY\n      mcp_server_resource_key: document_intelligence_tools_mcp\n      review_queue_approval_dir: /data/agent_reviews/document_intelligence\n      low_confidence_null_rate_threshold: 0.3\n    ```\n    ",
+    "doc": "Registers the document-intelligence toolset (`extract`, `suggest_schema`, `check_review_decision`) as a\n    resource (default key `document_intelligence_tools`). For an agent (MCP only), run THIS FILE as the stdio\n    MCP server -- see README.md.\n\n    Set `review_queue_approval_dir` to feed a low-confidence/erroring `extract` call into the SAME human review\n    queue `agentic_pipeline`'s `approve` step feeds (`AgentReviewQueueComponent`, which scans\n    `<approval_dir>/pending/*.json`) -- point both components at the same directory. Unset (default), `extract`\n    behaves exactly as before: fully read-only, nothing is ever written.\n\n    `additional_prompt`/`detect_selections`/`refine`/`refine_model` configure `extract`'s extraction core itself\n    (the same core `structured_document_extractor` uses): extra domain/document context appended to the prompt,\n    checkbox/radio/handwritten selection-mark detection (image input only -- see the field's own docs for the\n    honest None-vs-[] distinction), and an optional single corrective \"refine\" pass. All default off/unset, so\n    `extract` behaves exactly as before unless you turn one on.\n\n    Example:\n\n    ```yaml\n    type: dagster_community_components.DocumentIntelligenceToolsComponent\n    attributes:\n      default_model: gpt-5.4-mini\n      api_key_env_var: OPENAI_API_KEY\n      mcp_server_resource_key: document_intelligence_tools_mcp\n      review_queue_approval_dir: /data/agent_reviews/document_intelligence\n      low_confidence_null_rate_threshold: 0.3\n    ```\n    ",
     "module": "dagster_community_components.assets.ai.document_intelligence_tools.component",
     "schema": {
       "additionalProperties": false,
@@ -193919,7 +193919,7 @@
               "type": "null"
             }
           ],
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Default Model"
         },
         "detect_selections": {
@@ -338551,7 +338551,7 @@
           "title": "Max Content Chars"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -379065,7 +379065,7 @@
   },
   "LiteLLMResource": {
     "deps_missing": false,
-    "doc": "Shared LiteLLM configuration for use across multiple components.\n\n    Example:\n        ```python\n        resources = {\n            \"litellm\": LiteLLMResource(\n                model=\"gpt-4o\",\n                api_key_env_var=\"OPENAI_API_KEY\",\n            )\n        }\n        ```\n    ",
+    "doc": "Shared LiteLLM configuration for use across multiple components.\n\n    Example:\n        ```python\n        resources = {\n            \"litellm\": LiteLLMResource(\n                model=\"gpt-5.4-mini\",\n                api_key_env_var=\"OPENAI_API_KEY\",\n            )\n        }\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.litellm_inference_asset.component",
     "schema": null,
     "spec": {
@@ -383935,7 +383935,7 @@
   },
   "LlmJudgeComponent": {
     "deps_missing": false,
-    "doc": "Evaluate and score LLM outputs against a rubric using another LLM as a judge.\n\n    Builds a structured evaluation prompt presenting the response (and optional reference),\n    asks the judge model to score each criterion, and returns JSON with score (0-10) and reason.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LlmJudgeComponent\n        attributes:\n          asset_name: evaluated_responses\n          upstream_asset_key: llm_responses\n          response_column: response\n          reference_column: ground_truth\n          criteria:\n            - accuracy\n            - clarity\n            - completeness\n          model: gpt-4o\n        ```\n    ",
+    "doc": "Evaluate and score LLM outputs against a rubric using another LLM as a judge.\n\n    Builds a structured evaluation prompt presenting the response (and optional reference),\n    asks the judge model to score each criterion, and returns JSON with score (0-10) and reason.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.LlmJudgeComponent\n        attributes:\n          asset_name: evaluated_responses\n          upstream_asset_key: llm_responses\n          response_column: response\n          reference_column: ground_truth\n          criteria:\n            - accuracy\n            - clarity\n            - completeness\n          model: gpt-5.5\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.llm_judge.component",
     "schema": {
       "additionalProperties": false,
@@ -384174,7 +384174,7 @@
           "title": "Kinds"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.5",
           "title": "Model",
           "type": "string"
         },
@@ -553116,7 +553116,7 @@
   },
   "SchemaDriftNarratorComponent": {
     "deps_missing": false,
-    "doc": "Registers a `SchemaDriftNarratorResource` (default key `schema_drift_narrator`) and an asset\n    that compares a source and target schema on every materialization -- run it on a schedule/sensor\n    to get \"what changed since last time\" (point source_connection_string_env_var/source_schema at\n    a snapshot of the same database, or at a genuinely different one, e.g. staging vs. prod).\n\n    Run THIS FILE as the stdio MCP server (`python -m dagster_community_components.assets.ai.\n    schema_drift_narrator.component`) for on-demand agent use -- see README.md.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SchemaDriftNarratorComponent\n        attributes:\n          asset_name: prod_schema_drift\n          source_connection_string_env_var: STAGING_DATABASE_URL\n          source_dialect: postgres\n          target_connection_string_env_var: PROD_DATABASE_URL\n          target_dialect: postgres\n          model: gpt-4o\n          api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
+    "doc": "Registers a `SchemaDriftNarratorResource` (default key `schema_drift_narrator`) and an asset\n    that compares a source and target schema on every materialization -- run it on a schedule/sensor\n    to get \"what changed since last time\" (point source_connection_string_env_var/source_schema at\n    a snapshot of the same database, or at a genuinely different one, e.g. staging vs. prod).\n\n    Run THIS FILE as the stdio MCP server (`python -m dagster_community_components.assets.ai.\n    schema_drift_narrator.component`) for on-demand agent use -- see README.md.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.SchemaDriftNarratorComponent\n        attributes:\n          asset_name: prod_schema_drift\n          source_connection_string_env_var: STAGING_DATABASE_URL\n          source_dialect: postgres\n          target_connection_string_env_var: PROD_DATABASE_URL\n          target_dialect: postgres\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.schema_drift_narrator.component",
     "schema": {
       "additionalProperties": false,
@@ -553230,7 +553230,7 @@
           "title": "Mcp Server Resource Key"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -620480,7 +620480,7 @@
           "title": "Max Files"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -670710,7 +670710,7 @@
   },
   "VantaEvidenceResponseAgentComponent": {
     "deps_missing": false,
-    "doc": "Draft evidence responses for Vanta controls with an LLM.\n\n    Reads an upstream DataFrame of Vanta controls, produces a draft response\n    per row, and writes it into `response_column`.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.VantaEvidenceResponseAgentComponent\n        attributes:\n          asset_name: vanta_control_narratives\n          upstream_asset_key: vanta_soc2_controls\n          llm_provider: openai\n          model: gpt-4o\n          api_key_env_var: OPENAI_API_KEY\n          control_id_column: control_id\n          control_description_column: description\n          response_column: draft_response\n        ```\n    ",
+    "doc": "Draft evidence responses for Vanta controls with an LLM.\n\n    Reads an upstream DataFrame of Vanta controls, produces a draft response\n    per row, and writes it into `response_column`.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.VantaEvidenceResponseAgentComponent\n        attributes:\n          asset_name: vanta_control_narratives\n          upstream_asset_key: vanta_soc2_controls\n          llm_provider: openai\n          model: gpt-5.4-mini\n          api_key_env_var: OPENAI_API_KEY\n          control_id_column: control_id\n          control_description_column: description\n          response_column: draft_response\n        ```\n    ",
     "module": "dagster_community_components.assets.ai.vanta_evidence_response_agent.component",
     "schema": {
       "additionalProperties": false,
@@ -670892,7 +670892,7 @@
           "title": "Max Tokens"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },
@@ -680008,7 +680008,7 @@
           "title": "Max Scenes Per Video"
         },
         "model": {
-          "default": "gpt-4o",
+          "default": "gpt-5.4-mini",
           "title": "Model",
           "type": "string"
         },

@@ -54360,7 +54360,7 @@
               "type": "string"
             }
           ],
-          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once when a cron tick has passed AND every dependency has updated since the last run, in either order), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The three cron-tick shapes also take 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
+          "description": "Ordered list of rules. First selection-match wins (fall-through). Each rule has 'selection' + one of: 'cron' (with optional 'ignore_selection'/'allow_selection'), 'preset' (also takes optional 'ignore_selection'/'allow_selection', e.g. eager().allow(...)) (incl. 'eager_fill_missing', and the trigger-rule presets 'all_upstream_done', 'any_upstream_failed', 'none_failed_min_one_success', 'any_of_updated'), 'all_deps_updated_since_cron' (wait for every dependency since a cron tick, then run once), 'any_deps_updated_since_cron' (run once when ANY dependency has updated since a cron tick), 'cron_and_all_deps_updated' (run once when a cron tick has passed AND every dependency has updated since the last run, in either order; with 'updates_reset_cron' only updates since that tick count, e.g. '0 0 * * *' for today's only), 'derive_from_upstreams: true' (+ optional 'strategy'), or 'python' (escape hatch). Any rule can also set 'require_blocking_checks_passed: true' to additionally gate on all_deps_blocking_checks_passed(). The four cron-tick shapes also take 'ignore_selection' / 'allow_selection', 'cron_timezone' (default UTC) and 'calendar_condition' (+ optional 'holidays' / 'holiday_calendar'; cron_schedule's vocabulary: business_day, last_business_day, month_end, mon..sun, day_of_month:N, holiday, ...), which gates the rule on the date of the cron's latest tick.",
           "title": "Rules"
         }
       },
@@ -125467,6 +125467,24 @@
           "title": "Schedule Name",
           "type": "string"
         },
+        "skip_dates": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skip Dates"
+        },
         "skip_first_tick": {
           "anyOf": [
             {
@@ -125553,6 +125571,7 @@
         "holiday_calendar",
         "start_date",
         "only_on_dates",
+        "skip_dates",
         "if_running",
         "run_config",
         "partition_type",
@@ -226817,6 +226836,12 @@
               "title": "Minimum Interval Seconds",
               "type": "integer"
             },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
+            },
             "throttle": {
               "anyOf": [
                 {
@@ -226841,7 +226866,7 @@
         },
         "AssetCheckSeverityTrigger": {
           "additionalProperties": false,
-          "description": "Fires on asset check evaluations at a specific severity level.\n\nVariant of asset_check_failed with severity filter \u2014 lets you separate\nWARN from ERROR handling in different automations.",
+          "description": "Fires on failed asset check evaluations at a specific severity level.\n\nVariant of asset_check_failed with severity filter \u2014 lets you separate\nWARN from ERROR handling in different automations.",
           "properties": {
             "asset_keys": {
               "anyOf": [
@@ -226886,6 +226911,12 @@
               "description": "WARN | ERROR",
               "title": "Severity",
               "type": "string"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -226954,6 +226985,12 @@
               "default": 60,
               "title": "Minimum Interval Seconds",
               "type": "integer"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -227044,6 +227081,12 @@
               "title": "Minimum Interval Seconds",
               "type": "integer"
             },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
+            },
             "throttle": {
               "anyOf": [
                 {
@@ -227124,6 +227167,12 @@
               "default": null,
               "description": "Regex on partition key (string form).",
               "title": "Partition Key Pattern"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -227254,6 +227303,12 @@
               "default": 60,
               "title": "Minimum Interval Seconds",
               "type": "integer"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -227879,9 +227934,17 @@
               "ui:widget": "env_var"
             },
             "smtp_password_env_var": {
-              "description": "Env var for SMTP password / app-password.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var for SMTP password / app-password. Set together with smtp_user_env_var.",
               "title": "Smtp Password Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             },
             "smtp_port_env_var": {
@@ -227899,9 +227962,17 @@
               "ui:widget": "env_var"
             },
             "smtp_user_env_var": {
-              "description": "Env var for SMTP username / login.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var for SMTP username / login. Leave both this and smtp_password_env_var out for a server that needs no login.",
               "title": "Smtp User Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             },
             "subject_template": {
@@ -227932,8 +228003,6 @@
           },
           "required": [
             "smtp_host_env_var",
-            "smtp_user_env_var",
-            "smtp_password_env_var",
             "from_addr",
             "to"
           ],
@@ -228159,6 +228228,12 @@
               "default": null,
               "description": "Optional run-tag filter. Every listed key=value must be present in the run's tags (e.g. {priority: P0, team: data-platform}).",
               "title": "Run Tags"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -228561,6 +228636,12 @@
               "title": "Minimum Interval Seconds",
               "type": "integer"
             },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
+            },
             "throttle": {
               "anyOf": [
                 {
@@ -228731,6 +228812,12 @@
               "default": null,
               "description": "Regex on str(value). Mutually exclusive with equals.",
               "title": "Regex"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [
@@ -228943,6 +229030,12 @@
               "default": null,
               "description": "Optional output name filter.",
               "title": "Output Name"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "step_key_pattern": {
               "description": "Regex on step key.",
@@ -230254,6 +230347,12 @@
               "description": "Optional run-tag filter. Every listed key=value must be present in the run's tags (e.g. {priority: P0, team: data-platform}).",
               "title": "Run Tags"
             },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
+            },
             "step_key_pattern": {
               "anyOf": [
                 {
@@ -230638,6 +230737,12 @@
               "default": 60,
               "title": "Minimum Interval Seconds",
               "type": "integer"
+            },
+            "skip_past_events": {
+              "default": false,
+              "description": "When True, the first look after the sensor is turned on only notes where the event log ends, so events from before that never fire. When False (default) the first looks also act on events already stored.",
+              "title": "Skip Past Events",
+              "type": "boolean"
             },
             "throttle": {
               "anyOf": [

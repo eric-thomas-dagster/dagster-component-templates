@@ -25,7 +25,7 @@ LiteLLM routes to 100+ providers using a unified `model` string:
 
 | Provider         | Example model string                          |
 |------------------|-----------------------------------------------|
-| OpenAI           | `gpt-4o`, `gpt-5.4-mini`, `o1-preview`        |
+| OpenAI           | `gpt-5.4-mini`, `gpt-5.5`        |
 | Anthropic        | `claude-haiku-4-5-20251001`, `claude-3-haiku-20240307` |
 | Azure OpenAI     | `azure/my-deployment-name`                    |
 | AWS Bedrock      | `bedrock/anthropic.claude-3-sonnet-20240229`  |
@@ -72,7 +72,7 @@ You will also need any provider-specific SDK your chosen model requires (e.g. `b
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-4o`, `claude-haiku-4-5-20251001`, `gemini/gemini-1.5-pro`) |
+| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, `gemini/gemini-1.5-pro`) |
 | `api_key_env_var` | `str` | No | — | Env var holding the provider API key |
 | `api_base_env_var` | `str` | No | — | Env var holding a custom API base URL (for proxies or self-hosted endpoints) |
 | `litellm_resource_key` | `str` | No | — | Key of a `LiteLLMResource` in the Dagster resources dict (alternative to inline config) |
@@ -180,7 +180,7 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | — | LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5' |
+| `model` | `str` | — | LiteLLM model string, e.g. 'gpt-5.4-mini' or 'anthropic/claude-opus-5-6' |
 
 ### Other
 
@@ -260,7 +260,7 @@ from dagster_community_components.litellm_inference_asset.component import LiteL
 defs = dg.Definitions(
     resources={
         "litellm": LiteLLMResource(
-            model="gpt-4o",
+            model="gpt-5.4-mini",
             api_key_env_var="OPENAI_API_KEY",
             temperature=0.0,
             max_tokens=512,

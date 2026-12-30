@@ -80,7 +80,7 @@ class LiteLLMResource(dg.ConfigurableResource):
         ```python
         resources = {
             "litellm": LiteLLMResource(
-                model="gpt-4o",
+                model="gpt-5.4-mini",
                 api_key_env_var="OPENAI_API_KEY",
             )
         }
@@ -88,7 +88,7 @@ class LiteLLMResource(dg.ConfigurableResource):
     """
     model_id: str = Field(
         alias="model",
-        description="LiteLLM model string (e.g. gpt-4o, claude-3-5-sonnet, gemini/gemini-pro)")
+        description="LiteLLM model string (e.g. gpt-5.4-mini, anthropic/claude-opus-5-6, gemini/gemini-2.5-flash)")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL (for proxies)", json_schema_extra={"ui:widget": "env_var"})
     temperature: float = Field(default=0.0, description="Sampling temperature")
@@ -424,7 +424,7 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,description="Upstream asset key providing a DataFrame (e.g. 'raw_orders' or 'schema/table')")
     model_id: Optional[str] = Field(
         alias="model",
-        default=None, description="LiteLLM model string, e.g. 'gpt-4o' or 'anthropic/claude-sonnet-4-5'",
+        default=None, description="LiteLLM model string, e.g. 'gpt-5.4-mini' or 'anthropic/claude-opus-5-6'",
     )
     api_key_env_var: Optional[str] = Field(default=None, description="Env var with provider API key", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var with custom API base URL", json_schema_extra={"ui:widget": "env_var"})

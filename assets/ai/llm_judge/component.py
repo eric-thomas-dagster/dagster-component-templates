@@ -452,7 +452,7 @@ class LlmJudgeComponent(Component, Model, Resolvable):
             - accuracy
             - clarity
             - completeness
-          model: gpt-4o
+          model: gpt-5.5
         ```
     """
 
@@ -466,7 +466,7 @@ class LlmJudgeComponent(Component, Model, Resolvable):
     reason_column: Union[str, int] = Field(default="judge_reason", description="Column to write explanation")
     model_id: str = Field(
         alias="model",
-        default="gpt-4o", description="Judge model (use a strong model for reliable evaluation)")
+        default="gpt-5.5", description="Judge model (use a strong model for reliable evaluation)")
     rubric: Optional[str] = Field(default=None, description="Custom scoring rubric to guide the judge")
     prompt_version: Optional[str] = Field(default=None, description="Human-readable version label for the judge prompt (criteria + rubric), e.g. 'v2' or a git sha. Surfaced as llm/prompt_version materialization metadata next to llm/model, llm/input_tokens, llm/output_tokens and llm/cost_usd.")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped before the judge JSON is parsed; when true it is also written to an extra '<score_column>_reasoning' column.")

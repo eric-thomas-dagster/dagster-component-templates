@@ -634,7 +634,7 @@ class DocumentIntelligenceTools:
 
     def __init__(
         self, *,
-        default_model: str = "gpt-4o",
+        default_model: str = "gpt-5.4-mini",
         api_key_env_var: str = "OPENAI_API_KEY",
         api_base_env_var: Optional[str] = None,
         llm_max_retries: int = 2,
@@ -892,7 +892,7 @@ class DocumentIntelligenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     ```yaml
     type: dagster_community_components.DocumentIntelligenceToolsComponent
     attributes:
-      default_model: gpt-4o
+      default_model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       mcp_server_resource_key: document_intelligence_tools_mcp
       review_queue_approval_dir: /data/agent_reviews/document_intelligence
@@ -902,7 +902,7 @@ class DocumentIntelligenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="document_intelligence_tools", description="Resource key the toolset is registered under.")
     default_model: Optional[str] = Field(
-        default="gpt-4o",
+        default="gpt-5.4-mini",
         description="Fallback LLM model (litellm format) used when a tool call doesn't specify its own `model`.",
     )
     api_key_env_var: str = Field(
@@ -1007,7 +1007,7 @@ class DocumentIntelligenceToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             bad = sorted(set(allow) - set(ALL_TOOLS))
             if bad:
                 raise ValueError(f"unknown tool(s) in allow: {bad}; valid: {list(ALL_TOOLS)}")
-        default_model = self.default_model or "gpt-4o"
+        default_model = self.default_model or "gpt-5.4-mini"
         api_key_env_var = self.api_key_env_var
         api_base_env_var = self.api_base_env_var
         llm_max_retries = self.llm_max_retries
@@ -1126,7 +1126,7 @@ def build_mcp_server(tools: DocumentIntelligenceTools):
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    """Env: DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL (default 'gpt-4o'), _API_KEY_ENV_VAR (default
+    """Env: DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL (default 'gpt-5.4-mini'), _API_KEY_ENV_VAR (default
     OPENAI_API_KEY, the NAME of the env var holding the key -- that env var itself must also be set),
     _API_BASE_ENV_VAR, _LLM_MAX_RETRIES, _MAX_CONTENT_CHARS, _ALLOW (csv), _MAX_CHARS,
     _REVIEW_QUEUE_APPROVAL_DIR (unset = feature off), _LOW_CONFIDENCE_NULL_RATE_THRESHOLD (default 0.3)."""
@@ -1139,7 +1139,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     max_content_chars_env = env.get("DOCUMENT_INTELLIGENCE_TOOLS_MAX_CONTENT_CHARS")
 
     tools = DocumentIntelligenceTools(
-        default_model=env.get("DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL", "gpt-4o"),
+        default_model=env.get("DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL", "gpt-5.4-mini"),
         api_key_env_var=env.get("DOCUMENT_INTELLIGENCE_TOOLS_API_KEY_ENV_VAR", "OPENAI_API_KEY"),
         api_base_env_var=env.get("DOCUMENT_INTELLIGENCE_TOOLS_API_BASE_ENV_VAR"),
         llm_max_retries=int(env.get("DOCUMENT_INTELLIGENCE_TOOLS_LLM_MAX_RETRIES", "2")),

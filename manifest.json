@@ -1615,7 +1615,7 @@
                 "literal": "static-value"
               }
             },
-            "model": "gpt-4o",
+            "model": "gpt-5.4-mini",
             "api_key_env_var": "OPENAI_API_KEY",
             "system_prompt": "Join the two contexts and apply the policy.",
             "prompt_template": "CONTEXT_A\n{context_a}\n\nCONTEXT_B\n{context_b}\n\nPOLICY\n{policy}",
@@ -1629,7 +1629,7 @@
               "step_b",
               "step_c"
             ],
-            "model": "gpt-4o",
+            "model": "gpt-5.4-mini",
             "api_key_env_var": "OPENAI_API_KEY"
           },
           "synthesize_with_typed_inputs": {
@@ -1646,7 +1646,7 @@
                 "literal": "one-line static rule"
               }
             },
-            "model": "gpt-4o",
+            "model": "gpt-5.4-mini",
             "api_key_env_var": "OPENAI_API_KEY",
             "prompt_template": "FACTS\n{facts}\n\nOPINION\n{opinion}\n\nPOLICY\n{policy}"
           },
@@ -1661,7 +1661,7 @@
               {
                 "name": "technical",
                 "description": "Precise / formula-friendly.",
-                "model": "gpt-4o",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "system_prompt": "You are a technical specialist."
               },
@@ -1680,18 +1680,18 @@
             "op": "debate",
             "proposers": [
               {
-                "model": "gpt-4o",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "system_prompt": "Argue A."
               },
               {
-                "model": "gpt-4o",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "system_prompt": "Argue B."
               }
             ],
             "arbitrator": {
-              "model": "gpt-4o",
+              "model": "gpt-5.4-mini",
               "api_key_env_var": "OPENAI_API_KEY",
               "system_prompt": "Pick the stronger."
             }
@@ -1701,12 +1701,12 @@
             "op": "critique_loop",
             "source": "some_upstream_step",
             "drafter": {
-              "model": "gpt-4o",
+              "model": "gpt-5.4-mini",
               "api_key_env_var": "OPENAI_API_KEY",
               "system_prompt": "You are the drafter."
             },
             "critic": {
-              "model": "gpt-4o",
+              "model": "gpt-5.4-mini",
               "api_key_env_var": "OPENAI_API_KEY",
               "system_prompt": "You are the critic."
             },
@@ -1735,7 +1735,7 @@
           "tool_use_loop": {
             "id": "researcher",
             "op": "tool_use_loop",
-            "model": "gpt-4o",
+            "model": "gpt-5.4-mini",
             "api_key_env_var": "OPENAI_API_KEY",
             "max_iterations": 10,
             "system_prompt": "You are a research agent. Use the tools to gather information, then call `finalize` with your answer.",
@@ -1779,7 +1779,7 @@
               {
                 "id": "plan",
                 "op": "llm_call",
-                "model": "gpt-4o",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "prompt_template": "Plan the work described in this brief:\n{text}"
               },
@@ -52921,9 +52921,9 @@
     },
     {
       "id": "litellm_inference_asset",
-      "name": "LiteLLM Shared Settings",
+      "name": "Write Text For Each Row",
       "category": "ai",
-      "description": "Shared LiteLLM configuration for use across multiple components.",
+      "description": "Ask an AI once for every row and keep its answer in a new column: a reply, a summary, a translation. Works with OpenAI, Claude, Mistral, Gemini, NVIDIA and many more through LiteLLM.",
       "path": "assets/ai/litellm_inference_asset",
       "tags": [
         "ai",
@@ -61497,9 +61497,9 @@
     },
     {
       "id": "ollama_inference_asset",
-      "name": "Ollama Shared Settings",
+      "name": "Write Text For Each Row (Ollama)",
       "category": "ai",
-      "description": "Shared Ollama connection config for use across multiple components.",
+      "description": "Ask a model running on your own computer or server (Ollama) once for every row and keep its answer in a new column.",
       "path": "assets/ai/ollama_inference_asset",
       "tags": [
         "ai",

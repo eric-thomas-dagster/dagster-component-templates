@@ -60,12 +60,12 @@ unless you turn one on.
 ```yaml
 type: dagster_community_components.DocumentIntelligenceToolsComponent
 attributes:
-  default_model: gpt-4o
+  default_model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   additional_prompt: "this is a redacted legal filing"
   detect_selections: true   # checkbox/radio/handwritten-mark detection -- image input only
   refine: true               # one corrective second pass
-  refine_model: gpt-4o       # optional -- defaults to the call's own model for both passes
+  refine_model: gpt-5.4-mini       # optional -- defaults to the call's own model for both passes
 ```
 
 - **`additional_prompt`** -- extra domain/document context appended to the prompt. Steering, not a hard
@@ -110,7 +110,7 @@ Studio, vLLM...), e.g. `OLLAMA_API_BASE=http://localhost:11434` with `model: oll
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `default_model` | `str` | `"gpt-4o"` | Fallback LLM model (litellm format) used when a tool call doesn't specify its own `model`. |
+| `default_model` | `str` | `"gpt-5.4-mini"` | Fallback LLM model (litellm format) used when a tool call doesn't specify its own `model`. |
 | `api_base_env_var` | `str` | — | Optional environment variable holding an API base URL, for a self-hosted or local OpenAI-compatible model (Ollama, LM Studio, vLLM...), e.g. OLLAMA_API_BASE=http://localhost:11434 with model 'ollama/llava'. Unset = the p… _(full docs in schema.json + component README)_ |
 | `llm_max_retries` | `int` | `2` | Retry a tool call's LLM call up to this many times on transient errors (rate limits, timeouts) -- forwarded to litellm's own num_retries. |
 | `max_content_chars` | `int` | `20000` | Truncate extracted document text to this many characters before prompting the LLM -- guards against blowing the model's context window or racking up cost on unusually large text-PDF/text-input documents. Doesn't apply to… _(full docs in schema.json + component README)_ |
@@ -135,7 +135,7 @@ reference this toolset via `server_resource_key` once `mcp_server_resource_key` 
 ```yaml
 type: dagster_community_components.DocumentIntelligenceToolsComponent
 attributes:
-  default_model: gpt-4o
+  default_model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   mcp_server_resource_key: document_intelligence_tools_mcp
 ```

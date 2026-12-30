@@ -78,7 +78,7 @@
       "label": "Model",
       "description": "Judge model (use a strong model for reliable evaluation)",
       "required": false,
-      "default": "gpt-4o"
+      "default": "gpt-5.5"
     },
     "rubric": {
       "type": "string",

@@ -47,6 +47,7 @@ identically to the base `DbtProjectComponent`.
 | `emit_source_assets` | Emit each dbt source as an observable external `AssetSpec` (kinds `dbt`, `source`). Sources become first-class Dagster nodes (freshness policies apply, downstream selectors work, `+<key>` returns the source). Merges with any upstream Fivetran / Sling / manual observable-source declaration at the same key. |
 | `emit_semantic_layer_as_assets` | Emit dbt `semantic_models` + `metrics` as observable `AssetSpec`s (kinds `semantic_model` / `metric`). semantic_models dep on their upstream model; metrics dep on the semantic models they aggregate. |
 | `emit_contract_checks` | For every model with `config.contract.enforced: true`, emit one `AssetCheckSpec` per column constraint (`not_null`, `unique`, `primary_key`, `foreign_key`, `check`). |
+| `upstream_projects` | Other dbt projects this one refers to with `ref('project', 'model')`: a list of `{name, project_dir}` or `{name, manifest_path}`. See [Refs to other dbt projects](#refs-to-other-dbt-projects). |
 | `external_packages` | dbt mesh: emit observable stub `AssetSpec`s for models whose `package_name` matches. Pair with `exclude: 'package:X'` so this project's dbt run doesn't try to rebuild them — downstream lineage still renders because the upstream Dagster code location merges in. The stub's key is computed via this project's own configured translator (`translation` / `translation_settings`), not a bare model-name guess, so it matches the upstream project's real published key by default whenever both sides use an equivalent translation scheme — falls back to `meta.dagster.asset_key` / a bare name only if the translator call fails. |
 | `external_package_manifest_paths` | When the two projects' manifests resolve the same mesh model's key differently (see below): the fully correct fix, if the upstream package's own `manifest.json` is reachable from this build. Keyed by package name. |
 | `external_package_schemas` | Same problem, package-level fallback: a default `config.schema` to assume for every model in a package whose own manifest.json isn't reachable. Keyed by package name. |
@@ -140,6 +141,34 @@ whole dependency list rather than appending to it.
 configured translator rather than relying on an attribute override to paper
 over a mismatch. The three mechanisms below *can*, for the one class of
 mismatch the translator fix can't close on its own.
+
+### Refs to other dbt projects
+
+A model can read a model of another dbt project with a two-argument ref, `{{ ref('core', 'customers') }}`. dbt Core
+resolves these with the [dbt-loom](https://github.com/nicholasyager/dbt-loom) plugin (`pip install dbt-loom`), which needs
+the other project's manifest. List the projects and this component does the rest:
+
+```yaml
+upstream_projects:
+  - name: core                                  # the name in its dbt_project.yml
+    project_dir: "{{ project_root }}/dbt/core"
+    profiles_dir: "{{ project_root }}/dbt/core"
+  - name: finance
+    manifest_path: /shared/artifacts/finance/manifest.json   # or a manifest that project publishes
+```
+
+- Each `project_dir` is parsed before this project, in the order listed. If one of them refers to another, list that one first.
+- `profile`, `target` and `install_deps` can be set per project. `target` decides which schema the refs read from, so it
+  must be the output the other project is built with.
+- The other projects' models are never built here. This project's models depend on the assets the other projects define,
+  also when a job selects `fqn:*`.
+- Both sides must name assets the same way: give the components the same `translation`. If two projects own a model with the
+  same schema and name (`metricflow_time_spine` is a common one), put the project in the key of both:
+  `translation: {key: "{{ node.package_name }}/{{ node.alias }}"}`.
+- The manifests are kept inside the prepared copy of this project, so a run does not need the other projects' folders.
+- With `selector`, leave the other projects out in the selector itself: dbt does not combine a selector with an exclusion.
+
+Use `external_packages` instead when the other project's models are installed as a package and only the lineage is needed.
 
 ### When a mesh stub's key still doesn't line up
 
@@ -405,6 +434,7 @@ point rather than leaving dead code around.
 | `emit_exposures_as_assets` | `bool` | `false` | — |
 | `derive_freshness_policies` | `bool` | `false` | — |
 | `emit_contract_checks` | `bool` | `false` | — |
+| `upstream_projects` | `List[UpstreamDbtProject]` | — | — |
 | `external_packages` | `List[str]` | — | — |
 | `external_package_schemas` | `Dict[str, str]` | — | — |
 | `external_package_manifest_paths` | `Dict[str, str]` | — | — |

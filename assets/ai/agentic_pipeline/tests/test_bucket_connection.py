@@ -168,7 +168,7 @@ def test_approvals_the_watchers_and_the_check(mod, fake_litellm, bucket, per_ste
     assert not look("p_approval_resume_sensor").run_requests
     assert look("p_pending_approvals_sensor").run_requests
     key = next(p for p in bucket.store if "/pending/" in p).rsplit("/", 1)[-1]
-    with fsspec.open(f"s3://calls/approvals/{key}", "w", key="the-key", secret="the-secret") as f:
+    with fsspec.open(f"s3://calls/approvals/{key}", "w", encoding="utf-8", key="the-key", secret="the-secret") as f:
         json.dump({"approved": True, "approved_by": "me", "fingerprint": pending[0]["fingerprint"]}, f)
     request = look("p_approval_resume_sensor").run_requests[0]
     assert job.execute_in_process(instance=inst, tags=request.tags).success

@@ -120,6 +120,15 @@
       "description": "The fully correct fix, when available: for an External Packages package whose own manifest.json is reachable from this project's build/deploy environment (shared artifact store, shared filesystem, etc.), point at that real manifest file and this component computes each stub's key by running the translator against it directly -- exact parity, no guessing. Keyed by package name, e.g. {shared_core: /shared/artifacts/silver/manifest.json}. Falls back to External Package Schemas / the bare translator result if the file is missing or unreadable.",
       "required": false
     },
+    "upstream_projects": {
+      "type": "array",
+      "label": "Upstream dbt Projects",
+      "description": "Other dbt projects this one refers to with ref('project', 'model'). A list of mappings: name (as in its dbt_project.yml) and either project_dir (parsed first, in the order listed) or manifest_path, plus optional profiles_dir, profile, target and install_deps. Their models are not built here; this project's models depend on the assets those projects define. Needs dbt-loom next to dbt Core.",
+      "items": {
+        "type": "object"
+      },
+      "required": false
+    },
     "dbt_cloud_workspace": {
       "type": "object",
       "label": "dbt Cloud Workspace (NOT YET WIRED)",

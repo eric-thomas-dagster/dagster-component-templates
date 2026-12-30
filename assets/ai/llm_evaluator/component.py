@@ -308,7 +308,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
             - answer_relevance
             - helpfulness
             - harmfulness
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
         ```
     """
@@ -327,7 +327,7 @@ class LLMEvaluatorComponent(Component, Model, Resolvable):
 
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="LiteLLM model used as the judge.",
     )
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")

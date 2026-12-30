@@ -242,7 +242,7 @@ attributes:
   deps:                              # additional lineage-only edges
     - support_schema/tickets_raw
     - raw/other_table
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   prompt_template: "Classify: {body}"
 ```
 

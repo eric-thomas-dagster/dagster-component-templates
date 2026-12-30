@@ -49,7 +49,7 @@ Same as `catalog_agent` — `task`, `include_ids` / `include_categories` / `incl
 
   Default `None` = no filtering (assume everything is available).
 
-- `prefilter_llm: bool = False` — pre-filter the catalog via ONE cheap `gpt-4o-mini` call before the planner iterates. Reads (id + short description) for every filtered component and returns ~40 IDs it thinks the task actually needs. Live-validated: 300-component wide catalog → 41 shortlisted → 14/14 clean picks in 29s (vs 14 min without prefilter on gpt-4o). Trade-offs:
+- `prefilter_llm: bool = False` — pre-filter the catalog via ONE cheap `gpt-5.4-mini` call before the planner iterates. Reads (id + short description) for every filtered component and returns ~40 IDs it thinks the task actually needs. Live-validated: 300-component wide catalog → 41 shortlisted → 14/14 clean picks in 29s (vs 14 min without prefilter on gpt-4o). Trade-offs:
   - Adds one ~5-10s LLM call at trajectory start.
   - Costs ~$0.001 (mini pricing).
   - If it misses a component the task needs, the planner may fail. Combine with `include_ids` for guaranteed availability.

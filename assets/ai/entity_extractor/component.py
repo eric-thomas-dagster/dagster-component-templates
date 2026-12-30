@@ -27,6 +27,35 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 # BEGIN reasoning-output normalization (inlined per component; keep copies identical — see tests/test_reasoning_output.py)
 import json as _json_r  # noqa: E402
 import re as _re_r  # noqa: E402
@@ -693,11 +722,11 @@ class EntityExtractorComponent(Component, Model, Resolvable):
 
         # Cost per 1M tokens
         COST_PER_1M_INPUT = {
-            "gpt-4": 30.0, "gpt-4-turbo": 10.0, "gpt-4o": 5.0, "gpt-4o-mini": 0.15, "gpt-3.5-turbo": 0.5,
+            "gpt-4": 30.0, "gpt-4-turbo": 10.0, "gpt-4o": 5.0, "gpt-5.4-mini": 0.75, "gpt-4o-mini": 0.15, "gpt-3.5-turbo": 0.5,
             "claude-3-opus": 15.0, "claude-3-5-sonnet": 3.0, "claude-3-sonnet": 3.0, "claude-3-haiku": 0.25,
         }
         COST_PER_1M_OUTPUT = {
-            "gpt-4": 60.0, "gpt-4-turbo": 30.0, "gpt-4o": 15.0, "gpt-4o-mini": 0.6, "gpt-3.5-turbo": 1.5,
+            "gpt-4": 60.0, "gpt-4-turbo": 30.0, "gpt-4o": 15.0, "gpt-5.4-mini": 4.5, "gpt-4o-mini": 0.6, "gpt-3.5-turbo": 1.5,
             "claude-3-opus": 75.0, "claude-3-5-sonnet": 15.0, "claude-3-sonnet": 15.0, "claude-3-haiku": 1.25,
         }
 
@@ -928,7 +957,7 @@ Return empty array [] if no entities found."""
                         try:
                             # Call LLM
                             if llm_provider == "openai":
-                                response = client.chat.completions.create(
+                                response = _openai_create(client.chat.completions.create,
                                     model=llm_model,
                                     messages=[
                                         {"role": "system", "content": "You are a named entity recognition expert. Always return valid JSON array."},

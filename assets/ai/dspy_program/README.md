@@ -74,7 +74,7 @@ Run a compiled DSPy program against a DataFrame column. DSPy optimizes prompts a
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_column` | `Union[str, int]` | `"dspy_output"` | Primary output column (first output field) |
-| `model` | `str` | `"gpt-4o-mini"` | LLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model string |
 
 ### Other
 
@@ -97,7 +97,7 @@ attributes:
   text_column: body
   signature: "document -> summary, key_points"
   program_type: chain_of_thought
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```
 

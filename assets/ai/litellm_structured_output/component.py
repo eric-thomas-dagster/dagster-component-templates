@@ -326,7 +326,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
             name: {type: string}
             age: {type: integer}
             email: {type: string}
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
         ```
     """
 
@@ -337,7 +337,7 @@ class LitellmStructuredOutputComponent(Component, Model, Resolvable):
     schema_definition: Dict[str, Any] = Field(description='JSON Schema describing the fields to extract e.g. {"name": {"type": "string"}, "age": {"type": "integer"}}')
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description="LiteLLM model string")
+        default="gpt-5.4-mini", description="LiteLLM model string")
     prompt_prefix: Optional[str] = Field(default=None, description="Instruction prepended to each extraction request")
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     on_error: str = Field(default="null", description='Error handling strategy: "skip" (drop row), "null" (fill with nulls), "raise" (raise exception)')

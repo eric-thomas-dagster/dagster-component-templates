@@ -76,7 +76,7 @@ Use LiteLLM function/tool calling to invoke structured tool definitions against 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string |
 | `output_column` | `Union[str, int]` | `"tool_calls"` | Column to write tool call results as JSON string |
 
 ### Other

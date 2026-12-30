@@ -224,9 +224,9 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-4o-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b.",
+      "description": "Vercel AI Gateway model string, format '<provider>/<model>'. Examples: openai/gpt-5.4-mini, anthropic/claude-sonnet-4-6, google/gemini-2.5-flash, xai/grok-4, groq/llama-3.3-70b.",
       "required": false,
-      "default": "openai/gpt-4o-mini"
+      "default": "openai/gpt-5.4-mini"
     }
   },
   "tags": [

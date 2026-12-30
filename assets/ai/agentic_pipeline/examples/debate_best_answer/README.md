@@ -52,7 +52,7 @@ This is the same typed-named-input primitive every other op in this component al
 
 ## What you'll actually see
 
-Run for real against `gpt-4o-mini`, on the proposal *"our team should switch from a 2-week sprint cadence to continuous/weekly releases"*:
+Run for real against `gpt-5.4-mini`, on the proposal *"our team should switch from a 2-week sprint cadence to continuous/weekly releases"*:
 
 **FOR** (picked `debater_advocate`):
 > "Switching... will significantly enhance our team's agility and responsiveness to market demands... continuous releases reduce the risk of large-scale failures, as smaller, incremental updates are easier to manage and troubleshoot."

@@ -5,7 +5,7 @@ attributes:
 
   # Anthropic Configuration
   api_key: "${ANTHROPIC_API_KEY}"
-  model: "claude-3-5-sonnet-20241022"
+  model: "claude-haiku-4-5-20251001"
 
   # Prompts
   system_prompt: "You are an expert document analyst. Provide clear, concise analysis."

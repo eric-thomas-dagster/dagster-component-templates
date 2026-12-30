@@ -72,7 +72,7 @@ Generate SQL queries from natural language questions using an LLM. Optionally pr
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_column` | `Union[str, int]` | `"generated_sql"` | Column to write generated SQL queries |
-| `model` | `str` | `"gpt-4o-mini"` | LLM model to use for SQL generation |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model to use for SQL generation |
 
 ### Other
 

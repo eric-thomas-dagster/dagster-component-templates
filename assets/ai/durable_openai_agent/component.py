@@ -533,7 +533,7 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
           asset_name: support_triage_agent
           prompt: "Triage the latest support ticket and recommend a next action."
           instructions: "You are a support triage assistant. Be concise."
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           enable_web_search: true
           retry_policy_max_retries: 3
@@ -546,7 +546,7 @@ class DurableOpenAIAgentComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name.")
     prompt: str = Field(description="User prompt sent to the agent.")
     instructions: Optional[str] = Field(default=None, description="Agent instructions (system prompt).")
-    model_id: str = Field(alias="model", default="gpt-4o-mini", description="OpenAI model id (e.g. gpt-4o, gpt-4o-mini).")
+    model_id: str = Field(alias="model", default="gpt-5.4-mini", description="OpenAI model id (e.g. gpt-4o, gpt-5.4-mini).")
     resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a OpenAI connection in this project (a openai_resource component). It fills in whichever of these are left empty: api_key_env_var.",

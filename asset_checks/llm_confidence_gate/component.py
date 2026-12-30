@@ -148,7 +148,7 @@ def _score_llm_judge(text: str, scorer_cfg: Dict[str, Any], login: Optional[Dict
     except ImportError:
         raise ImportError("scorer.kind='llm_judge' requires litellm: pip install litellm")
 
-    model = scorer_cfg.get("model", "gpt-4o-mini")
+    model = scorer_cfg.get("model", "gpt-5.4-mini")
     rubric = scorer_cfg.get("rubric")
     criteria = scorer_cfg.get("criteria") or ["quality", "correctness"]
     api_key_env_var = scorer_cfg.get("api_key_env_var")

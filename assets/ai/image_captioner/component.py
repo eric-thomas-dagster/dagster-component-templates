@@ -436,7 +436,7 @@ class ImageCaptionerComponent(Component, Model, Resolvable):
     )
     image_path_column: Union[str, int] = Field(description="Column containing local image file paths or URLs")
     output_column: Union[str, int] = Field(default="caption", description="Column to write generated caption text")
-    model: str = Field(default="gpt-4o-mini", description="Vision-capable model to use for captioning")
+    model: str = Field(default="gpt-5.4-mini", description="Vision-capable model to use for captioning")
     prompt: str = Field(
         default="Describe this image concisely.",
         description="Prompt to send with each image",

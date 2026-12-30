@@ -43,7 +43,7 @@ Same one-owner rule as the Temporal / Argo patterns: don't try to "trigger" Verc
 ## Walkthroughs
 
 - [Vercel Deployment](https://dagster-component-ui.vercel.app/examples/vercel_deployment) — sensor + external asset live-validated against a real Vercel project. Observed the `dagster-component-ui` production deployment (commit SHA + branch + URL) in one tick.
-- [Vercel AI Gateway Agent](https://dagster-component-ui.vercel.app/examples/vercel_ai_gateway_agent) — three-provider demo: same Vercel key routes `openai/gpt-4o-mini`, `anthropic/claude-haiku-4-5`, and `google/gemini-2.5-flash` in one project.
+- [Vercel AI Gateway Agent](https://dagster-component-ui.vercel.app/examples/vercel_ai_gateway_agent) — three-provider demo: same Vercel key routes `openai/gpt-5.4-mini`, `anthropic/claude-haiku-4-5`, and `google/gemini-2.5-flash` in one project.
 
 ## Where Dagster adds value that Vercel alone doesn't
 
@@ -58,4 +58,4 @@ Same one-owner rule as the Temporal / Argo patterns: don't try to "trigger" Verc
 - **Two credential classes.** A Vercel API token (`vcp_...`) does NOT grant AI Gateway access. AI Gateway needs a separate `vck_...` credit-backed token. **The components now detect the wrong prefix and fail fast with an actionable message** — no silent 401s.
 - **AI Gateway credit balance.** Zero-balance accounts get `402 insufficient_funds`. **`vercel_ai_gateway_agent` now catches this** and raises a friendly error pointing at the top-up URL.
 - **`max_output_tokens` minimum.** Vercel AI Gateway enforces a minimum of 16 output tokens per call. **`vercel_ai_gateway_agent` now auto-clamps** `max_tokens < 16` up to 16 with a warning log — silently-works instead of a cryptic 400.
-- **AI Gateway model strings.** Use `<provider>/<model>` format (e.g. `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-6`). See https://vercel.com/ai-gateway/models for the current catalog.
+- **AI Gateway model strings.** Use `<provider>/<model>` format (e.g. `openai/gpt-5.4-mini`, `anthropic/claude-sonnet-4-6`). See https://vercel.com/ai-gateway/models for the current catalog.

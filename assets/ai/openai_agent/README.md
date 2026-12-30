@@ -300,7 +300,7 @@ Same for every `*_agent` component: see [`litellm_agent`'s README](../litellm_ag
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | OpenAI model id (e.g. gpt-4o, gpt-4o-mini, gpt-4-turbo, o1-mini). |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI model id (e.g. gpt-4o, gpt-5.4-mini, gpt-4-turbo, o1-mini). |
 
 ### Other
 

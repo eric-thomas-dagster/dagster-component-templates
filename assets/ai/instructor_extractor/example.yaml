@@ -3,7 +3,7 @@ attributes:
   asset_name: extracted_invoice_data
   upstream_asset_key: raw_invoice_text
   text_column: invoice_text
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   extraction_schema:
     vendor_name:
       type: str

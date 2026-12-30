@@ -16,11 +16,11 @@ attributes:
       Purchase order: (blank)
   personas:
     cheap:  {model: ollama/qwen3:8b, api_base_env_var: OLLAMA_API_BASE, temperature: 0.0}
-    strong: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY, temperature: 0.0}
+    strong: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY, temperature: 0.0}
   steps:
     - id: facts
       op: cascade
-      models: [ollama/qwen3:8b, gpt-4o-mini]
+      models: [ollama/qwen3:8b, gpt-5.4-mini]
       api_base_env_var: OLLAMA_API_BASE
       system_prompt: >-
         Extract the invoice facts as JSON with keys invoice_no, vendor, total, po_number (null if blank), lines.

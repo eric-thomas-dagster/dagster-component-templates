@@ -45,7 +45,7 @@ type: dagster_community_components.OpenAILLMComponent
 attributes:
   asset_name: enriched_products
   api_key: "${OPENAI_API_KEY}"
-  model: gpt-3.5-turbo
+  model: gpt-5.4-mini
   system_prompt: "You are a helpful assistant."
   input_column: product_name
   output_column: description
@@ -114,7 +114,7 @@ type: dagster_community_components.OpenAILLMComponent
 attributes:
   asset_name: categorized_content
   api_key: "${OPENAI_API_KEY}"
-  model: gpt-4o-mini  # Cheapest model
+  model: gpt-5.4-mini  # Small and cheap
 
   system_prompt: "Categorize this content into one of: Technology, Business, Science, Entertainment, Sports"
   input_column: article_text
@@ -184,7 +184,7 @@ attributes:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `model` | string | `gpt-3.5-turbo` | Model: gpt-4, gpt-4-turbo, gpt-4o, gpt-4o-mini, gpt-3.5-turbo |
+| `model` | string | `gpt-5.4-mini` | Model: gpt-5.4-mini, gpt-5.5, gpt-4o |
 | `temperature` | float | `0.7` | Response randomness (0.0-2.0). Lower = more deterministic |
 | `max_tokens` | int | `None` | Maximum tokens in response |
 | `top_p` | float | `None` | Nucleus sampling (alternative to temperature) |
@@ -222,7 +222,7 @@ attributes:
 
 ## Cost Optimization Tips
 
-1. **Use Cheaper Models**: Start with `gpt-4o-mini` or `gpt-3.5-turbo` for simple tasks
+1. **Use Cheaper Models**: Start with `gpt-5.4-mini` for simple tasks
 2. **Enable Caching**: Set `enable_caching: true` to avoid reprocessing identical prompts
 3. **Lower Temperature**: Use `temperature: 0.0` for deterministic, cacheable responses
 4. **Reduce max_tokens**: Set appropriate `max_tokens` limits to avoid unnecessary tokens
@@ -326,7 +326,7 @@ Process LLM outputs with:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-3.5-turbo"` | OpenAI model: gpt-4, gpt-4-turbo, gpt-3.5-turbo, gpt-4o, gpt-4o-mini |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI model: gpt-5.4-mini, gpt-5.5, gpt-4o |
 | `input_column` | `Union[str, int]` | — | Column name containing input text (for batch processing) |
 | `output_column` | `Union[str, int]` | `"llm_response"` | Column name for LLM responses |
 | `stream` | `bool` | `false` | Use streaming responses (for single prompts only) |
@@ -429,7 +429,7 @@ The component provides rich metadata:
 
 ### High Costs
 
-- Use cheaper models (gpt-4o-mini instead of gpt-4)
+- Use cheaper models (gpt-5.4-mini instead of gpt-4)
 - Enable caching
 - Reduce max_tokens
 - Lower temperature for better cache hits

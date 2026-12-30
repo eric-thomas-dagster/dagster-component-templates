@@ -29,7 +29,7 @@ attributes:
     - name: answer_is_on_topic
       criterion: "The answer directly addresses the question asked and draws no unsupported conclusions beyond the cited numbers."
       minimum_score: 0.7
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       # 'warning' (default is 'blocking'): a judge score is inherently softer/more subjective than
       # the 5 deterministic checks below -- a failure here marks the submission flavor='warning'

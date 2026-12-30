@@ -29,6 +29,35 @@ import dagster as dg
 from pydantic import Field, model_validator
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 class MCPPickerServerSpec(dg.Model, dg.Resolvable):
     name: str = Field(description="Short label for logs.")
     type: str = Field(default="stdio", description="Transport: 'stdio' | 'http' | 'sse'.")
@@ -178,7 +207,7 @@ class MCPToolPickerComponent(dg.Component, dg.Model, dg.Resolvable):
           plan_asset_name: mcp_plan
           synthesis_asset_name: mcp_final_answer
           task: "Find the largest .py file under /tmp/demo and show its first 20 lines."
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           tools:
             - name: list_dir
@@ -204,7 +233,7 @@ class MCPToolPickerComponent(dg.Component, dg.Model, dg.Resolvable):
     synthesis_asset_name: str = Field(description="Synthesizer asset name.")
     task: str = Field(description="The task the planner is planning against.")
     tools: List[MCPToolPickerToolSpec] = Field(description="Bounded list of MCP tools.")
-    model: str = Field(default="gpt-4o-mini", description="OpenAI-compatible model name.")
+    model: str = Field(default="gpt-5.4-mini", description="OpenAI-compatible model name.")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
@@ -393,7 +422,7 @@ class MCPToolPickerComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
             context.log.info(f"[mcp_picker] planning against {len(_self.tools)} MCP tools")
-            resp = client.chat.completions.create(
+            resp = _openai_create(client.chat.completions.create,
                 model=_self.model,
                 temperature=_self.temperature,
                 max_tokens=_self.planner_max_tokens,
@@ -611,7 +640,7 @@ class MCPToolPickerComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"Task:\n{_task}\n\n"
                     f"MCP tool outputs:\n\n" + "\n".join(tool_sections)
                 )
-                resp = client.chat.completions.create(
+                resp = _openai_create(client.chat.completions.create,
                     model=_self.model,
                     temperature=_self.temperature,
                     max_tokens=_self.synthesis_max_tokens,

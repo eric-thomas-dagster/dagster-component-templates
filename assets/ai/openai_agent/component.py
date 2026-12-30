@@ -451,7 +451,7 @@ class OpenAIAgentComponent(Component, Model, Resolvable):
         attributes:
           asset_name: dagster_plus_agent
           prompt: "Summarize the last 5 runs in this Dagster+ deployment."
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           max_iterations: 8
           mcp_servers:
@@ -488,8 +488,8 @@ class OpenAIAgentComponent(Component, Model, Resolvable):
     )
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini",
-        description="OpenAI model id (e.g. gpt-4o, gpt-4o-mini, gpt-4-turbo, o1-mini).",
+        default="gpt-5.4-mini",
+        description="OpenAI model id (e.g. gpt-4o, gpt-5.4-mini, gpt-4-turbo, o1-mini).",
     )
     resource_key: Optional[str] = Field(
         default=None,

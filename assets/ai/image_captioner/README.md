@@ -72,7 +72,7 @@
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_column` | `Union[str, int]` | `"caption"` | Column to write generated caption text |
-| `model` | `str` | `"gpt-4o-mini"` | Vision-capable model to use for captioning |
+| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model to use for captioning |
 
 ### Other
 
@@ -94,7 +94,7 @@ component_type: dagster_community_components.ImageCaptionerComponent
 asset_name: captioned_images
 upstream_asset_key: image_file_records
 image_path_column: image_path
-model: gpt-4o-mini
+model: gpt-5.4-mini
 prompt: "Describe this image concisely."
 api_key_env_var: OPENAI_API_KEY
 ```

@@ -41,7 +41,7 @@
       "label": "Model",
       "description": "LLM model identifier (passed to litellm)",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "resource_key": {
       "x-dagster-resource-type": [

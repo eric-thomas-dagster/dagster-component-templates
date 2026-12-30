@@ -106,7 +106,7 @@ steps:
   - id: summary
     op: llm_call
     source: emea_revenue
-    model: gpt-4o-mini
+    model: gpt-5.4-mini
     api_key_env_var: OPENAI_API_KEY
     prompt_template: "Summarize the monthly EMEA revenue trend in two sentences, citing the numbers exactly:\n{text}"
 ```

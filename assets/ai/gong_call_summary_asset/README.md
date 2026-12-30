@@ -69,7 +69,7 @@ Empty transcripts (when `skip_empty: true`) yield `""` and `[]` without an API c
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | Model identifier passed to the provider |
+| `model` | `str` | `"gpt-5.4-mini"` | Model identifier passed to the provider |
 
 ### Other
 
@@ -96,7 +96,7 @@ attributes:
   asset_name: gong_call_summaries
   upstream_asset_key: gong_calls
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   transcript_column: transcript
 ```

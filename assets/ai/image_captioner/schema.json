@@ -183,7 +183,7 @@
       "label": "Model",
       "description": "Vision-capable model to use for captioning",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "prompt": {
       "type": "string",

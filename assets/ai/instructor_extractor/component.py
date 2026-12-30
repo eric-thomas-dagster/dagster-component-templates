@@ -299,7 +299,7 @@ class InstructorExtractorComponent(Component, Model, Resolvable):
     text_column: Union[str, int] = Field(description="Column containing input text")
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description="LLM model string")
+        default="gpt-5.4-mini", description="LLM model string")
     extraction_schema: Dict[str, Any] = Field(description='Dict describing fields to extract: {"field_name": {"type": "str|int|float|bool|list", "description": "..."}}')
     output_prefix: str = Field(default="", description="Prefix for extracted column names")
     max_retries: int = Field(default=3, description="Max retries for structured extraction")

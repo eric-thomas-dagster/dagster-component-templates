@@ -22,7 +22,7 @@ OpenRouter ids are `<provider>/<model>`. Browse + pricing at https://openrouter.
 | Example id | Underlying provider |
 |---|---|
 | `anthropic/claude-haiku-4-5` | Anthropic |
-| `openai/gpt-4o-mini` | OpenAI |
+| `openai/gpt-5.4-mini` | OpenAI |
 | `google/gemini-2.5-flash` | Google |
 | `meta-llama/llama-3.3-70b-instruct` | Together / Cerebras / etc. (OpenRouter picks the cheapest available) |
 | `deepseek/deepseek-chat-v3` | DeepSeek |
@@ -106,7 +106,7 @@ OpenRouter ids are `<provider>/<model>`. Browse + pricing at https://openrouter.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `text_model` | `str` | `"anthropic/claude-haiku-4-5"` | OpenRouter model id ('<provider>/<model>'). Examples: anthropic/claude-haiku-4-5, openai/gpt-4o-mini, google/gemini-2.5-flash, meta-llama/llama-3.3-70b-instruct, deepseek/deepseek-chat-v3, mistralai/mistral-large-latest… _(full docs in schema.json + component README)_ |
+| `text_model` | `str` | `"anthropic/claude-haiku-4-5"` | OpenRouter model id ('<provider>/<model>'). Examples: anthropic/claude-haiku-4-5, openai/gpt-5.4-mini, google/gemini-2.5-flash, meta-llama/llama-3.3-70b-instruct, deepseek/deepseek-chat-v3, mistralai/mistral-large-latest… _(full docs in schema.json + component README)_ |
 | `provider_preferences` | `Dict[str, Any]` | — | Optional `provider` object passed to OpenRouter for routing control: e.g. {'order': ['anthropic'], 'allow_fallbacks': true}. See https://openrouter.ai/docs/provider-routing for the full schema. |
 | `transforms` | `List[str]` | — | Optional list of OpenRouter transforms (e.g. ['middle-out']). |
 | `referer` | `str` | — | HTTP-Referer header — your app's URL. Optional, shown on https://openrouter.ai/rankings. |

@@ -65,7 +65,7 @@
       "label": "Model",
       "description": "OpenAI model id used in each batch request's body.",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "system_prompt": {
       "type": "string",

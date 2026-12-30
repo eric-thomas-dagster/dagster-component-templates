@@ -590,7 +590,7 @@ class FootnoteReferenceLinkerComponent(Component, Model, Resolvable):
         description="Upstream columns to carry onto every output footnote row. Defaults to every upstream column except `column`.",
     )
     model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description=(
             "LiteLLM model string for the per-page footnote-detection call. A cheap model is a "
             "reasonable default for this kind of page-level detection; it is not required to be any "

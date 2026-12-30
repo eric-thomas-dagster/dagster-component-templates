@@ -25,8 +25,8 @@ LiteLLM routes to 100+ providers using a unified `model` string:
 
 | Provider         | Example model string                          |
 |------------------|-----------------------------------------------|
-| OpenAI           | `gpt-4o`, `gpt-4o-mini`, `o1-preview`        |
-| Anthropic        | `claude-3-5-sonnet-20241022`, `claude-3-haiku-20240307` |
+| OpenAI           | `gpt-4o`, `gpt-5.4-mini`, `o1-preview`        |
+| Anthropic        | `claude-haiku-4-5-20251001`, `claude-3-haiku-20240307` |
 | Azure OpenAI     | `azure/my-deployment-name`                    |
 | AWS Bedrock      | `bedrock/anthropic.claude-3-sonnet-20240229`  |
 | Google Gemini    | `gemini/gemini-1.5-pro`                       |
@@ -72,7 +72,7 @@ You will also need any provider-specific SDK your chosen model requires (e.g. `b
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-4o`, `claude-3-5-sonnet-20241022`, `gemini/gemini-1.5-pro`) |
+| `model` | `str` | Yes* | — | LiteLLM model string (e.g. `gpt-4o`, `claude-haiku-4-5-20251001`, `gemini/gemini-1.5-pro`) |
 | `api_key_env_var` | `str` | No | — | Env var holding the provider API key |
 | `api_base_env_var` | `str` | No | — | Env var holding a custom API base URL (for proxies or self-hosted endpoints) |
 | `litellm_resource_key` | `str` | No | — | Key of a `LiteLLMResource` in the Dagster resources dict (alternative to inline config) |
@@ -206,7 +206,7 @@ type: dagster_community_components.LiteLLMInferenceAssetComponent
 attributes:
   asset_name: enriched_support_tickets
   upstream_asset_key: raw_support_tickets
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key_env_var: ANTHROPIC_API_KEY
   prompt_template: "Classify the sentiment and urgency of this support ticket in JSON: {body}"
   system_prompt: "You are a support ticket classifier. Respond with JSON only: {\"sentiment\": \"positive|neutral|negative\", \"urgency\": \"low|medium|high\"}"
@@ -216,7 +216,7 @@ attributes:
 ### Switching to OpenAI
 
 ```yaml
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 ```
 
@@ -237,7 +237,7 @@ Instead of `upstream_asset_key`, set `source` to run a SQL query and feed its ro
 type: dagster_community_components.LiteLLMInferenceAssetComponent
 attributes:
   asset_name: enriched_tickets
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Classify this ticket: {body}"
   source:

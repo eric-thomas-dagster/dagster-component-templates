@@ -53,7 +53,7 @@ Set exactly one of `upstream_asset_key` or `source` (see "Reading from a databas
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `llm_provider` | str | `openai` | Provider name: `openai`, `anthropic`, `azure_openai`, `google`, `ollama` |
-| `model` | str | `gpt-4o-mini` | Model identifier (provider-specific, e.g. `claude-3-5-sonnet-20241022`) |
+| `model` | str | `gpt-5.4-mini` | Model identifier (provider-specific, e.g. `claude-haiku-4-5-20251001`) |
 | `api_key_env_var` | str | None | Env var holding the provider API key |
 | `api_base_env_var` | str | None | Env var holding a custom API base URL (useful for Azure endpoints or Ollama) |
 | `temperature` | float | `0.0` | Sampling temperature |
@@ -158,7 +158,7 @@ The enriched DataFrame is returned as the asset value; there are no destination 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | Model name (provider-specific) |
+| `model` | `str` | `"gpt-5.4-mini"` | Model name (provider-specific) |
 
 ### Other
 
@@ -185,7 +185,7 @@ attributes:
   asset_name: summarized_articles
   upstream_asset_key: raw_articles
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: |
     Summarize the following article in 2-3 sentences:
@@ -269,7 +269,7 @@ type: dagster_community_components.LangChainChainAssetComponent
 attributes:
   asset_name: summarized_rows
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Summarize: {body}"
   source:

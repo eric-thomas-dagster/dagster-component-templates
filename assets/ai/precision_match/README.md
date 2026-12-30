@@ -76,7 +76,7 @@ Use an LLM to fuzzy-match varied string values in a DataFrame column to a canoni
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LLM model identifier (passed to litellm) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model identifier (passed to litellm) |
 | `output_column` | `Union[str, int]` | `"matched_value"` | Column name for the matched canonical value |
 
 ### Other

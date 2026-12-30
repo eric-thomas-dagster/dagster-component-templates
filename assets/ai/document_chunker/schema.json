@@ -384,7 +384,7 @@
     "qa_model": {
       "type": "string",
       "label": "Qa Model",
-      "description": "Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-4o-mini'.",
+      "description": "Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-5.4-mini'.",
       "required": false
     },
     "qa_num_pairs": {

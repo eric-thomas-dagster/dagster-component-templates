@@ -238,7 +238,7 @@
       "label": "Model",
       "description": "LiteLLM model string for the per-page footnote-detection call. A cheap model is a reasonable default for this kind of page-level detection; it is not required to be any specific model, and detection quality is not guaranteed regardless of model choice.",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "resource_key": {
       "x-dagster-resource-type": [

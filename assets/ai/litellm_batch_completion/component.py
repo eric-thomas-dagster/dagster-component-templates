@@ -478,7 +478,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
           asset_name: classified_tickets
           upstream_asset_key: raw_tickets
           text_column: body
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           system_prompt: "Classify the sentiment as positive, neutral, or negative."
           output_column: sentiment
         ```
@@ -491,7 +491,7 @@ class LitellmBatchCompletionComponent(Component, Model, Resolvable):
     output_column: Union[str, int] = Field(default="llm_response", description="Column to write LLM responses to")
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description='LiteLLM model string (e.g. "gpt-4o", "claude-3-haiku-20240307", "ollama/llama3")')
+        default="gpt-5.4-mini", description='LiteLLM model string (e.g. "gpt-4o", "claude-3-haiku-20240307", "ollama/llama3")')
     system_prompt: Optional[str] = Field(default=None, description="System message prepended to each request")
     prompt_template: Optional[str] = Field(default=None, description='Jinja2-style template using row values e.g. "Summarize: {text}". If set, renders per row. If not set, sends text_column value directly.')
     max_tokens: int = Field(default=500, description="Maximum tokens per completion")

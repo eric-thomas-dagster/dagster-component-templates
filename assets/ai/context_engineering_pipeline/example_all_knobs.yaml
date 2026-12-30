@@ -77,14 +77,14 @@ attributes:
     - id: enriched
       op: enrich
       mode: context                           # summary | keywords | questions | context
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       prepend: true                           # make the generated sentence part of what is embedded
       on_error: skip
 
     - id: labelled
       op: classify
       mode: llm                               # or zero_shot (local, free)
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       candidate_labels: [billing, technical, shipping, other]
 
     - id: embedded

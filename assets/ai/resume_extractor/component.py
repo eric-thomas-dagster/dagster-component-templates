@@ -342,7 +342,7 @@ class ResumeExtractorComponent(Component, Model, Resolvable):
     )
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description="LiteLLM model string")
+        default="gpt-5.4-mini", description="LiteLLM model string")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(
         default="OPENAI_API_KEY",

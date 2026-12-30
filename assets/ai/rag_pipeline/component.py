@@ -506,7 +506,7 @@ class RAGPipelineComponent(Component, Model, Resolvable):
               op: generate
               source: reranked
               provider: openai
-              model: gpt-4o-mini
+              model: gpt-5.4-mini
               api_key_env_var: OPENAI_API_KEY
         ```
     """
@@ -1997,7 +1997,7 @@ def _do_expand_query(step: dict, state: Dict[str, Any], comp: "RAGPipelineCompon
     prompt = prompt_template.replace("{query}", query)
 
     result = _rag_completion(
-        model=step.get("model") or "gpt-4o-mini",
+        model=step.get("model") or "gpt-5.4-mini",
         system_prompt=system_prompt,
         user_prompt=prompt,
         api_key_env_var=step.get("api_key_env_var"),
@@ -2043,7 +2043,7 @@ def _do_generate(step: dict, state: Dict[str, Any], comp: "RAGPipelineComponent"
         .replace("{query}", query)
     )
     result = _rag_completion(
-        model=step.get("model") or "gpt-4o-mini",
+        model=step.get("model") or "gpt-5.4-mini",
         system_prompt=step.get("system_prompt"),
         user_prompt=prompt,
         api_key_env_var=step.get("api_key_env_var"),

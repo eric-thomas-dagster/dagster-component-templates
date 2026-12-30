@@ -202,7 +202,7 @@ scratch.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | OpenAI model id (e.g. gpt-4o, gpt-4o-mini). |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI model id (e.g. gpt-4o, gpt-5.4-mini). |
 
 ### Other
 
@@ -234,7 +234,7 @@ attributes:
   asset_name: support_triage_agent
   prompt: "Triage the latest support ticket and recommend a next action."
   instructions: "You are a support triage assistant. Be concise."
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   enable_web_search: true
   journal_dir: /var/dagster/durable_openai_agent_journal

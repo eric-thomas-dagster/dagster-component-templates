@@ -13,7 +13,7 @@ attributes:
 
   # The LLM that does the scoring (separate from the agent's own model — you
   # can use a cheap fast judge model even if the agent used something heavier).
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   temperature: 0.0
   max_tokens: 256

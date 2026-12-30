@@ -13,7 +13,7 @@ attributes:
     account_created_date: ISO date string between 2018-01-01 and 2024-12-31
     subscription_tier: 'one of: free, basic, pro, enterprise'
   n_rows: 500
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   context: e-commerce SaaS platform customers
   batch_size: 25

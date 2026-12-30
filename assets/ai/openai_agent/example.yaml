@@ -4,7 +4,7 @@ attributes:
   prompt: "List the 5 most recent runs in this Dagster Cloud deployment. Return their run_id and status."
   system_prompt: "You are a Dagster Cloud operator assistant. Use the available tools precisely."
 
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   max_iterations: 8
 

@@ -364,7 +364,7 @@ Process chunks with:
 | `qa_source` | `Literal['column', 'llm']` | `"column"` | Only used when strategy='qa'. 'column': qa_question_column/qa_answer_column already hold the question/answer pairs (one row in, one row out -- no actual splitting). 'llm': generates qa_num_pairs question/answer pairs per… _(full docs in schema.json + component README)_ |
 | `qa_question_column` | `str` | — | Required when strategy='qa' and qa_source='column': column already holding each row's question text. |
 | `qa_answer_column` | `str` | — | Required when strategy='qa' and qa_source='column': column already holding each row's answer text. |
-| `qa_model` | `str` | — | Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-4o-mini'. |
+| `qa_model` | `str` | — | Required when strategy='qa' and qa_source='llm': any litellm-supported model name, e.g. 'gpt-5.4-mini'. |
 | `qa_num_pairs` | `int` | `5` | Only used when strategy='qa' and qa_source='llm': how many question/answer pairs to generate per document. |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `qa_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Only used when strategy='qa' and qa_source='llm': env var holding the LLM API key. |

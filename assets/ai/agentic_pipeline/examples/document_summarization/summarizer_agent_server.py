@@ -50,7 +50,7 @@ def summarize_document(document_text: str) -> dict:
     import litellm
 
     resp = litellm.completion(
-        model="gpt-4o-mini",
+        model="gpt-5.4-mini",
         api_key=os.environ["OPENAI_API_KEY"],
         messages=[
             {"role": "system", "content": SUMMARIZER_SYSTEM_PROMPT},

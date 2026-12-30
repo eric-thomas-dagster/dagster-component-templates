@@ -79,7 +79,7 @@ Emits `2 + N` assets per YAML block:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | OpenAI-compatible model name. |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI-compatible model name. |
 
 ### Other
 
@@ -103,7 +103,7 @@ attributes:
   plan_asset_name: mcp_plan
   synthesis_asset_name: mcp_final_answer
   task: "Find the largest .py file under /tmp/demo and show its first 20 lines."
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   tools:
     - name: list_dir

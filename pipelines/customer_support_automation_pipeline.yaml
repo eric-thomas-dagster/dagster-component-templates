@@ -134,7 +134,7 @@ pipeline:
 
     response_llm_model:
       type: string
-      default: "gpt-4o-mini"
+      default: "gpt-5.4-mini"
       description: "LLM model for response generation"
       required: false
 
@@ -177,7 +177,7 @@ pipeline:
         source_asset: "ticket_entities"
         method: "${classification_method}"
         llm_provider: "openai"
-        llm_model: "gpt-4o-mini"
+        llm_model: "gpt-5.4-mini"
         categories: ${ticket_categories}
         urgency_levels: ${urgency_levels}
         departments: ${departments}
@@ -288,11 +288,11 @@ pipeline:
   # Estimated costs (for 10k tickets/day = 300k/month)
   costs:
     entity_extraction_spacy: "$0/month (local)"
-    classification_llm: "$4,050/month (gpt-4o-mini)"
+    classification_llm: "$4,050/month (estimated with gpt-4o-mini)"
     classification_transformer: "$0/month (local)"
     moderation_openai: "$0/month (free)"
     priority_rules: "$0/month (local)"
-    response_generation_optional: "+$6,075/month (gpt-4o-mini)"
+    response_generation_optional: "+$6,075/month (estimated with gpt-4o-mini)"
     kb_search_optional: "+$405/month (embeddings + vector DB)"
     total_minimal: "~$4,050/month ($48k/year)"
     total_full: "~$10,530/month ($126k/year)"

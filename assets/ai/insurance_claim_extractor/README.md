@@ -82,7 +82,7 @@ The Insurance Claim Extractor Component uses a large language model to parse uns
 |---|---|---|---|
 | `input_column` | `Union[str, int]` | `"text"` | Column with insurance claim content (text or file path) |
 | `input_type` | `str` | `"text"` | Input type: 'text' (raw text) or 'file' (read file content) |
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string |
 | `output_fields` | `List[str]` | `['claim_id', 'policy_number', 'insurer', 'claimant_name', 'claimant_contact', 'incident_date', 'incident_description', 'damage_type', 'claimed_amount', 'adjuster', 'status']` | Fields to extract from each insurance claim |
 
 ### Other
@@ -128,7 +128,7 @@ attributes:
   asset_name: parsed_insurance_claims
   upstream_asset_key: raw_insurance_claims
   input_column: text
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   output_fields:
     - claim_id
@@ -147,7 +147,7 @@ attributes:
 | `upstream_asset_key` | string | required | Upstream DataFrame asset key |
 | `input_column` | string | `text` | Column with claim content |
 | `input_type` | string | `text` | text or file |
-| `model` | string | `gpt-4o-mini` | litellm model name |
+| `model` | string | `gpt-5.4-mini` | litellm model name |
 | `api_key_env_var` | string | `OPENAI_API_KEY` | Env var for API key |
 | `output_fields` | list | see defaults | Fields to extract |
 | `batch_size` | int | `5` | Rows per LLM batch |

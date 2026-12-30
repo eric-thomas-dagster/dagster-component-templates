@@ -6,6 +6,6 @@ attributes:
   output_column: summary
   program_type: chain_of_thought
   signature: "document -> summary, key_points"
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   group_name: ai_nlp

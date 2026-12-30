@@ -82,7 +82,7 @@
       "type": "string",
       "label": "LLM Model",
       "required": false,
-      "default": "gpt-4o-mini",
+      "default": "gpt-5.4-mini",
       "description": "litellm model name for mode='llm_judge'."
     },
     "llm_resource_key": {

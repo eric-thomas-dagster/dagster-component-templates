@@ -64,7 +64,7 @@ You might expect `pipeline.yaml`'s `source:` to be `{kind: upstream_asset, upstr
 
 ## What you'll actually see
 
-This was run for real — `gpt-4o-mini` for both categorization and the triage agent, a real local MCP server — not simulated. From the 12 generated tickets, the categorizer correctly separated genuine outages/security alerts/damaged-product refunds/cancellation-risk ("severe") from routine quote requests and feature requests ("minor") and from "important but not urgent" bugs ("moderate"):
+This was run for real — `gpt-5.4-mini` for both categorization and the triage agent, a real local MCP server — not simulated. From the 12 generated tickets, the categorizer correctly separated genuine outages/security alerts/damaged-product refunds/cancellation-risk ("severe") from routine quote requests and feature requests ("minor") and from "important but not urgent" bugs ("moderate"):
 
 ```json
 {"ticket_id": "T00002", "ticket_text": "Site is down for me — getting 502 errors since 9am EST.", "category": "severe", ...}

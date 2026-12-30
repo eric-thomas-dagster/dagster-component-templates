@@ -81,7 +81,7 @@ The Schema Fit Component removes the tedium of writing manual column mapping cod
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LLM model name (litellm format) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model name (litellm format) |
 
 ### Other
 
@@ -129,7 +129,7 @@ attributes:
     full_name: "first and last name combined"
     email: "customer email address"
     signup_date: "account creation date as ISO 8601"
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   sample_rows: 3
 ```
@@ -158,7 +158,7 @@ attributes:
 | `asset_name` | string | required | Output asset name |
 | `upstream_asset_key` | string | required | Upstream DataFrame asset key |
 | `target_schema` | dict | required | `{column: description}` target definition |
-| `model` | string | `gpt-4o-mini` | litellm model name |
+| `model` | string | `gpt-5.4-mini` | litellm model name |
 | `api_key_env_var` | string | `OPENAI_API_KEY` | Env var for API key |
 | `sample_rows` | int | `3` | Sample rows sent to LLM |
 | `batch_size` | int | `10` | Processing batch size |

@@ -494,7 +494,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
           asset_name: filesystem_agent
           prompt: "Find the three largest files in /tmp and return their paths."
           system_prompt: "You are a helpful filesystem assistant."
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           max_iterations: 10
           mcp_servers:
@@ -536,7 +536,7 @@ class LiteLLMAgentComponent(Component, Model, Resolvable):
         ),
     )
     model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="LiteLLM model string (e.g. gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-2.5-flash).",
     )
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a LiteLLM connection in this project. Its login is used instead of the connection settings here.")

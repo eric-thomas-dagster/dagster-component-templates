@@ -82,7 +82,7 @@ Extract structured Pydantic models from text using the Instructor library. Works
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LLM model string |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model string |
 | `output_prefix` | `str` | — | Prefix for extracted column names |
 
 ### Other

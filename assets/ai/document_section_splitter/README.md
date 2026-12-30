@@ -12,7 +12,7 @@ Splits a long document (e.g. an annual report / 10-K) into its logical sections 
 
 ## Honesty notes
 
-- **Classification is model-dependent, not a deterministic parser.** There is no guarantee every page is classified correctly, especially at the boundary between two sections (e.g. the transition from MD&A into the financial statements). Use `classification_model` to pick a stronger model if the default (`gpt-4o-mini`) isn't accurate enough for your documents.
+- **Classification is model-dependent, not a deterministic parser.** There is no guarantee every page is classified correctly, especially at the boundary between two sections (e.g. the transition from MD&A into the financial statements). Use `classification_model` to pick a stronger model if the default (`gpt-5.4-mini`) isn't accurate enough for your documents.
 - The model is asked to choose only from `section_types`, but nothing prevents it from returning a value outside that list. Such pages are kept with whatever string the model actually returned rather than silently dropped or coerced into a known type — coercing would misrepresent what the model said.
 - A page the model's reply omits carries forward the previous page's `section_type` (or the first entry of `section_types` for page 1) — a documented fallback for a genuinely incomplete reply, not a silent failure. A reply that isn't valid JSON, or isn't a JSON array of `page`/`section_type` objects, raises a clear error instead of producing garbage rows.
 - `suggested_schema_json` is a *suggestion*, not a guarantee — it is not validated against the section's actual content shape. A schema-suggestion call that fails (bad/unparseable reply) leaves that section_type's `suggested_schema_json` as `null` rather than fabricating a fallback schema.
@@ -103,7 +103,7 @@ Override `section_types` with your own fully custom list for a different documen
 | `suggest_schema` | `bool` | `true` | For each unique section_type actually produced (deduped across the whole run, not per row, to minimize LLM calls and cost), make one additional LLM call suggesting a field schema worth extracting from sections of that ty… _(full docs in schema.json + component README)_ |
 | `schema_model` | `str` | — | LiteLLM model string for the schema-suggestion call. Defaults to `classification_model` when unset. |
 | `max_schema_fields` | `int` | `12` | Maximum number of {field, description} entries requested per section_type's suggested schema. |
-| `classification_model` | `str` | `"gpt-4o-mini"` | LiteLLM model string for the per-document page-classification call. A cheap model is a reasonable default for this kind of coarse page-level classification; it is not required to be any specific model, and classification… _(full docs in schema.json + component README)_ |
+| `classification_model` | `str` | `"gpt-5.4-mini"` | LiteLLM model string for the per-document page-classification call. A cheap model is a reasonable default for this kind of coarse page-level classification; it is not required to be any specific model, and classification… _(full docs in schema.json + component README)_ |
 | `llm_max_retries` | `int` | `2` | Max retries forwarded to litellm's num_retries for both the classification and schema-suggestion calls. |
 | `max_content_chars` | `int` | `20000` | Maximum characters of assembled page text (classification call) or section text (schema-suggestion call) sent to the model. A document whose combined page text exceeds this is truncated -- later pages may then be classif… _(full docs in schema.json + component README)_ |
 
@@ -121,5 +121,5 @@ attributes:
   passthrough_columns:
     - doc_id
   suggest_schema: true
-  classification_model: gpt-4o-mini
+  classification_model: gpt-5.4-mini
 ```

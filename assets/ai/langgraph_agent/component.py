@@ -199,7 +199,7 @@ class LangGraphAgentComponent(Component, Model, Resolvable):
           asset_name: research_report
           input_prompt: "How do vector databases handle high-cardinality metadata filters?"
           llm_provider: openai
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           system_message: "You are a rigorous technical researcher."
           steps:
@@ -302,7 +302,7 @@ class LangGraphAgentComponent(Component, Model, Resolvable):
         default="openai",
         description="LLM provider: openai, anthropic, azure_openai, google, ollama.",
     )
-    model: str = Field(default="gpt-4o-mini", description="Default model. Overridable per step.")
+    model: str = Field(default="gpt-5.4-mini", description="Default model. Overridable per step.")
     api_key_env_var: Optional[str] = Field(
         default=None,
         description="Env var containing the provider API key.",

@@ -51,7 +51,7 @@
       "items": {
         "type": "object"
       },
-      "description": "LLM providers to compare. Each: {alias, model, [api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}. alias becomes the asset name suffix. model is LiteLLM-compatible (gpt-4o-mini, claude-3-5-haiku-latest, ollama/qwen2.5:14b, openai/<hf-model> for vLLM / LM Studio / TGI)."
+      "description": "LLM providers to compare. Each: {alias, model, [api_key_env_var, api_base_env_var, system_prompt, temperature, max_tokens, cost_per_1k_tokens_override]}. alias becomes the asset name suffix. model is LiteLLM-compatible (gpt-5.4-mini, claude-3-5-haiku-latest, ollama/qwen2.5:14b, openai/<hf-model> for vLLM / LM Studio / TGI)."
     },
     "system_prompt": {
       "type": "string",

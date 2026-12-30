@@ -55,7 +55,7 @@ The component outputs the LLM response in the specified format:
 
 - **asset_name** (string) - Name of the asset
 - **provider** (string) - LLM provider: `"openai"`, `"anthropic"`, `"cohere"`, `"huggingface"`
-- **model** (string) - Model name (e.g., `"gpt-4"`, `"claude-3-5-sonnet-20241022"`)
+- **model** (string) - Model name (e.g., `"gpt-4"`, `"claude-haiku-4-5-20251001"`)
 
 ### Optional Parameters
 
@@ -107,7 +107,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: creative_writing
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   prompt: "Write a short story about space exploration"
   system_prompt: "You are a creative science fiction writer."
   temperature: 0.9
@@ -181,7 +181,7 @@ attributes:
 | `asset_name` | `str` | Name of the asset |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame with text to process |
 | `provider` | `str` | LLM provider: 'openai', 'anthropic', 'cohere', or 'huggingface' |
-| `model` | `str` | Model name (e.g., 'gpt-4', 'claude-3-5-sonnet-20241022', 'command-r-plus') |
+| `model` | `str` | Model name (e.g., 'gpt-4', 'claude-haiku-4-5-20251001', 'command-r-plus') |
 
 ### Connection
 
@@ -307,7 +307,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: analysis_result
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   api_key: ${ANTHROPIC_API_KEY}
   temperature: 0.5
   max_tokens: 2000
@@ -390,25 +390,25 @@ english_text → french_translation
 
 ```yaml
 provider: openai
-model: gpt-4  # or gpt-4-turbo, gpt-3.5-turbo
+model: gpt-5.5  # or gpt-5.4-mini
 api_key: ${OPENAI_API_KEY}
 ```
 
 **Popular Models:**
 - `gpt-4` - Most capable, higher cost
 - `gpt-4-turbo` - Faster, lower cost
-- `gpt-3.5-turbo` - Fast, economical
+- `gpt-5.4-mini` - Fast, economical
 
 ### Anthropic
 
 ```yaml
 provider: anthropic
-model: claude-3-5-sonnet-20241022  # or claude-3-opus, claude-3-haiku
+model: claude-haiku-4-5-20251001  # or claude-3-opus, claude-3-haiku
 api_key: ${ANTHROPIC_API_KEY}
 ```
 
 **Popular Models:**
-- `claude-3-5-sonnet-20241022` - Balanced performance
+- `claude-haiku-4-5-20251001` - Balanced performance
 - `claude-3-opus-20240229` - Most capable
 - `claude-3-haiku-20240307` - Fastest, economical
 
@@ -526,7 +526,7 @@ type: dagster_community_components.LLMPromptExecutorComponent
 attributes:
   asset_name: data_insights
   provider: anthropic
-  model: claude-3-5-sonnet-20241022
+  model: claude-haiku-4-5-20251001
   prompt: "Analyze this dataset and provide key insights: ${DATA_SUMMARY}"
   temperature: 0.5
   max_tokens: 1500
@@ -670,7 +670,7 @@ max_tokens: 4096
 
 ## Performance Tips
 
-1. **Use Appropriate Models**: gpt-3.5-turbo for simple tasks, gpt-4 for complex reasoning
+1. **Use Appropriate Models**: gpt-5.4-mini for simple tasks, gpt-4 for complex reasoning
 2. **Enable Caching**: Cache responses for repeated prompts
 3. **Lower Temperature**: Use 0.0-0.3 for deterministic, faster responses
 4. **Limit Tokens**: Set `max_tokens` to reduce cost and latency
@@ -679,7 +679,7 @@ max_tokens: 4096
 ## Cost Optimization
 
 1. **Choose Right Model**: Balance capability vs cost
-   - gpt-3.5-turbo: ~$0.002/1K tokens
+   - gpt-5.4-mini: ~$0.005/1K tokens written
    - gpt-4: ~$0.03/1K tokens
    - claude-3-haiku: ~$0.0025/1K tokens
 

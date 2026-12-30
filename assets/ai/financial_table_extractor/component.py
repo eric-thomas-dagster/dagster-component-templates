@@ -558,7 +558,7 @@ class FinancialTableExtractorComponent(Component, Model, Resolvable):
         description="Labels the model may choose from when classify_tables=True. Default is ['balance_sheet', 'income_statement', 'cash_flow_statement', 'other']; supply your own list to use different categories.",
     )
     classification_model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="LLM model name (litellm format) used when classify_tables=True.",
     )
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")

@@ -82,7 +82,7 @@ Any LiteLLM-supported provider — 250+ options. Common shapes:
 ```yaml
 # OpenAI
 - alias: gpt_4o_mini
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
 
 # Anthropic
@@ -132,7 +132,7 @@ attributes:
 
   providers:
     - alias: gpt_4o_mini
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
 
     - alias: claude_haiku

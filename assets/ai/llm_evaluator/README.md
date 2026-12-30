@@ -1,6 +1,6 @@
 # LLM Evaluator (LLM-as-judge)
 
-> **🔑 API key required.** Calls a judge LLM via LiteLLM. Cheap models work well — `gpt-4o-mini` runs ~$0.0001 per evaluation.
+> **🔑 API key required.** Calls a judge LLM via LiteLLM. Cheap models work well — `gpt-5.4-mini` runs ~$0.0003 per evaluation.
 
 Pass-through asset that takes an upstream agent / LLM output and scores it on one or more **feedback metrics** — same conceptual model as [TruLens](https://www.trulens.org/) (groundedness, answer relevance, harmfulness, …) — but as a direct LiteLLM call with a curated prompt per metric. **No TruLens framework dependency**, no `langchain`-version hell, no eval database to manage.
 
@@ -101,7 +101,7 @@ For deeply nested keys, use dot-paths: `output.choices.0.message.content` (numer
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LiteLLM model used as the judge. |
+| `model` | `str` | `"gpt-5.4-mini"` | LiteLLM model used as the judge. |
 
 ### Other
 
@@ -127,7 +127,7 @@ attributes:
   evaluations:
     - answer_relevance
     - helpfulness
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   group_name: ai
 ```
@@ -143,10 +143,10 @@ attributes:
 
 ## Cost
 
-One judge call per evaluation per materialization. With `gpt-4o-mini` (~$0.15 / 1M input + ~$0.60 / 1M output) and the default 256-token answer:
-  - 1 evaluation ≈ $0.00005
-  - 3 evaluations (recommended starter set) ≈ $0.00015
-  - Daily at 1 run/day × 3 evals × 365 days ≈ $0.05/year per asset
+One judge call per evaluation per materialization. With `gpt-5.4-mini` (~$0.75 / 1M input + ~$4.50 / 1M output) and the default 256-token answer:
+  - 1 evaluation ≈ $0.0003
+  - 3 evaluations (recommended starter set) ≈ $0.0009
+  - Daily at 1 run/day × 3 evals × 365 days ≈ $0.30/year per asset
 
 ## Reasoning models (Qwen3, DeepSeek-R1, ...)
 

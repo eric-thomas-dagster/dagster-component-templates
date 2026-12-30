@@ -28,7 +28,7 @@ attributes:
 
     - id: linkedin_posts
       op: llm_call
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       system_prompt: You write platform-native B2B social copy. Never exceed platform limits.
       inputs:

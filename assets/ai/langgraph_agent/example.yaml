@@ -3,7 +3,7 @@ attributes:
   asset_name: research_report
   input_prompt: "How do vector databases handle high-cardinality metadata filters efficiently?"
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   system_message: "You are a rigorous technical researcher. Be specific."
   temperature: 0.2

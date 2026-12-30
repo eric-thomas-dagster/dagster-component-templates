@@ -3145,7 +3145,7 @@
             }
           ],
           "default": null,
-          "description": "Small model is fine (gpt-4o-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
+          "description": "Small model is fine (gpt-5.4-mini etc.). typesafe/jev-latest labels for very little and says how sure it is, without a reason. Optional if `persona:` on the step resolves it.",
           "title": "Model"
         },
         "op": {

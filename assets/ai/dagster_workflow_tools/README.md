@@ -30,7 +30,7 @@ for code defined in `__main__`).
 ```yaml
 - id: remediate
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "The `orders` asset is stale. Re-materialize it and report whether the run succeeded."
   mcp_servers:

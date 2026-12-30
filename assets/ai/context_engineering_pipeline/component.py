@@ -1412,7 +1412,7 @@ def _do_classify(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
             from litellm import completion
         except ImportError:
             raise ImportError("classify op mode='llm' requires litellm: pip install litellm")
-        model_name = step.get("model", "gpt-4o-mini")
+        model_name = step.get("model", "gpt-5.4-mini")
         api_key_env_var = step.get("api_key_env_var", "OPENAI_API_KEY")
         llm_max_retries = step.get("llm_max_retries", 2)
         prompt_prefix = step.get("prompt_prefix")

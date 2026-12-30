@@ -10,7 +10,7 @@ The Zero Shot Classifier Component uses Natural Language Inference (NLI) models 
 
 ## `mode: llm` -- an LLM judge instead of (or alongside) zero-shot
 
-`mode: zero_shot` (default) is local, free, and requires no API key -- the HuggingFace NLI model described above. `mode: llm` instead sends each row to any litellm-supported model (`llm_model`, default `gpt-4o-mini`) and asks it to pick a category -- costs money per row, but can apply real judgment a fixed zero-shot label set can't (nuanced/ambiguous categories, multi-factor rules described via `llm_prompt_prefix`). `output_scores`/`multi_label`/`batch_size` only apply to `mode: zero_shot`.
+`mode: zero_shot` (default) is local, free, and requires no API key -- the HuggingFace NLI model described above. `mode: llm` instead sends each row to any litellm-supported model (`llm_model`, default `gpt-5.4-mini`) and asks it to pick a category -- costs money per row, but can apply real judgment a fixed zero-shot label set can't (nuanced/ambiguous categories, multi-factor rules described via `llm_prompt_prefix`). `output_scores`/`multi_label`/`batch_size` only apply to `mode: zero_shot`.
 
 ## Ingestion
 
@@ -98,7 +98,7 @@ Both additions mirror `context_engineering_pipeline`'s design, so this component
 |---|---|---|---|
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source` -- set exactly one. |
 | `source` | `Dict[str, Any]` | — | Pull rows directly via SQL instead of from an upstream asset: {kind: warehouse_query, resource_key: <registered resource>, sql: <query>}. resource_key must point at a resource exposing .get_engine() (SQLAlchemy) or .get_… _(full docs in schema.json + component README)_ |
-| `llm_model` | `str` | `"gpt-4o-mini"` | litellm model name for mode='llm' (e.g. 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'ollama/llama3'). |
+| `llm_model` | `str` | `"gpt-5.4-mini"` | litellm model name for mode='llm' (e.g. 'gpt-5.4-mini', 'claude-3-5-haiku-latest', 'ollama/llama3'). |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here. |
 | `llm_api_key_env_var` | `str` | `"OPENAI_API_KEY"` | Environment variable holding the API key for mode='llm'. |
 | `llm_max_retries` | `int` | `2` | Retries on transient LLM failures for mode='llm' (forwarded to litellm's num_retries). |

@@ -29,7 +29,7 @@ attributes:
         ROOT_CAUSE: <one sentence>
         ACTION: wait or debug
         REASONING: <why, citing the specific evidence you gathered>
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       mcp_servers:
         - name: dispatch
@@ -43,7 +43,7 @@ attributes:
     - id: diagnosis
       op: extract
       source: investigate
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       output_schema:
         type: object

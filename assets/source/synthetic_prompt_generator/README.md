@@ -72,14 +72,14 @@ attributes:
   format_hint: bullets
   depth: intermediate
   count_per_topic: 3
-  paraphrase_model: gpt-4o-mini
+  paraphrase_model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   temperature: 0.7
   # Optional: adversarial-slot every 3rd variant for robustness eval
   # include_wrong_variants: true
 ```
 
-Sample outputs (real gpt-4o-mini, verified live):
+Sample outputs (real gpt-5.4-mini, verified live):
 
 ```
 transformer attention__v0: "Explain the concept of transformer attention with a focus on technical
@@ -128,11 +128,11 @@ attributes:
   steps:
     - id: routed
       op: route
-      router: {model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+      router: {model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
       specialists:
         - {name: technical, description: "CS / ML questions.", model: gpt-4o, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a senior ML engineer."}
-        - {name: general, description: "General topics.", model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY,
+        - {name: general, description: "General topics.", model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY,
            system_prompt: "You are a helpful assistant."}
       fallback: general
     - id: critiqued
@@ -222,7 +222,7 @@ Now iterating on prompts is a one-file YAML edit (add/rename keys under `prompts
 | `depth` | `str` | — | intro \| intermediate \| advanced |
 | `count_per_topic` | `int` | `1` | Modes D + E: number of prompt variants per topic. Partition keys are `{topic}` when 1, `{topic}__v{n}` (0-indexed) when >1. |
 | `seed` | `int` | `42` | Reproducibility seed for mode D (composed picking) and mode E (LLM seed). |
-| `paraphrase_model` | `str` | — | Mode E: LiteLLM model string (e.g. 'gpt-4o-mini', 'claude-haiku-4-5-20251001'). Presence triggers LLM mode — the same v1.5 levers become natural-language hints instead of enum lookups. |
+| `paraphrase_model` | `str` | — | Mode E: LiteLLM model string (e.g. 'gpt-5.4-mini', 'claude-haiku-4-5-20251001'). Presence triggers LLM mode — the same v1.5 levers become natural-language hints instead of enum lookups. |
 | `api_base_env_var` | `str` | — | Mode E: env var holding a custom API base URL (self-hosted / proxies). |
 | `system_prompt` | `str` | — | Mode E: override the default paraphraser system prompt. |
 | `temperature` | `float` | `0.7` | — |
@@ -236,7 +236,7 @@ Now iterating on prompts is a one-file YAML edit (add/rename keys under `prompts
 
 - **This component (Mode A/B/C)** — you want a `str`-valued asset with static prompts and no variation. Cheapest, most deterministic.
 - **This component (Mode D)** — you want variety across a topic set but no LLM cost / dependency. CI-safe, reproducible, ~150 possible phrasings per topic.
-- **This component (Mode E)** — you want the diverse, natural-sounding prompts an LLM can produce. Small cost per materialization (~$0.0001 with gpt-4o-mini). Add `include_wrong_variants: true` for robustness-eval workflows.
+- **This component (Mode E)** — you want the diverse, natural-sounding prompts an LLM can produce. Small cost per materialization (well under a cent with gpt-5.4-mini). Add `include_wrong_variants: true` for robustness-eval workflows.
 - **`synthetic_data_generator` with `schema_type: support_tickets` / `product_reviews`** — you need a *DataFrame* of realistic-shaped text (with columns), not one prompt per partition.
 - **`file` source directly on `AgenticPipelineComponent`** — prompts already exist on disk. Wire `source: {kind: file, path: "prompts/{partition_key}.txt"}` and skip this component.
 - **`literal` source directly on `AgenticPipelineComponent`** — one hardcoded prompt for a quickstart / smoke test.

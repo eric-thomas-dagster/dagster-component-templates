@@ -12,7 +12,7 @@ YAML, a `steps:` list, each step's output is a DataFrame the next step reads
       text_column: body
       steps:
         - {id: chunks, op: chunk, chunk_size: 1500, chunk_overlap: 150}
-        - {id: triples, op: extract, method: llm, model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+        - {id: triples, op: extract, method: llm, model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
         - {id: resolved, op: resolve, min_mentions: 2}
         - {id: graph, op: write_graph, provider: networkx, path: /tmp/support_kg.json}
 

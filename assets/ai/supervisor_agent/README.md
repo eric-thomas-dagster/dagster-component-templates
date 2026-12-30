@@ -79,7 +79,7 @@ One YAML block → `2 + N` assets:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | OpenAI-compatible model name for the planner + tool LLMs + synthesis. |
+| `model` | `str` | `"gpt-5.4-mini"` | OpenAI-compatible model name for the planner + tool LLMs + synthesis. |
 
 ### Other
 
@@ -104,7 +104,7 @@ attributes:
   plan_asset_name: supervisor_plan
   synthesis_asset_name: final_answer
   task: "How does Dagster compare to Airflow for ML pipelines?"
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   tools:
     - name: web_search

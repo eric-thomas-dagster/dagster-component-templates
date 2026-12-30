@@ -103,7 +103,7 @@ By default, runs an in-memory DuckDB pipeline and returns a pandas DataFrame. Se
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `bucket_width` | `str` | — | 'bucket_width' query param. completions_usage accepts '1m', '1h' or '1d' (API default '1d'); costs only documents support for '1d'. Leave unset for the API's own default. |
-| `models` | `str` | — | Comma-separated model name filter, e.g. 'gpt-4o,gpt-4o-mini'. Only applied to the completions_usage resource. |
+| `models` | `str` | — | Comma-separated model name filter, e.g. 'gpt-5.5,gpt-5.4-mini'. Only applied to the completions_usage resource. |
 | `bucket_url` | `str` | — | Bucket/path URL for filesystem-shaped storage. Required when destination='filesystem'. Also used as the staging area for destination='databricks'/'athena'. |
 | `write_disposition` | `Literal['append', 'replace', 'merge']` | — | Override the dlt write disposition for every table this component loads. Unset (default): each resource keeps the disposition its source gives it. 'merge' needs a primary key on the resource. |
 

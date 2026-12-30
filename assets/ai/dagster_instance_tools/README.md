@@ -24,7 +24,7 @@ Every result is a compact dict; failures come back as `{"error": "..."}` (bad ru
 ```yaml
 - id: diagnose
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Why is the asset `orders` stale or failing? Check status, the failing run's logs, and upstream lineage. Answer in 3 sentences."
   mcp_servers:

@@ -11,6 +11,6 @@ attributes:
 
     '
   dialect: postgresql
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   validate_sql: true
   api_key_env_var: OPENAI_API_KEY

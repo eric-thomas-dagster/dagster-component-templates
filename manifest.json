@@ -1400,7 +1400,7 @@
       "icon": "Brain",
       "validation": {
         "level": "live",
-        "evidence": "https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/agent_memory_formation.md -- real dg launch end-to-end via the CLI (RUN_SUCCESS, memory_search_smoke_check asset check passed, real formed memories inspected in the demo JSON file). Plus 12 pytest cases (grouping by user_id/run_id, infer semantics, real-mode config passthrough). Real mode (demo_mode: false) separately live-verified against actual mem0ai + real OpenAI (gpt-4o-mini extraction, text-embedding-3-small embeddings) + real on-disk Qdrant: a two-turn conversation was correctly consolidated into two distinct real extracted facts, validate_search passed for real, and the facts were independently re-confirmed durable via a second, separate Memory() instance's own real search. This run also found a real bug in Mem0's own current defaults (gpt-5-mini zero-config default rejects Mem0's hardcoded temperature=0.1) -- documented as a workaround in the component's README, not fixable on our side. get_all/update/delete remain unimplemented (unverified OSS API shapes).",
+        "evidence": "https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/agent_memory_formation.md -- real dg launch end-to-end via the CLI (RUN_SUCCESS, memory_search_smoke_check asset check passed, real formed memories inspected in the demo JSON file). Plus 12 pytest cases (grouping by user_id/run_id, infer semantics, real-mode config passthrough). Real mode (demo_mode: false) separately live-verified against actual mem0ai + real OpenAI (gpt-5.4-mini extraction, text-embedding-3-small embeddings) + real on-disk Qdrant: a two-turn conversation was correctly consolidated into two distinct real extracted facts, validate_search passed for real, and the facts were independently re-confirmed durable via a second, separate Memory() instance's own real search. This run also found a real bug in Mem0's own current defaults (gpt-5-mini zero-config default rejects Mem0's hardcoded temperature=0.1) -- documented as a workaround in the component's README, not fixable on our side. get_all/update/delete remain unimplemented (unverified OSS API shapes).",
         "last_validated": "2026-10-31"
       },
       "agent_hints": {
@@ -1596,7 +1596,7 @@
             "id": "example_step",
             "op": "llm_call",
             "source": "source",
-            "model": "gpt-4o-mini",
+            "model": "gpt-5.4-mini",
             "api_key_env_var": "OPENAI_API_KEY",
             "system_prompt": "You are a helpful specialist.",
             "max_tokens": 400
@@ -1654,7 +1654,7 @@
             "id": "routed",
             "op": "route",
             "router": {
-              "model": "gpt-4o-mini",
+              "model": "gpt-5.4-mini",
               "api_key_env_var": "OPENAI_API_KEY"
             },
             "specialists": [
@@ -1668,7 +1668,7 @@
               {
                 "name": "general",
                 "description": "Everyday questions.",
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "system_prompt": "You are a helpful assistant."
               }
@@ -1786,7 +1786,7 @@
               {
                 "id": "draft",
                 "op": "llm_call",
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "api_key_env_var": "OPENAI_API_KEY",
                 "inputs": {
                   "plan": {
@@ -46413,7 +46413,7 @@
         "typical_upstream": "None (this generates data) or a partitioned dataset of prompts (one per partition).",
         "typical_downstream": "provider_ab_evaluator (LLM-as-judge scoring), inference_cost_report (aggregate report), or any dbt model / warehouse table that wants per-provider outputs.",
         "example_prompts": [
-          "Run this triage prompt through gpt-4o-mini AND claude-3-5-haiku AND local ollama qwen2.5:14b, compare cost + latency.",
+          "Run this triage prompt through gpt-5.4-mini AND claude-3-5-haiku AND local ollama qwen2.5:14b, compare cost + latency.",
           "A/B test 3 LLM providers on the same 100 issues, one partition per issue, so we can pick the best-value provider.",
           "Compare local Ollama vs OpenAI on our summarization prompts before we commit to going self-hosted."
         ],
@@ -70902,7 +70902,7 @@
       "icon": "Sparkles",
       "validation": {
         "level": "live",
-        "evidence": "Published curl|bash demo, run end to end twice (not just committed tests): https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/context_engineering.md -- retrieve step against a real ChromaDB index (sentence-transformers embeddings), receipts: block records 6 real receipts via a real ContextReceiptStore (SQLite), and the optional generate step confirmed against a real OpenAI gpt-4o-mini call (litellm-backed). Also covered by committed tests: tests/test_receipts.py, tests/test_receipts_parity.py, tests/test_shadow.py, tests/test_partitions.py, tests/test_reasoning_output.py.",
+        "evidence": "Published curl|bash demo, run end to end twice (not just committed tests): https://github.com/eric-thomas-dagster/dagster-community-components-cli/blob/main/examples/context_engineering.md -- retrieve step against a real ChromaDB index (sentence-transformers embeddings), receipts: block records 6 real receipts via a real ContextReceiptStore (SQLite), and the optional generate step confirmed against a real OpenAI gpt-5.4-mini call (litellm-backed). Also covered by committed tests: tests/test_receipts.py, tests/test_receipts_parity.py, tests/test_shadow.py, tests/test_partitions.py, tests/test_reasoning_output.py.",
         "last_validated": "2026-10-21"
       },
       "produces": [
@@ -79864,7 +79864,7 @@
       "validation": {
         "level": "live",
         "last_validated": "2026-09-01",
-        "evidence": "Full end-to-end: (1) classifier 7/7 unit-tested; (2) transient retry-then-succeed via Python callable; (3) permanent fail-fast via ValueError; (4) rate_limit fail mode (3 calls capped); (5) circuit_breaker cross-materialization (r1 opens, r2 fails without touching compute); (6) LIVE LLM classification via real gpt-4o-mini calls \u2014 TimeoutError \u2192 transient, ValueError missing-field \u2192 permanent."
+        "evidence": "Full end-to-end: (1) classifier 7/7 unit-tested; (2) transient retry-then-succeed via Python callable; (3) permanent fail-fast via ValueError; (4) rate_limit fail mode (3 calls capped); (5) circuit_breaker cross-materialization (r1 opens, r2 fails without touching compute); (6) LIVE LLM classification via real gpt-5.4-mini calls \u2014 TimeoutError \u2192 transient, ValueError missing-field \u2192 permanent."
       },
       "agent_hints": {
         "inputs": "Optional upstream_asset_key. Compute callable receives context (+ upstream value if wired).",
@@ -86423,7 +86423,7 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/source/synthetic_prompt_generator/requirements.txt",
       "validation": {
         "level": "live",
-        "evidence": "All five modes (A/B/C/D/E) materialized end-to-end via dg.materialize with real partition keys; Mode E validated against real gpt-4o-mini.",
+        "evidence": "All five modes (A/B/C/D/E) materialized end-to-end via dg.materialize with real partition keys; Mode E validated against real gpt-5.4-mini.",
         "last_validated": "2026-08-14"
       },
       "produces": [

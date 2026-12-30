@@ -9,7 +9,7 @@ attributes:
     kb_candidate: {kind: chromadb, path: "${WORKDIR}/chroma_candidate", collection_name: support_kb_v2}
   steps:
     - {id: found, op: retrieve, retriever: kb, top_k: 3}
-    - {id: ans, op: generate, source: found, model: gpt-4o-mini}
+    - {id: ans, op: generate, source: found, model: gpt-5.4-mini}
   receipts:
     resource_key: context_receipts
     context_name: support_kb

@@ -72,7 +72,7 @@ Planner LLM decides **N sub-topics at runtime**. A row-wise researcher writes on
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | — |
+| `model` | `str` | `"gpt-5.4-mini"` | — |
 
 ### Other
 
@@ -101,7 +101,7 @@ attributes:
   topic: |
     Prepare a competitive brief on Anthropic. Cover product, pricing,
     safety approach, and recent research directions.
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   max_subtopics: 8
 ```

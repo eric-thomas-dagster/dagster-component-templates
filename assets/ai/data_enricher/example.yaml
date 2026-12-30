@@ -10,7 +10,7 @@ attributes:
     sentiment: positive/negative/neutral sentiment of the description
     category: product category e.g. Electronics, Clothing, Food
     target_audience: primary target demographic
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   output_prefix: llm_
   max_workers: 4
   api_key_env_var: OPENAI_API_KEY

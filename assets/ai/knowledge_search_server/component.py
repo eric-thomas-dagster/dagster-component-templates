@@ -569,7 +569,7 @@ def _llm_rerank_scores(query_text: str, texts: List[str], model: str, api_key_en
 
 def _apply_rerank_model(query_text: str, texts: List[str], model: str, api_key_env_var: str) -> List[float]:
     """Relevance scores, one per text, in input order (higher is better). `model` is a litellm rerank model
-    (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini') to have a chat model
+    (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-5.4-mini') to have a chat model
     score the passages when no rerank API is available. A candidate with no text is sent as an empty
     string, so a real reranker never favors it and the call never crashes."""
     if model.startswith(_LLM_RERANK_PREFIX):
@@ -1407,7 +1407,7 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
     embed_api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the embed provider's API key (openai/cohere/litellm).", json_schema_extra={"ui:widget": "env_var"})
     embed_api_base: Optional[str] = Field(default=None, description="Address of the embed provider (openai/litellm), for a proxy or a self-hosted model. Leave empty for the provider's own.")
     text_metadata_key: str = Field(default="chunk_text", description="Metadata key holding chunk text for non-chromadb stores (chromadb always has it via its own documents field regardless). Must match write_vector_store's own text_column if it was customized.")
-    rerank_model: Optional[str] = Field(default=None, description="Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API -- then rerank_api_key_env_var must name that provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY). When set, the nearest chunks are re-ranked by relevance to the query and each returned chunk's score becomes the reranker's relevance score (higher is better).")
+    rerank_model: Optional[str] = Field(default=None, description="Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-5.4-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API -- then rerank_api_key_env_var must name that provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY). When set, the nearest chunks are re-ranked by relevance to the query and each returned chunk's score becomes the reranker's relevance score (higher is better).")
     rerank_api_key_env_var: str = Field(default="COHERE_API_KEY", description="Only used when rerank_model is set: env var holding the rerank provider's API key.")
     receipts_db_path: Optional[str] = Field(
         default=None,
@@ -2113,7 +2113,7 @@ class KnowledgeSearchServerComponent(dg.Component, dg.Model, dg.Resolvable):
     rerank_model: Optional[str] = Field(
         default=None,
         description=(
-            "Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-4o-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API -- then rerank_api_key_env_var must name that provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY). When set, search_knowledge "
+            "Any litellm-supported rerank model (e.g. 'cohere/rerank-english-v3.0'), or 'llm/<chat model>' (e.g. 'llm/gpt-5.4-mini', 'llm/anthropic/claude-haiku-5-5') to have a chat model score the passages when you have no rerank API -- then rerank_api_key_env_var must name that provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY). When set, search_knowledge "
             "re-ranks the nearest chunks by relevance to the query before returning the top_k, and each chunk's "
             "score becomes the reranker's relevance score (higher is better) instead of the store's own "
             "similarity or distance. Costs one rerank call per search. Needs litellm in the code location."

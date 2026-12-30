@@ -30,6 +30,35 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 class SupervisorAgentToolSpec(dg.Resolvable, dg.Model):
     """One tool the supervisor can pick.
 
@@ -154,7 +183,7 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
           plan_asset_name: supervisor_plan
           synthesis_asset_name: final_answer
           task: "How does Dagster compare to Airflow for ML pipelines?"
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           tools:
             - name: web_search
@@ -195,7 +224,7 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Bounded list of tools the planner can pick from.",
     )
     model: str = Field(
-        default="gpt-4o-mini",
+        default="gpt-5.4-mini",
         description="OpenAI-compatible model name for the planner + tool LLMs + synthesis.",
     )
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
@@ -410,7 +439,7 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             )
 
             context.log.info(f"[supervisor] planning against {len(_self.tools)} tools")
-            resp = client.chat.completions.create(
+            resp = _openai_create(client.chat.completions.create,
                 model=_self.model,
                 temperature=_self.temperature,
                 max_tokens=_self.planner_max_tokens,
@@ -517,7 +546,7 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                 for _, row in my_rows.iterrows():
                     tool_input = row["tool_input"]
                     context.log.info(f"[tool:{tool_spec.name}] running with input: {str(tool_input)[:80]}")
-                    resp = client.chat.completions.create(
+                    resp = _openai_create(client.chat.completions.create,
                         model=_tool_model,
                         temperature=_self.temperature,
                         max_tokens=_self.tool_max_tokens,
@@ -623,7 +652,7 @@ class SupervisorAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"Original task:\n{_task}\n\n"
                     f"Tool outputs:\n\n" + "\n".join(tool_sections)
                 )
-                resp = client.chat.completions.create(
+                resp = _openai_create(client.chat.completions.create,
                     model=_self.model,
                     temperature=_self.temperature,
                     max_tokens=_self.synthesis_max_tokens,

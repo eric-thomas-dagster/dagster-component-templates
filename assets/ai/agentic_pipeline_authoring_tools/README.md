@@ -30,7 +30,7 @@ Same dual-mode shape as `dagster_instance_tools`/`dagster_workflow_tools`/`knowl
 ```yaml
 - id: draft_pipeline
   op: tool_use_loop
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   prompt_template: "Draft an agentic_pipeline YAML that {text}. Use list_ops/describe_op to pick the right op(s), list_examples/get_example for a close starting point, and validate_pipeline/preview_pipeline to check your draft before answering."
   mcp_servers:

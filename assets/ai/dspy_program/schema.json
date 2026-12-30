@@ -69,7 +69,7 @@
       "label": "Model",
       "description": "LLM model string",
       "required": false,
-      "default": "gpt-4o-mini"
+      "default": "gpt-5.4-mini"
     },
     "api_key_env_var": {
       "type": "string",

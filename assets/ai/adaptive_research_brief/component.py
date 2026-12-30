@@ -23,6 +23,35 @@ from pydantic import Field
 
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -97,7 +126,7 @@ class AdaptiveResearchBriefComponent(dg.Component, dg.Model, dg.Resolvable):
           topic: |
             Prepare a competitive brief on Anthropic. Cover product,
             pricing, safety approach, and recent research directions.
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           max_subtopics: 8
         ```
@@ -111,7 +140,7 @@ class AdaptiveResearchBriefComponent(dg.Component, dg.Model, dg.Resolvable):
     notes_asset_name: str = Field(description="Subtopic-notes asset name.")
     brief_asset_name: str = Field(description="Final brief asset name.")
     topic: str = Field(description="The topic to research.")
-    model: str = Field(default="gpt-4o-mini")
+    model: str = Field(default="gpt-5.4-mini")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
@@ -294,7 +323,7 @@ class AdaptiveResearchBriefComponent(dg.Component, dg.Model, dg.Resolvable):
                 f" \"focus\": \"<one sentence describing what to research>\"}}"
             )
             context.log.info(f"[planner] planning sub-topics for: {_topic[:80]}")
-            resp = client.chat.completions.create(
+            resp = _openai_create(client.chat.completions.create,
                 model=_self.model,
                 temperature=_self.temperature,
                 max_tokens=_self.planner_max_tokens,
@@ -392,7 +421,7 @@ class AdaptiveResearchBriefComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"Focus: {row['focus']}\n\n"
                     "Write the research note now (3-5 sentences)."
                 )
-                resp = client.chat.completions.create(
+                resp = _openai_create(client.chat.completions.create,
                     model=_self.model,
                     temperature=_self.temperature,
                     max_tokens=_self.researcher_max_tokens,
@@ -468,7 +497,7 @@ class AdaptiveResearchBriefComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"Sub-topic notes ({len(notes_df)} total):\n\n{bundle}\n\n"
                     "Write the brief now."
                 )
-                resp = client.chat.completions.create(
+                resp = _openai_create(client.chat.completions.create,
                     model=_self.model,
                     temperature=_self.temperature,
                     max_tokens=_self.brief_max_tokens,

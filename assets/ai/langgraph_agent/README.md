@@ -25,7 +25,7 @@ attributes:
   asset_name: research_report
   input_prompt: "How do vector databases handle high-cardinality metadata filters?"
   llm_provider: openai
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   api_key_env_var: OPENAI_API_KEY
   system_message: "You are a rigorous technical researcher."
 
@@ -149,7 +149,7 @@ The table below (auto-generated) documents the per-step fields — each entry in
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `input_prompt` | `str` | — | Initial user prompt. In `steps` mode: required, available as {input} in every step's template. In `graph_fn` mode: optional, merged into the initial state under the `input` key. Supports {run_id}, {partition_key}, {parti… _(full docs in schema.json + component README)_ |
-| `model` | `str` | `"gpt-4o-mini"` | Default model. Overridable per step. |
+| `model` | `str` | `"gpt-5.4-mini"` | Default model. Overridable per step. |
 
 ### Other
 
@@ -177,7 +177,7 @@ The table below (auto-generated) documents the per-step fields — each entry in
   "final": "<last step's text>",
   "steps_run": ["plan", "research", "synthesize"],
   "stopped_by": "end_of_pipeline" | "conditional_end" | "step_error",
-  "model": "gpt-4o-mini",
+  "model": "gpt-5.4-mini",
   "provider": "openai",
 }
 ```

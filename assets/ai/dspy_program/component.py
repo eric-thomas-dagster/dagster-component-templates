@@ -265,7 +265,7 @@ class DspyProgramComponent(Component, Model, Resolvable):
           text_column: body
           signature: "document -> summary, key_points"
           program_type: chain_of_thought
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
         ```
     """
 
@@ -278,7 +278,7 @@ class DspyProgramComponent(Component, Model, Resolvable):
     signature: str = Field(description='DSPy signature string e.g. "question -> answer" or "document -> summary, key_points"')
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description="LLM model string")
+        default="gpt-5.4-mini", description="LLM model string")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var name for API key", json_schema_extra={"ui:widget": "env_var"})
     group_name: Optional[str] = Field(default=None, description="Dagster asset group name")
     partition_type: Optional[str] = Field(

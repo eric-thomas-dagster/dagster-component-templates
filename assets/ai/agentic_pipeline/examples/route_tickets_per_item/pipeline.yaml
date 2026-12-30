@@ -16,22 +16,22 @@ attributes:
       per_item: true
       output_join: records
       router:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
       specialists:
         - name: shipping
           description: Delivery times, tracking numbers, and shipping delays.
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           system_prompt: "You are a shipping specialist. Answer the customer's shipping question directly and briefly."
         - name: returns
           description: Damaged, wrong, or missing items; refunds and returns.
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           system_prompt: "You are a returns specialist. Help the customer with their damaged, wrong, or missing item."
         - name: account
           description: Login, password, and account access problems.
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           system_prompt: "You are an account support specialist. Help the customer regain access to their account."
 
@@ -41,7 +41,7 @@ attributes:
     - id: digest
       op: synthesize
       sources: [triage]
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       system_prompt: "Summarize how each ticket was routed and answered, one line per ticket."
 

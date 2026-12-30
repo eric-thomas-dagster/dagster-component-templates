@@ -51,7 +51,7 @@ For Anthropic (`llm_provider: anthropic`): `pip install anthropic`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o"` | Model name (provider-specific), e.g. 'gpt-4o', 'claude-3-5-sonnet-20241022' |
+| `model` | `str` | `"gpt-4o"` | Model name (provider-specific), e.g. 'gpt-4o', 'claude-haiku-4-5-20251001' |
 
 ### Other
 

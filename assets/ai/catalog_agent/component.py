@@ -42,6 +42,35 @@ from pydantic import Field
 
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -117,7 +146,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             columns exist and use them to filter to tickets from a
             specific channel — pick any channel that appears in the data.
             Then summarize by that channel-picked column.
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           include_ids: [synthetic_data_generator, filter, summarize]
           max_iterations: 5
@@ -150,7 +179,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
 
     max_iterations: int = Field(default=5, ge=1, le=15)
 
-    model: str = Field(default="gpt-4o-mini")
+    model: str = Field(default="gpt-5.4-mini")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, json_schema_extra={"ui:widget": "env_var"})
@@ -538,7 +567,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"[step {iteration}] planner deciding next action (catalog size={len(catalog)})")
 
             client = _client(context)
-            resp = client.chat.completions.create(
+            resp = _openai_create(client.chat.completions.create,
                 model=_self.model,
                 temperature=_self.temperature,
                 max_tokens=_self.planner_max_tokens,
@@ -867,7 +896,7 @@ class CatalogAgentComponent(dg.Component, dg.Model, dg.Resolvable):
                     f"Task:\n{_task}\n\nTrajectory ({n_ok} successful step(s)):\n\n"
                     + "\n".join(steps_desc)
                 )
-                resp = client.chat.completions.create(
+                resp = _openai_create(client.chat.completions.create,
                     model=_self.model,
                     temperature=_self.temperature,
                     max_tokens=_self.synthesis_max_tokens,

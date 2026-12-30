@@ -210,7 +210,7 @@ class SyntheticDataComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name")
     schema: Dict[str, Any] = Field(description="Column definitions e.g. {name: 'full name', age: 'integer 18-80'}")
     n_rows: int = Field(default=100, description="Total number of synthetic rows to generate")
-    model: str = Field(default="gpt-4o-mini", description="LLM model identifier (passed to litellm)")
+    model: str = Field(default="gpt-5.4-mini", description="LLM model identifier (passed to litellm)")
     resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Its key and address are used instead of the settings here.")
     api_key_env_var: str = Field(default="OPENAI_API_KEY", description="Environment variable name holding the API key", json_schema_extra={"ui:widget": "env_var"})
     context: Optional[str] = Field(default=None, description="Business context to guide generation e.g. 'e-commerce customers'")

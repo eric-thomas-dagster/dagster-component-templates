@@ -63,7 +63,7 @@ attributes:
   id_column: ticket_id
   text_column: body   # unused when the first step is extract; id_column is still required
   steps:
-    - {id: triples, op: extract, method: llm, model: gpt-4o-mini, api_key_env_var: OPENAI_API_KEY}
+    - {id: triples, op: extract, method: llm, model: gpt-5.4-mini, api_key_env_var: OPENAI_API_KEY}
     - {id: resolved, op: resolve, min_mentions: 2}
     - {id: graph, op: write_graph, provider: networkx, path: /tmp/support_kg.json}
 ```
@@ -302,7 +302,7 @@ chunks that came back empty, and to make a long extraction resumable:
 - id: extract
   op: extract
   method: llm
-  model: gpt-4o-mini
+  model: gpt-5.4-mini
   checkpoint:
     provider: postgres            # or sqlite, with path: /tmp/kg_ckpt.db
     url_env_var: GRAPH_DB_URL
@@ -438,7 +438,7 @@ attributes:
     - id: triples
       op: extract
       method: llm
-      model: gpt-4o-mini
+      model: gpt-5.4-mini
       api_key_env_var: OPENAI_API_KEY
       entity_types: [person, organization, product, issue]
     - id: resolved
@@ -470,7 +470,7 @@ steps:
   - id: triples
     op: extract
     method: llm
-    model: gpt-4o-mini
+    model: gpt-5.4-mini
     api_key_env_var: OPENAI_API_KEY
     reuse_from: {provider: networkx, path: /tmp/support_kg.json}
   - {id: resolved, op: resolve, min_mentions: 2}

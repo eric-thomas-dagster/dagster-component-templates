@@ -27,7 +27,7 @@ document.txt
 
 ## What you'll actually see
 
-Run for real against `gpt-4o-mini`, on `document.txt` (a checkout-latency incident postmortem):
+Run for real against `gpt-5.4-mini`, on `document.txt` (a checkout-latency incident postmortem):
 
 ```json
 {

@@ -12,7 +12,7 @@ attributes:
     - id: routed
       op: route
       router:
-        model: gpt-4o-mini
+        model: gpt-5.4-mini
         api_key_env_var: OPENAI_API_KEY
       specialists:
         - name: technical
@@ -22,7 +22,7 @@ attributes:
           system_prompt: "You are a senior ML engineer. Give concise, precise technical answers."
         - name: general
           description: "General knowledge, everyday questions, non-technical topics."
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
           api_key_env_var: OPENAI_API_KEY
           system_prompt: "You are a helpful assistant. Explain clearly."
       fallback: general

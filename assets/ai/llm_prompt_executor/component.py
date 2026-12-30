@@ -326,7 +326,7 @@ class LLMPromptExecutorComponent(Component, Model, Resolvable):
 
     model_id: str = Field(
         alias="model",
-        description="Model name (e.g., 'gpt-4', 'claude-3-5-sonnet-20241022', 'command-r-plus')"
+        description="Model name (e.g., 'gpt-4', 'claude-haiku-4-5-20251001', 'command-r-plus')"
     )
 
     system_prompt: Optional[str] = Field(

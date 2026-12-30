@@ -24,7 +24,7 @@ source (a customer question)
 
 ## What you'll actually see — three real questions, three real picks
 
-Same pipeline, same three registered agents, only `source.text` changes. All three were run for real against `gpt-4o-mini`:
+Same pipeline, same three registered agents, only `source.text` changes. All three were run for real against `gpt-5.4-mini`:
 
 **"I was charged twice for my subscription this month, can you help me get a refund for the extra charge?"**
 → picked `billing_specialist` — *"This agent specializes in billing issues, including refunds and subscription charges."*

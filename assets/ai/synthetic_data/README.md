@@ -75,7 +75,7 @@ Generate synthetic DataFrame rows using an LLM based on a declarative schema. Ro
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-4o-mini"` | LLM model identifier (passed to litellm) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model identifier (passed to litellm) |
 
 ### Other
 

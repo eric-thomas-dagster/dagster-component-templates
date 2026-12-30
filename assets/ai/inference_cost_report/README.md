@@ -59,7 +59,7 @@ provider, projected daily savings — all queryable + PR-linkable.
 {
   "per_provider": {
     "gpt_4o_mini": {
-      "model": "gpt-4o-mini",
+      "model": "gpt-5.4-mini",
       "cost_usd": 0.0012,
       "latency_ms": 850,
       "tokens_total": 340,

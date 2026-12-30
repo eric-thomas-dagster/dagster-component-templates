@@ -29,6 +29,35 @@ from dagster import (
 from pydantic import ConfigDict, Field
 
 
+# BEGIN openai params (inlined per component; keep copies identical, see tests/test_openai_params.py)
+_OPENAI_REFUSES: dict = {}  # model -> what it turned down, so that it is only asked once
+
+
+def _openai_create(create, **kwargs):
+    """Ask an OpenAI model, with only what that model takes.
+
+    Newer models want `max_completion_tokens` for `max_tokens`, and some of them take no temperature or top_p. A company's own
+    deployment can have any name, so this goes by the model's answer and not by its name."""
+    refused = _OPENAI_REFUSES.setdefault(str(kwargs.get("model")), set())
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    while True:
+        if "max_tokens" in refused and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        for name in ("temperature", "top_p"):
+            if name in refused:
+                kwargs.pop(name, None)
+        try:
+            return create(**kwargs)
+        except Exception as e:
+            said = str(e)
+            about_a_setting = getattr(e, "status_code", None) == 400 and any(w in said.lower() for w in ("unsupported", "not support", "omit"))
+            new = {k for k in ("max_tokens", "temperature", "top_p") if about_a_setting and k in kwargs and f"'{k}'" in said}
+            if not new:
+                raise
+            refused |= new
+# END openai params
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -329,7 +358,7 @@ class OpenAILLMComponent(Component, Model, Resolvable):
     It supports both single prompt execution and batch processing of DataFrame columns.
 
     Features:
-    - Multiple GPT models (gpt-4, gpt-3.5-turbo, gpt-4-turbo, etc.)
+    - Multiple GPT models (gpt-5.4-mini, gpt-5.5, etc.)
     - Streaming responses
     - Function calling / tool use
     - Token counting and cost tracking
@@ -378,8 +407,8 @@ class OpenAILLMComponent(Component, Model, Resolvable):
 
     model_id: str = Field(
         alias="model",
-        default="gpt-3.5-turbo",
-        description="OpenAI model: gpt-4, gpt-4-turbo, gpt-3.5-turbo, gpt-4o, gpt-4o-mini"
+        default="gpt-5.4-mini",
+        description="OpenAI model: gpt-5.4-mini, gpt-5.5, gpt-4o"
     )
 
     system_prompt: Optional[str] = Field(
@@ -695,6 +724,7 @@ class OpenAILLMComponent(Component, Model, Resolvable):
             "gpt-4": 30.0,
             "gpt-4-turbo": 10.0,
             "gpt-4o": 5.0,
+            "gpt-5.4-mini": 0.75,
             "gpt-4o-mini": 0.15,
             "gpt-3.5-turbo": 0.5,
         }
@@ -702,6 +732,7 @@ class OpenAILLMComponent(Component, Model, Resolvable):
             "gpt-4": 60.0,
             "gpt-4-turbo": 30.0,
             "gpt-4o": 15.0,
+            "gpt-5.4-mini": 4.5,
             "gpt-4o-mini": 0.6,
             "gpt-3.5-turbo": 1.5,
         }
@@ -934,7 +965,7 @@ group_name=group_name,
                         # Streaming mode for single prompts
                         api_params["stream"] = True
                         response_chunks = []
-                        response_stream = client.chat.completions.create(**api_params)
+                        response_stream = _openai_create(client.chat.completions.create, **api_params)
                         for chunk in response_stream:
                             if chunk.choices[0].delta.content:
                                 response_chunks.append(chunk.choices[0].delta.content)
@@ -943,7 +974,7 @@ group_name=group_name,
                         return response_text, 0, 0
                     else:
                         # Standard mode
-                        response = client.chat.completions.create(**api_params)
+                        response = _openai_create(client.chat.completions.create, **api_params)
                         response_text = response.choices[0].message.content
                         tokens_in = response.usage.prompt_tokens
                         tokens_out = response.usage.completion_tokens

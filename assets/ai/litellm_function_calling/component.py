@@ -342,7 +342,7 @@ class LitellmFunctionCallingComponent(Component, Model, Resolvable):
     tools: List[Dict[str, Any]] = Field(description="List of tool definitions in OpenAI format")
     model_id: str = Field(
         alias="model",
-        default="gpt-4o-mini", description="LiteLLM model string")
+        default="gpt-5.4-mini", description="LiteLLM model string")
     output_column: Union[str, int] = Field(default="tool_calls", description="Column to write tool call results as JSON string")
     system_prompt: Optional[str] = Field(default=None, description="System message prepended to each request")
     include_reasoning: bool = Field(default=False, description="Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the text before tool-call recovery; when true it is also written to an extra '<output_column>_reasoning' column.")

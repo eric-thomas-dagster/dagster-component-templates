@@ -99,7 +99,7 @@
     "models": {
       "type": "string",
       "label": "Models",
-      "description": "Comma-separated model name filter, e.g. 'gpt-4o,gpt-4o-mini'. Only applied to the completions_usage resource.",
+      "description": "Comma-separated model name filter, e.g. 'gpt-5.5,gpt-5.4-mini'. Only applied to the completions_usage resource.",
       "required": false,
       "default": null
     },

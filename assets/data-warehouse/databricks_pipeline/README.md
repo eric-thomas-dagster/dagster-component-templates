@@ -24,7 +24,7 @@ Waiting steps also take `poll_interval_seconds` (default 10) and `max_wait_secon
 - `truncate_insert`: `INSERT OVERWRITE`
 - `view`: `CREATE OR REPLACE VIEW`
 
-Give a write an `asset_key` and the table becomes its own asset in the graph. `lookup` with `query:` or `source:` reads from the SQL warehouse.
+Give a write an `asset_key` and the table becomes its own asset in the graph. `lookup` with `query:` or `source:` reads from the SQL warehouse. Add `resource_key:` to run the `query:` on another database instead, through a resource with `get_connection()` or `get_engine()`.
 
 **Control flow.** These steps work as they do in the other `*_pipeline` components: `foreach` (with `batch_count`), `if`, `switch`, `until`, `set_variable`, `append_variable`, `filter`, `lookup`, `wait`, `fail`, `execute_pipeline` (with child `pipelines:`), `call_python`, `call_resource` and `invoke_component`. Any step can take:
 

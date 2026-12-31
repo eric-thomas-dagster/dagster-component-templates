@@ -179,6 +179,84 @@ def test_a_program_only_looks_and_loses_servers_whose_tools_are_not_named(mod):
     assert now["allowed_tools"] == ["read_file", "shop_get_order"]
 
 
+OFFERS = {"docs": ["search_docs", "record_feedback"], "charts": ["make_chart"], "shop": ["get_order", "orders", "send_mail"]}
+
+
+def asked_first(mod, step, looking=LOOKS, offers=OFFERS):
+    (now,), gone = mod._for_a_test([{"id": "a", **step}], looking, "/tmp/x", lambda m: m["name"], lambda m: offers.get(m["name"]))
+    return now, gone
+
+
+@pytest.mark.parametrize("op, rule, own", [
+    ("claude_code", "mcp__{}__{}", ["WebSearch", "WebFetch"]), ("opencode", "{}_{}", ["read", "glob", "grep"]), ("vibe", "{}__{}", ["read_file"]),
+    ("hermes", "{}__{}", ["web"]), ("codex", "{}__{}", [])])
+def test_a_program_keeps_the_tools_that_look_of_a_server_given_as_a_whole(mod, op, rule, own):
+    servers = [{"name": "docs"}, {"name": "charts"}, {"name": "shop"}]
+    now, gone = asked_first(mod, {"op": op, "allowed_tools": [], "mcp_servers": servers}, [*LOOKS, "orders"])
+    assert now["allowed_tools"] == [rule.format(*t) for t in (("docs", "search_docs"), ("shop", "get_order"), ("shop", "orders"))]
+    assert now["mcp_servers"] == [servers[0], servers[2]]
+    assert gone == [rule.format("docs", "record_feedback"), "charts", rule.format("shop", "send_mail")]
+    # Without a list it has some tools of its own. Those stay.
+    now, _ = asked_first(mod, {"op": op, "mcp_servers": servers[:1]})
+    assert now["allowed_tools"] == [*own, rule.format("docs", "search_docs")]
+
+
+def test_a_program_gets_no_more_of_a_server_than_it_had(mod):
+    shop = [{"name": "shop"}]
+    for whole in ("mcp__shop", "mcp__shop__*"):
+        assert asked_first(mod, {"op": "claude_code", "allowed_tools": [whole], "mcp_servers": shop}) == (
+            {"id": "a", "op": "claude_code", "allowed_tools": ["mcp__shop__get_order"], "mcp_servers": shop}, ["mcp__shop__orders", "mcp__shop__send_mail"])
+    now, gone = asked_first(mod, {"op": "claude_code", "allowed_tools": ["mcp__shop__send_mail"], "mcp_servers": shop})
+    assert now["allowed_tools"] == now["mcp_servers"] == [] and gone == ["mcp__shop__send_mail"]
+    # One server's name can start like another's.
+    now, _ = asked_first(mod, {"op": "vibe", "allowed_tools": ["shop_docs_search_docs"], "mcp_servers": [*shop, {"name": "shop_docs"}]}, offers={"shop": ["get_order"], "shop_docs": ["search_docs", "get_all"]})
+    assert now["allowed_tools"] == ["shop_docs_search_docs", "shop__get_order"]
+
+
+def test_a_server_that_cannot_be_asked_only_gives_what_was_named(mod):
+    step = {"op": "codex", "mcp_servers": [{"name": "elsewhere"}]}
+    assert asked_first(mod, step, [*mod._LOOKS, "orders"])[0]["allowed_tools"] == ["elsewhere__orders"]
+    assert asked_first(mod, step, mod._LOOKS) == ({"id": "a", "op": "codex", "mcp_servers": []}, ["elsewhere"])
+
+
+SERVER = """
+import sys
+try:
+    from mcp.server.mcpserver import MCPServer as Server
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as Server
+server = Server("docs")
+@server.tool()
+def search_docs(question: str) -> str:
+    return "60 days"
+@server.tool()
+def delete_docs() -> str:
+    return "gone"
+server.run()
+"""
+CLAUDE = """
+import json, sys
+json.dump(sys.argv[2:], open(sys.argv[1], "w", encoding="utf-8")); sys.stdin.read()
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "60 days", "total_cost_usd": 0, "usage": {}}))
+"""
+
+
+def test_a_chat_bot_is_tested_with_the_tools_that_look(mod, pipeline, tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
+    (tmp_path / "server.py").write_text(SERVER, encoding="utf-8")
+    (tmp_path / "claude.py").write_text(CLAUDE, encoding="utf-8")
+    monkeypatch.setattr(pipeline, "_find_claude", lambda command: "claude")
+    real = pipeline._claude_code_command
+    monkeypatch.setattr(pipeline, "_claude_code_command", lambda *a: [sys.executable, str(tmp_path / "claude.py"), str(tmp_path / "argv.json"), *real(*a)[1:]])
+    bot = agent(pipeline, [{"id": "reply", "op": "claude_code", "system_prompt": "Look it up.", "allowed_tools": [],
+                            "mcp_servers": [{"name": "docs", "type": "stdio", "command": [sys.executable, str(tmp_path / "server.py")]}]}])
+    with dg.instance_for_test() as instance:
+        _, rows, check = run(asset_of(mod, bot, [{"input": "How long?", "expected": [{"contains": "60 days"}]}]), instance)
+    argv = json.loads((tmp_path / "argv.json").read_text(encoding="utf-8"))
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__docs__search_docs" and "--mcp-config" in argv
+    assert check.passed and rows[0]["left_out"] == ["mcp__docs__delete_docs"]
+
+
 def test_the_judge_asks_the_way_the_agent_does(mod):
     assert mod._model_of([{"id": "r", "op": "route", "router": {"model": "m", "api_key_env_var": "K", "system_prompt": "s"}}]) == {"op": "llm_call", "model": "m", "api_key_env_var": "K"}
     assert mod._model_of([{"id": "r", "op": "claude_code", "claude_account_folder": "/x", "allowed_tools": ["Write"], "system_prompt": "s"}]) == {"op": "claude_code", "claude_account_folder": "/x", "allowed_tools": []}

@@ -49,7 +49,7 @@ def _df(n=6):
 
 
 def _fake(calls):
-    def completion(model, messages, api_key, temperature):
+    def completion(model, messages, api_key, temperature, **_):
         text = messages[0]["content"]
         calls.append(text)
         for i in range(100):
@@ -102,7 +102,7 @@ def test_failed_run_resumes_from_what_was_flushed(mod, monkeypatch, tmp_path):
     calls = []
     ok = _fake(calls)
 
-    def flaky(model, messages, api_key, temperature):
+    def flaky(model, messages, api_key, temperature, **_):
         if "Thing4" in messages[0]["content"]:
             raise RuntimeError("rate limited")
         return ok(model, messages, api_key, temperature)

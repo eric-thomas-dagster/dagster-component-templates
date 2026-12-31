@@ -88,7 +88,7 @@ def _chunk_df():
 
 
 def test_extract_llm_parses_json_array_and_respects_min_confidence(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         if "Alice" in messages[0]["content"]:
             payload = [
                 {"subject": "Alice", "subject_type": "PERSON", "relation": "works_at", "object": "Acme Corp",
@@ -115,7 +115,7 @@ def test_extract_llm_requires_model(mod):
 
 
 def test_extract_llm_skips_failing_chunk_without_crashing_run(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         if "Alice" in messages[0]["content"]:
             raise RuntimeError("rate limited")
         return _FakeResponse(json.dumps([{"subject": "Bob", "relation": "founded", "object": "Beta Inc"}]))
@@ -163,7 +163,7 @@ def test_extract_llm_entity_schema_unset_is_byte_identical_to_today(mod, monkeyp
     no subject_fields/object_fields columns, filter_counts keeps its exact 3-key shape."""
     captured_prompts = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         captured_prompts.append(messages[0]["content"])
         return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"}]))
 
@@ -177,7 +177,7 @@ def test_extract_llm_entity_schema_unset_is_byte_identical_to_today(mod, monkeyp
 
 
 def test_extract_llm_entity_schema_validates_and_persists_fields(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [{
             "subject": "Hyp1", "subject_type": "Hypothesis", "relation": "supported_by", "object": "Evi1",
             "object_type": "Evidence", "confidence": 0.9, "evidence": "e",
@@ -196,7 +196,7 @@ def test_extract_llm_entity_schema_validates_and_persists_fields(mod, monkeypatc
 
 
 def test_extract_llm_entity_schema_undeclared_extra_field_silently_dropped(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [{
             "subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX", "object_type": "OTHER",
             "confidence": 0.9, "evidence": "e",
@@ -212,7 +212,7 @@ def test_extract_llm_entity_schema_undeclared_extra_field_silently_dropped(mod, 
 
 
 def test_extract_llm_entity_schema_required_field_missing_drop_field_default(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX", "object_type": "OTHER",
                     "confidence": 0.9, "evidence": "e", "subject_fields": {"confidence_level": "high"}}]  # domain missing (required)
         return _FakeResponse(json.dumps(payload))
@@ -226,7 +226,7 @@ def test_extract_llm_entity_schema_required_field_missing_drop_field_default(mod
 
 
 def test_extract_llm_entity_schema_required_field_missing_drop_entity(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
                                            "object_type": "OTHER", "confidence": 0.9, "evidence": "e"}]))
 
@@ -238,7 +238,7 @@ def test_extract_llm_entity_schema_required_field_missing_drop_entity(mod, monke
 
 
 def test_extract_llm_entity_schema_required_field_missing_fail(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
                                            "object_type": "OTHER", "confidence": 0.9, "evidence": "e"}]))
 
@@ -249,7 +249,7 @@ def test_extract_llm_entity_schema_required_field_missing_fail(mod, monkeypatch)
 
 
 def test_extract_llm_entity_schema_enum_invalid_value_dropped(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([{"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "ObjX",
                                            "object_type": "OTHER", "confidence": 0.9, "evidence": "e",
                                            "subject_fields": {"confidence_level": "extremely-high", "domain": "biology"}}]))
@@ -262,7 +262,7 @@ def test_extract_llm_entity_schema_enum_invalid_value_dropped(mod, monkeypatch):
 
 
 def test_extract_llm_closed_vocabulary_drops_undeclared_type(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [
             {"subject": "Hyp1", "subject_type": "Hypothesis", "relation": "r", "object": "Evi1", "object_type": "Evidence",
              "confidence": 0.9, "evidence": "e", "subject_fields": {"domain": "biology"}},
@@ -314,7 +314,7 @@ def test_extract_lens_rejects_a_type_not_in_entity_schema(mod):
 def test_extract_lens_narrows_prompt_and_acts_as_closed_vocabulary(mod, monkeypatch):
     captured_prompts = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         captured_prompts.append(messages[0]["content"])
         payload = [
             # Both endpoints in-lens (lens always acts as closed_vocabulary, so BOTH subject_type
@@ -413,7 +413,7 @@ def test_is_real_word_with_vectors_flags_oov_lemma(mod):
 
 
 def test_extract_llm_entity_filter_basic_drops_pronoun_entities(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [
             {"subject": "you", "relation": "use", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"},
             {"subject": "Alice", "relation": "works_at", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"},
@@ -428,7 +428,7 @@ def test_extract_llm_entity_filter_basic_drops_pronoun_entities(mod, monkeypatch
 
 
 def test_extract_llm_entity_filter_none_keeps_pronoun_entities(mod, monkeypatch):
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([{"subject": "you", "relation": "use", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"}]))
 
     import litellm
@@ -449,7 +449,7 @@ def test_resolve_min_mentions_never_sees_entities_the_extract_filter_already_dro
     never reaches resolve's mention-counting at all -- not even as a 1-mention entity that
     min_mentions=1 (the lowest possible threshold, which would keep everything with at least one
     mention) would otherwise have no reason to drop."""
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         payload = [
             {"subject": "you", "relation": "use", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"},
             {"subject": "Alice", "relation": "works_at", "object": "Acme Corp", "confidence": 0.9, "evidence": "e"},
@@ -1451,7 +1451,7 @@ def test_extract_reuse_from_networkx_skips_unchanged_chunks(mod, tmp_path, monke
 
     calls = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         calls.append(messages[0]["content"])
         return _FakeResponse(json.dumps([{"subject": "Bob", "relation": "founded", "object": "Beta Inc"}]))
 
@@ -1474,7 +1474,7 @@ def test_extract_reuse_from_networkx_skips_unchanged_chunks(mod, tmp_path, monke
 def test_full_pipeline_end_to_end(mod, tmp_path, monkeypatch):
     path = str(tmp_path / "kg.json")
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([
             {"subject": "Alice", "subject_type": "PERSON", "relation": "works_at", "object": "Acme Corp",
              "object_type": "ORG", "confidence": 0.9, "evidence": "ev"},
@@ -1520,7 +1520,7 @@ def test_first_step_can_be_extract_when_upstream_is_already_chunked(mod, tmp_pat
     output: already has chunk_id/content_hash/chunk_text, no raw `body` column at all."""
     path = str(tmp_path / "kg.json")
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme"}]))
 
     import litellm
@@ -1586,7 +1586,7 @@ def test_quarantine_source_drops_a_pre_chunked_quarantined_chunk_before_extracti
 
     calls = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         calls.append(messages)
         return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme"}]))
 
@@ -1624,7 +1624,7 @@ def test_quarantine_source_drops_a_freshly_chunked_quarantined_chunk(mod, tmp_pa
     d1's single chunk is quarantined; d2's is not."""
     calls = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         calls.append(messages)
         return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme"}]))
 
@@ -1667,7 +1667,7 @@ def test_quarantine_source_defaults_to_no_check(mod, tmp_path, monkeypatch):
     """Control: leaving quarantine_source unset changes nothing (the pre-existing behavior)."""
     calls = []
 
-    def fake_completion(model, messages, api_key, temperature):
+    def fake_completion(model, messages, api_key, temperature, **_):
         calls.append(messages)
         return _FakeResponse(json.dumps([{"subject": "Alice", "relation": "works_at", "object": "Acme"}]))
 

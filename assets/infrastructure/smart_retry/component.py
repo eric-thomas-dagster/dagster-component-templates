@@ -359,6 +359,7 @@ def _llm_classify(exc: BaseException, cfg: Dict[str, Any]) -> Optional[str]:
             messages=[{"role": "user", "content": prompt}],
             max_tokens=8,
             temperature=0.0,
+            drop_params=True,  # the newest Claude models take no temperature
             timeout=float(cfg.get("timeout_seconds", 10)),
             **kwargs,
         )

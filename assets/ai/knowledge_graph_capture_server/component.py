@@ -634,6 +634,7 @@ def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], 
     api_key = os.environ.get(api_key_env_var) if api_key_env_var else None
     resp = litellm.completion(
         model=model, messages=[{"role": "user", "content": prompt}], api_key=api_key, temperature=temperature,
+        drop_params=True,  # the newest Claude models take no temperature
     )
     content = resp.choices[0].message.content or "[]"
     parsed = _extract_json_block(content)

@@ -379,6 +379,7 @@ def _compose_llm(
             {"role": "user", "content": meta_prompt},
         ],
         "temperature": temperature,
+        "drop_params": True,  # the newest Claude models take no temperature
         "max_tokens": max_tokens,
         # Best-effort determinism — some providers honor seed, others ignore it
         "seed": seed + variant_idx,

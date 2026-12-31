@@ -113,6 +113,7 @@ class LiteLLMResource(dg.ConfigurableResource):
             "model": self.model_id,
             "messages": messages,
             "temperature": self.temperature,
+            "drop_params": True,  # the newest Claude models take no temperature
             "max_tokens": self.max_tokens,
             "timeout": self.timeout_seconds,
             "num_retries": self.max_retries,
@@ -696,6 +697,7 @@ class LiteLLMInferenceAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # Configure LiteLLM kwargs
             litellm_kwargs: dict = {
                 "temperature": _self.temperature,
+                "drop_params": True,  # the newest Claude models take no temperature
                 "max_tokens": _self.max_tokens,
             }
             if _self.litellm_resource_key:

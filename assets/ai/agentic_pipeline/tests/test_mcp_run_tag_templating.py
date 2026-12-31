@@ -114,3 +114,16 @@ def test_mcp_call_env_untouched_when_no_run_tags(mod, mcp_call_capture):
     mod._do_mcp_call(step, new_state(), ctx)
 
     assert mcp_call_capture[0]["env"] == {"CHANNEL": "{tag.slack/channel}"}
+
+
+def test_env_resolves_run_id_for_a_shared_server(mod, mcp_call_capture):
+    """report_tools_server and knowledge_search_server hand on `{run_id}` as it is, for the agent to fill in:
+    slack_reply/teams_reply look for a run's files in the folder of that run."""
+    shared = SimpleNamespace(model_dump=lambda: {
+        "name": "files", "type": "stdio", "command": ["x"], "env": {"REPORT_TOOLS_RUN_ID": "{run_id}", "N": 3},
+    })
+    ctx = _ctx_with_tags(files=shared)
+    ctx.run_id = "run-1"
+    step = {"id": "a", "op": "mcp_call", "server": {"server_resource_key": "files"}, "mcp_tool_name": "t", "tool_args": {}}
+    mod._do_mcp_call(step, new_state(), ctx)
+    assert mcp_call_capture[0]["env"] == {"REPORT_TOOLS_RUN_ID": "run-1", "N": 3}

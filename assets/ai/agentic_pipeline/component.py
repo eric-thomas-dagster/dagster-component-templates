@@ -3185,7 +3185,9 @@ def _resolve_mcp_server_cfg(cfg: Dict[str, Any], context, *, where: str) -> Dict
     required; `where` names the op + step id in the error message.
 
     Also resolves `{tag.<key>}` in the server's own `env:` against this run's tags (see
-    `_substitute_run_tags`) -- always a fresh dict, never mutating the step's static config,
+    `_substitute_run_tags`), and `{run_id}` as litellm_agent does -- report_tools_server's and
+    knowledge_search_server's `run_id_template` count on it: without it every run's files went to one
+    folder named "{run_id}", where slack_reply and teams_reply never find them -- always a fresh dict, never mutating the step's static config,
     since that config is shared across every run of this asset."""
     resource_key = cfg.get("server_resource_key")
     has_inline = bool(cfg.get("name"))
@@ -3201,7 +3203,11 @@ def _resolve_mcp_server_cfg(cfg: Dict[str, Any], context, *, where: str) -> Dict
         resolved = cfg
     if isinstance(resolved.get("env"), dict):
         tags = dict(getattr(getattr(context, "run", None), "tags", None) or {})
-        resolved = {**resolved, "env": _substitute_run_tags(resolved["env"], tags)}
+        env = _substitute_run_tags(resolved["env"], tags)
+        run_id = getattr(context, "run_id", None)
+        if run_id:
+            env = {k: v.replace("{run_id}", str(run_id)) if isinstance(v, str) else v for k, v in env.items()}
+        resolved = {**resolved, "env": env}
     return resolved
 
 

@@ -40,6 +40,7 @@ and `required_filter` rewrites the AST to wrap the table in `(select * from t wh
 Tools: `context_status()`, `list_metrics()`, `list_tables()`, `describe_table(table)`,
 `run_metric(metric, group_by=None, filters=None, limit=50)`, `run_query(sql)`.
 """
+import datetime as _dt
 import os
 import re
 import sys
@@ -769,14 +770,32 @@ class ContextSqlTools:
         from sqlglot import exp
         return self._name(name) if "." not in str(name) else exp.to_identifier(str(name), quoted=True).sql(dialect=self.sql_dialect)
 
+    def _agreed(self, most: int) -> str:
+        defined = "".join(f"\n- {m['name']}: {str(m['description'] or '').strip()}".rstrip(": ") for m in self._metrics.values())
+        return f" These numbers have one agreed definition. For any of them, call run_metric and not run_query, also when it is split up or for some rows only:{defined[:most]}" if defined else ""
+
+    def instructions(self) -> str:
+        """What the server itself says. Claude Code shows this from the start, and a tool's own description only once it is looked for."""
+        try:
+            self._ensure_fresh()
+        except Exception:  # noqa: BLE001 -- GitHub out of reach: the tools say so when they are called
+            return _calendar().strip()
+        return (_calendar() + self._agreed(1500)).strip()
+
     def told_up_front(self, most: int = 6000) -> str:
-        """The tables written in the step's settings, with their columns, for run_query's own description: an agent that
-        knows them doesn't have to guess names or ask first. Hidden columns aren't in it."""
-        if not self.inline_tables:
+        """The tables that are defined, with their columns, for run_query's own description: an agent that
+        knows them doesn't have to guess names or ask first. Hidden columns aren't in it. The numbers with a definition come
+        first: with only the tables in view, a model wrote its own sum for "revenue"."""
+        try:
+            self._ensure_fresh()
+        except Exception:  # noqa: BLE001 -- GitHub out of reach: the tools say so when they are called
             return ""
-        self._ensure_fresh()
+        if not self._tables:
+            return ""
         kinds = {"postgres": "PostgreSQL", "duckdb": "DuckDB", "redshift": "Redshift", "snowflake": "Snowflake", "databricks": "Databricks", "bigquery": "BigQuery"}
-        out = f" Write {kinds.get(self.sql_dialect, self.sql_dialect)} SQL. Use the names exactly as written here, quotes included. Tables:"
+        agreed = self._agreed(most // 2)
+        agreed = f"{agreed}\nFor anything else:" if agreed else ""
+        out = f"{_calendar()}{agreed} Write {kinds.get(self.sql_dialect, self.sql_dialect)} SQL. Use the names exactly as written here, quotes included. Tables:"
         for d in self._tables.values():
             hidden = {str(c).lower() for c in d["hidden_columns"]}
             columns = [self._column(c) + (f" {m['type']}" if isinstance(m, dict) and m.get("type") else "") for c, m in d["columns"].items() if str(c).lower() not in hidden]
@@ -889,6 +908,15 @@ class ContextSqlTools:
     def t_run_query(self, sql: str) -> Dict[str, Any]:
         self._ensure_fresh()
         return self._execute_guarded(sql)
+
+
+def _calendar(today: Optional[_dt.date] = None) -> str:
+    """Today, and when this and last week and month were: a model left to work these out picks the wrong days."""
+    day = today or _dt.date.today()
+    week, month = day - _dt.timedelta(days=day.weekday()), day.replace(day=1)
+    before = month - _dt.timedelta(days=1)
+    return (f" Today is {day:%A} {day}. This week began on Monday {week}; last week was {week - _dt.timedelta(days=7)} to {week - _dt.timedelta(days=1)}. "
+            f"This month began on {month}; last month was {before.replace(day=1)} to {before}.")
 
 
 def _this_module_name() -> str:
@@ -1320,12 +1348,14 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
         resources: Dict[str, Any] = {self.resource_key: res}
 
         if self.mcp_server_resource_key:
+            # In full: an agent such as Claude Code starts the server from a folder of its own, where data/shop.duckdb isn't.
+            in_full = lambda path: os.path.abspath(os.path.expanduser(path)) if path else ""  # noqa: E731
             mcp_env: Dict[str, str] = {
                 "CONTEXT_SQL_TOOL_SERVER_CONTEXT_REF": context_ref,
                 "CONTEXT_SQL_TOOL_SERVER_CONTEXT_PATH": context_path,
                 "CONTEXT_SQL_TOOL_SERVER_CONTEXT_TTL_SECONDS": str(context_ttl_seconds),
                 "CONTEXT_SQL_TOOL_SERVER_WAREHOUSE_MAX_ROWS": str(warehouse_max_rows),
-                "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": server_duckdb or "",
+                "CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH": in_full(server_duckdb),
                 "CONTEXT_SQL_TOOL_SERVER_MAX_CHARS": str(max_chars),
             }
             if tables or metrics:
@@ -1333,7 +1363,7 @@ class ContextSqlToolServerComponent(dg.Component, dg.Model, dg.Resolvable):
             if context_repo:
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_REPO"] = context_repo
             if context_local_dir:
-                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = context_local_dir
+                mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_LOCAL_DIR"] = in_full(context_local_dir)
             if context_github_token_env_var:
                 mcp_env["CONTEXT_SQL_TOOL_SERVER_CONTEXT_GITHUB_TOKEN_ENV_VAR"] = context_github_token_env_var
             if allow:
@@ -1373,7 +1403,7 @@ def build_mcp_server(tools: ContextSqlTools):
     except ImportError:
         from mcp.server.fastmcp.exceptions import ToolError as _SdkToolError  # mcp 1.x
 
-    mcp = _Server("context-sql-tool-server")
+    mcp = _Server("context-sql-tool-server", instructions=tools.instructions() or None)
     allowed = set(tools.tool_names())
 
     def _tool(fn):

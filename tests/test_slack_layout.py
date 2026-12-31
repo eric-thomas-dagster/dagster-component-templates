@@ -65,3 +65,8 @@ def test_long_texts_fit(mod):
     assert all(b["type"] == "section" and len(b["text"]["text"]) <= 3000 for b in blocks[1:])
     assert "".join(b["text"]["text"] for b in blocks[1:]).count("x") == 18000
     assert mod._layout("", "y" * 7000, False, "f")[1][0]["text"]["text"] == "y" * 3000
+
+
+def test_links_without_an_address_become_text(mod):
+    text = "[price](#), [day](https://), [news](https://example.com/a) and `rows[0](x)`"
+    assert mod._layout("", text, True, "")[1][0]["text"] == "price, day, [news](https://example.com/a) and `rows[0](x)`"

@@ -1191,8 +1191,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         ping_users = list(self.ping_users_on_post or [])
         message_template = self.message_template or (
             "*Approval needed:* {upstream_text}\n\n"
-            "React :{approve_emoji}: to approve, :{reject_emoji}: to reject. "
-            "Requires {required_approvers} of {n_allowlisted} allowlisted approvers."
+            "React with :{approve_emoji}: for yes or :{reject_emoji}: for no."
+            + (" {required_approvers} of {n_allowlisted} people have to agree." if self.required_approvers > 1 else "")
         )
 
         required_approvers = self.required_approvers

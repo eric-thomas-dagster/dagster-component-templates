@@ -2189,6 +2189,20 @@ This is the "compose it all yourself in one YAML" alternative — the AI-side ma
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name}. Set instead of partition_type for multi-dimensional partitioning. |
 | `partition_key_parser` | `str` | — | Format template for parsing composite partition keys into named fields — e.g. '{owner}/{repo}#{issue_number}' means partition key 'dagster-io/dagster#30000' → {owner: 'dagster-io', repo: 'dagster', issue_number: '30000'}… _(full docs in schema.json + component README)_ |
 
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | How many times Dagster tries again when the agent fails, for example because a model provider is busy. A rejected approval and a run stopped by its `policy` are final and never tried again. Tool-using steps go on where t… _(full docs in schema.json + component README)_ |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
+| `retry_policy_backoff` | `Literal['fixed', 'linear', 'exponential']` | `"fixed"` | How the wait grows: 'fixed' (the same every time), 'linear' or 'exponential'. |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. Everything this pipeline keeps in a bucket of that kind uses it: finished c… _(full docs in schema.json + component README)_ |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -2203,14 +2217,11 @@ This is the "compose it all yourself in one YAML" alternative — the AI-side ma
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. Must be unset or 1: a run with several partitions has no single partition_key. |
 | `park_warn_after_hours` | `float` | `0.0` | The `pending_approvals` WARN asset check (generated when an approve step has `mode: park`) fails once a parked run has waited this many hours. 0 (default) = any parked run warns. |
 | `park_sensor_interval_seconds` | `int` | `30` | How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines (only generated when an approve step has `mode: park`). |
-| `retry_policy_max_retries` | `int` | — | Times Dagster tries again when the agent fails. Never after a rejection or a `policy` limit. |
-| `retry_policy_delay_seconds` | `int` | `1` | Seconds between retries. |
-| `retry_policy_backoff` | `str` | `fixed` | `fixed` \| `linear` \| `exponential`. |
-| `remember_finished_calls` | `bool` | `true` | Tool-using steps go on where they were cut off (see [Cut off midway](#cut-off-midway)). |
-| `bucket_resource_key` | `str` | — | Bucket connection for everything the pipeline keeps in a bucket (see [Keeping it in a bucket](#keeping-it-in-a-bucket)). |
-| `finished_calls_dir` | `str` | — | Folder or bucket for them. Default: Dagster's own storage folder. |
+| `remember_finished_calls` | `bool` | `true` | Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from failure goes on where the step was cut off instead of paying for and doing them again. A new run always starts fresh. |
+| `finished_calls_dir` | `str` | — | Where they are kept: a folder or a bucket (`s3://`, `gs://`, `abfs://`). Default: Dagster's own storage folder. Set a bucket when a retry can land on another machine (Dagster+ Serverless re-executions, Kubernetes). |
 | `run_input_tag` | `str` | `"agentic/input"` | Run tag name carrying a per-run input value for this pipeline's prompts -- a `{input}` placeholder (usable anywhere {partition_key} is: prompt_template, system_prompt, tool_args, source.text/path/url, sink paths, ...) su… _(full docs in schema.json + component README)_ |
 | `llm_resource_key` | `str` | — | Name (resource_key) of the model connection to use, set up once in this project. Used by every step, and part of a step, that has no api_key_env_var or api_base_env_var of its own. |
+| `fallback_models` | `List[str]` | — | Backup models, in this order, for every step whose model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, su… _(full docs in schema.json + component README)_ |
 | `context_notes` | `str` | — | Free text appended to the system prompt of every LLM-calling step in this pipeline (llm_call, route, conditional_route, debate, critique_loop, synthesize, map, classify, extract, reduce, self_reflect, best_of_n, cascade… _(full docs in schema.json + component README)_ |
 | `outcome_ledger_path` | `str` | — | Directory a ledger-aware tool server (github_pr_tools/linear_ticket_tools, its own ledger_path field pointed at this SAME directory) writes this run's consequential actions into, keyed by run_id -- read by the companion… _(full docs in schema.json + component README)_ |
 | `decisions_marker` | `str` | `"decisions for you"` | Heading (case-insensitive) that starts the pipeline's final step's 'decisions for a person' section at the end of its text. The lines under it fill the outcome asset's decisions_for_you ("none" gives nothing), and the te… _(full docs in schema.json + component README)_ |

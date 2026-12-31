@@ -437,6 +437,7 @@ class ImageCaptionerComponent(Component, Model, Resolvable):
     image_path_column: Union[str, int] = Field(description="Column containing local image file paths or URLs")
     output_column: Union[str, int] = Field(default="caption", description="Column to write generated caption text")
     model: str = Field(default="gpt-5.4-mini", description="Vision-capable model to use for captioning. claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key.")
+    fallback_models: Optional[List[str]] = Field(default=None, description="Backup models, in this order, for when the model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OPENAI_API_KEY. The asset's metadata says when one answered.")
     prompt: str = Field(
         default="Describe this image concisely.",
         description="Prompt to send with each image",
@@ -489,7 +490,7 @@ class ImageCaptionerComponent(Component, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps'), csv=('partition_values',), tags=('asset_tags',))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'fallback_models'), csv=('partition_values',), tags=('asset_tags',))
 
     @model_validator(mode="before")
     @classmethod
@@ -511,6 +512,7 @@ class ImageCaptionerComponent(Component, Model, Resolvable):
         image_path_column = self.image_path_column
         output_column = self.output_column
         model = self.model
+        fallback_models = self.fallback_models
         prompt = self.prompt
         max_tokens = self.max_tokens
         include_reasoning = self.include_reasoning
@@ -670,6 +672,7 @@ group_name=group_name,
             df = upstream.copy()
             captions = []
             reasonings = []
+            stepped_in: List[str] = []  # when a backup model answered
             failures = []
 
             for image_ref in df[image_path_column]:
@@ -688,8 +691,7 @@ group_name=group_name,
                         mime = f"image/{ext}" if ext in ("png", "gif", "webp") else "image/jpeg"  # "image/jpg" is no type, and Claude refuses it
                         image_content = {"url": f"data:{mime};base64,{b64}"}
 
-                    response = _ask_model(
-                        litellm.completion,
+                    response = _ask_or_backup(lambda call: _ask_model(litellm.completion, **call), dict(
                         model=model,
                         messages=[
                             {
@@ -702,7 +704,7 @@ group_name=group_name,
                         ],
                         max_tokens=max_tokens,
                                     **login,
-            )
+            ), fallback_models, stepped_in)
                     _cap, _reason = split_reasoning(response.choices[0].message.content)
                     captions.append(_cap)
                     reasonings.append(_reason)
@@ -728,6 +730,7 @@ group_name=group_name,
             ])
             _metadata = {
                 "dagster/row_count": MetadataValue.int(len(df)),
+                **(_backup_metadata(stepped_in) if fallback_models else {}),
                 "images_failed": MetadataValue.int(len(failures)),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
             }
@@ -786,6 +789,79 @@ def _freshness_policy_compat(max_lag_minutes, cron_schedule=None):
         return FreshnessPolicy.time_window(fail_window=lag)
     return FreshnessPolicy(maximum_lag_minutes=max_lag_minutes, cron_schedule=cron_schedule)
 # END freshness-policy compat
+
+
+# BEGIN backup models (inlined per component; keep copies identical, see tests/test_backup_models.py)
+_NOT_NOW: dict = {}  # (model, key) -> (until when it isn't asked again, why)
+
+
+def _cant_answer(model, error):
+    """Why this model can't answer anything at the moment. None when it is about this one request: another model would only hide that."""
+    kind, said, code = type(error).__name__.lower(), str(error).lower(), getattr(error, "status_code", None)
+    if str(model).startswith("claude-code/") and isinstance(error, RuntimeError):
+        return f"can't answer ({str(error)[:200]})"
+    if code == 402 or any(s in said for s in ("credit balance is too low", "credits are depleted", "insufficient_quota", "insufficient credits", "insufficient balance")):
+        return "is out of credits"
+    if code in (401, 403) or "authentication" in kind or "permissiondenied" in kind:
+        return "doesn't accept the key"
+    if code == 429 or "ratelimit" in kind:
+        return "is at its limit"
+    if (isinstance(code, int) and code >= 500) or any(s in kind for s in ("timeout", "connection", "serviceunavailable", "internalserver")):
+        return "can't be reached"
+    return None
+
+
+def _ask_or_backup(ask, call, backups, stepped_in):
+    """`ask(call)`. When its model can't answer, the first of the backup models that can does, and `stepped_in` gets a line that says so.
+
+    A backup signs in with its provider's usual environment variable, or as the model does when it is of the same provider."""
+    import time
+
+    model, me = call.get("model"), (call.get("model"), call.get("api_key"))
+    until, why = _NOT_NOW.get(me, (0, None))
+    first = None
+    if not backups or time.time() >= until:
+        try:
+            return ask(call)
+        except Exception as e:  # noqa: BLE001 - which class it is differs per provider
+            why, first = _cant_answer(model, e), e
+            if not backups or not why:
+                raise
+            if why in ("is out of credits", "doesn't accept the key"):  # that takes a person: don't lose time on it for every row
+                _NOT_NOW[me] = (time.time() + 600, why)
+
+    def provider(name):
+        try:
+            import litellm
+            return litellm.get_llm_provider(name)[1]
+        except Exception:  # noqa: BLE001
+            return str(name).split("/")[0]
+
+    said = [f"{model} {why}"]
+    for other in backups:
+        other = f"gemini/{other}" if str(other).startswith("gemini-") else other  # without it LiteLLM asks Vertex AI
+        if other == model:
+            continue
+        theirs = ("thinking", "thinking_budget", "reasoning_effort") + (() if provider(other) == provider(model) else ("api_key", "api_base", "api_version"))
+        try:
+            answer = ask({**{k: v for k, v in call.items() if k not in theirs}, "model": other, "drop_params": True})
+        except Exception as e:  # noqa: BLE001
+            said.append(f"{other} {_cant_answer(other, e) or f'failed: {type(e).__name__}: {str(e)[:300]}'}")
+            continue
+        stepped_in.append(f"{'; '.join(said)}; so {other} answered")
+        return answer
+    raise RuntimeError(f"No model could answer: {'; '.join(said)}.") from first
+
+
+def _backup_metadata(stepped_in) -> dict:
+    """How often a backup model answered, and why. For the check backup_not_needed of agent_health_checks."""
+    from collections import Counter
+    from dagster import MetadataValue
+
+    times = Counter(stepped_in)
+    return {"backup_model/answers": MetadataValue.int(sum(times.values())),
+            **({"backup_model/why": MetadataValue.text("\n".join(f"{line} ({n}x)." for line, n in times.items()))} if times else {})}
+# END backup models
 
 
 # BEGIN claude code as a model (inlined per component; keep copies identical, see tests/test_claude_code_model.py)

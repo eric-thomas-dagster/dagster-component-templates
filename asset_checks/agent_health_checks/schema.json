@@ -107,6 +107,12 @@
         "error",
         "warn"
       ]
+    },
+    "check_backup": {
+      "type": "boolean",
+      "label": "Say when the backup AI had to answer",
+      "description": "Add the check backup_not_needed: it fails when one of the fallback_models had to answer in the last run, because the model's account is out of credits, its key is refused, or it can't be reached.",
+      "required": false
     }
   }
 }

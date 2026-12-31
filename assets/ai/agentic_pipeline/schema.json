@@ -286,6 +286,15 @@
       "label": "Emit Outcome Asset",
       "description": "Build a companion '{asset_name_prefix}_outcome' asset (same partitions_def as this pipeline) that collapses this run's outcome-ledger entries (see outcome_ledger_path) plus the pipeline's own LAST declared output (outputs.assets[-1])'s text into {status, filed, would_file, refused, decisions_for_you, text} -- matched by run_id, not a wall-clock time window (which mixes concurrent runs together). Shaped to feed agent_fixture_check directly, same as litellm_agent's own emit_outcome_asset. A tool_use_loop step's required_tools_missing (see ToolUseLoopStep.required_tool_calls) is passed through when the last declared output is a tool_use_loop step.",
       "required": false
+    },
+    "fallback_models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Backup AI",
+      "description": "Backup models, in this order, for every step whose model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OPENAI_API_KEY. The metadata of the pipeline's assets says when one answered.",
+      "required": false
     }
   },
   "tags": [

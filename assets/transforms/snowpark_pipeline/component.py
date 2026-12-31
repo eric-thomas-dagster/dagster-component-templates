@@ -1914,6 +1914,8 @@ def _acquire_connection(resource, resource_key: str):
                 gc = resource.get_connection()
                 conn = stack.enter_context(gc) if hasattr(gc, "__enter__") else gc
             stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(conn)))  # runs first, then the close
+            with _CONNECTION_DOOR.closing(conn):
+                pass  # wait for the other opens: the thread that opened the file may still be adding DuckDB's DataFrame functions
             yield conn
         return
     if hasattr(resource, "get_engine"):

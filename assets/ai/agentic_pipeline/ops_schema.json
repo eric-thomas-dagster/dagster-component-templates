@@ -11681,6 +11681,958 @@
     },
     "summary": "Framework-composition op. Invoke a user-provided callable -- bring your own LangGraph/AutoGen/CrewAI/DSPy code as ONE step."
   },
+  "hermes": {
+    "schema": {
+      "$defs": {
+        "_InputPort": {
+          "additionalProperties": true,
+          "description": "One typed named input port: `{port_name: {from: step_id} | {literal: value}}`.",
+          "properties": {
+            "from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Upstream step id to read this port from.",
+              "title": "From"
+            },
+            "literal": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A fixed literal value instead of reading from a step.",
+              "title": "Literal"
+            }
+          },
+          "title": "_InputPort",
+          "type": "object"
+        },
+        "_MCPServerSpec": {
+          "additionalProperties": true,
+          "description": "MCP server spec, shared by `mcp_call.server`, `tool_use_loop.mcp_servers[]`,\n`plan.executor.mcp_servers`, and `route`/`conditional_route`'s `specialists[].mcp_servers`.\nExactly one of (`name` + transport fields) or `server_resource_key` is required --\nenforced at runtime (_resolve_mcp_server_cfg), not by this schema, since a discriminated\nsub-union here would need its own tag field this spec doesn't have.",
+          "properties": {
+            "bearer_env": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: env var -> Authorization: Bearer <value> header.",
+              "title": "Bearer Env"
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: [executable, *args].",
+              "title": "Command"
+            },
+            "config": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "fastmcp only: inline mcp.json-style {mcpServers: {...}} dict.",
+              "title": "Config"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "stdio only: literal env vars merged with the inherited parent env (or restricted via policy.env.allow).",
+              "title": "Env"
+            },
+            "headers": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: literal HTTP headers.",
+              "title": "Headers"
+            },
+            "headers_env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{header_name: env_var_name} -- deferred header value lookup.",
+              "title": "Headers Env"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Label for logs/errors. Required unless server_resource_key is set.",
+              "title": "Name"
+            },
+            "server_resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shares a registered MCPServerResource instead of an inline name+transport spec. Exactly one of this or `name` is required.",
+              "title": "Server Resource Key"
+            },
+            "startup_timeout_seconds": {
+              "default": 60,
+              "description": "Bounds the MCP initialize handshake only (stdio/http/sse).",
+              "title": "Startup Timeout Seconds",
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 300,
+              "description": "Bounds connect + handshake + the call (fastmcp: the only timeout that applies).",
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "type": {
+              "default": "stdio",
+              "description": "Transport.",
+              "enum": [
+                "stdio",
+                "http",
+                "streamable_http",
+                "streamable-http",
+                "sse",
+                "fastmcp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "http/sse/fastmcp: endpoint URL.",
+              "title": "Url"
+            }
+          },
+          "title": "_MCPServerSpec",
+          "type": "object"
+        },
+        "_PolicyConfig": {
+          "additionalProperties": true,
+          "description": "Security/governance policy -- pipeline-level (`AgenticPipelineComponent.policy`) or a\nper-step override (which can only be MORE restrictive than the pipeline-level one).\nSection sub-shapes are intentionally loose (Dict/List) -- this models the real section\nnames so an agent/UI can discover them, not every nested validation rule\n(`policy.budget.ledger`/`breaker`/`tools.arg_rules` stay unexpanded for now).",
+          "properties": {
+            "budget": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cost/usage caps: max_cost_usd, max_tokens, max_llm_calls, max_seconds, per-day/month/partition caps (need 'ledger'), 'breaker', 'on_unknown_cost'.",
+              "title": "Budget"
+            },
+            "components": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [component type paths]} -- restricts invoke_component's allowed component_type values.",
+              "title": "Components"
+            },
+            "env": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow': [env var names]} -- restricts which env vars a step's MCP/tool calls may read.",
+              "title": "Env"
+            },
+            "filesystem": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'read'/'write': [path prefixes]} -- restricts filesystem access.",
+              "title": "Filesystem"
+            },
+            "network": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow_hosts': [hostnames]} -- restricts which hosts a step's network calls may reach.",
+              "title": "Network"
+            },
+            "on_violation": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fail",
+                    "warn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Hard-fail the step, or warn and continue, when a policy check fails.",
+              "title": "On Violation"
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "{'allow'/'deny': [tool names], 'max_calls_per_run': int, 'arg_rules': [{arg, ...}]} -- restricts tool-call names and argument shapes.",
+              "title": "Tools"
+            }
+          },
+          "title": "_PolicyConfig",
+          "type": "object"
+        },
+        "_WhenGuard": {
+          "additionalProperties": true,
+          "description": "Per-step skip condition: `{source: <step id>, field?: <result key>, <predicate>, not?: bool}`.",
+          "properties": {
+            "contains": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: substring match (case-insensitive).",
+              "title": "Contains"
+            },
+            "equals": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: exact match (case-insensitive, stripped).",
+              "title": "Equals"
+            },
+            "falsy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's falsiness equals this.",
+              "title": "Falsy"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Result key to inspect (default: the step's text).",
+              "title": "Field"
+            },
+            "gt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than.",
+              "title": "Gt"
+            },
+            "gte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric greater-than-or-equal.",
+              "title": "Gte"
+            },
+            "in": {
+              "anyOf": [
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value is one of this list.",
+              "title": "In"
+            },
+            "lt": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than.",
+              "title": "Lt"
+            },
+            "lte": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: numeric less-than-or-equal.",
+              "title": "Lte"
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Negate the predicate's result.",
+              "title": "Not"
+            },
+            "on_skip": {
+              "default": "marker",
+              "description": "Shape of a SKIPPED step's own `text` (and downstream of it, anything that reads this step's text as its own source). 'marker' (default): a structured JSON marker `{_skipped: true, step_id, reason}` -- detectable by a downstream `when:` or by code reading `.text`, instead of being indistinguishable from a real answer. 'empty': `text` is \"\" -- use when nothing downstream should read a skipped step's output at all. 'passthrough': the pre-0.10.209 behavior -- the upstream source's text forwarded unchanged, as if this step had actually run on it; opt into this only for a pipeline that already depends on that shape. Every shape still sets `skipped: true` and `skip_reason` on the step's own result either way.",
+              "enum": [
+                "marker",
+                "empty",
+                "passthrough"
+              ],
+              "title": "On Skip",
+              "type": "string"
+            },
+            "regex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: `re.search`, case-insensitive.",
+              "title": "Regex"
+            },
+            "source": {
+              "description": "Prior step id whose result this predicate inspects.",
+              "title": "Source",
+              "type": "string"
+            },
+            "truthy": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Predicate: value's truthiness equals this.",
+              "title": "Truthy"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "title": "_WhenGuard",
+          "type": "object"
+        }
+      },
+      "additionalProperties": true,
+      "description": "One step done by Nous Research's Hermes Agent: the one signed in on the machine that runs it, one with an API key of its own, or one on a server, which also works from Dagster+. By default it can search and read the web.",
+      "properties": {
+        "allowed_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The only tools it may use, by Hermes' groups: web, file, terminal, browser, code_execution, vision, skills, memory and more (`hermes tools list`), the name of a tool server added to that Hermes, or <server>__<tool> for one of mcp_servers. file can also write; terminal runs commands as the user this pipeline runs as. Default: web.",
+          "title": "Allowed Tools"
+        },
+        "api_base_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds the address of a model server, in the format of OpenAI, such as http://my-server:8000/v1. In place of provider; also a Hermes of its own.",
+          "title": "Api Base Env Var",
+          "ui:widget": "env_var"
+        },
+        "api_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds an API key of `provider`. The step then gets a Hermes of its own that knows nothing of the one on this machine, may only write in its folder, and is gone afterwards. Default: the Hermes signed in on this machine (`hermes model`).",
+          "title": "Api Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI.",
+          "title": "Description"
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How long it thinks: none, minimal, low, medium, high, xhigh, max or ultra. Default: the one Hermes is set to.",
+          "title": "Effort"
+        },
+        "env_vars": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run; [] gives it none. Needs api_key_env_var or api_base_env_var.",
+          "title": "Env Vars"
+        },
+        "github_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub connection of this project (its resource_key) that may read and change the repository.",
+          "title": "Github Resource Key"
+        },
+        "github_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.",
+          "title": "Github Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "hermes_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Full path of the hermes program, when it isn't found by itself.",
+          "title": "Hermes Command"
+        },
+        "id": {
+          "description": "Step identifier, referenced by other steps' source/sources/inputs.",
+          "title": "Id",
+          "type": "string"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/_InputPort"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Typed named input ports: {port_name: {from: step_id} | {literal: value}}, substituted as {port_name} in templates.",
+          "title": "Inputs"
+        },
+        "max_turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stop, and fail, after this many turns.",
+          "title": "Max Turns"
+        },
+        "mcp_servers": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/_MCPServerSpec"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. Needs api_key_env_var or api_base_env_var.",
+          "title": "Mcp Servers"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, by its provider's name. Default: the one Hermes is set to.",
+          "title": "Model"
+        },
+        "op": {
+          "const": "hermes",
+          "title": "Op",
+          "type": "string"
+        },
+        "persona": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s).",
+          "title": "Persona"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_PolicyConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per-step policy override -- can only be MORE restrictive than the pipeline-level policy:."
+        },
+        "prompt_template": {
+          "default": "{text}",
+          "description": "What it works on this run. {text} is the source.",
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who runs the model, by Hermes' name: anthropic, openai-api, openrouter, gemini, xai, deepseek. Default: the one Hermes is set to. Needed with api_key_env_var, where it is one of these.",
+          "title": "Provider"
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.",
+          "title": "Repository"
+        },
+        "repository_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.",
+          "title": "Repository Branch"
+        },
+        "repository_pull_requests": {
+          "anyOf": [
+            {
+              "enum": [
+                "open",
+                "merge"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.",
+          "title": "Repository Pull Requests"
+        },
+        "required_tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.",
+          "title": "Required Tool Calls"
+        },
+        "server_key_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds that server's key: what API_SERVER_KEY is set to there. Default: HERMES_SERVER_KEY.",
+          "title": "Server Key Env Var",
+          "ui:widget": "env_var"
+        },
+        "server_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the variable that holds the address of a Hermes server, such as http://my-server:8642. The work is done there, with the tools and settings it has there, so nothing has to be installed where this runs.",
+          "title": "Server Url Env Var",
+          "ui:widget": "env_var"
+        },
+        "setup_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.",
+          "title": "Setup Command",
+          "ui:widget": "textarea"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upstream step id to read from. Defaults to the reserved id 'source' (the pipeline's initial input) when omitted.",
+          "title": "Source"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What it should do. Sent first, followed by prompt_template.",
+          "title": "System Prompt",
+          "ui:widget": "textarea"
+        },
+        "timeout_seconds": {
+          "default": 1800,
+          "description": "Stop, and fail, after this long.",
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "use_own_settings": {
+          "default": false,
+          "description": "Also use what the Hermes signed in on this machine remembers: its memory, its character, its skills and the folder's AGENTS.md.",
+          "title": "Use Own Settings",
+          "type": "boolean"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Human-readable prompt version name, surfaced in agentic_prompt_version metadata. Falls back to the persona's own version if the step omits it.",
+          "title": "Version"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/_WhenGuard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Skip condition -- step only runs if this predicate against a prior step's result holds; otherwise a passthrough {skipped: true} result."
+        },
+        "working_directory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder.",
+          "title": "Working Directory"
+        }
+      },
+      "required": [
+        "id",
+        "op"
+      ],
+      "title": "HermesStep",
+      "type": "object"
+    },
+    "summary": "One step done by Nous Research's Hermes Agent: the one signed in on the machine that runs it, one with an API key of its own, or one on a server, which also works from Dagster+. By default it can search and read the web."
+  },
   "invoke_component": {
     "schema": {
       "$defs": {

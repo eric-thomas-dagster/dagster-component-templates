@@ -9859,7 +9859,7 @@ _AGENT_ENV = {
     *_SAFE_SUBPROCESS_ENV, "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
     "PROGRAMW6432", "SYSTEMDRIVE", "WINDIR", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "PSMODULEPATH", "LC_CTYPE", "LANGUAGE", "TZ",
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
-    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CODEX_HOME", "VIBE_HOME",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH", "CODEX_HOME", "VIBE_HOME", "HERMES_HOME",
 }
 
 
@@ -11540,6 +11540,306 @@ def _do_vibe(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         return _run_agent_program("vibe", step, state, context, cmd=cmd, env=env, on_event=_vibe_event, servers=servers, can_change=can_change, finish=finish)
 
 
+# ── hermes: Nous Research's Hermes Agent does the step, on this machine or on a server of its own ─────
+
+# The variable each provider's key is looked for in, by Hermes' name for the provider.
+_HERMES_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai-api": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "gemini": "GEMINI_API_KEY",
+                "xai": "XAI_API_KEY", "deepseek": "DEEPSEEK_API_KEY"}
+_HERMES_ON_SERVER = ("allowed_tools", "mcp_servers", "working_directory", "repository", "setup_command", "env_vars", "max_turns", "use_own_settings",
+                     "api_key_env_var", "api_base_env_var", "hermes_command")
+_HERMES_ENDED = ("completed", "failed", "cancelled", "interrupted")
+
+
+def _find_hermes(command: Optional[str]) -> List[str]:
+    found = shutil.which(command or "hermes") or (None if command else shutil.which("hermes", path=os.path.join(os.path.expanduser("~"), ".local", "bin")))
+    if not found:
+        raise RuntimeError(f"hermes: {command or 'hermes'!r} was not found on this machine. Install Hermes Agent where this pipeline runs, set `hermes_command` "
+                           "to its full path, or name the address of a Hermes server in `server_url_env_var`.")
+    return [found]
+
+
+def _hermes_tool(name: Any) -> str:
+    """Named as in the vibe step: mcp__shop__orders is shop_orders."""
+    name = str(name or "")
+    return name[len("mcp__"):].replace("__", "_", 1) if name.startswith("mcp__") else name
+
+
+def _hermes_refused(said: str) -> bool:
+    return bool(re.match(r'\s*(\{\s*"error"\s*:\s*")?BLOCKED\b', said))
+
+
+def _hermes_event(event: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Take in one line of `hermes chat --format stream-json`. Gives back the tool it tells about, if any."""
+    kind = event.get("type")
+    if kind == "tool_use":
+        seen.setdefault("asked", {})[event.get("tool_call_id") or event.get("name")] = event.get("input")
+    elif kind == "tool_result":
+        said = str(event.get("output") or "")
+        return {"tool_name": _hermes_tool(event.get("name")), "tool_args": seen.get("asked", {}).get(event.get("tool_call_id") or event.get("name")), "result": said,
+                "refused": _hermes_refused(said), "error": (said or "it failed") if event.get("is_error") or _hermes_refused(said) else None}
+    elif kind == "result":
+        used = event.get("tokens") or {}
+        seen.update(text=str(event.get("text") or ""), tokens_in=int(used.get("input") or 0), tokens_out=int(used.get("output") or 0), ended=True)
+        if event.get("exit_code"):
+            error = str(event.get("error") or "")
+            seen["problem"] = ("it doesn't know one of the tools in `allowed_tools`. `hermes tools list` shows what it has." if error == "invalid_params" else
+                               "it has no AI to work with, or can't sign in to it. Run `hermes model` on this machine once, or give this step a key: `api_key_env_var`, `provider` and `model`."
+                               if error == "credentials or agent init failed" else error
+                               or ("it reached `max_turns`." if "iteration limit" in seen["text"] else f"it stopped before it was done. {seen['text'][:400]}".strip()))
+    return None
+
+
+def _hermes_settings(step: dict, servers: Dict[str, Dict[str, Any]], env: Dict[str, str], allowed: List[str]) -> Dict[str, Any]:
+    """The settings of a Hermes that is only for this step. Secrets go by variable, not in the file."""
+    provider, count = step.get("provider"), 0
+
+    def secret(value: Any) -> str:
+        nonlocal count
+        count += 1
+        env[f"STEP_SECRET_{count}"] = str(value)
+        return f"${{STEP_SECRET_{count}}}"
+
+    if not step.get("model"):
+        raise ValueError("hermes: with `api_key_env_var` or `api_base_env_var`, name the `model` too.")
+    model: Dict[str, Any] = {"default": str(step["model"])}
+    if step.get("api_base_env_var"):
+        base = _require_env(step["api_base_env_var"])
+        _pol_url(base)
+        model.update(provider="custom", base_url=base, api_key=secret(_require_env(step["api_key_env_var"]) if step.get("api_key_env_var") else "none"))
+    elif provider not in _HERMES_KEYS:
+        raise ValueError(f"hermes: with `api_key_env_var`, `provider` has to be one of {', '.join(_HERMES_KEYS)}. For another one, put its address in `api_base_env_var`.")
+    else:
+        model["provider"] = provider
+        env[_HERMES_KEYS[provider]] = _require_env(step["api_key_env_var"])
+    out: Dict[str, Any] = {}
+    for name, c in servers.items():
+        only = [t.split("__", 1)[1] for t in allowed if t.startswith(f"{name}__")]
+        tools: Dict[str, Any] = {"resources": False, "prompts": False}
+        if only and "*" not in only:
+            if any("*" in t for t in only):
+                raise ValueError(f"hermes: name the tools of {name!r} in full in `allowed_tools`, or all of them as {name}__*.")
+            tools["include"] = only
+        out[name] = {"tools": tools, **({"command": c["command"], "args": c["args"], "env": {k: secret(v) for k, v in c["env"].items()}} if c["type"] == "stdio" else
+                                        {"url": c["url"], "headers": {k: secret(v) for k, v in c["headers"].items()}, **({"transport": "sse"} if c["type"] == "sse" else {})})}
+    # Nobody is there to ask: what would need a yes is refused. Its tools are given by name, not behind a search.
+    return {"model": model, "mcp_servers": out, "approvals": {"mode": "manual", "single_query_mode": "deny"}, "tools": {"tool_search": {"enabled": "off"}}}
+
+
+@_in_repository
+def _do_hermes(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """One step done by Hermes Agent: the one signed in on this machine, one with a key of its own, or one on a server."""
+    import subprocess
+    import tempfile
+
+    p = _pol()
+    while p is not None:
+        if p._sec("tools").get("allow") is not None or p._sec("tools").get("deny"):
+            raise ValueError("hermes: this pipeline's policy limits tools, and Hermes can't be held to that. Use claude_code, opencode or vibe for this step.")
+        p = p.parent
+    if step.get("server_url_env_var"):
+        return _ask_hermes_server(step, state, context)
+    own = bool(step.get("api_key_env_var") or step.get("api_base_env_var"))
+    if not own and (step.get("mcp_servers") or step.get("_pull_requests")):
+        raise ValueError("hermes: tool servers of this project and pull requests need a Hermes with a key of its own: set `api_key_env_var`, `provider` and `model`. "
+                         "The Hermes signed in on this machine uses the tool servers added to it: name those in `allowed_tools`.")
+    if not own and step.get("env_vars") is not None:
+        # It works in a program of its own that may be running already, with that program's variables.
+        raise ValueError("hermes: `env_vars` needs a Hermes with a key of its own: set `api_key_env_var`, `provider` and `model`.")
+    if own and step.get("use_own_settings"):
+        raise ValueError("hermes: `use_own_settings` is for the Hermes signed in on this machine, so leave out `api_key_env_var` and `api_base_env_var`.")
+    servers = _claude_code_servers(step, context, "hermes")
+    allowed = [str(t) for t in (step["allowed_tools"] if step.get("allowed_tools") is not None else ["web"])]
+    groups = list(dict.fromkeys([t for t in allowed if "__" not in t] + list(servers)))
+    unknown = [t for t in allowed if "__" in t and t.split("__", 1)[0] not in servers]
+    if unknown or any("," in t for t in allowed):
+        raise ValueError(f"hermes: {unknown or allowed} in `allowed_tools` is not one of its groups of tools, such as web, file or terminal, nor <server>__<tool> of a server in `mcp_servers`.")
+    # Settings of a session around it, such as one that approves everything, are not for this step.
+    env = {k: v for k, v in _agent_env(step).items() if not k.upper().startswith("HERMES_") or (k.upper() == "HERMES_HOME" and not own)}
+    cmd = [*_find_hermes(step.get("hermes_command")), "chat", "--query-file", "-", "--oneshot", "--format", "stream-json", "--source", "tool",
+           "--toolsets", ",".join(groups or ["todo"])]  # with none named it would get all of them; this one only keeps a list
+    if not step.get("use_own_settings"):
+        cmd.append("--ignore-rules")
+    for flag, key in (("--reasoning", "effort"), ("--max-turns", "max_turns"), *(() if own else (("--model", "model"), ("--provider", "provider")))):
+        if step.get(key):
+            cmd += [flag, str(step[key])]
+    can_change = any(t in groups for t in ("file", "terminal", "code_execution"))
+    go = lambda: _run_agent_program("hermes", step, state, context, cmd=cmd, env=env, on_event=_hermes_event, servers=servers, can_change=can_change)
+    if not own:
+        goes_on = "The Hermes signed in on this machine goes on with it by itself, and can't be told from here to stop. `hermes gateway stop --yes` on that machine ends all it is doing."
+        try:
+            return go()
+        except RuntimeError as e:
+            if ": stopped after " in str(e):
+                raise RuntimeError(f"{e} {goes_on}") from e
+            raise
+        except BaseException as e:
+            if not isinstance(e, Exception):  # the run was stopped
+                context.log.warning(f"[hermes:{step.get('id', '?')}] {goes_on}")
+            raise
+    with tempfile.TemporaryDirectory(prefix="hermes_", ignore_cleanup_errors=True) as home:
+        env.update(HERMES_HOME=home, HERMES_WRITE_SAFE_ROOT="")  # the folder it works in, once that is there
+        with open(os.path.join(home, "config.yaml"), "w", encoding="utf-8") as f:
+            json.dump(_hermes_settings(step, servers, env, allowed), f)
+        try:
+            return go()
+        finally:  # it leaves a helper running, which would go on with work that was cut short
+            try:
+                subprocess.run([cmd[0], "gateway", "stop", "--yes"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.TimeoutExpired) as e:
+                context.log.warning(f"[hermes:{step.get('id', '?')}] its helper program may still be running for a few minutes: {type(e).__name__}")
+
+
+def _ask_hermes_server(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
+    """Give the step's work to a Hermes server and follow it until it is done. Which tools it has is set there."""
+    from urllib.error import HTTPError, URLError
+    from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+    set_there = [k for k in _HERMES_ON_SERVER if step.get(k)]
+    if set_there:
+        raise ValueError(f"hermes: {', '.join(set_there)} can't be set for a Hermes server. It works with the tools, folder and settings it has there.")
+    if step.get("provider") and not step.get("model"):
+        raise ValueError("hermes: `provider` needs a `model`.")
+    materialized_at, label = _now_iso(), f"hermes:{step.get('id', '?')}"
+    base = _require_env(step["server_url_env_var"]).strip().rstrip("/")
+    base = base[:-len("/v1")] if base.endswith("/v1") else base
+    if not re.match(r"https?://", base):
+        raise ValueError(f"hermes: {step['server_url_env_var']} has to hold a web address, such as http://my-server:8642.")
+    _pol_url(base)
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {_require_env(step.get('server_key_env_var') or 'HERMES_SERVER_KEY')}"}
+    body: Dict[str, Any] = {"input": _agent_message("hermes", step, state)}
+    body.update({k: str(step[k]) for k in ("model", "provider") if step.get(k)})
+    if step.get("effort"):
+        body["model_options"] = {"reasoning_effort": str(step["effort"])}
+    policy = _pol()
+    if policy is not None:
+        policy.before_llm_call()
+
+    class Stay(HTTPRedirectHandler):  # the key is for this address only
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener, t0 = build_opener(Stay), time.time()
+    timeout = float(step.get("timeout_seconds") or 1800)
+
+    def ask(path: str, data: Any = None, extra: Optional[Dict[str, str]] = None, wait: float = 30):
+        return opener.open(Request(f"{base}/v1/runs{path}", data=None if data is None else json.dumps(data).encode("utf-8"), headers={**headers, **(extra or {})}), timeout=wait)
+
+    def told(e: HTTPError) -> str:
+        try:
+            said = json.loads(e.read().decode("utf-8", "replace"))
+            said = (said.get("error") or {}).get("message") if isinstance(said.get("error"), dict) else said.get("error")
+        except (ValueError, OSError, AttributeError):
+            said = None
+        if e.code in (401, 403):
+            return "the Hermes server didn't accept the key. It is what API_SERVER_KEY is set to there."
+        if e.code == 404:
+            return f"there is no Hermes server at the address in {step['server_url_env_var']}."
+        return f"the Hermes server answered {e.code}. {str(said or '')[:400]}".strip()
+
+    once, run = {"Idempotency-Key": uuid.uuid4().hex}, None  # asking again after a lost answer doesn't start it twice
+    for attempt in range(4):
+        try:
+            with ask("", body, once) as answer:
+                run = str(json.loads(answer.read())["run_id"])
+            break
+        except HTTPError as e:
+            why, again = told(e), e.code in (429, 502, 503, 504)
+        except (URLError, OSError) as e:
+            why, again = f"no answer from the Hermes server at the address in {step['server_url_env_var']}: {getattr(e, 'reason', e)}", True
+        except (ValueError, KeyError, TypeError):
+            why, again = f"what is at the address in {step['server_url_env_var']} is not a Hermes server.", False
+        if not again or attempt == 3 or time.time() - t0 > timeout:
+            raise RuntimeError(f"hermes: {why}")
+        time.sleep(2 ** attempt)
+
+    seen: Dict[str, Any] = {"text": "", "last_error": None, "cost": None, "stop_reason": None}
+    trajectory: List[Dict[str, Any]] = []
+    refused, had, short, lost, last = set(), set(), False, 0, {}
+
+    def late() -> None:
+        if time.time() - t0 > timeout:
+            raise RuntimeError(f"hermes: stopped after {timeout:g} seconds without an answer (`timeout_seconds`). It had used {len(trajectory)} tool(s).")
+
+    try:
+        while True:
+            late()
+            try:
+                with ask(f"/{run}/events", wait=45) as events:  # a sign of life comes every ten seconds
+                    for raw in events:
+                        late()
+                        if not raw.startswith(b"data:"):
+                            continue
+                        try:
+                            event = json.loads(raw[5:])
+                        except ValueError:
+                            continue
+                        if not isinstance(event, dict) or event.get("seq") in had:
+                            continue
+                        if event.get("seq") is not None:
+                            had.add(event["seq"])
+                        short = short or bool(event.get("partial"))
+                        if event.get("event") != "tool.completed":
+                            continue
+                        name, said = _hermes_tool(event.get("tool")), str(event.get("preview") or "")
+                        entry = {"iteration": 1, "phase": "tool_call", "tool_name": name, "tool_args": None}
+                        if event.get("error") or _hermes_refused(said):
+                            entry.update(phase="tool_call_error", error=(said or "it failed")[:600])
+                        else:
+                            entry.update(tool_result_preview=said[:600], tool_result_chars=len(said))
+                        if _hermes_refused(said):
+                            refused.add(name)
+                        trajectory.append(entry)
+                        _note_tool_call()
+                        context.log.info(f"[{label}] {name}")
+            except (HTTPError, URLError, OSError):
+                pass  # how it stands is asked below
+            try:
+                with ask(f"/{run}") as answer:
+                    last = json.loads(answer.read())
+                lost = 0
+            except (HTTPError, URLError, OSError, ValueError) as e:
+                lost += 1
+                if lost > 5 or (isinstance(e, HTTPError) and e.code in (401, 403, 404)):
+                    raise RuntimeError(f"hermes: the connection to the Hermes server was lost while it worked: {getattr(e, 'reason', e)}")
+            status = last.get("status")
+            if status in _HERMES_ENDED:
+                break
+            if status == "unknown":
+                raise RuntimeError("hermes: the Hermes server restarted while it worked, so nobody knows how far it got. Check what it did before running this again.")
+            if status == "waiting_for_approval":
+                raise RuntimeError("hermes: it wants to do something that needs somebody's yes on the Hermes server, and nobody is there. Allow it in its settings, or ask for less.")
+            time.sleep(2)
+    except BaseException:  # also when the run is stopped in Dagster
+        try:
+            ask(f"/{run}/stop", {}, wait=10).close()
+        except Exception:  # noqa: BLE001 -- it may be done by now
+            context.log.warning(f"[{label}] the Hermes server couldn't be told to stop. It may still be working on {run}.")
+        raise
+    used, served = last.get("usage") or {}, (last.get("runtime") or {}).get("model") or None
+    seen.update(text=str(last.get("output") or ""), tokens_in=int(used.get("input_tokens") or 0), tokens_out=int(used.get("output_tokens") or 0), stop_reason=last["status"])
+    _note_spend(0.0, seen["tokens_in"] + seen["tokens_out"])
+    if policy is not None:
+        policy.after_llm_call(0.0, seen["tokens_in"] + seen["tokens_out"], served or step.get("model") or "hermes")
+    if last["status"] != "completed" or short:
+        error = last.get("error")
+        why = (error.get("message") if isinstance(error, dict) else error) or ("it reached the most turns it may take there." if short else f"it was {last['status']} on the Hermes server.")
+        raise RuntimeError(f"hermes: {why}")
+    result = _agent_result("hermes", step, context, seen, trajectory, refused, {}, t0, materialized_at)
+    return {**result, "model": served or result["model"], "hermes_run_id": run}
+
+
+def _agent_message(op: str, step: dict, state: Dict[str, Any]) -> str:
+    """What an agent's program is asked: the step's instructions, then what it works on."""
+    source_id = step.get("source", _ROOT_SOURCE_ID)
+    src_text = _get_source_text(state, source_id) if source_id else ""
+    inputs = _resolve_inputs(step, state)
+    prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
+    message = "\n\n".join(p for p in (_substitute_ports(step.get("system_prompt") or "", inputs).strip(), prompt.strip(), _CHANGE.get()) if p)
+    if not message:
+        raise ValueError(f"{op} requires something to do: `system_prompt`, `prompt_template` or a source with text.")
+    return message
+
+
 def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, cmd: List[str], env: Dict[str, str], on_event, servers: Dict[str, Any],
                        can_change: bool, finish=None) -> Dict[str, Any]:
     """Start an agent's program with the step's work, follow what it prints, and make the step's result of it."""
@@ -11548,13 +11848,7 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
     import threading
 
     materialized_at, label = _now_iso(), f"{op}:{step.get('id', '?')}"
-    source_id = step.get("source", _ROOT_SOURCE_ID)
-    src_text = _get_source_text(state, source_id) if source_id else ""
-    inputs = _resolve_inputs(step, state)
-    prompt = _substitute_ports(step.get("prompt_template", "{text}").replace("{text}", src_text), inputs)
-    message = "\n\n".join(p for p in (_substitute_ports(step.get("system_prompt") or "", inputs).strip(), prompt.strip(), _CHANGE.get()) if p)
-    if not message:
-        raise ValueError(f"{op} requires something to do: `system_prompt`, `prompt_template` or a source with text.")
+    message = _agent_message(op, step, state)
     policy = _pol()
     if policy is not None:
         policy.before_llm_call()
@@ -11576,6 +11870,8 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
         _prepare(step, folder or empty, context)
         if before is not None and step.get("setup_command"):
             before = _folder_files(folder)
+        if "HERMES_WRITE_SAFE_ROOT" in env:
+            env = {**env, "HERMES_WRITE_SAFE_ROOT": os.path.realpath(folder or empty)}
         proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -11631,6 +11927,19 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
     if seen["problem"] or proc.returncode:
         why = seen["problem"] or seen["last_error"] or f"it stopped with exit code {proc.returncode}. {stderr[-600:]}".strip()
         raise RuntimeError(f"{op}: {why}")
+    result = _agent_result(op, step, context, seen, trajectory, refused, servers, t0, materialized_at, stderr)
+    if before is not None:
+        after = _folder_files(folder)
+        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        result["n_files_changed"] = len(changed)
+        result["files_changed"] = [{"file": f, "change": "added" if f not in before else "removed" if f not in after else "changed"} for f in changed[:200]]
+    return result
+
+
+def _agent_result(op: str, step: dict, context, seen: Dict[str, Any], trajectory: List[Dict[str, Any]], refused: set, servers: Dict[str, Any],
+                  t0: float, materialized_at: str, stderr: str = "") -> Dict[str, Any]:
+    """The step's result, from what an agent's program answered and used. Fails when it didn't answer or skipped a tool it had to use."""
+    label, tokens = f"{op}:{step.get('id', '?')}", seen["tokens_in"] + seen["tokens_out"]
     text = seen["text"].strip()
     if not text:
         raise RuntimeError(f"{op}: it finished without an answer. {seen['last_error'] or stderr[-600:]}".strip())
@@ -11644,11 +11953,6 @@ def _run_agent_program(op: str, step: dict, state: Dict[str, Any], context, *, c
         "latency_ms": int((time.time() - t0) * 1000), "tokens_in": seen["tokens_in"] or None, "tokens_out": seen["tokens_out"] or None, "tokens_total": tokens or None,
         "tool_call_trace": trajectory, "tools_refused": sorted(refused), "materialized_at": materialized_at,
     }
-    if before is not None:
-        after = _folder_files(folder)
-        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
-        result["n_files_changed"] = len(changed)
-        result["files_changed"] = [{"file": f, "change": "added" if f not in before else "removed" if f not in after else "changed"} for f in changed[:200]]
     if step.get("required_tool_calls"):
         # A tool that failed or was refused didn't do its job.
         called = [(str(t["tool_name"]), str(t["tool_name"])) for t in trajectory if t["phase"] == "tool_call"]
@@ -11675,6 +11979,7 @@ _OPS = {
     "opencode": _do_opencode,
     "codex": _do_codex,
     "vibe": _do_vibe,
+    "hermes": _do_hermes,
     "handoff": _do_handoff,
     "map": _do_map,
     "extract": _do_extract,
@@ -13171,6 +13476,35 @@ class VibeStep(_StepBase):
     vibe_command: Optional[str] = Field(default=None, description="Full path of the vibe program, when it isn't found by itself.")
 
 
+class HermesStep(_StepBase):
+    """One step done by Nous Research's Hermes Agent: the one signed in on the machine that runs it, one with an API key of its own, or one on a server, which also works from Dagster+. By default it can search and read the web."""
+    op: Literal["hermes"]
+    model: Optional[str] = Field(default=None, description="Model, by its provider's name. Default: the one Hermes is set to.")
+    provider: Optional[str] = Field(default=None, description="Who runs the model, by Hermes' name: anthropic, openai-api, openrouter, gemini, xai, deepseek. Default: the one Hermes is set to. Needed with api_key_env_var, where it is one of these.")
+    effort: Optional[str] = Field(default=None, description="How long it thinks: none, minimal, low, medium, high, xhigh, max or ultra. Default: the one Hermes is set to.")
+    system_prompt: Optional[str] = Field(default=None, description="What it should do. Sent first, followed by prompt_template.", json_schema_extra={"ui:widget": "textarea"})
+    prompt_template: str = Field(default="{text}", description="What it works on this run. {text} is the source.")
+    allowed_tools: Optional[List[str]] = Field(default=None, description="The only tools it may use, by Hermes' groups: web, file, terminal, browser, code_execution, vision, skills, memory and more (`hermes tools list`), the name of a tool server added to that Hermes, or <server>__<tool> for one of mcp_servers. file can also write; terminal runs commands as the user this pipeline runs as. Default: web.")
+    mcp_servers: Optional[List[_MCPServerSpec]] = Field(default=None, description="Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. Needs api_key_env_var or api_base_env_var.")
+    required_tool_calls: Optional[List[Union[str, List[str]]]] = Field(default=None, description="Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them.")
+    working_directory: Optional[str] = Field(default=None, description="Folder it works in, such as a cloned repository. Default: an empty temporary folder.")
+    repository: Optional[str] = Field(default=None, description="GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual.")
+    repository_branch: Optional[str] = Field(default=None, description="Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to.")
+    repository_pull_requests: Optional[Literal["open", "merge"]] = Field(default=None, description="Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither.")
+    github_resource_key: Optional[str] = Field(default=None, description="GitHub connection of this project (its resource_key) that may read and change the repository.")
+    github_token_env_var: Optional[str] = Field(default=None, description="Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used.", json_schema_extra={"ui:widget": "env_var"})
+    use_own_settings: bool = Field(default=False, description="Also use what the Hermes signed in on this machine remembers: its memory, its character, its skills and the folder's AGENTS.md.")
+    max_turns: Optional[int] = Field(default=None, description="Stop, and fail, after this many turns.")
+    env_vars: Optional[List[str]] = Field(default=None, description="Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run; [] gives it none. Needs api_key_env_var or api_base_env_var.")
+    setup_command: Optional[str] = Field(default=None, description="Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository.", json_schema_extra={"ui:widget": "textarea"})
+    timeout_seconds: int = Field(default=1800, description="Stop, and fail, after this long.")
+    api_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds an API key of `provider`. The step then gets a Hermes of its own that knows nothing of the one on this machine, may only write in its folder, and is gone afterwards. Default: the Hermes signed in on this machine (`hermes model`).", json_schema_extra={"ui:widget": "env_var"})
+    api_base_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the address of a model server, in the format of OpenAI, such as http://my-server:8000/v1. In place of provider; also a Hermes of its own.", json_schema_extra={"ui:widget": "env_var"})
+    server_url_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds the address of a Hermes server, such as http://my-server:8642. The work is done there, with the tools and settings it has there, so nothing has to be installed where this runs.", json_schema_extra={"ui:widget": "env_var"})
+    server_key_env_var: Optional[str] = Field(default=None, description="Name of the variable that holds that server's key: what API_SERVER_KEY is set to there. Default: HERMES_SERVER_KEY.", json_schema_extra={"ui:widget": "env_var"})
+    hermes_command: Optional[str] = Field(default=None, description="Full path of the hermes program, when it isn't found by itself.")
+
+
 class FilterStep(_StepBase):
     """Deterministic row filter over the upstream step's list of records -- no LLM, no asset/lineage node. Same `condition` syntax as the standalone FilterComponent."""
     op: Literal["filter"]
@@ -13294,7 +13628,7 @@ class ApproveStep(_StepBase):
 _STEP_MODELS: Dict[str, type] = {
     "llm_call": LlmCallStep, "route": RouteStep, "conditional_route": ConditionalRouteStep,
     "debate": DebateStep, "critique_loop": CritiqueLoopStep, "synthesize": SynthesizeStep,
-    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "claude_cloud_task": ClaudeCloudTaskStep, "opencode": OpenCodeStep, "codex": CodexStep, "vibe": VibeStep, "handoff": HandoffStep,
+    "mcp_call": McpCallStep, "tool_use_loop": ToolUseLoopStep, "claude_code": ClaudeCodeStep, "claude_cloud_task": ClaudeCloudTaskStep, "opencode": OpenCodeStep, "codex": CodexStep, "vibe": VibeStep, "hermes": HermesStep, "handoff": HandoffStep,
     "map": MapStep, "extract": ExtractStep, "classify": ClassifyStep, "reduce": ReduceStep,
     "self_reflect": SelfReflectStep, "sub_pipeline": SubPipelineStep, "agent_call": AgentCallStep,
     "delegate": DelegateStep, "invoke_component": InvokeComponentStep, "filter": FilterStep, "group": GroupStep,
@@ -13514,7 +13848,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             "Any step can join from any number of prior steps by port name — the "
             "shape common in agentic-orchestration graphs (fan-out → typed-join).\n\n"
             "32 ops: llm_call, route, conditional_route, debate, critique_loop, "
-            "synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, codex, vibe, handoff, map, extract, classify, "
+            "synthesize, mcp_call, tool_use_loop, claude_code, claude_cloud_task, opencode, codex, vibe, hermes, handoff, map, extract, classify, "
             "reduce, self_reflect, sub_pipeline, agent_call, delegate, invoke_component, "
             "filter, group, verify, eval, best_of_n, cascade, plan, decide, approve."
         ),

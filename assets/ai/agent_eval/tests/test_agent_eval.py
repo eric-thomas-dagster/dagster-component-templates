@@ -171,6 +171,10 @@ def test_a_program_only_looks_and_loses_servers_whose_tools_are_not_named(mod):
     assert now["allowed_tools"] == ["Read", "mcp__shop__get_order"] and now["mcp_servers"] == [{"name": "shop"}] and gone == ["Write", "Bash(git *)", "mcp__shop__send_mail", "mcp__mail"]
     (now,), gone = as_tested(mod, [{"id": "a", "op": "codex", "file_access": "change", "mcp_servers": [{"server_resource_key": "shop"}]}])
     assert now == {"id": "a", "op": "codex", "mcp_servers": []} and gone == ["file_access", "shop"]
+    (now,), gone = as_tested(mod, [{"id": "a", "op": "hermes", "allowed_tools": ["web", "terminal"]}])
+    assert now["allowed_tools"] == ["web"] and gone == ["terminal"]
+    (now,), gone = as_tested(mod, [{"id": "a", "op": "hermes", "server_url_env_var": "AT"}])  # its tools can't be limited from here
+    assert now["op"] != "hermes" and gone == ["a"]
     (now,), _ = as_tested(mod, [{"id": "a", "op": "vibe", "allowed_tools": ["read_file", "edit", "shop_get_order", "shop_*"], "mcp_servers": [{"name": "shop"}]}])
     assert now["allowed_tools"] == ["read_file", "shop_get_order"]
 

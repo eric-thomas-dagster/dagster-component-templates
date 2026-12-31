@@ -613609,6 +613609,22 @@
               "type": "string",
               "ui:widget": "env_var"
             },
+            "source_asset_keys": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The tables asset_key reads, e.g. [orders]. In one run with the page they go first, and the page isn't made while one of them has never been made where this runs: nothing goes online that could only fail.",
+              "title": "Source Asset Keys"
+            },
             "submit_label": {
               "default": "Run",
               "description": "Submit button text.",

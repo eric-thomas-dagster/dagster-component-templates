@@ -53420,6 +53420,63 @@
       "summary": "Say when an agent gets expensive or its answers get worse."
     },
     {
+      "id": "answer_ratings",
+      "component_type": "dagster_community_components.AnswerRatingsComponent",
+      "name": "Answer Ratings",
+      "category": "ai",
+      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run is one rating, good, not good or none. Works for every agent that writes receipts, with or without a knowledge base.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/answer_ratings",
+      "tags": [
+        "ai",
+        "agent",
+        "ratings",
+        "feedback",
+        "receipts"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/answer_ratings/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/answer_ratings/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/answer_ratings/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/answer_ratings/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/answer_ratings/requirements.txt",
+      "icon": "ThumbsUp",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-31",
+        "evidence": "tests/ in the component dir: real dg.materialize() runs against the real receipt store, as a file and as a database."
+      },
+      "produces": [
+        "asset"
+      ],
+      "agent_hints": {
+        "inputs": "No upstream asset. Run config: receipt_ids (from receipt_id in the metadata of the agent's asset), rating (good, not_good or none) and optionally rated_by. store_resource_key: the context_receipt_store the agent writes to.",
+        "outputs": "No return value -- an outcome on each of those receipts in the store, and receipt_ids, rating and rated_by as metadata.",
+        "side_effects": "Writes one event to the receipt store.",
+        "anti_uses": "Not for reading ratings in bulk from a table, file or API (see receipt_outcome_ingestion). On Dagster+ the store needs a database: a file is gone after each run.",
+        "requires_pip": [
+          "dagster"
+        ],
+        "output_type": "none"
+      },
+      "keywords": [
+        "ratings",
+        "feedback",
+        "thumbs",
+        "agent",
+        "receipts",
+        "quality",
+        "ai"
+      ],
+      "first_added": "2026-12-31T13:00:00+00:00",
+      "summary": "Keep what people think of an agent's answers."
+    },
+    {
       "id": "llm_confidence_gate",
       "component_type": "dagster_community_components.LlmConfidenceGateComponent",
       "name": "LLM Confidence Gate",

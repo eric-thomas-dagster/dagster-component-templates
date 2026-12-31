@@ -1,0 +1,4 @@
+type: dagster_community_components.AnswerRatingsComponent
+attributes:
+  asset_name: answer_ratings
+  store_resource_key: context_receipts

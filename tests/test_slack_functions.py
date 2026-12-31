@@ -127,6 +127,15 @@ def test_reading_a_channel_follows_pages_and_stops_at_the_limit(slack, server):
     assert next(slack.iter_channel("C1"))["ts"] == "3" and len(server.calls) == 1
 
 
+def test_a_time_from_the_clock_is_sent_the_way_slack_reads_it(slack, server):
+    """With more than six decimals Slack answers ok with no messages, so approvals were only found now and then."""
+    server.answers["conversations.history"] = [{"messages": []}]
+    slack.read_channel("C1", oldest="1798718203.2336391")
+    slack.read_channel("C1", oldest="1798718203.233639")
+    slack.read_channel("C1", oldest="0")
+    assert [s["oldest"] for _, s, _ in server.calls] == ["1798718203.233639", "1798718203.233639", "0"]
+
+
 def test_one_message_from_a_channel_or_a_thread(slack, server):
     server.answers["conversations.history"] = [{"messages": [{"ts": "1.0", "text": "question"}]}]
     server.answers["conversations.replies"] = [{"messages": [{"ts": "1.0", "text": "question"}, {"ts": "2.0", "text": "follow-up"}]}]

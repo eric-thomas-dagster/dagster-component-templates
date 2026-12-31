@@ -701,8 +701,8 @@ def _fold_item_feedback(item_rows: Any, excl_rows: Any, events: Any) -> dict[str
 
 def _fold_recent_outcomes(item_rows: Any, events: Any, limit: int) -> list[dict[str, Any]]:
     """Pure aggregation behind ``recent_outcomes`` (shared by every storage backend). ``item_rows`` are
-    THIS asset's own (receipt_id, item_id, source_partition, created_at) rows; ``events`` are outcome
-    events for those same receipts, already newest-first. Returns individual rating rows -- never
+    THIS asset's own (receipt_id, item_id, source_partition, created_at) rows; ``events`` are outcome and
+    outcome_retraction events for those same receipts, already newest-first; a retracted rating is left out. Returns individual rating rows -- never
     folded into a mean the way ``asset_usage_since``/``item_feedback`` do -- schema_version 1:
     ``{receipt_id, occurred_at, signal, value, outcome_ref, source_partition, item_ids}``. Never query
     text or chunk text: neither ``context_receipt_events`` nor ``context_receipt_items`` stores either."""
@@ -712,11 +712,18 @@ def _fold_recent_outcomes(item_rows: Any, events: Any, limit: int) -> list[dict[
         items_by_receipt.setdefault(row["receipt_id"], []).append(row["item_id"])
         partition_by_receipt[row["receipt_id"]] = row["source_partition"]
     out: list[dict[str, Any]] = []
+    gone: set[tuple[Any, Any]] = set()
     for ev in events:
         if len(out) >= limit:
             break
         payload = json.loads(ev["payload_json"])
         rid = ev["receipt_id"]
+        who = (rid, payload.get("outcome_ref"))
+        if "signal" not in payload:  # a retraction: what this rater said before it doesn't count any more
+            gone.add(who)
+            continue
+        if who in gone:
+            continue
         out.append({
             "receipt_id": rid,
             "occurred_at": ev["occurred_at"],
@@ -1617,7 +1624,7 @@ class ContextReceiptStore:
                 batch = ids[start:start + 500]
                 events.extend(conn.execute(
                     f"SELECT receipt_id, occurred_at, payload_json FROM context_receipt_events "
-                    f"WHERE event_type = 'outcome' AND receipt_id IN ({','.join('?' * len(batch))}) "
+                    f"WHERE event_type IN ('outcome', 'outcome_retraction') AND receipt_id IN ({','.join('?' * len(batch))}) "
                     f"ORDER BY occurred_at DESC, rowid DESC LIMIT ?",
                     (*batch, limit),
                 ).fetchall())
@@ -2723,7 +2730,7 @@ class BigQueryContextReceiptStore(ContextReceiptStore):
         for start in range(0, len(ids), 5000):
             events.extend(self._query(
                 f"SELECT receipt_id AS receipt_id, occurred_at AS occurred_at, payload_json AS payload_json "
-                f"FROM {self._t('context_receipt_events')} WHERE event_type = 'outcome' AND receipt_id IN UNNEST(@ids) "
+                f"FROM {self._t('context_receipt_events')} WHERE event_type IN ('outcome', 'outcome_retraction') AND receipt_id IN UNNEST(@ids) "
                 f"ORDER BY occurred_at DESC LIMIT @lim", ids=ids[start:start + 5000], lim=limit))
         for ev in events:
             ev["occurred_at"] = _bq_iso(ev["occurred_at"])
@@ -3656,7 +3663,7 @@ class SqlContextReceiptStore(ContextReceiptStore):
         for chunk in self._in_chunks(ids):
             events.extend(self._query(
                 f"SELECT receipt_id AS receipt_id, occurred_at AS occurred_at, payload_json AS payload_json "
-                f"FROM {self._t('context_receipt_events')} WHERE event_type = 'outcome' AND receipt_id IN :ids "
+                f"FROM {self._t('context_receipt_events')} WHERE event_type IN ('outcome', 'outcome_retraction') AND receipt_id IN :ids "
                 f"ORDER BY occurred_at DESC LIMIT :lim", ids=chunk, lim=limit))
         for ev in events:
             ev["occurred_at"] = self._iso(ev["occurred_at"])

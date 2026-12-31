@@ -24,7 +24,10 @@
       "label": "Store Resource Key",
       "required": false,
       "default": "context_receipts",
-      "ui:widget": "resource-picker"
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ContextReceiptStore"
+      ]
     },
     "rated_by": {
       "description": "Who a rating is by when the run doesn't say. One person's newer rating of an answer replaces the older one.",

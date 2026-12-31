@@ -98,6 +98,7 @@ Uses fsspec's ambient credential discovery — same as `file_ingestion`. For S3 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. path is in a bucket of that kind. Default: the machine's own sign-in. |
 | `prefix` | `str` | — | Object-store key prefix: path is then a folder (no glob characters) and only entries whose path relative to it starts with this text are listed, e.g. path 's3://bucket' with prefix 'logs/2024-'. Not recursive (default)… _(full docs in schema.json + component README)_ |
 
 ### Other

@@ -86,6 +86,7 @@ sentiment, classification, summarization, entity extraction.
 |---|---|---|---|
 | `model` | `str` | `"gpt-5.4-mini"` | LLM model to use for enrichment. claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key. |
 | `output_prefix` | `str` | — | Prefix to add to all new enrichment column names |
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. remember_answers_in is in a bucket of that kind. Default: the machine's own sign-in. |
 
 ### Other
 

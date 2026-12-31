@@ -221,6 +221,22 @@
       "required": false,
       "default": ""
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. remember_answers_in is in a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource",
+        "S3BucketResource",
+        "MinIOResource",
+        "GCSResource",
+        "GcsObjectResource",
+        "GcsBucketResource",
+        "AdlsResource"
+      ]
+    },
     "max_workers": {
       "type": "integer",
       "label": "Max Workers",

@@ -23,6 +23,94 @@ from dagster import (
 from pydantic import BeforeValidator, Field
 
 
+
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    # The address of a store goes into client_kwargs: s3fs before 2023.9 takes it nowhere else.
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), client_kwargs={"endpoint_url": address}, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(endpoint_url=get("endpoint_url"), region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    login = None
+    if resource_key:
+        # An op gets the client of some connections (dagster-aws, dagster-gcp) in their place: the connection itself is kept beside it.
+        kept = getattr(context.resources, "original_resource_dict", None) or {}
+        login = _bucket_login(kept.get(resource_key) or getattr(context.resources, resource_key))
+    _BUCKET_LOGIN.set(login)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -319,16 +407,21 @@ def _write_each_partition_key(context, upstream, write_one, can_split_rows):
 
 
 
+def _options_for(path):
+    """How to open it: with the bucket connection, when it is in a bucket of that kind."""
+    return _bucket_options(path) if "://" in path else {}
+
+
 def _read_existing_bytes(path):
     """Bytes of the workbook at a local path or fsspec URI, or None when it does not exist."""
     if "://" not in path:
         return open(path, "rb").read() if os.path.exists(path) else None
     import fsspec
 
-    fs, _, paths = fsspec.get_fs_token_paths(path)
+    fs, _, paths = fsspec.get_fs_token_paths(path, storage_options=_options_for(path))
     if not fs.exists(paths[0]):
         return None
-    with fsspec.open(path, "rb") as f:
+    with fsspec.open(path, "rb", **_options_for(path)) as f:
         return f.read()
 
 
@@ -341,7 +434,7 @@ def _write_bytes(path, data):
         return
     import fsspec
 
-    with fsspec.open(path, "wb") as f:
+    with fsspec.open(path, "wb", **_options_for(path)) as f:
         f.write(data)
 
 
@@ -458,6 +551,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
             "(set it to write the file too). Default false: the asset only writes file_path."
         ),
     )
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in.")
     sheet_name: str = Field(default="Sheet1", description="Target worksheet name")
     if_sheet_exists: Optional[Literal["append", "replace", "new"]] = Field(
         default=None,
@@ -857,7 +951,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                 _results = [_write_one(context, _rows, _path_override=_p) for _p, _rows in _pieces]
                 context.log.info(f"Wrote {len(_pieces)} file(s), one per value of {self.file_name_from_field!r}")
                 return _merge_file_results(_results, [_p for _p, _ in _pieces])
-            if resolved_path and not output_bytes:
+            if resolved_path and not output_bytes and "://" not in resolved_path:
                 os.makedirs(
                     os.path.dirname(resolved_path) if os.path.dirname(resolved_path) else ".",
                     exist_ok=True,
@@ -931,7 +1025,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
 
                     if "://" not in resolved_path and os.path.dirname(resolved_path):
                         os.makedirs(os.path.dirname(resolved_path), exist_ok=True)
-                    with fsspec.open(resolved_path, "wb") as _f:
+                    with fsspec.open(resolved_path, "wb", **_options_for(resolved_path)) as _f:
                         _f.write(_data)
                 context.log.info(f"Built a {len(_data)}-byte workbook from {len(df)} rows"
                                  + (f", written to {resolved_path}" if resolved_path else ""))
@@ -949,12 +1043,12 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
             if freeze_panes:
                 import openpyxl
 
-                with pd.ExcelWriter(resolved_path, engine="openpyxl") as writer:
+                with pd.ExcelWriter(resolved_path, engine="openpyxl", storage_options=_options_for(resolved_path) or None) as writer:
                     df.to_excel(writer, sheet_name=sheet_name, index=include_index)
                     ws = writer.sheets[sheet_name]
                     ws.freeze_panes = ws.cell(freeze_panes[0] + 1, freeze_panes[1] + 1)
             else:
-                df.to_excel(resolved_path, sheet_name=sheet_name, index=include_index)
+                df.to_excel(resolved_path, sheet_name=sheet_name, index=include_index, storage_options=_options_for(resolved_path) or None)
 
             context.log.info(f"Wrote {len(df)} rows to {resolved_path}")
             return MaterializeResult(
@@ -969,7 +1063,7 @@ class DataframeToExcelComponent(Component, Model, Resolvable):
                 }
             )
 
-        @asset(backfill_policy=_backfill_policy_obj, 
+        @asset(backfill_policy=_backfill_policy_obj, required_resource_keys={self.bucket_resource_key} if self.bucket_resource_key else None,
             key=AssetKey.from_user_string(asset_name),
             ins={"upstream": AssetIn(key=AssetKey.from_user_string(upstream_asset_key))},
             partitions_def=partitions_def,
@@ -982,6 +1076,7 @@ group_name=group_name,
             deps=[AssetKey.from_user_string(k) for k in (self.deps or [])],
         )
         def _asset(context: AssetExecutionContext, upstream: Any):
+            _sign_in_to_buckets(context, self.bucket_resource_key)
             # single_run/multi_run backfill range + path templated on the partition
             # key: one write per key. Otherwise one write (a non-templated path gets
             # the whole range's rows in a single file).

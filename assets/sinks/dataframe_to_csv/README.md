@@ -61,6 +61,7 @@ Writes a Pandas DataFrame to a CSV file. This is a terminal sink component — i
 |---|---|---|---|
 | `source_table` | `str` | — | Fully-qualified warehouse table to query directly (e.g. 'ANALYTICS.PUBLIC.ORDERS'), instead of reading an upstream asset's DataFrame through an IO manager. Mutually exclusive with `upstream_asset_key` -- for exporting a… _(full docs in schema.json + component README)_ |
 | `file_path` | `str` | — | Destination file path or fsspec URI. Local paths (`/tmp/out.csv`) and remote URIs (`s3://bucket/out.csv`, `gs://bucket/out.csv`, `az://container/out.csv`) both work — pandas' `to_csv()` accepts fsspec URIs natively when… _(full docs in schema.json + component README)_ |
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. storage_options go before it. Defaul… _(full docs in schema.json + component README)_ |
 
 ### Other
 
@@ -69,20 +70,20 @@ Writes a Pandas DataFrame to a CSV file. This is a terminal sink component — i
 | `exports` | `List[Dict[str, Any]]` | — | One component instance, N export assets: a list of per-export overrides, each applied on top of this instance's own field values. Each entry requires at least `asset_name`, `file_path`, and one of `upstream_asset_key`/`s… _(full docs in schema.json + component README)_ |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream asset key providing a DataFrame. Mutually exclusive with `source_table` -- set exactly one. |
 | `connection_url_env_var` | `str` | — | Env var holding a SQLAlchemy URL. Required (and only used) when `source_table` is set. |
-| `delimiter` | `str` | `","` | Column delimiter |
+| `delimiter` | `str` | `","` | Column delimiter. An empty string writes a single-column frame as is: one value per line, no quoting and no delimiter (Alteryx 'Delimiter: \0', for flat text output). |
+| `header` | `bool` | `true` | Write the column names as the first line (default true; false = Alteryx 'First Row Contains Field Names' unchecked). |
+| `line_terminator` | `str` | — | Line ending, e.g. "\n" or "\r\n". Default unset: pandas' default (os.linesep for a local file). |
 | `include_index` | `bool` | `false` | Include row index in output |
 | `encoding` | `str` | `"utf-8"` | File encoding |
 | `storage_options` | `Dict[str, Any]` | — | Optional fsspec storage options forwarded to pandas' `to_csv()` for cloud writes. Example: `{key: '...', secret: '...'}` for S3, or `{token: 'anon'}` for public GCS. Env-var-backed secrets belong in the ambient environme… _(full docs in schema.json + component README)_ |
-| `columns` | `List[str]` | — | Subset of columns to write. If None, all columns are written. |
+| `columns` | `_StrList` | — | Subset of columns to write. If None, all columns are written. |
+| `file_name_from_field` | `str` | — | Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file. |
+| `file_name_mode` | `Literal['full_path', 'replace_name', 'prefix', 'suffix']` | `"replace_name"` | With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + f… _(full docs in schema.json + component README)_ |
+| `keep_file_name_field` | `bool` | `true` | With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
-| `header` | `boolean` | `true` | Write the column names as the first line (default true; false = Alteryx 'First Row Contains Field Names' unchecked). |
-| `line_terminator` | `string` | `null` | Line ending, e.g. "\n" or "\r\n". Default unset: pandas' default (os.linesep for a local file). |
-| `file_name_from_field` | `string` | `null` | Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file. |
-| `file_name_mode` | `full_path \| replace_name \| prefix \| suffix` | `"replace_name"` | With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension. |
-| `keep_file_name_field` | `boolean` | `true` | With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked). |
 
 [//]: # (FIELDS:END)
 

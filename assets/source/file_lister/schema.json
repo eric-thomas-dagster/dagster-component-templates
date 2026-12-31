@@ -25,6 +25,22 @@
       "description": "Glob pattern or fsspec URI to list, e.g. 's3://my-bucket/invoices/**/*.pdf', 'gs://my-bucket/audio/*.wav', 'abfss://container@account.dfs.core.windows.net/docs/*.png', or a local path like '/data/incoming/*.pdf'. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted.",
       "required": true
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. path is in a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource",
+        "S3BucketResource",
+        "MinIOResource",
+        "GCSResource",
+        "GcsObjectResource",
+        "GcsBucketResource",
+        "AdlsResource"
+      ]
+    },
     "download": {
       "type": "boolean",
       "label": "Download Files",

@@ -14,6 +14,8 @@ from fsspec.implementations.memory import MemoryFileSystem
 ROOT = Path(__file__).parents[1]
 BLOCK = re.compile(r"# BEGIN bucket login.*?# END bucket login", re.S)
 DIR = "s3://calls/approvals"
+# These read or write files, and are run for real in test_file_steps_bucket_connection.py.
+FILE_STEPS = {"file_ingestion", "file_lister", "dataframe_to_excel", "dataframe_to_csv", "data_enricher", "object_store_copy_asset"}
 UP = {"upstream_asset_key": "draft"}
 SLACK = {"slack_channel": "C1", "approver_allowlist": ["U1"]}
 TEAMS = {"teams_team_id": "t", "teams_channel_id": "c", "approver_allowlist": ["U1"]}
@@ -49,13 +51,13 @@ def users():
 
 def test_the_copies_are_the_same():
     found = users()
-    assert {p.parent.name for p in found} == {c.split(":")[0] for c in CASES} | {"agentic_pipeline"}
+    assert {p.parent.name for p in found} == {c.split(":")[0] for c in CASES} | {"agentic_pipeline"} | FILE_STEPS
     assert len({BLOCK.search(p.read_text(encoding="utf-8")).group(0) for p in found}) == 1
 
 
 @pytest.mark.parametrize("path", users(), ids=lambda p: p.parent.name)
 def test_nothing_opens_a_bucket_without_it_and_the_form_offers_it(path):
-    assert "url_to_fs" not in BLOCK.sub("", path.read_text(encoding="utf-8"))
+    assert path.parent.name in FILE_STEPS or "url_to_fs" not in BLOCK.sub("", path.read_text(encoding="utf-8"))
     schema = json.loads((path.parent / "schema.json").read_text(encoding="utf-8"))
     field = schema["attributes"]["bucket_resource_key"]
     assert field["ui:widget"] == "resource-picker" and "S3Resource" in field["x-dagster-resource-type"]

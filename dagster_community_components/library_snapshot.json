@@ -574567,6 +574567,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "follow_up_own_messages": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Follow Up Own Messages"
+        },
         "follow_up_threads": {
           "anyOf": [
             {
@@ -574845,6 +574857,7 @@
         "bot_user_id",
         "trigger_mode",
         "follow_up_threads",
+        "follow_up_own_messages",
         "known_threads_limit",
         "follow_up_window_minutes",
         "resolve_requester_email",
@@ -581370,6 +581383,18 @@
           "default": true,
           "title": "Use Starttls"
         },
+        "username": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
+        },
         "username_env_var": {
           "anyOf": [
             {
@@ -581399,6 +581424,7 @@
         "port",
         "use_ssl",
         "use_starttls",
+        "username",
         "username_env_var",
         "resource_key",
         "password_env_var",
@@ -638852,6 +638878,18 @@
           "title": "Default Status",
           "type": "string"
         },
+        "follow_up_own_messages": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Follow Up Own Messages"
+        },
         "follow_up_threads": {
           "anyOf": [
             {
@@ -638923,6 +638961,18 @@
           ],
           "default": null,
           "title": "Oauth State Dir"
+        },
+        "own_messages_window_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1440,
+          "title": "Own Messages Window Minutes"
         },
         "placeholder_text": {
           "anyOf": [
@@ -639112,6 +639162,8 @@
         "bot_application_id",
         "trigger_mode",
         "follow_up_threads",
+        "follow_up_own_messages",
+        "own_messages_window_minutes",
         "known_threads_limit",
         "resolve_requester_email",
         "messages_per_poll",
@@ -640460,6 +640512,18 @@
           "default": null,
           "title": "Asset Tags"
         },
+        "channel_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel Id"
+        },
         "convert_markdown": {
           "anyOf": [
             {
@@ -640756,6 +640820,18 @@
           "title": "Run Link Label",
           "type": "string"
         },
+        "team_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Team Id"
+        },
         "teams_client_id_env_var": {
           "default": "TEAMS_CLIENT_ID",
           "title": "Teams Client Id Env Var",
@@ -640860,6 +640936,8 @@
         "teams_refresh_token_env_var",
         "teams_state_key",
         "oauth_state_dir",
+        "team_id",
+        "channel_id",
         "answer_field",
         "convert_markdown",
         "max_chars_per_message",

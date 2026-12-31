@@ -473,6 +473,14 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "set false for a channel with many concurrent long-lived threads."
         ),
     )
+    follow_up_own_messages: bool = Field(
+        default=False,
+        description=(
+            "Also launch a run for a reply under a message this bot posted itself, such as a report or a failure "
+            "notice sent by slack_reply, without a mention. Needs follow_up_threads. follow_up_window_minutes counts "
+            "from the bot's message, so raise it when people reply hours later."
+        ),
+    )
     known_threads_limit: int = Field(
         default=10,
         description=(
@@ -606,6 +614,7 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         trigger_mode = self.trigger_mode
         follow_up_threads = self.follow_up_threads
         known_threads_limit = max(1, self.known_threads_limit)
+        follow_up_own_messages = self.follow_up_own_messages
         follow_up_window_minutes = self.follow_up_window_minutes
         resolve_requester_email = self.resolve_requester_email
         messages_per_poll = self.messages_per_poll
@@ -752,6 +761,11 @@ class SlackAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 reply_candidates: List[Dict[str, Any]] = []
                 if follow_up_threads:
+                    if follow_up_own_messages:
+                        # Nobody asked for these, so no run of this sensor tracks them. Only what comes after them counts.
+                        for m in root_messages:
+                            if bot_id and m.get("user") == bot_id and m.get("thread_ts", m["ts"]) == m["ts"]:
+                                threads.setdefault(m["ts"], m["ts"])
                     now = time.time()
                     candidate_threads = sorted(threads.keys(), key=lambda t: threads[t], reverse=True)[:known_threads_limit]
                     if follow_up_window_minutes:

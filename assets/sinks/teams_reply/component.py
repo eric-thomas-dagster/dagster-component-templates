@@ -1246,6 +1246,14 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
     teams_state_key: Optional[str] = Field(default=None, description="Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The environment variable is then only the starting point. Use one name per sign-in, the same in every step that shares it; oauth_state_dir is then not needed.")
     oauth_state_dir: Optional[str] = Field(default=None, description="Local path or fsspec URI dedicated to this asset's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses. Not needed with teams_state_key. With neither, the variable's token runs out after 90 days.")
 
+    team_id: Optional[str] = Field(
+        default=None,
+        description="Team to post the answer in, with channel_id, when the run didn't start from a Teams message, such as a scheduled report or a run started by hand. A run that did start from one is always answered in its own thread. Leave both unset if every run starts from Teams.",
+    )
+    channel_id: Optional[str] = Field(
+        default=None,
+        description="Channel of that team to post in, e.g. '19:xxx@thread.tacv2'. The account of the connection has to be a member. See team_id.",
+    )
     answer_field: Optional[str] = Field(
         default=None,
         description="Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise.",
@@ -1426,6 +1434,7 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
         receipts_sql_connection = self.receipts_sql_connection
         receipts_sql_schema, receipts_sql_table_prefix = self.receipts_sql_schema, self.receipts_sql_table_prefix
         report_files_dir = self.report_files_dir
+        home_team, home_channel = self.team_id, self.channel_id
         update_reaction_on_completion = self.update_reaction_on_completion
         ack_reaction = self.ack_reaction
         done_reaction = self.done_reaction
@@ -1447,12 +1456,15 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
             message_id = tags.get("teams/message_id")
             placeholder_id = tags.get("teams/placeholder_id")
             if not team_id or not channel_id or not thread_id:
-                raise dg.Failure(
-                    "teams_reply requires 'teams/team_id', 'teams/channel_id' and "
-                    "'teams/thread_id' run tags (normally set by teams_agent_request_sensor) "
-                    "-- this asset should only ever be materialized as part of that chain, "
-                    "not run standalone."
-                )
+                if not (home_team and home_channel):
+                    raise dg.Failure(
+                        "teams_reply requires 'teams/team_id', 'teams/channel_id' and "
+                        "'teams/thread_id' run tags (normally set by teams_agent_request_sensor), "
+                        "and this run has none. Set `team_id` and `channel_id` to post the answer "
+                        "there when a run didn't start from Teams."
+                    )
+                # Not an answer to a message: a new one, with anything longer in the thread under it.
+                team_id, channel_id, thread_id, message_id, placeholder_id = home_team, home_channel, None, None, None
             text = _redact(_extract_answer(agent_output, answer_field))
             if convert_markdown:
                 text = _strip_markdown(text)
@@ -1477,8 +1489,12 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
                     except Exception as e:  # noqa: BLE001 -- fall back to a new post below
                         context.log.warning(f"teams_reply: could not edit the placeholder reply, posting a new one instead: {e}")
-                resp = teams.reply(team_id, channel_id, thread_id, html_part)
+                resp = teams.reply(team_id, channel_id, thread_id, html_part) if thread_id else teams.post_to_channel(team_id, channel_id, html_part)
                 reply_id = resp.get("id")
+                if not thread_id:
+                    if not reply_id:
+                        raise dg.Failure("Microsoft Teams took the message but didn't say which one it is, so the rest can't go under it.")
+                    thread_id = reply_id
                 if reply_id:
                     posted_ids.append(reply_id)
             if update_reaction_on_completion and message_id:
@@ -1648,6 +1664,11 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                         sensor_context.log.warning(f"rating_watcher: replies fetch failed for thread {thread_id}: {e}")
                         continue
                     replies_by_id = {r.get("id"): r for r in replies}
+                    if thread_id in reply_ids:  # a message that started its thread is not among its replies
+                        try:
+                            replies_by_id[thread_id] = teams.read_message(team_id, channel_id, thread_id)
+                        except Exception as e:  # noqa: BLE001 -- see above
+                            sensor_context.log.warning(f"rating_watcher: could not read message {thread_id}: {e}")
                     for reply_id in reply_ids:
                         key = f"{thread_key}|{reply_id}"
                         last_seen_for_message = dict(seen.get(key) or {})

@@ -106,6 +106,23 @@ read that for the full rationale (including why a placeholder message, not
   placeholder_text: "Looking into it…"
 ```
 
+## Answering replies under its own messages
+
+A report that `teams_reply` posts in the channel (with `team_id` and `channel_id`) isn't a conversation
+this sensor started, so a reply under it is left alone unless you say so:
+
+```yaml
+  follow_up_own_messages: true
+  own_messages_window_minutes: 1440   # how long a first reply is looked for
+```
+
+It works for messages posted with the same account as this sensor's. A message posted through a webhook
+isn't from that account.
+
+The account posts like any person, so its own answers in a conversation are recognized by its id and
+never start a run. If you sign in with your own account instead of one for the bot, your own replies
+in those conversations are skipped too.
+
 ## What this does NOT do
 
 - Classify intent or decide *what* to do with a message -- that's the agent's job, downstream.
@@ -195,6 +212,8 @@ If nothing may run for 90 days, renew it on a schedule with [`McpTokenRefresherC
 | `bot_application_id` | `str` | — | This bot's own Azure AD application (client) id, for mention-detection -- a message's mentions[] carries mentioned.application.id when a bot/app is @-mentioned (confirmed against Graph's own chatMessageMentionedIdentityS… _(full docs in schema.json + component README)_ |
 | `trigger_mode` | `Literal['mention', 'all']` | `"mention"` | 'mention' (default): only a message that @-mentions the bot starts a NEW conversation (a reply in an already-tracked thread still matches regardless of mode -- see follow_up_threads). 'all' matches every new root message… _(full docs in schema.json + component README)_ |
 | `follow_up_threads` | `bool` | `true` | Also launch a run for a NEW REPLY in a thread this sensor has already launched a run for -- not gated by trigger_mode. Unlike Slack, Graph's replies endpoint has no delta/incremental query (confirmed against Microsoft's… _(full docs in schema.json + component README)_ |
+| `follow_up_own_messages` | `bool` | `false` | Also launch a run for a reply under a message this sensor's own account started in the channel, such as a report teams_reply posted there, without a mention. Needs follow_up_threads. A message posted through a webhook do… _(full docs in schema.json + component README)_ |
+| `own_messages_window_minutes` | `int` | `1440` | Only used with follow_up_own_messages: for how long after such a message a first reply is still looked for. Each one costs a call per poll until then. Once somebody has replied, the conversation is followed like any other. |
 | `known_threads_limit` | `int` | `200` | Most-recently-active threads to keep polling for follow-ups. Bounds both cursor size and the extra replies-list calls follow_up_threads costs per tick. |
 | `resolve_requester_email` | `bool` | `true` | Resolve the message sender's Azure AD object id to an email address (needs delegated User.Read.All) before setting the teams/user tag -- most owners: checks downstream (e.g. dagster_workflow_tools' launch_job) use emails… _(full docs in schema.json + component README)_ |
 | `messages_per_poll` | `int` | `50` | Messages/replies to request per Graph page (Graph's own hard cap is 50). |

@@ -121,6 +121,19 @@ that for the full rationale:
   error_reaction: "⚠️"
 ```
 
+## Posting without a message to answer
+
+A scheduled report, or a run started by hand, has no Teams message to answer. Set where it goes:
+
+```yaml
+  team_id: 00000000-0000-0000-0000-000000000000
+  channel_id: 19:xxxxxxxx@thread.tacv2
+```
+
+It starts a new conversation there, with anything longer in replies under it. A run that did start from
+a Teams message is still answered in its own thread. For people to be able to ask about it, set
+`follow_up_own_messages: true` on the `teams_agent_request_sensor` of that channel.
+
 ## Minimal example
 
 ```yaml
@@ -201,6 +214,8 @@ If nothing may run for 90 days, renew it on a schedule with [`McpTokenRefresherC
 | `teams_refresh_token_env_var` | `str` | `"TEAMS_REFRESH_TOKEN"` | Env var holding the INITIAL OAuth refresh token (see teams_run_request_sensor's README, 'Auth'). |
 | `teams_state_key` | `str` | — | Optional name to keep the newest refresh token under, in Dagster's own storage, so it lasts from run to run, locally and on Dagster+. A Microsoft refresh token lasts 90 days and comes with a new one at every renewal. The… _(full docs in schema.json + component README)_ |
 | `oauth_state_dir` | `str` | — | Local path or fsspec URI dedicated to this asset's '.teams_oauth_state.json' (a rotated refresh token, if Microsoft ever issues one). Can be the SAME directory teams_agent_request_sensor uses. Not needed with teams_state… _(full docs in schema.json + component README)_ |
+| `team_id` | `str` | — | Team to post the answer in, with channel_id, when the run didn't start from a Teams message, such as a scheduled report or a run started by hand. A run that did start from one is always answered in its own thread. Leave… _(full docs in schema.json + component README)_ |
+| `channel_id` | `str` | — | Channel of that team to post in, e.g. '19:xxx@thread.tacv2'. The account of the connection has to be a member. See team_id. |
 | `answer_field` | `str` | — | Which key of the upstream asset's output dict holds the answer text. Defaults to 'final_answer' (the agent components' own documented output shape) when the upstream value is a dict; used verbatim (str()'d) otherwise. |
 | `convert_markdown` | `bool` | `true` | Strip common markdown syntax a model writes (**bold**, '# Heading', '* item'/'- item', [text](url)) before posting -- a Teams message body is HTML-escaped plain text, not markdown, so posting it as-is shows literal aster… _(full docs in schema.json + component README)_ |
 | `max_chars_per_message` | `int` | `3000` | Split or truncate (see on_long_answer) an answer longer than this many characters. |

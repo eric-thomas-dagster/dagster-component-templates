@@ -48,7 +48,7 @@ token representing a human, not the bot identity).
 """
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -537,6 +537,24 @@ def _teams(tenant_id_env: str, client_id_env: str, client_secret_env: str, refre
 # END teams login
 
 
+def _own_account(teams: Any) -> Optional[str]:
+    """The id of the account this sensor and teams_reply post with, or None when it can't be told. The token names it,
+    so this only asks Microsoft when it doesn't."""
+    import base64
+
+    try:
+        claims = teams.get_token().split(".")[1]
+        own = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4))).get("oid")
+        if own:
+            return own
+    except Exception:  # noqa: BLE001 -- not a token that can be read: ask instead
+        pass
+    try:
+        return teams.call("get", "/me", "find its own account", params={"$select": "id"}).get("id") or None
+    except Exception:  # noqa: BLE001 -- the caller says what it leaves out without it
+        return None
+
+
 def _is_bot_mentioned(message: Dict[str, Any], bot_application_id: Optional[str]) -> bool:
     if not bot_application_id:
         return False
@@ -747,6 +765,21 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             "long-lived threads."
         ),
     )
+    follow_up_own_messages: bool = Field(
+        default=False,
+        description=(
+            "Also launch a run for a reply under a message this sensor's own account started in the channel, such as a "
+            "report teams_reply posted there, without a mention. Needs follow_up_threads. A message posted through a "
+            "webhook doesn't count: it is not from that account."
+        ),
+    )
+    own_messages_window_minutes: int = Field(
+        default=1440,
+        description=(
+            "Only used with follow_up_own_messages: for how long after such a message a first reply is still looked for. "
+            "Each one costs a call per poll until then. Once somebody has replied, the conversation is followed like any other."
+        ),
+    )
     known_threads_limit: int = Field(default=200, description="Most-recently-active threads to keep polling for follow-ups. Bounds both cursor size and the extra replies-list calls follow_up_threads costs per tick.")
 
     resolve_requester_email: bool = Field(default=True, description="Resolve the message sender's Azure AD object id to an email address (needs delegated User.Read.All) before setting the teams/user tag -- most owners: checks downstream (e.g. dagster_workflow_tools' launch_job) use emails, not Azure AD object ids. When false, teams/user carries the raw Azure AD object id instead.")
@@ -847,6 +880,8 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         configured_bot_application_id = self.bot_application_id
         trigger_mode = self.trigger_mode
         follow_up_threads = self.follow_up_threads
+        follow_up_own_messages = self.follow_up_own_messages
+        own_messages_window_minutes = self.own_messages_window_minutes
         known_threads_limit = max(1, self.known_threads_limit)
         resolve_requester_email = self.resolve_requester_email
         messages_per_poll = self.messages_per_poll
@@ -921,7 +956,25 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
 
             reply_candidates: List[Tuple[str, Dict[str, Any]]] = []
             notes: List[str] = []
-            if follow_up_threads:
+            # It posts with a person's account, so its own answers look like anybody's. Following those would answer itself forever.
+            own_id = _own_account(teams) if threads or follow_up_own_messages or trigger_mode == "all" else None
+
+            def _is_own(m: Dict[str, Any]) -> bool:
+                return bool(own_id) and ((m.get("from") or {}).get("user") or {}).get("id") == own_id
+
+            if follow_up_threads and follow_up_own_messages and own_id:
+                since = (datetime.now(timezone.utc) - timedelta(minutes=own_messages_window_minutes)).strftime("%Y-%m-%dT%H:%M:%S")
+                for m in messages:
+                    created = m.get("createdDateTime", "")
+                    if not _is_own(m):
+                        continue
+                    if created >= since:
+                        threads.setdefault(m["id"], created)
+                    elif threads.get(m["id"]) == created:
+                        del threads[m["id"]]  # nobody replied in time
+            if follow_up_threads and threads and not own_id:
+                notes.append("could not tell which account this is, so replies are not followed: it might answer itself")
+            elif follow_up_threads:
                 for thread_id in sorted(threads.keys(), key=lambda t: threads[t], reverse=True)[:known_threads_limit]:
                     try:
                         replies = teams.read_replies(team_id, channel_id, thread_id, messages_per_poll, max_pages_per_poll)
@@ -930,7 +983,7 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
                     last_seen = threads[thread_id]
                     for r in replies:
-                        if r.get("createdDateTime", "") > last_seen and (r.get("from") or {}).get("user"):
+                        if r.get("createdDateTime", "") > last_seen and (r.get("from") or {}).get("user") and not _is_own(r):
                             reply_candidates.append((thread_id, r))
                     if replies:
                         threads[thread_id] = max([r.get("createdDateTime", "") for r in replies] + [last_seen])
@@ -983,7 +1036,7 @@ class TeamsAgentRequestSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                         notes.append(f"message {m['id']}: reaction post failed: {e}")
 
             for m in root_candidates:
-                if trigger_mode == "all" or _is_bot_mentioned(m, bot_application_id):
+                if (trigger_mode == "all" and not _is_own(m)) or _is_bot_mentioned(m, bot_application_id):
                     _launch(m, thread_id=m["id"], parent_id_for_reaction=None)
                 # else: unmatched -- never tracked in `threads`, so it's correctly ineligible
                 # for follow_up_threads later (nothing has engaged with it yet).

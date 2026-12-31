@@ -54,6 +54,12 @@
       "description": "Issue STARTTLS upgrade on a plain connection (port 587).",
       "default": true
     },
+    "username": {
+      "type": "string",
+      "label": "Username",
+      "description": "SMTP username itself, where it isn't in an environment variable. With resource_key, the connection's is used. username_env_var goes first.",
+      "required": false
+    },
     "username_env_var": {
       "type": "string",
       "label": "Username Env Var",
@@ -63,10 +69,12 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["SMTPResource"],
+      "x-dagster-resource-type": [
+        "SMTPResource"
+      ],
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var.",
+      "description": "Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"

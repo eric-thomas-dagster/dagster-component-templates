@@ -59,6 +59,8 @@ def _install_fakes(monkeypatch, *, post_fail=None, reactions_by_reply=None, file
                 raise RuntimeError(post_fail)
             counter["n"] += 1
             return _Resp({"id": f"reply{counter['n']}"})
+        if url.endswith("/messages"):
+            return _Resp({"id": "new_root"})
         return _Resp({})
 
     def fake_get(url, **kwargs):
@@ -169,6 +171,22 @@ def test_posts_final_answer_to_the_tagged_thread(monkeypatch, tmp_path):
     assert len(reply_posts) == 1
     assert reply_posts[0][0] == "https://graph.microsoft.com/v1.0/teams/T1/channels/Ch1/messages/root1/replies"
     assert reply_posts[0][1]["json"]["body"]["content"] == "The nightly etl failed twice this week."
+
+
+def test_posts_to_its_channel_when_the_run_did_not_start_from_teams(monkeypatch, tmp_path):
+    component = _component(tmp_path, team_id="T9", channel_id="Ch9", max_chars_per_message=200)
+    result, calls = _materialize({"final_answer": "word " * 60}, component, monkeypatch, tmp_path)
+    assert result.success
+    urls = [u for u, _ in calls["post"] if "/messages" in u]
+    channel = "https://graph.microsoft.com/v1.0/teams/T9/channels/Ch9/messages"
+    assert urls[0] == channel and len(urls) > 1 and set(urls[1:]) == {f"{channel}/new_root/replies"}
+    assert result.output_for_node("chat_reply")["thread_id"] == "new_root"
+
+
+def test_a_run_from_teams_is_still_answered_in_its_own_thread(monkeypatch, tmp_path):
+    component = _component(tmp_path, team_id="T9", channel_id="Ch9")
+    _, calls = _materialize({"final_answer": "Hi"}, component, monkeypatch, tmp_path, tags=TEAMS_TAGS)
+    assert [u for u, _ in calls["post"] if "/messages" in u] == ["https://graph.microsoft.com/v1.0/teams/T1/channels/Ch1/messages/root1/replies"]
 
 
 def test_markdown_is_stripped_before_posting_by_default(monkeypatch, tmp_path):

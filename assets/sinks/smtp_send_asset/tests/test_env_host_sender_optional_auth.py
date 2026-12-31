@@ -77,3 +77,22 @@ def test_auth_when_env_vars_named(mod, monkeypatch):
 def test_host_or_host_env_var_required(mod):
     with pytest.raises(Exception):
         mod.SmtpSendAssetComponent(asset_name="s", upstream_asset_key="u", sender="a@b.c", to_template="x")
+
+
+def test_username_of_its_own_with_a_password_from_the_environment(mod, monkeypatch):
+    """What a saved connection fills in: the username as it is, and the name of the variable with the password."""
+    monkeypatch.setenv("P", "p")
+    assert _run(mod, host="smtp.x.com", sender="me@x.com", username="me@x.com", password_env_var="P").success
+    assert FakeSMTP.instances[0].logged_in
+
+
+def test_a_connection_with_a_login_is_used_whole(mod, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / "defs" / "mail").mkdir(parents=True)
+    (tmp_path / "defs" / "mail" / "defs.yaml").write_text(
+        "type: dagster_community_components.SMTPResourceComponent\n"
+        "attributes: {resource_key: mail, host: smtp.x.com, username: me@x.com, password_env_var: P}\n", encoding="utf-8")
+    comp = mod.SmtpSendAssetComponent(asset_name="sent", upstream_asset_key="src", resource_key="mail", sender="me@x.com", to_template="you@x.com")
+    used = mod._use_connection(comp, SimpleNamespace(path=tmp_path / "defs" / "sent"), {"host": "host", "username": "username", "password_env_var": "password_env_var"})
+    assert (used.host, used.username, used.password_env_var) == ("smtp.x.com", "me@x.com", "P")

@@ -144,7 +144,8 @@ becomes a list of Presidio entity names (default: `PERSON`, `EMAIL_ADDRESS`, `PH
 `LOCATION`), and `presidio_score_threshold` (default `0.3`) sets its confidence cutoff -- requires
 `pip install presidio-analyzer presidio-anonymizer spacy` + `python -m spacy download en_core_web_sm`. Either engine:
 `action: tag | redact | drop`. `tag` adds `sensitivity` (`pii`/`none`) and `pii_types` columns that a gateway can
-withhold on (receipt exclusion reason `pii`). **Partially works in `execution_mode: sql`** (engine='regex' only --
+withhold on (receipt exclusion reason `pii`). Chunks made with `parent_chunk_size` are judged by their parent passage
+too, since a retrieval returns it: `redact` cleans `parent_text` as well, and `tag`/`drop` count a chunk whose parent holds PII. **Partially works in `execution_mode: sql`** (engine='regex' only --
 engine='presidio' needs a real NLP model, which can't run inside a warehouse statement): `detectors: [email, ssn,
 ipv4]` and `action: tag | drop` are plain, portable SQL. `phone`'s
 pattern needs a negative lookahead/lookbehind RE2 can't express, and `credit_card`'s precision in python mode comes

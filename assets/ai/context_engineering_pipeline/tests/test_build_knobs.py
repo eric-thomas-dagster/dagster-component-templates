@@ -150,6 +150,21 @@ def test_sensitivity_tag_redact_drop_and_luhn(mod):
         mod._do_sensitivity(df, {"detectors": ["dna"]}, Ctx)
 
 
+def test_sensitivity_covers_the_parent_passage_a_retrieval_returns(mod):
+    passage = "Refunds take a week. Ask jane@example.com."
+    df = _frame(["Refunds take a week.", "Ask jane@example.com.", "Shipping is free."], parent_text=[passage, passage, None])
+    tagged = mod._do_sensitivity(df, {"op": "sensitivity"}, Ctx)
+    assert list(tagged["sensitivity"]) == ["pii", "pii", "none"] and list(tagged["pii_types"]) == ["email", "email", ""]
+    assert list(tagged["parent_text"])[:2] == [passage, passage]  # tag leaves text alone
+    red = mod._do_sensitivity(df, {"op": "sensitivity", "action": "redact"}, Ctx)
+    assert "jane@" not in red.to_json() and red["parent_text"].iloc[0] == "Refunds take a week. Ask [EMAIL]."
+    assert red["parent_text"].isna().iloc[2]
+    assert red["content_hash"].iloc[0] == hashlib.sha256(f"{red['chunk_text'].iloc[0]}\x1f{red['parent_text'].iloc[0]}".encode()).hexdigest()
+    assert red["content_hash"].iloc[2] == hashlib.sha256(b"Shipping is free.").hexdigest()
+    dropped = mod._do_sensitivity(df, {"op": "sensitivity", "action": "drop"}, Ctx)
+    assert list(dropped["chunk_text"]) == ["Shipping is free."]
+
+
 def test_stamp_templates_and_ttl(mod):
     df = _frame(["a", "b"], customer=["acme", "globex"])
     out = mod._do_stamp(df, {"op": "stamp", "columns": {"scope": "{customer}", "access": "support"}, "ttl_days": 30}, Ctx)

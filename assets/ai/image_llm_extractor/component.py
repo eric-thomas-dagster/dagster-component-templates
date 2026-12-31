@@ -655,6 +655,7 @@ group_name=self.group_name,
 
             results = []
             extraction_failures = 0
+            answered = 0
             for path in df[image_column]:
                 path_str = str(path)
                 success = False
@@ -704,6 +705,7 @@ group_name=self.group_name,
                         **_model_login(context, model_connection, api_key_env_var),
                         num_retries=llm_max_retries,
                     )
+                    answered += 1
                     raw = resp.choices[0].message.content.strip()
                     if raw.startswith("```"):
                         raw = raw.split("```")[1]
@@ -720,12 +722,15 @@ group_name=self.group_name,
                     success = True
                 except Exception as e:
                     context.log.warning(f"Extraction failed for {path}: {e}")
+                    last_error = f"{type(e).__name__}: {e}"
                     extracted = {f: None for f in field_names}
 
                 if not success:
                     extraction_failures += 1
                 results.append(extracted)
 
+            if results and not answered:  # an answer that can't be used is counted below
+                raise RuntimeError(f"No image could be read. {last_error}")
             extracted_df = pd.DataFrame(results)
             for col in field_names:
                 df[col] = extracted_df.get(col, None)

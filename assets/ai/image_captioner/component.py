@@ -670,6 +670,7 @@ group_name=group_name,
             df = upstream.copy()
             captions = []
             reasonings = []
+            failures = []
 
             for image_ref in df[image_path_column]:
                 if image_ref is None or (isinstance(image_ref, float) and pd.isna(image_ref)):
@@ -684,7 +685,7 @@ group_name=group_name,
                         with open(image_str, "rb") as f:
                             b64 = base64.b64encode(f.read()).decode("utf-8")
                         ext = image_str.rsplit(".", 1)[-1].lower()
-                        mime = f"image/{ext}" if ext in ("png", "jpg", "jpeg", "gif", "webp") else "image/jpeg"
+                        mime = f"image/{ext}" if ext in ("png", "gif", "webp") else "image/jpeg"  # "image/jpg" is no type, and Claude refuses it
                         image_content = {"url": f"data:{mime};base64,{b64}"}
 
                     response = _ask_model(
@@ -707,9 +708,12 @@ group_name=group_name,
                     reasonings.append(_reason)
                 except Exception as e:
                     context.log.warning(f"Failed to caption image '{image_ref}': {e}")
+                    failures.append(f"{type(e).__name__}: {e}")
                     captions.append(None)
                     reasonings.append(None)
 
+            if failures and not any(c is not None for c in captions):
+                raise RuntimeError(f"No image could be described. {failures[0]}")
             df[output_column] = captions
             if include_reasoning:
                 df[f"{output_column}_reasoning"] = reasonings
@@ -724,6 +728,7 @@ group_name=group_name,
             ])
             _metadata = {
                 "dagster/row_count": MetadataValue.int(len(df)),
+                "images_failed": MetadataValue.int(len(failures)),
                 "dagster/column_schema": MetadataValue.table_schema(_col_schema),
             }
             # Use explicit lineage, or auto-infer passthrough columns at runtime

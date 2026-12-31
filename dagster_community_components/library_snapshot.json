@@ -147300,7 +147300,7 @@
   },
   "DatabricksResourceComponent": {
     "deps_missing": false,
-    "doc": "Register a Databricks resource for use by other components.\n\n    Compatible with Azure Databricks via the standard host URL pattern. Auth: a personal\n    access token (token_env_var), or databricks-sdk unified auth when token_env_var is empty\n    (auth_profile, OAuth M2M via client_id_env_var/client_secret_env_var, DATABRICKS_* env\n    vars, Azure CLI, Entra or managed identity).\n\n    Besides get_client(), the resource runs jobs and waits for them:\n\n    ```python\n    @dg.asset(required_resource_keys={\"databricks_resource\"})\n    def nightly(context):\n        return context.resources.databricks_resource.run_now_and_wait(job_name=\"nightly-etl\")\n    ```\n    ",
+    "doc": "Register a Databricks resource for use by other components.\n\n    Compatible with Azure Databricks via the standard host URL pattern. Auth: a personal\n    access token (token_env_var), or databricks-sdk unified auth when token_env_var is empty\n    (auth_profile, OAuth M2M via client_id_env_var/client_secret_env_var, DATABRICKS_* env\n    vars, Azure CLI, Entra or managed identity).\n\n    Besides get_client(), the resource runs jobs and waits for them:\n\n    ```python\n    @dg.asset\n    def nightly(databricks_resource: dg.ResourceParam[object]):\n        return databricks_resource.run_now_and_wait(job_name=\"nightly-etl\")\n    ```\n    ",
     "module": "dagster_community_components.resources.databricks_resource.component",
     "schema": {
       "additionalProperties": false,

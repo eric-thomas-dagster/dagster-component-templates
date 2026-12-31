@@ -116,6 +116,15 @@
       "required": false,
       "default": 300.0
     },
+    "deps": {
+      "type": "array",
+      "label": "Deps",
+      "required": false,
+      "items": {
+        "type": "string"
+      },
+      "description": "Other assets that have to be made first, such as one that brings back earlier files."
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

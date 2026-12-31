@@ -82,6 +82,7 @@ class GeminiMusicGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
     max_songs: int = Field(default=3, description="Most songs made in one run. Extra rows are marked skipped_max_songs, and made by the next run.")
     skip_existing: bool = Field(default=True, description="Keep a song whose file is already there instead of paying for it again.")
     timeout_seconds: float = Field(default=300.0, description="Give up on one song after this many seconds.")
+    deps: Optional[List[str]] = Field(default=None, description="Other assets that have to be made first, such as one that brings back earlier files.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -155,6 +156,7 @@ class GeminiMusicGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.asset(
             key=dg.AssetKey.from_user_string(self.asset_name), required_resource_keys={self.resource_key} if self.resource_key else None,
             ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
+            deps=[dg.AssetKey.from_user_string(k) for k in self.deps or []],
             group_name=self.group_name, kinds={"google", "audio"}, description=self.description or "Music made with Google Lyria.",
         )
         def _asset(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:

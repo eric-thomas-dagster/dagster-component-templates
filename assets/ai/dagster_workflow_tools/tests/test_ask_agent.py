@@ -39,6 +39,16 @@ def test_a_failed_agent_says_why(tools):
     assert "could not answer" in got["error"] and "the shop is closed" in got["error"]
 
 
+def test_an_agent_with_several_ways_through(tools):
+    ways = [{"name": "Desk", "asset_key": ["helper", "a"]}, {"name": "Quiet", "asset_key": "a"}]
+    assert tools(agents=ways).call("ask_agent", {"agent": "Desk", "question": "Hi"})["answer"] == "You asked: Hi"
+    assert "without an answer" in tools(agents=ways).call("ask_agent", {"agent": "Quiet", "question": "Hi"})["error"]
+
+
+def test_a_step_that_was_skipped_is_no_answer(mod):
+    assert mod._answer_in({"no__text": '{"_skipped": true, "step_id": "no", "reason": "x"}'}) == "" and mod._answer_in({"yes__text": mod.dg.MetadataValue.md("Yes")}) == "Yes"
+
+
 def test_only_listed_agents_with_a_question(tools):
     assert "no agent" in tools().call("ask_agent", {"agent": "a", "question": "Hi"})["error"]
     assert "requires a question" in tools().call("ask_agent", {"agent": "Helper", "question": " "})["error"]
@@ -54,8 +64,8 @@ def test_agents_never_ask_in_circles(mod, instance, tools):
 def test_the_tool_exists_only_with_agents(mod, tools):
     assert "ask_agent" not in tools(agents=None).tool_names() and "ask_agent" in tools().tool_names()
     assert tools(allow=["ask_agent"]).tool_names() == ["ask_agent"]
-    with pytest.raises(ValueError, match="needs `agents`"):
-        tools(agents=None, allow=["ask_agent"])
+    nobody = tools(agents=[], allow=["ask_agent"])
+    assert nobody.tool_names() == ["ask_agent"] and "none yet" in nobody.call("ask_agent", {"agent": "x", "question": "Hi"})["error"]
     for bad in ([{"name": "x"}], [AGENTS[0], AGENTS[0]], [{"name": "a,b", "asset_key": "a"}]):
         with pytest.raises(ValueError, match="agents"):
             tools(agents=bad)

@@ -157,26 +157,25 @@ _MAX_ASKED = 5
 _ANSWER_KEYS = ("final_answer", "answer", "response", "text")
 
 
-def _agents(given: Any) -> Dict[str, Dict[str, str]]:
-    """`agents` as {name: {asset_key, description}}."""
-    out: Dict[str, Dict[str, str]] = {}
+def _agents(given: Any) -> Dict[str, Dict[str, Any]]:
+    """`agents` as {name: {asset_keys, description}}."""
+    out: Dict[str, Dict[str, Any]] = {}
     for a in given or []:
-        name, key = str((a or {}).get("name") or "").strip(), str((a or {}).get("asset_key") or "").strip()
-        if not name or not key:
+        name, keys = str((a or {}).get("name") or "").strip(), (a or {}).get("asset_key") or []
+        keys = [str(k).strip() for k in (keys if isinstance(keys, list) else [keys]) if str(k).strip()]
+        if not name or not keys:
             raise ValueError(f"every entry of `agents` needs a `name` and an `asset_key`, got {a!r}")
         if "," in name or name in out:
             raise ValueError(f"every entry of `agents` needs its own `name`, without a comma; got {name!r}")
-        out[name] = {"asset_key": key, "description": str(a.get("description") or "").strip()}
+        out[name] = {"asset_keys": keys, "description": str(a.get("description") or "").strip()}
     return out
 
 
 def _allowed(allow: Optional[List[str]], agents: Dict[str, Any]) -> List[str]:
-    """The tools that exist. Without `agents` there is nobody to ask, so `ask_agent` is left out."""
+    """The tools that exist. Without `agents`, `ask_agent` is there only when it was asked for by name."""
     unknown = sorted(set(allow or []) - set(ALL_TOOLS))
     if unknown:
         raise ValueError(f"unknown tool(s) in allow: {unknown}; valid: {list(ALL_TOOLS)}")
-    if allow and "ask_agent" in allow and not agents:
-        raise ValueError("`ask_agent` needs `agents`: the agents that may be asked, each with a name and an asset_key")
     return [t for t in ALL_TOOLS if (t in allow if allow is not None else t != "ask_agent" or agents)]
 
 
@@ -185,7 +184,8 @@ def _answer_in(metadata: Dict[str, Any]) -> str:
     found = {k: getattr(v, "value", v) for k, v in metadata.items()}
     key = next((k for k in found if k.endswith("__text")), None) or next((k for k in _ANSWER_KEYS if found.get(k)), None)
     text = found.get(key) if key else None
-    return "" if text in (None, "_(empty)_") else str(text)
+    # agentic_pipeline shows a step that had nothing to do as {"_skipped": true, ...}
+    return "" if text in (None, "_(empty)_") or str(text).startswith('{"_skipped": true') else str(text)
 
 
 def load_definitions(spec: str) -> "dg.Definitions":
@@ -239,7 +239,7 @@ class DagsterWorkflowTools:
         repository_name: str = "__repository__",
         job_owners: Optional[Dict[str, List[str]]] = None,
         requester: Optional[str] = None,
-        agents: Optional[List[Dict[str, str]]] = None,
+        agents: Optional[List[Dict[str, Any]]] = None,
         asked: Optional[List[str]] = None,
     ):
         self.instance = instance
@@ -339,15 +339,15 @@ class DagsterWorkflowTools:
         """Ask another agent of this project a question and wait for its answer. The agent runs as
         its own Dagster run. Returns {answer, agent, run_id}."""
         if agent not in self.agents:
-            raise ToolError(f"there is no agent {agent!r} to ask; available: {sorted(self.agents)}")
+            raise ToolError(f"there is no agent {agent!r} to ask; available: {sorted(self.agents) or 'none yet'}")
         if not str(question or "").strip():
             raise ToolError("ask_agent requires a question")
         if agent in self.asked:
             raise ToolError(f"{agent!r} is already being asked ({' -> '.join(self.asked)}), so asking it again would go in circles. Answer with what you have.")
         if len(self.asked) >= _MAX_ASKED:
             raise ToolError(f"{len(self.asked)} agents are already asking each other, which is the most. Answer with what you have.")
-        key = self.agents[agent]["asset_key"]
-        ran = self._execute(job_name=None, asset_keys=[key], run_config=self._ask_run_config, partition_key=None,
+        keys = self.agents[agent]["asset_keys"]
+        ran = self._execute(job_name=None, asset_keys=keys, run_config=self._ask_run_config, partition_key=None,
                             tags={INPUT_TAG: str(question), ASKED_TAG: ",".join([*self.asked, agent])})
         result = self._last
         if not ran["success"]:
@@ -355,10 +355,12 @@ class DagsterWorkflowTools:
             while why is not None and why.cause is not None:
                 why = why.cause
             raise ToolError(f"{agent!r} could not answer: {_first_line(why.message) if why else 'its run failed'} (run {ran['run_id']})")
-        asset_key = dg.AssetKey.from_user_string(key)
-        events = [e.step_materialization_data.materialization for e in result.get_asset_materialization_events()]
-        shown = next((_answer_in(m.metadata) for m in events if m.asset_key == asset_key), "")
-        return {"answer": self._whole_answer(asset_key, shown), "agent": agent, "run_id": ran["run_id"]}
+        made = {m.asset_key: _answer_in(m.metadata) for m in (e.step_materialization_data.materialization for e in result.get_asset_materialization_events())}
+        # An agent with several ways through answers on one of them: the last asset that has an answer is it.
+        for asset_key in map(dg.AssetKey.from_user_string, reversed(keys)):
+            if made.get(asset_key):
+                return {"answer": self._whole_answer(asset_key, made[asset_key]), "agent": agent, "run_id": ran["run_id"]}
+        raise ToolError(f"{agent!r} finished without an answer. It may be waiting for a person to approve something (run {ran['run_id']})")
 
     _ask_run_config: Optional[dict] = None
 
@@ -657,7 +659,7 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     allow: Optional[List[str]] = Field(
         default=None,
-        description=f"Hard allow-list of tools (default: all; ask_agent only with `agents`). Valid: {', '.join(ALL_TOOLS)}.",
+        description=f"Hard allow-list of tools (default: all; ask_agent only with `agents`, or when named). Valid: {', '.join(ALL_TOOLS)}.",
     )
     allow_assets: Optional[List[str]] = Field(
         default=None,
@@ -671,13 +673,14 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Tags merged onto every triggered run, alongside dagster-community/workflow-tool=true (e.g. {'triggered_by': 'support-agent'}) -- for run-tag attribution/audit.",
     )
-    agents: Optional[List[Dict[str, str]]] = Field(
+    agents: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description=(
             "The agents of this project that may be asked with ask_agent, each {name, asset_key, description}. "
             "The asset is run with the question as its `agentic/input` run tag, which agentic_pipeline puts "
             "where its prompts say {input}, and its answer comes back. The names and descriptions are what a model sees "
-            "when it chooses who to ask. ask_agent exists only when this is set."
+            "when it chooses who to ask. asset_key can be a list, in order, for an agent with several ways through: the last "
+            "one that has an answer counts. ask_agent exists only when this is set, or when `allow` names it."
         ),
     )
     ask_timeout_seconds: float = Field(
@@ -961,7 +964,7 @@ def build_mcp_server(tools: DagsterWorkflowTools):
             return _mcp_call("ask_agent", {"agent": agent, "question": question})
 
         mcp.tool(description="Ask another agent a question and wait for its answer. It sees only the question, so put everything it needs to know in it. "
-                             f"Returns {{answer, agent, run_id}}. The agents you can ask:\n{who}")(ask_agent)
+                             "Returns {answer, agent, run_id}. " + (f"The agents you can ask:\n{who}" if who else "There is no agent to ask yet."))(ask_agent)
 
     return mcp
 

@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import dagster as dg
 import duckdb
@@ -192,6 +193,7 @@ FRAME_SINK = {"kind": "table", "if_exists": "replace", "resource_key": "db", "ta
       "pre_copy_script": "CREATE OR REPLACE TABLE before_@{item().id} AS SELECT 1 AS id"}],
 ], ids=["source", "write", "lookup", "copy"])
 def test_a_parallel_foreach_over_dataframes_never_opens_duckdb_while_it_closes(tmp_path, name, steps):
+    pytest.importorskip(name.split("_")[0])
     database = Database("plain", tmp_path)
     database.run("CREATE TABLE items AS SELECT range AS id FROM range(12)")
     database.connection = WatchedDuckDB(path=database.connection.path)
@@ -202,6 +204,75 @@ def test_a_parallel_foreach_over_dataframes_never_opens_duckdb_while_it_closes(t
     assert not OVERLAPS
     if steps[-1].get("op") in ("write", "copy"):
         assert database.run("SELECT COUNT(*) FROM result_11") == [(3,)]
+
+
+ORDERS = {"kind": "warehouse_query", "resource_key": "db", "sql": "SELECT * FROM orders"}
+
+
+@pytest.mark.parametrize("steps", [
+    [{"id": "one", "source": {**ORDERS, "sql": "SELECT @{item().id} AS id"}}],
+    [{"name": "look", "op": "lookup", "resource_key": "db", "query": "SELECT @{item().id} AS id"}],
+    [{"name": "save", "op": "write", "input": "base", "resource_key": "db", "table": "result_@{item().id}"}],
+], ids=["source", "lookup", "write"])
+def test_a_parallel_foreach_in_ml_pipeline_never_opens_duckdb_while_it_closes(tmp_path, steps):
+    database = Database("plain", tmp_path)
+    database.run("CREATE TABLE items AS SELECT range AS id FROM range(12)")
+    database.connection = WatchedDuckDB(path=database.connection.path)
+    OVERLAPS.clear()
+    _materialize(database, _defs("ml_pipeline", {
+        "asset_name_prefix": "m", "source": ORDERS, "target_column": "id", "feature_columns": ["amount"], "parameters": {"unused": 1}, "steps": [
+            {"name": "ids", "op": "lookup", "first_row_only": False, "resource_key": "db", "query": "SELECT id FROM items"},
+            {"id": "base", "source": ORDERS, "depends_on": "ids"},
+            {"name": "each", "op": "foreach", "items": "@activity('ids').output.value", "depends_on": "base", "batch_count": 4, "steps": steps}]}))
+    assert not OVERLAPS
+    if "table" in steps[0]:
+        assert database.run("SELECT COUNT(*) FROM result_11") == [(3,)]
+
+
+def _lookup_side_by_side(name, connection):
+    """Run a component's lookups in 4 threads, as a parallel foreach does, without its Snowflake or Spark session."""
+    module = _module(name)
+    engine = next(c for n, c in vars(module).items() if n.endswith("Engine") and c.__module__ == module.__name__ and hasattr(c, "read"))
+    engine = type("Engine", (engine,), {"__init__": lambda self: None, "from_pandas": lambda self, df: df, "as_frame": lambda self, df: df})()
+    run = SimpleNamespace(resources=SimpleNamespace(db=connection))
+    with ThreadPoolExecutor(4) as pool:
+        frames = list(pool.map(lambda i: engine.read({"resource_key": "db", "query": f"SELECT {i} AS id"}, run), range(12)))
+    return [int(frame["id"][0]) for frame in frames]
+
+
+@pytest.mark.parametrize("name", ["pyspark_pipeline", "snowpark_pipeline", "snowflake_pipeline", "databricks_pipeline"])
+def test_parallel_lookups_never_open_duckdb_while_it_closes(tmp_path, name):
+    OVERLAPS.clear()
+    assert _lookup_side_by_side(name, WatchedDuckDB(path=str(tmp_path / "db"))) == list(range(12))
+    assert not OVERLAPS
+
+
+@pytest.mark.parametrize("name", INTERPRETERS + ["warehouse_pipeline"])
+def test_a_duckdb_connection_waits_for_the_others_to_finish_opening(name):
+    """A thread can get a DuckDB file that another thread is still opening, before "pandas_scan" exists there."""
+    module, started, quick, finished = _module(name), threading.Event(), threading.Event(), threading.Event()
+
+    class Slow:
+        def get_connection(self):
+            started.set()
+            assert quick.wait(10)
+            time.sleep(0.05)  # time for the quick one to be used too early
+            finished.set()
+            return duckdb.connect()
+
+    class Quick:
+        def get_connection(self):
+            assert started.wait(10)
+            connection = duckdb.connect()
+            quick.set()
+            return connection
+
+    def use(resource):
+        with module._acquire_connection(resource, "db"):
+            return finished.is_set()
+
+    with ThreadPoolExecutor(2) as pool:
+        assert [done.result() for done in [pool.submit(use, Slow()), pool.submit(use, Quick())]] == [True, True]
 
 
 def test_connections_still_open_and_query_side_by_side():
@@ -345,6 +416,12 @@ def test_the_duckdb_open_and_close_block_is_the_same_everywhere():
     found = {n: re.findall(r"# BEGIN duckdb open and close.*?# END duckdb open and close", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
              for n in COPIES + INTERPRETERS}
     assert all(len(blocks) == 1 for blocks in found.values()) and len({blocks[0] for blocks in found.values()}) == 1
+
+
+def test_the_pipelines_open_a_connection_the_same_way():
+    found = {n: re.findall(r"@contextlib.contextmanager\ndef _acquire_connection.*?\n\n\n", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
+             for n in INTERPRETERS + ["warehouse_pipeline"]}
+    assert all(len(copies) == 1 for copies in found.values()) and len({copies[0] for copies in found.values()}) == 1
 
 
 @pytest.mark.parametrize("name", COPIES + ["lookup"])

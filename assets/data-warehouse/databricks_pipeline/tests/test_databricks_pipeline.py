@@ -1,7 +1,11 @@
 """databricks_pipeline on a stand-in WorkspaceClient (see conftest): jobs, notebooks and pipeline updates waited on,
 control flow over their results, SQL with named parameters on the SQL warehouse, and data steps kept as SQL."""
+import contextlib
+
 import dagster as dg
+import duckdb
 import pytest
+import sqlalchemy
 import yaml
 
 from .conftest import HERE
@@ -92,6 +96,46 @@ def test_sql_values_travel_as_parameters_never_as_sql(mod, ws):
     run(c, run_config={"ops": {"p": {"config": {"region": hostile}}}})
     assert ws.db.execute("SELECT COUNT(*) FROM big_orders").fetchone() == (0,)      # the whole value was compared, safely
     assert not any(hostile in s for s in ws.statement_execution.log)
+
+
+class DuckDB(dg.ConfigurableResource):
+    path: str
+
+    @contextlib.contextmanager
+    def get_connection(self):
+        with duckdb.connect(self.path) as connection:
+            yield connection
+
+
+class SQLite(dg.ConfigurableResource):
+    path: str
+
+    def get_engine(self):
+        return sqlalchemy.create_engine(f"sqlite:///{self.path}")
+
+
+@pytest.mark.parametrize("database", [DuckDB, SQLite])
+def test_lookup_reads_another_database_and_not_the_warehouse(mod, ws, tmp_path, database):
+    other = database(path=str(tmp_path / "other"))
+    rows = "CREATE TABLE config AS SELECT 'O''Hara' AS region, 9007199254740993 AS big, 0.123456789012345 AS ratio UNION ALL SELECT 'EU', 2, 0.5"
+    if database is SQLite:
+        with other.get_engine().begin() as c:
+            c.exec_driver_sql(rows)
+    else:
+        with other.get_connection() as c:
+            c.execute(rows)
+    query = "SELECT * FROM config WHERE region = @{pipeline().parameters.region}"
+    c = _c(mod, parameters={"region": "O'Hara"}, steps=[
+        {"name": "one", "op": "lookup", "resource_key": "other", "query": query},
+        {"name": "all", "op": "lookup", "resource_key": "other", "query": "SELECT region FROM config ORDER BY region", "first_row_only": False},
+        {"name": "capped", "op": "lookup", "resource_key": "other", "query": "SELECT region FROM config ORDER BY region", "first_row_only": False, "max_rows": 1},
+        {"name": "none", "op": "lookup", "resource_key": "other", "query": "SELECT * FROM config WHERE region = 'x'"}],
+        outputs={"one": "@activity('one').output.firstRow", "all": "@activity('all').output.value",
+                 "capped": "@activity('capped').output.count", "none": "@activity('none').output.count"})
+    result = dg.materialize(c.build_defs(None).assets, resources={"io_manager": dg.InMemoryIOManager(), "other": other})
+    assert md(result)["outputs"] == {"one": {"region": "O'Hara", "big": 9007199254740993, "ratio": 0.123456789012345},
+                                     "all": [{"region": "EU"}, {"region": "O'Hara"}], "capped": 1, "none": 0}
+    assert not ws.statement_execution.log                   # nothing ran on the SQL warehouse
 
 
 def test_lookup_drives_a_parallel_foreach_of_writes(mod, ws):

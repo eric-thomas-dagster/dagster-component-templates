@@ -1906,14 +1906,23 @@ _CONNECTION_DOOR = _ConnectionDoor()
 # END duckdb open and close
 
 
+@contextlib.contextmanager
 def _acquire_connection(resource, resource_key: str):
-    from contextlib import nullcontext
     if hasattr(resource, "get_connection"):
-        gc = resource.get_connection()
-        return gc if hasattr(gc, "__enter__") else nullcontext(gc)
+        with contextlib.ExitStack() as door, contextlib.ExitStack() as stack:
+            with _CONNECTION_DOOR.opening():
+                gc = resource.get_connection()
+                conn = stack.enter_context(gc) if hasattr(gc, "__enter__") else gc
+            stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(conn)))  # runs first, then the close
+            with _CONNECTION_DOOR.closing(conn):
+                pass  # wait for the other opens: the thread that opened the file may still be adding DuckDB's DataFrame functions
+            yield conn
+        return
     if hasattr(resource, "get_engine"):
         eng = resource.get_engine()
-        return eng if hasattr(eng, "__enter__") else nullcontext(eng)
+        with eng if hasattr(eng, "__enter__") else contextlib.nullcontext(eng) as conn:
+            yield conn
+        return
     raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
 
 

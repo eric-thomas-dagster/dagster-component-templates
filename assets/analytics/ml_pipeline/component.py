@@ -409,7 +409,7 @@ def _ingest(source_config: dict, context, partition_key: Optional[str] = None) -
             # dagster_duckdb.DuckDBResource) -- calling it without `with`
             # hands back a _GeneratorContextManager, not a connection, and
             # pd.read_sql fails with AttributeError. Must be entered via `with`.
-            with resource.get_connection() as conn:
+            with _acquire_connection(resource, resource_key) as conn:
                 return pd.read_sql(sql, conn)
         raise ValueError(
             f"resource {resource_key!r} must expose .get_engine() (SQLAlchemy) "
@@ -3283,6 +3283,26 @@ _CONNECTION_DOOR = _ConnectionDoor()
 # END duckdb open and close
 
 
+@contextlib.contextmanager
+def _acquire_connection(resource, resource_key: str):
+    if hasattr(resource, "get_connection"):
+        with contextlib.ExitStack() as door, contextlib.ExitStack() as stack:
+            with _CONNECTION_DOOR.opening():
+                gc = resource.get_connection()
+                conn = stack.enter_context(gc) if hasattr(gc, "__enter__") else gc
+            stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(conn)))  # runs first, then the close
+            with _CONNECTION_DOOR.closing(conn):
+                pass  # wait for the other opens: the thread that opened the file may still be adding DuckDB's DataFrame functions
+            yield conn
+        return
+    if hasattr(resource, "get_engine"):
+        eng = resource.get_engine()
+        with eng if hasattr(eng, "__enter__") else contextlib.nullcontext(eng) as conn:
+            yield conn
+        return
+    raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Pipeline mode: the ML steps run through the shared interpreter (registered into its op tables after the block)
 # ---------------------------------------------------------------------------------------------------------------------
@@ -3516,7 +3536,7 @@ class _MLEngine:
             if not spec.get("resource_key"):
                 raise PipelineExprError("a table write needs resource_key (a database resource with get_engine / get_connection)")
             res = getattr(run.resources, spec["resource_key"])
-            ctx = contextlib.nullcontext(res.get_engine()) if hasattr(res, "get_engine") else res.get_connection()
+            ctx = contextlib.nullcontext(res.get_engine()) if hasattr(res, "get_engine") else _acquire_connection(res, spec["resource_key"])
             with ctx as con:
                 f.to_sql(spec["table"], con, schema=spec.get("schema"), if_exists=spec.get("if_exists", "replace"), index=False)
             return {"table": spec["table"], "rowsWritten": int(len(f))}

@@ -139,6 +139,23 @@
       "default": 30,
       "description": "How often the generated `<asset>_approval_resume_sensor` looks for approvals of pipelines parked at an `approve` step with `mode: park`. Only generated when such a step exists."
     },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Max Retries",
+      "description": "How many times Dagster tries again when the agent fails, for example because a model provider is busy. A rejected approval and a run stopped by its `policy` are final and never tried again. Tool-using steps go on where they were cut off (see remember_finished_calls); every other step is done again, so leave this unset when such a step sends or changes something. `policy.budget` counts per try."
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Delay (Seconds)",
+      "description": "Seconds between retries (default 1)."
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Backoff",
+      "default": "fixed",
+      "enum": ["fixed", "linear", "exponential"],
+      "description": "How the wait grows: 'fixed' (the same every time), 'linear' or 'exponential'."
+    },
     "remember_finished_calls": {
       "type": "boolean",
       "label": "Remember Finished Calls",

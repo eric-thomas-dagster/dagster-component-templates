@@ -4295,7 +4295,9 @@ def build_usage_sensor(
                 since=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
             )
         data = store.read_since(state.get("r", 0), state.get("e", 0))
-        if not data["receipts"] and not data["outcomes"]:
+        # A rating that was taken back has no outcome of its own, but what its assets say about their ratings has to change.
+        taken_back = {e["receipt_id"] for e in data["events"] if e["event_type"] == "outcome_retraction"}
+        if not data["receipts"] and not data["outcomes"] and not taken_back:
             return dg.SkipReason("no new receipts or outcomes")
 
         usage: dict[tuple[str, str | None], dict[str, Any]] = {}
@@ -4329,6 +4331,10 @@ def build_usage_sensor(
                 if item["source_asset_key"]:
                     reasons = bucket(item["source_asset_key"], item.get("source_partition"))["excluded"]
                     reasons[item["reason"]] = reasons.get(item["reason"], 0) + 1
+        for receipt_id in taken_back:
+            for item in (store.get_receipt(receipt_id) or {}).get("items") or []:
+                if item.get("source_asset_key"):
+                    bucket(item["source_asset_key"], item.get("source_partition"))
         for outcome in data["outcomes"]:
             for key, part, code_version in outcome["sources"]:
                 b = bucket(key, part)

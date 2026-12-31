@@ -250,3 +250,71 @@ def test_tool_field_scalars_become_text(mod):
     assert f.default == "false"
     g = mod.ToolField(name="major", type="select", default=2, options=[2, 3], show_when={"use_claude": [True]})
     assert g.default == "2" and g.options == ["2", "3"] and g.show_when == {"use_claude": ["true"]}
+
+
+APP = {
+    "graphql_url": "https://o.dagster.cloud/prod/graphql", "location_name": "loc", "asset_key": "orders_report",
+    "fields_as": "run_config", "rows_from": "app_rows", "total_from": "app_total",
+    "fields": [
+        {"name": "from_date", "label": "From", "type": "date", "default": "today-30"},
+        {"name": "status", "type": "select", "options": ["|Any", "late|Late"]},
+        {"name": "least", "type": "number"},
+        {"name": "open_only", "type": "checkbox"},
+        {"name": "customer", "type": "text"},
+    ],
+}
+APP_FLOW = FAKES.split("(async () => {")[0].replace('{ label: "skill_commit", text: "abc" },', """
+        { label: "pandas/outputs", jsonString: JSON.stringify({ app_rows: [{ id: "0012", amount: 1234567.89 }], app_total: 7 }) },""") \
+    .replace('path: ["pipeline_migration"]', 'path: ["orders_report"]').replace('status: "SUCCESS"', "status: global.__status") + r"""
+(async () => {
+  const out = {}, id = "11111111-2222-3333-4444-555555555555", post = (fields) => call({ method: "POST", body: { fields } });
+  out.badDate = await post({ from_date: "2026-02-31x" });
+  out.badNumber = await post({ least: "lots" });
+  out.badChoice = await post({ status: "x' OR 1=1" });
+  out.sent = await post({ from_date: "2026-12-01", status: "", least: "0", open_only: "false", customer: " O'Brien ", extra: "no" });
+  out.config = calls.find((c) => c.body.query.includes("launchRun")).body.variables.p.runConfigData;
+  global.__status = "STARTED"; out.running = await call({ method: "GET", query: { run_id: id } });
+  global.__status = "SUCCESS"; out.done = await call({ method: "GET", query: { run_id: id } });
+  out.other = await call({ method: "GET", headers: { "x-real-ip": "9.9.9.9" }, query: { run_id: id } });
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+
+
+@needs_node
+def test_a_form_runs_any_step_with_run_config_and_gets_its_own_rows(mod, tmp_path):
+    _, site = _write(mod, tmp_path, **APP)
+    r = subprocess.run([node, "-e", APP_FLOW], cwd=site, capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert [out[k][0] for k in ("badDate", "badNumber", "badChoice", "other")] == [400, 400, 400, 404]
+    # Typed, only the form's own fields, and an empty one is left to the asset's default.
+    assert out["config"] == {"ops": {"orders_report": {"config": {"from_date": "2026-12-01", "least": 0, "open_only": False, "customer": "O'Brien"}}}}
+    assert "rows" not in out["running"][1]
+    assert out["done"][1]["rows"] == [{"id": "0012", "amount": 1234567.89}] and out["done"][1]["total"] == 7
+
+
+def test_a_run_config_form_needs_no_store_and_says_what_is_kept(mod, tmp_path):
+    _, site = _write(mod, tmp_path, **APP)
+    assert json.loads((site / "package.json").read_text(encoding="utf-8"))["dependencies"] == {}
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert 'type="date"' in html and 'data-day="today-30"' in html and 'type="number"' in html
+    assert "Each use is a run in Dagster" in html and '"file_name": "migrate.csv"' in html
+
+
+@pytest.mark.parametrize("field, says", [
+    ({"name": "upload", "type": "file"}, "file field"), ({"name": "key", "type": "secret"}, "secret field"),
+    ({"name": "day", "type": "date", "default": "last week"}, "today-30")])
+def test_a_run_config_form_refuses_what_it_cannot_send(mod, tmp_path, field, says):
+    with pytest.raises(ValueError, match=says):
+        _write(mod, tmp_path, **{**APP, "fields": [field]})
+
+
+def test_a_date_written_bare_in_yaml_is_a_starting_day(mod):
+    assert mod.ToolField(name="day", type="date", default=dt.date(2026, 1, 31)).default == "2026-01-31"
+
+
+def test_the_page_gets_the_columns_in_the_order_asked_for(mod, tmp_path):
+    _, site = _write(mod, tmp_path, **APP, result_columns=["id", "amount"])
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert '"columns": ["id", "amount"]' in html and '"rows": true' in html

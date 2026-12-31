@@ -1,0 +1,8 @@
+type: dagster_community_components.AgentHealthChecksComponent
+attributes:
+  asset_key: inbox_answer
+  result_keys:
+    - inbox_sort
+    - inbox_answer
+  max_times_usual: 2
+  min_good_share: 0.7

@@ -682,6 +682,7 @@ weight (it has no list of known ids); use `build_maintenance_check(store, key, k
 | `connection_max_age_seconds` | `float` | — | backend: sql -- recycle a database connection once it is this many seconds old (guards against idle-session kills on Snowflake, Postgres and Databricks). Empty keeps a connection until it fails; a dead one is always replaced. |
 | `usage_sensor_enabled` | `bool` | `false` | Add a sensor that tails receipts, reports aggregated usage as AssetObservations on the source assets, refreshes learned item priors, and can request rebuilds. |
 | `usage_sensor_interval_seconds` | `int` | `60` | Sensor evaluation interval. |
+| `usage_sensor_default_status` | `Literal['stopped', 'running']` | `"stopped"` | Whether the usage sensor starts out running. 'stopped' leaves it to be turned on in Dagster. Somebody turning it on or off there wins. |
 | `publish_recent_ratings` | `bool` | `true` | Also include recent_ratings (schema_version 1: receipt_id, occurred_at, signal, value, outcome_ref, source_partition, item_ids -- never query text or chunk text) in each AssetObservation's metadata, so a UI can read indi… _(full docs in schema.json + component README)_ |
 | `recent_ratings_limit` | `int` | `20` | Most recent individual ratings to include per asset, when publish_recent_ratings is true. |
 | `rebuild_asset_keys` | `list[str]` | `list()` | Asset keys (e.g. 'support/tickets') the sensor may re-materialize when stale reads pile up. Empty means observe only, never trigger runs. |

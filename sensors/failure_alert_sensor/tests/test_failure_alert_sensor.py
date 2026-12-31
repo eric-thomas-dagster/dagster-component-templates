@@ -3,6 +3,7 @@ import importlib.util
 import json
 import logging
 import os
+import types
 
 import dagster as dg
 import pytest
@@ -202,3 +203,12 @@ def test_check_details_are_opt_in(tmp_path):
     assert not any(k in ("x_extra", "y_extra") for k, _ in facts)                           # capped at 3 entries
     text = json.dumps(_slack_payload(res))
     assert "2025-01-02" in text and "row_count" in text and "fresh_rows" in text
+
+
+def test_a_failed_check_is_named_next_to_the_label_with_its_reason():
+    said = types.SimpleNamespace(asset_key=dg.AssetKey("bot"), check_name="usual_cost", passed=False, severity=dg.AssetCheckSeverity.ERROR, description="Twice as much as usual.", metadata={})
+    event = types.SimpleNamespace(dagster_event=types.SimpleNamespace(event_type_value="ASSET_CHECK_EVALUATION", event_specific_data=said))
+    why = mod.outcomes_of_run("SUCCESS", [event], set(), {"bot:usual_cost"}, False)["bot:usual_cost"]["why"]
+    m = mod.message({"kind": "alert", "target": "bot:usual_cost", "why": why, "run": {"run_id": "1234567890ab", "status": "SUCCESS", "ts": 10}}, None, "Bot")
+    assert m["title"] == "🔴 Bot: check usual_cost failed"
+    assert m["body"] == "Check usual_cost on bot failed in run 12345678: failed (ERROR): Twice as much as usual."

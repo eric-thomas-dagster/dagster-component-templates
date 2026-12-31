@@ -13901,6 +13901,230 @@
       "tags": []
     }
   },
+  "AgentHealthChecksComponent": {
+    "deps_missing": false,
+    "doc": "Asset checks on an agent: one fails when its last runs cost clearly more than usual, one when too few of its last ratings are good.",
+    "module": "dagster_community_components.asset_checks.agent_health_checks.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_key": {
+          "description": "The agent's result the checks go on, e.g. 'inbox_answer'. Pick one that every run of the agent makes.",
+          "title": "Asset Key",
+          "type": "string"
+        },
+        "check_cost": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Check Cost"
+        },
+        "check_ratings": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Check Ratings"
+        },
+        "max_times_usual": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 2.0,
+          "gt": 1,
+          "title": "Max Times Usual"
+        },
+        "min_good_share": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.7,
+          "ge": 0,
+          "le": 1,
+          "title": "Min Good Share"
+        },
+        "min_increase_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0.01,
+          "ge": 0,
+          "title": "Min Increase Usd"
+        },
+        "min_ratings": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 1,
+          "le": 100,
+          "title": "Min Ratings"
+        },
+        "min_usual_runs": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 5,
+          "ge": 1,
+          "le": 200,
+          "title": "Min Usual Runs"
+        },
+        "recent_ratings": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "ge": 1,
+          "le": 100,
+          "title": "Recent Ratings"
+        },
+        "recent_runs": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 3,
+          "ge": 1,
+          "le": 50,
+          "title": "Recent Runs"
+        },
+        "result_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result Keys"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "error",
+                "warn"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "error",
+          "title": "Severity"
+        },
+        "usual_runs": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 20,
+          "ge": 1,
+          "le": 200,
+          "title": "Usual Runs"
+        }
+      },
+      "required": [
+        "asset_key"
+      ],
+      "title": "Agent Health Checks Component",
+      "type": "object",
+      "ui:order": [
+        "asset_key",
+        "result_keys",
+        "check_cost",
+        "max_times_usual",
+        "min_increase_usd",
+        "recent_runs",
+        "usual_runs",
+        "min_usual_runs",
+        "check_ratings",
+        "min_good_share",
+        "recent_ratings",
+        "min_ratings",
+        "severity"
+      ]
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "AgentMemoryStoreComponent": {
     "deps_missing": false,
     "doc": "Form long-term agent memory from a DataFrame of conversation turns via\n    Mem0, grouped per user/session.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.AgentMemoryStoreComponent\n        attributes:\n          asset_name: customer_agent_memory\n          upstream_asset_key: support_chat_turns\n          user_id_column: customer_id\n          role_column: role\n          content_column: content\n          validate_search: true\n          validate_search_query: \"What does this customer care about?\"\n          demo_mode: true\n        ```\n    ",
@@ -114250,6 +114474,22 @@
           "default": 25,
           "title": "Stale Reads Threshold"
         },
+        "usage_sensor_default_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "stopped",
+                "running"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "stopped",
+          "title": "Usage Sensor Default Status"
+        },
         "usage_sensor_enabled": {
           "anyOf": [
             {
@@ -114295,6 +114535,7 @@
         "connection_max_age_seconds",
         "usage_sensor_enabled",
         "usage_sensor_interval_seconds",
+        "usage_sensor_default_status",
         "publish_recent_ratings",
         "recent_ratings_limit",
         "rebuild_asset_keys",
@@ -384755,8 +384996,8 @@
         "threshold": {
           "anyOf": [
             {
-              "maximum": 1.0,
-              "minimum": 0.0,
+              "maximum": 1,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -408787,7 +409028,7 @@
         "initial_backoff_seconds": {
           "anyOf": [
             {
-              "minimum": 0.0,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -432981,7 +433222,7 @@
         "rate_limit_delay": {
           "anyOf": [
             {
-              "minimum": 0.0,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -573282,7 +573523,7 @@
         "request_delay_seconds": {
           "anyOf": [
             {
-              "minimum": 0.0,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -653337,8 +653578,8 @@
         "noise_level": {
           "anyOf": [
             {
-              "maximum": 1.0,
-              "minimum": 0.0,
+              "maximum": 1,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -679272,7 +679513,7 @@
         "title_seconds": {
           "anyOf": [
             {
-              "minimum": 0.0,
+              "minimum": 0,
               "type": "number"
             },
             {
@@ -681226,8 +681467,8 @@
         "scene_threshold": {
           "anyOf": [
             {
-              "maximum": 1.0,
-              "minimum": 0.0,
+              "maximum": 1,
+              "minimum": 0,
               "type": "number"
             },
             {

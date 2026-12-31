@@ -53363,6 +53363,63 @@
       "summary": "Run a chain of LLM calls row-by-row over a table, passing context between steps."
     },
     {
+      "id": "agent_health_checks",
+      "component_type": "dagster_community_components.AgentHealthChecksComponent",
+      "name": "Agent Health Checks",
+      "category": "check",
+      "description": "Asset checks for an agentic_pipeline: usual_cost fails when its last runs cost clearly more than the ones before, and good_ratings fails when too few of its last ratings are good. Reads only what Dagster already has, asks no model.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "asset_checks/agent_health_checks",
+      "tags": [
+        "check",
+        "ai",
+        "agent",
+        "cost",
+        "ratings"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/requirements.txt",
+      "icon": "Activity",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-31",
+        "evidence": "tests/ in the component dir: real dg.materialize() runs against a temporary instance, for both checks."
+      },
+      "produces": [
+        "asset_check"
+      ],
+      "agent_hints": {
+        "inputs": "asset_key: a result of an agentic_pipeline in the same project that every run makes; result_keys: all of its results.",
+        "outputs": "No return value -- the asset checks usual_cost and good_ratings on that asset.",
+        "side_effects": "None. Reads run metadata and ratings from the Dagster instance.",
+        "anti_uses": "Not for testing an agent on examples (see agent_eval), and not for stopping a run at a limit (see policy on agentic_pipeline).",
+        "requires_pip": [
+          "dagster"
+        ],
+        "output_type": "AssetCheckResult"
+      },
+      "keywords": [
+        "agent",
+        "cost",
+        "ratings",
+        "feedback",
+        "quality",
+        "alert",
+        "ai"
+      ],
+      "first_added": "2026-12-31T12:00:00+00:00",
+      "summary": "Say when an agent gets expensive or its answers get worse."
+    },
+    {
       "id": "llm_confidence_gate",
       "component_type": "dagster_community_components.LlmConfidenceGateComponent",
       "name": "LLM Confidence Gate",

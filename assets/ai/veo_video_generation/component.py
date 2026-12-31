@@ -149,6 +149,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
     dry_run: bool = Field(default=False, description="Plan only: fill video_prompt and status 'dry_run' without calling the API.")
     poll_interval_seconds: float = Field(default=15.0, description="Seconds between status checks on a running generation.")
     timeout_seconds: float = Field(default=900.0, description="Give up on one video after this many seconds (status 'failed').")
+    deps: Optional[List[str]] = Field(default=None, description="Other assets that have to be made first, such as one that brings back earlier files.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -397,6 +398,7 @@ class VeoVideoGenerationComponent(dg.Component, dg.Model, dg.Resolvable):
         connection = self.resource_key if self.backend == "gemini_api" else None
 
         @dg.asset(name=self.asset_name, required_resource_keys={connection} if connection else None, ins={"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))},
+                  deps=[dg.AssetKey.from_user_string(k) for k in self.deps or []],
                   group_name=self.group_name, kinds={"google", "video"},
                   description=self.description or f"Videos ({self.model_used}) written to {self.output_dir}.")
         def _videos(context: dg.AssetExecutionContext, upstream: Any) -> pd.DataFrame:

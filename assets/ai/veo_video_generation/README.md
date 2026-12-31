@@ -76,6 +76,7 @@ Video is billed **per second**, so a 500-row table should never turn into 500 vi
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `deps` | `List[str]` | — | Other assets that have to be made first, such as one that brings back earlier files. |
 | `group_name` | `str` | — | Asset group name. |
 | `description` | `str` | — | Asset description. |
 

@@ -36,6 +36,7 @@ Makes a song or background music for every row with **Google Lyria**, from a des
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `deps` | `List[str]` | — | Other assets that have to be made first, such as one that brings back earlier files. |
 | `group_name` | `str` | — | Asset group name. |
 | `description` | `str` | — | Asset description. |
 

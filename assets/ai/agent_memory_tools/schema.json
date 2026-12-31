@@ -17,7 +17,8 @@
       "label": "Resource Key",
       "description": "Resource key the toolset is registered under.",
       "required": false,
-      "default": "agent_memory_tools"
+      "default": "agent_memory_tools",
+      "x-dagster-resource-type": []
     },
     "storage_uri": {
       "type": "string",
@@ -87,7 +88,8 @@
       "label": "Mcp Server Resource Key",
       "description": "If set, ALSO registers a stdio MCP-server resource under this key, so an agent step uses it via server_resource_key.",
       "required": false,
-      "default": null
+      "default": null,
+      "x-dagster-resource-type": []
     },
     "mcp_extra_env_vars": {
       "type": "array",

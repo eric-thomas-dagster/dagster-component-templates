@@ -25,7 +25,7 @@ def test_each_person_has_their_own(tools, tmp_path):
     tools("U1").call("remember", {"fact": "Is called  Ada"})
     tools("U2").call("remember", {"fact": "Is called Ben"})
     assert _facts(tools("U1")) == ["Is called Ada"] and _facts(tools("U2")) == ["Is called Ben"]
-    assert (tmp_path / "memory/.gitignore").read_text() == "*\n"
+    assert (tmp_path / "memory/.gitignore").read_text(encoding="utf-8") == "*\n"
     # The same id from another place is somebody else.
     assert _facts(tools("U1", "teams/user")) == []
     # And one can't delete another's.
@@ -150,7 +150,7 @@ def _env(tmp_path, **more):
 def test_the_command_line(tools, tmp_path):
     kept = tools("U1").call("remember", {"fact": "Is called Ådne"})
     tools("U1").call("remember", {"fact": "Likes tea"})
-    cli = lambda *a: json.loads(subprocess.run([sys.executable, str(COMPONENT), *a], env=_env(tmp_path), capture_output=True, text=True, check=True).stdout)
+    cli = lambda *a: json.loads(subprocess.run([sys.executable, str(COMPONENT), *a], env=_env(tmp_path), capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     [person] = cli("people")
     assert person["person"] == "U1" and person["from"] == "slack/user" and person["facts"][0]["fact"] == "Is called Ådne"
     assert cli("forget", person["key"], kept["id"]) == {"deleted": 1} and cli("forget", person["key"]) == {"deleted": 1} and cli("people") == []

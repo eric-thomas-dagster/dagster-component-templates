@@ -300,7 +300,7 @@ class AgentMemoryToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers tools with which an agent remembers facts about the person it talks to (a resource, and optionally a stdio MCP server
     resource that agentic_pipeline and the agent components reference via server_resource_key)."""
 
-    resource_key: str = Field(default="agent_memory_tools", description="Resource key the toolset is registered under.")
+    resource_key: str = Field(default="agent_memory_tools", description="Resource key the toolset is registered under.", json_schema_extra={"x-dagster-resource-type": []})
     storage_uri: str = Field(default="agent_memory", description="Where the facts are kept: a folder, or any fsspec address (s3://, gs://, ...). Use one that lasts: a folder is gone after a run on Dagster+ Serverless.")
     person_tags: List[str] = Field(default_factory=lambda: list(PERSON_TAGS), description="Run tags that say who is asking, the first one a run has counts. The Slack and Teams agent sensors set slack/user and teams/user.")
     person: Optional[str] = Field(default=None, description="Whose memory it is when a run has none of person_tags, such as 'me' for an agent only you use. Everybody without a tag then shares it. Empty: nothing is kept for them.")
@@ -308,7 +308,7 @@ class AgentMemoryToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     max_fact_chars: int = Field(default=300, ge=20, description="Length of one fact, at most.")
     keep_days: Optional[float] = Field(default=None, gt=0, description="Forget a fact this many days after it was last saved. Default: kept until somebody deletes it.")
     allow: Optional[List[str]] = Field(default=None, description=f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}. Only recall: the agent can't change anything.")
-    mcp_server_resource_key: Optional[str] = Field(default=None, description="If set, ALSO registers a stdio MCP-server resource under this key, so an agent step uses it via server_resource_key.")
+    mcp_server_resource_key: Optional[str] = Field(default=None, description="If set, ALSO registers a stdio MCP-server resource under this key, so an agent step uses it via server_resource_key.", json_schema_extra={"x-dagster-resource-type": []})
     mcp_extra_env_vars: Optional[List[str]] = Field(default=None, description="Names of environment variables the MCP server needs too, such as AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for s3://.")
     asset_name: Optional[str] = Field(default=None, description="If set, adds an asset that reports how many people and facts are kept (never the facts), deletes what is older than keep_days, and deletes everything about the person named in its run config, forget_person.")
     group_name: Optional[str] = Field(default=None, description="Asset group of asset_name.")

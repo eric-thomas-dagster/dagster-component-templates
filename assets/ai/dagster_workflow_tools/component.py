@@ -550,7 +550,6 @@ class _McpServerShapeResource(dg.ConfigurableResource):
     headers: Optional[Dict[str, str]] = None
     headers_env: Optional[Dict[str, str]] = None
     live_env_passthrough: Optional[List[str]] = None
-    timeout_seconds: float = 300.0
 
     def model_dump(self, *args, **kwargs):
         dumped = super().model_dump(*args, **kwargs)
@@ -563,6 +562,12 @@ class _McpServerShapeResource(dg.ConfigurableResource):
                     env[var_name] = value
             dumped["env"] = env
         return dumped
+
+
+class _SlowMcpServerShapeResource(_McpServerShapeResource):
+    """The same for a server whose tools take long: an asked agent answers in minutes, not seconds."""
+
+    timeout_seconds: float = 300.0
 
 
 # BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
@@ -861,7 +866,7 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             # spawn time, which can land on a different interpreter/virtualenv than the
             # one this code location is actually running under (confirmed by a real
             # deployment: "python" resolved to a venv without this package installed).
-            resources[self.mcp_server_resource_key] = _McpServerShapeResource(
+            resources[self.mcp_server_resource_key] = (_SlowMcpServerShapeResource if agents else _McpServerShapeResource)(
                 name=self.mcp_server_resource_key,
                 type="stdio",
                 command=[sys.executable, "-m", _this_module_name()],

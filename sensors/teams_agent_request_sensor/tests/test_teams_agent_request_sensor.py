@@ -57,7 +57,7 @@ class _Resp:
         return self._body
 
 
-def _install_fakes(monkeypatch, *, root_messages=None, replies_by_thread=None, email_by_aad_id=None, list_fail=None, placeholder_post_fail=None):
+def _install_fakes(monkeypatch, *, root_messages=None, replies_by_thread=None, email_by_aad_id=None, list_fail=None, placeholder_post_fail=None, own_id="BOT"):
     import requests
 
     root_messages = root_messages if root_messages is not None else []
@@ -79,6 +79,8 @@ def _install_fakes(monkeypatch, *, root_messages=None, replies_by_thread=None, e
 
     def fake_get(url, **kwargs):
         calls["get"].append((url, kwargs))
+        if url.endswith("/me"):
+            return _Resp({"id": own_id} if own_id else {})
         if "/users/" in url:
             aad_id = url.rsplit("/", 1)[-1]
             return _Resp({"mail": email_by_aad_id.get(aad_id), "userPrincipalName": None})
@@ -236,6 +238,66 @@ def test_follow_up_reply_triggers_without_mention(tmp_path, monkeypatch, chat_ag
     assert len(result.run_requests) == 1
     assert result.run_requests[0].tags["teams/thread_id"] == "thread1"
     assert result.run_requests[0].tags["teams/message_id"] == "r1"
+
+
+def test_its_own_answer_in_a_thread_does_not_start_another_run(tmp_path, monkeypatch, chat_agent_asset):
+    """It posts with a person's account, so its answers look like anybody's: following them would go on forever."""
+    sensor_def = _component(tmp_path).build_defs(context=None).sensors[0]
+    replies = [_msg("r1", "2026-01-01T00:05:00Z", "BOT"), _msg("r2", "2026-01-01T00:04:00Z", "U2")]
+    _install_fakes(monkeypatch, replies_by_thread={"thread1": replies})
+    result = sensor_def(_ctx({"last_ts": "2026-01-01T00:00:00Z", "threads": {"thread1": "2026-01-01T00:00:00Z"}}))
+    assert [r.tags["teams/message_id"] for r in result.run_requests] == ["r2"]
+
+
+def test_replies_are_left_alone_when_its_own_account_is_unknown(tmp_path, monkeypatch, chat_agent_asset):
+    sensor_def = _component(tmp_path).build_defs(context=None).sensors[0]
+    _install_fakes(monkeypatch, replies_by_thread={"thread1": [_msg("r1", "2026-01-01T00:05:00Z", "U2")]}, own_id=None)
+    result = sensor_def(_ctx({"last_ts": "2026-01-01T00:00:00Z", "threads": {"thread1": "2026-01-01T00:00:00Z"}}))
+    assert not result.run_requests and "which account" in result.skip_reason.skip_message
+
+
+def test_own_account_is_read_from_the_token_without_asking():
+    import base64
+
+    claims = base64.urlsafe_b64encode(json.dumps({"oid": "ME"}).encode()).decode().rstrip("=")
+
+    class Teams:
+        def get_token(self):
+            return f"head.{claims}.sig"
+
+    assert mod._own_account(Teams()) == "ME"
+
+
+def test_all_mode_does_not_answer_its_own_messages(tmp_path, monkeypatch, chat_agent_asset):
+    sensor_def = _component(tmp_path, trigger_mode="all").build_defs(context=None).sensors[0]
+    _install_fakes(monkeypatch, root_messages=[_msg("m1", "2026-01-01T00:00:01Z", "BOT"), _msg("m2", "2026-01-01T00:00:02Z", "U1")])
+    result = sensor_def(_ctx({"last_ts": "2026-01-01T00:00:00Z", "threads": {}}))
+    assert [r.tags["teams/message_id"] for r in result.run_requests] == ["m2"]
+
+
+def _ago(**ago):
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def test_follow_up_own_messages_answers_a_reply_under_its_own_report(tmp_path, monkeypatch, chat_agent_asset):
+    report, asked, last = _msg("report", _ago(hours=9), "BOT"), _msg("r1", _ago(minutes=1), "U2"), _ago(minutes=5)
+    for on, launched in ((True, ["r1"]), (False, [])):
+        sensor_def = _component(tmp_path, follow_up_own_messages=on).build_defs(context=None).sensors[0]
+        _install_fakes(monkeypatch, root_messages=[report], replies_by_thread={"report": [asked]})
+        result = sensor_def(_ctx({"last_ts": last, "threads": {}}))
+        assert [r.tags["teams/message_id"] for r in result.run_requests or []] == launched
+        assert all(r.tags["teams/thread_id"] == "report" for r in result.run_requests or [])
+
+
+def test_an_old_report_nobody_answered_is_no_longer_polled(tmp_path, monkeypatch, chat_agent_asset):
+    old = _msg("report", _ago(hours=30), "BOT")
+    sensor_def = _component(tmp_path, follow_up_own_messages=True).build_defs(context=None).sensors[0]
+    calls = _install_fakes(monkeypatch, root_messages=[old])
+    result = sensor_def(_ctx({"last_ts": _ago(minutes=5), "threads": {"report": old["createdDateTime"]}}))
+    assert json.loads(result.cursor)["threads"] == {}
+    assert not [u for u, _ in calls["get"] if "/replies" in u]
 
 
 def test_follow_up_threads_false_ignores_replies(tmp_path, monkeypatch, chat_agent_asset):

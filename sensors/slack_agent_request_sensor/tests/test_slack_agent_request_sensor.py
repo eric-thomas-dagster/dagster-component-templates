@@ -257,6 +257,31 @@ def test_follow_up_threads_false_ignores_replies_entirely(monkeypatch, chat_agen
     assert client.calls["replies"] == []
 
 
+def test_a_reply_under_the_bots_own_message_counts_only_when_asked_for(monkeypatch, chat_agent_asset):
+    report = _msg("100.0", "UBOT", "This run failed.", bot_id="B1")
+    others = _msg("101.0", "UOTHER", "Another bot's news", bot_id="B2")
+    reply = _msg("105.0", "U1", "why?", thread_ts="100.0")
+    replies = {"100.0": [report, reply, _msg("106.0", "UBOT", "Because", thread_ts="100.0", bot_id="B1")], "101.0": [_msg("107.0", "U1", "nice", thread_ts="101.0")]}
+    start = {"last_ts": "50.0", "threads": {}}
+
+    def tick(cursor, roots, **settings):
+        client = _FakeClient(root_messages=roots, replies_by_thread=replies)
+        monkeypatch.setattr(mod, "_get_slack_client", lambda *_: client)
+        defs = _component(follow_up_window_minutes=None, **settings).build_defs(context=None)
+        result = list(defs.sensors)[0](_ctx(cursor))
+        return result.run_requests or [], json.loads(result.cursor), client
+
+    assert tick(start, [report, others])[0] == []
+    runs, cursor, client = tick(start, [report, others], follow_up_own_messages=True)
+    assert [(r.tags["slack/thread_ts"], r.tags["slack/message_ts"]) for r in runs] == [("100.0", "105.0")]
+    assert [c["ts"] for c in client.calls["replies"]] == ["100.0"]
+    # Later the message is no longer new, but its thread is still followed, and the same reply isn't answered twice.
+    replies["100.0"].append(_msg("110.0", "U2", "and now?", thread_ts="100.0"))
+    runs, cursor, _ = tick(cursor, [], follow_up_own_messages=True)
+    assert [r.tags["slack/message_ts"] for r in runs] == ["110.0"]
+    assert tick(cursor, [], follow_up_own_messages=True)[0] == []
+
+
 def test_known_threads_limit_default_is_10(chat_agent_asset):
     assert _component().known_threads_limit == 10
 

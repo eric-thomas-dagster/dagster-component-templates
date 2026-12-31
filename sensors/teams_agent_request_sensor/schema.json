@@ -96,6 +96,18 @@
       "description": "Also launch a run for a NEW REPLY in a thread this sensor has already launched a run for -- not gated by trigger_mode. Unlike Slack, Graph's replies endpoint has no delta/incremental query (confirmed against Microsoft's own API reference), so this re-fetches and diffs ALL replies in each tracked thread every tick -- real, higher cost than the Slack version. Set false for a channel with many concurrent long-lived threads.",
       "required": false
     },
+    "follow_up_own_messages": {
+      "type": "boolean",
+      "label": "Follow Up Own Messages",
+      "description": "Also launch a run for a reply under a message this sensor's own account started in the channel, such as a report teams_reply posted there, without a mention. Needs follow_up_threads. A message posted through a webhook doesn't count: it is not from that account.",
+      "required": false
+    },
+    "own_messages_window_minutes": {
+      "type": "integer",
+      "label": "Own Messages Window Minutes",
+      "description": "Only used with follow_up_own_messages: for how long after such a message a first reply is still looked for. Each one costs a call per poll until then. Once somebody has replied, the conversation is followed like any other.",
+      "required": false
+    },
     "known_threads_limit": {
       "type": "integer",
       "label": "Known Threads Limit",

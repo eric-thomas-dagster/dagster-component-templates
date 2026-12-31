@@ -17,6 +17,18 @@
       "description": "The chat agent asset to depend on and read the answer from (slash-delimited). Exactly one -- a list of more than one is a validation error.",
       "required": true
     },
+    "team_id": {
+      "type": "string",
+      "label": "Team Id",
+      "description": "Team to post the answer in, with channel_id, when the run didn't start from a Teams message, such as a scheduled report or a run started by hand. A run that did start from one is always answered in its own thread. Leave both unset if every run starts from Teams.",
+      "required": false
+    },
+    "channel_id": {
+      "type": "string",
+      "label": "Channel Id",
+      "description": "Channel of that team to post in, e.g. '19:xxx@thread.tacv2'. The account of the connection has to be a member. See team_id.",
+      "required": false
+    },
     "resource_key": {
       "type": "string",
       "label": "Connection",

@@ -38,18 +38,19 @@ attributes:
 |---|---|---|
 | `asset_name` | `str` | Output asset name (summary row). |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key. |
-| `host` | `str` | SMTP server hostname. |
-| `username_env_var` | `str` | Env var with SMTP username. |
-| `resource_key` | — | Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var. |
-| `password_env_var` | `str` | Env var with SMTP password (Gmail: app password). |
-| `sender` | `str` | From address. Either bare 'alerts@me.com' or display form 'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user. |
 | `to_template` | `str` | Recipient template — `{column}` placeholders against upstream row. Example: '{user_email}' or 'alerts@me.com,team@me.com' (literal list). |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host` | `str` | — | SMTP server hostname. Set this or host_env_var. |
+| `host_env_var` | `str` | — | Env var holding the SMTP hostname, used when host is empty. |
 | `port` | `int` | `587` | SMTP port (587 STARTTLS, 465 SSL, 25 plain). |
+| `username` | `str` | — | SMTP username itself, where it isn't in an environment variable. With resource_key, the connection's is used. username_env_var goes first. |
+| `username_env_var` | `str` | — | Env var with SMTP username. Leave both env vars unset for a relay without authentication (no login). |
+| `resource_key` | `str` | — | Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var. |
+| `password_env_var` | `str` | — | Env var with SMTP password (Gmail: app password). Unset with username_env_var: no login. |
 
 ### Catalog metadata
 
@@ -85,7 +86,7 @@ attributes:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -99,6 +100,8 @@ attributes:
 |---|---|---|---|
 | `use_ssl` | `bool` | `false` | True for implicit SSL (port 465). For STARTTLS (587), leave False. |
 | `use_starttls` | `bool` | `true` | Issue STARTTLS upgrade on a plain connection (port 587). |
+| `sender` | `str` | — | From address. Either bare 'alerts@me.com' or display form 'Pipeline Bot <alerts@me.com>'. Many providers reject mismatch with the auth user. Set this or sender_env_var. |
+| `sender_env_var` | `str` | — | Env var holding the From address, used when sender is empty. |
 | `cc_template` | `str` | — | CC template (optional). |
 | `bcc_template` | `str` | — | BCC template (optional). |
 | `subject_template` | `str` | `"Pipeline alert"` | Subject line, with `{column}` placeholders. |
@@ -110,8 +113,6 @@ attributes:
 | `max_send` | `int` | — | Hard cap on emails sent per run. None = no limit. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
-| `host_env_var` | `string` | `null` | Env var holding the SMTP hostname, used when host is empty. |
-| `sender_env_var` | `string` | `null` | Env var holding the From address, used when sender is empty. |
 
 [//]: # (FIELDS:END)
 

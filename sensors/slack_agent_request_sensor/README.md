@@ -44,6 +44,10 @@ values, right when it actually needs it.
 A reply in an already-tracked thread (see `follow_up_threads`) matches regardless of
 `trigger_mode` -- continuing a conversation doesn't need a fresh mention.
 
+A thread under a message **the bot itself** posted (a morning report, a failure notice) isn't tracked by default. Set
+`follow_up_own_messages: true` to answer replies there too. People often reply hours later, so set
+`follow_up_window_minutes` to match, such as `1440` for a day.
+
 ## `follow_up_threads` -- and why it needs a second kind of poll
 
 `conversations.history` (used to find new root messages) does **not** return thread replies --
@@ -206,6 +210,12 @@ See `example.yaml`.
 | `sensor_name` | `str` | Unique sensor name. |
 | `asset_selection` | `Union[str, List[str]]` | The agent asset (and anything downstream, e.g. a slack_reply asset) to materialize when a message matches: explicit key list, the Dagster selection DSL (tag:/group:/kind:/boolean composition), '*', or a bare fnmatch glob… _(full docs in schema.json + component README)_ |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |
@@ -219,11 +229,11 @@ See `example.yaml`.
 |---|---|---|---|
 | `slack_channel_id` | `str` | — | Channel ID to poll (e.g. 'C0123ABCDEF' or a DM's 'D0123ABCDEF') -- NOT a '#channel-name'; conversations.history requires the real id. Deprecated in favor of slack_channel_ids (which accepts a list) -- exactly one of the… _(full docs in schema.json + component README)_ |
 | `slack_channel_ids` | `List[str]` | — | Channel IDs to poll (e.g. ['C0123ABCDEF', 'C0456GHIJKL']) -- one sensor instance answering 'wherever the bot is', instead of one sensor per channel. Each channel gets its own independent cursor (last-seen message ts + tr… _(full docs in schema.json + component README)_ |
-| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: slack_bot_token_env_var. |
 | `slack_bot_token_env_var` | `str` | `"SLACK_BOT_TOKEN"` | Env var holding the bot's 'xoxb-...' token. Needs channels:history (or groups:history) + chat:write + reactions:write + users:read.email scopes. |
 | `bot_user_id` | `str` | — | This bot's own Slack user id, for mention-detection ('<@BOT_ID>' in a message) and self-exclusion. Auto-discovered via auth.test if unset -- set explicitly only to skip that one extra API call per tick. |
 | `trigger_mode` | `Literal['mention', 'dm', 'all']` | `"mention"` | 'mention' (default): only a message that @-mentions the bot starts a NEW conversation (a reply in an already-tracked thread still matches regardless of mode -- see follow_up_threads). 'dm' and 'all' both match every new… _(full docs in schema.json + component README)_ |
 | `follow_up_threads` | `bool` | `true` | Also launch a run for a NEW REPLY in a thread this sensor has already launched a run for -- not gated by trigger_mode, so once a thread is tracked, every new reply in it triggers another run, not just ones that re-mentio… _(full docs in schema.json + component README)_ |
+| `follow_up_own_messages` | `bool` | `false` | Also launch a run for a reply under a message this bot posted itself, such as a report or a failure notice sent by slack_reply, without a mention. Needs follow_up_threads. follow_up_window_minutes counts from the bot's m… _(full docs in schema.json + component README)_ |
 | `known_threads_limit` | `int` | `10` | Most-recently-active threads to keep polling for follow-ups. Bounds both cursor size and the extra conversations.replies calls follow_up_threads costs per tick. Lowered from an earlier default of 200 -- that many convers… _(full docs in schema.json + component README)_ |
 | `follow_up_window_minutes` | `int` | `60` | Only poll a tracked thread for follow-ups if its last-seen reply was within this many minutes -- a second bound alongside known_threads_limit's count cap, so a long-dormant thread doesn't keep costing a conversations.rep… _(full docs in schema.json + component README)_ |
 | `resolve_requester_email` | `bool` | `true` | Resolve the message sender's Slack user id to an email address (needs users:read.email) before setting the slack/user tag -- most owners: checks downstream (e.g. dagster_workflow_tools' launch_job) use emails, not Slack… _(full docs in schema.json + component README)_ |
@@ -235,6 +245,7 @@ See `example.yaml`.
 | `placeholder_text` | `str` | — | If set, post this text as a new thread reply right after acknowledging a matched message, and tag the run slack/placeholder_ts with that reply's own ts. slack_reply then updates THIS message with the final answer (chat.u… _(full docs in schema.json + component README)_ |
 | `set_isolation_disabled_tag` | `bool` | `true` | Tag every RunRequest dagster/isolation: disabled, so the run starts in-process on the code location server instead of spinning up an isolated container (which can take up to 3 minutes on Dagster+ -- far too slow for chat… _(full docs in schema.json + component README)_ |
 | `use_in_process_executor` | `bool` | `true` | Tag every RunRequest with run_config={'execution': {'config': {'in_process': {}}}}, so the agent asset and its downstream slack_reply asset run as plain function calls in one step-process instead of each spawning its own… _(full docs in schema.json + component README)_ |
+| `run_tags` | `Dict[str, Union[str, int, float, bool]]` | — | Extra tags on every chat run. Use {'dagster/priority': '10'} so a question jumps ahead of scheduled batch runs when the deployment's run queue is full, or a concurrency-pool tag. The slack/* and dagster/isolation tags th… _(full docs in schema.json + component README)_ |
 | `skip_in_branch_deployments` | `bool` | `true` | Skip every tick while running inside a Dagster+ branch deployment (DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT=1). A branch deployment runs its own copy of every sensor alongside the full deployment's -- without this, a branch de… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)

@@ -245,6 +245,10 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         description="Issue STARTTLS upgrade on a plain connection (port 587).",
     )
 
+    username: Optional[str] = Field(
+        default=None,
+        description="SMTP username itself, where it isn't in an environment variable. With resource_key, the connection's is used. username_env_var goes first.",
+    )
     username_env_var: Optional[str] = Field(
         default=None,
         description="Env var with SMTP username. Leave both env vars unset for a relay without authentication (no login).",
@@ -252,7 +256,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
     )
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, password_env_var.",
+        description="Name (resource_key) of a SMTP connection in this project (a smtp_resource component). It fills in whichever of these are left empty: host, port, username, password_env_var.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     password_env_var: Optional[str] = Field(
@@ -434,7 +438,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Smtp Send Asset', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
-        self = _use_connection(self, context, {"host": "host", "port": "port", "password_env_var": "password_env_var"})
+        self = _use_connection(self, context, {"host": "host", "port": "port", "username": "username", "password_env_var": "password_env_var"})
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -507,6 +511,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         use_ssl = self.use_ssl
         use_starttls = self.use_starttls
         user_env = self.username_env_var
+        plain_username = self.username
         pass_env = self.password_env_var
         sender = self.sender
         mode = self.mode
@@ -581,11 +586,14 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
             if not from_addr:
                 raise ValueError(f"SMTP sender missing — set sender, or the env var {sender_env!r}.")
             # Authentication is optional: with neither env var named, no login is attempted.
-            use_auth = bool(user_env or pass_env)
-            username = EnvVar(user_env).get_value() if user_env else None
+            use_auth = bool(user_env or plain_username or pass_env)
+            username = EnvVar(user_env).get_value() if user_env else plain_username
             password = EnvVar(pass_env).get_value() if pass_env else None
             if use_auth and not (username and password):
-                raise ValueError(f"SMTP creds missing — set {user_env!r} and {pass_env!r}.")
+                missing = [what for what, value in (
+                    (f"the env var {user_env!r}" if user_env else "username or username_env_var", username),
+                    (f"the env var {pass_env!r}" if pass_env else "password_env_var", password)) if not value]
+                raise ValueError(f"SMTP creds missing — set {' and '.join(missing)}.")
 
             def build_message(row: Dict[str, Any], body_text: str, body_html: Optional[str],
                               extra_attachments: List[str]) -> EmailMessage:

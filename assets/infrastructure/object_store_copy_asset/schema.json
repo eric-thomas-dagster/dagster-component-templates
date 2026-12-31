@@ -48,6 +48,22 @@
       "description": "Destination as any fsspec URL (a file; a directory in wildcard mode; the one merged file with copy_behavior='merge'). The destination filesystem must support writing (an http(s):// destination will fail at copy time -- fsspec's HTTP filesystem is read-only). Set this OR dest_table.",
       "required": false
     },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. source_url or dest_url is a bucket of that kind. The storage options go before it. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource",
+        "S3BucketResource",
+        "MinIOResource",
+        "GCSResource",
+        "GcsObjectResource",
+        "GcsBucketResource",
+        "AdlsResource"
+      ]
+    },
     "source_storage_options": {
       "description": "Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically.",
       "label": "Source Storage Options",

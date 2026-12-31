@@ -65,6 +65,7 @@ Writes a Pandas DataFrame to an Excel `.xlsx` file. This is a terminal sink comp
 |---|---|---|---|
 | `file_path` | `str` | — | Destination path or fsspec URI. Local (`/tmp/out.xlsx`) and remote URIs (`s3://...`, `gs://...`, `abfss://...`) both work — pandas' `to_excel()` accepts fsspec URIs when the matching driver (`s3fs` / `gcsfs` / `adlfs`) i… _(full docs in schema.json + component README)_ |
 | `output_bytes` | `bool` | `false` | Also return the workbook as the asset's value (.xlsx bytes, handled by the IO manager), for a downstream asset to upload or attach. With output_bytes, file_path is optional (set it to write the file too). Default false… _(full docs in schema.json + component README)_ |
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in. |
 
 ### Other
 
@@ -76,13 +77,13 @@ Writes a Pandas DataFrame to an Excel `.xlsx` file. This is a terminal sink comp
 | `include_index` | `bool` | `false` | Include row index in output |
 | `columns` | `_StrList` | — | Subset of columns to write. If None, all columns are written. |
 | `freeze_panes` | `List[int]` | — | Freeze rows/columns as [row, col] (0-based). e.g. [1, 0] freezes the first row. Requires openpyxl. |
+| `file_name_from_field` | `str` | — | Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file. |
+| `file_name_mode` | `Literal['full_path', 'replace_name', 'prefix', 'suffix']` | `"replace_name"` | With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + f… _(full docs in schema.json + component README)_ |
+| `keep_file_name_field` | `bool` | `true` | With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
-| `file_name_from_field` | `string` | `null` | Write one file per value of this column (Alteryx 'Take File/Table Name From Field'). How the value builds each file's path is set by file_name_mode. Default unset: one file. |
-| `file_name_mode` | `full_path \| replace_name \| prefix \| suffix` | `"replace_name"` | With file_name_from_field: full_path = the value is the whole path; replace_name (default) = the value replaces file_path's file name, keeping its directory (and its extension when the value has none); prefix = value + file name; suffix = file name + value, before the extension. |
-| `keep_file_name_field` | `boolean` | `true` | With file_name_from_field: keep that column in the written files (default true). false leaves it out (Alteryx 'Keep Field in Output' unchecked). |
 
 [//]: # (FIELDS:END)
 

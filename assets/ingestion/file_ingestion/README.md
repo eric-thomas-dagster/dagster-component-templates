@@ -116,7 +116,7 @@ from_run_config:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -124,6 +124,7 @@ from_run_config:
 |---|---|---|---|
 | `format` | `str` | `"auto"` | File format: 'auto' (detect from extension), 'csv', 'tsv', 'json' (one object/array per file), 'jsonl' (one JSON object per line — also accepts .ndjson), 'parquet', 'excel'. Default 'auto' inspects the URI's extension. |
 | `file_path` | `str` | — | Path to the CSV file to ingest — a local path, fsspec URI (s3://, gs://, abfss://, …), or an http(s):// URL. Mutually exclusive with `from_upstream` — set exactly one. |
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in. |
 
 ### Other
 
@@ -138,6 +139,8 @@ from_run_config:
 | `http_auth_username_env_var` | `str` | — | Required for http_auth_type='basic'. |
 | `http_auth_password_env_var` | `str` | — | Required for http_auth_type='basic'. |
 | `http_auth_token_env_var` | `str` | — | Required for http_auth_type='bearer'. |
+| `file_name_field` | `str` | — | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
+| `file_name_format` | `Literal['full_path', 'name', 'stem']` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
 | `delimiter` | `str` | `","` | CSV delimiter character |
 | `encoding` | `str` | `"utf-8"` | File encoding |
 | `skip_rows` | `int` | `0` | Number of rows to skip at the start |
@@ -145,10 +148,10 @@ from_run_config:
 | `columns_to_read` | `Union[str, int]` | — | Comma-separated list of column names to read (empty = all columns) |
 | `dtype_mapping` | `str` | — | Column type mappings as JSON string, e.g. {"col1": "int64", "col2": "float64"} |
 | `parse_dates` | `str` | — | Comma-separated list of columns to parse as dates |
-| `newest_file` | `Literal['none', 'modified', 'name', 'date_probe']` | `"none"` | file_path mode: read the newest published file instead of one fixed path. 'modified' / 'name': file_path is a glob (local, s3://, gs://, abfss://...; e.g. 's3://bucket/exports/orders_*.csv') and the match with the latest modification time / greatest name is read. 'date_probe': file_path holds strftime codes (e.g. 'https://example.com/trip-data/yellow_tripdata_%Y-%m.parquet'); the component tries today's date, then steps back (newest_probe_step) up to newest_probe_limit times, and reads the first file that exists (HEAD request for http(s), which can't be listed). 'none' (default): file_path as given. |
+| `newest_file` | `Literal['none', 'modified', 'name', 'date_probe']` | `"none"` | file_path mode: read the newest published file instead of one fixed path. 'modified' / 'name': file_path is a glob (local, s3://, gs://, abfss://...; e.g. 's3://bucket/exports/orders_*.csv') and the match with the latest… _(full docs in schema.json + component README)_ |
 | `newest_probe_step` | `Literal['month', 'day']` | `"month"` | newest_file: date_probe -- step back one month (default) or one day per try. |
 | `newest_probe_limit` | `int` | `12` | newest_file: date_probe -- how many steps back to try before failing. |
-| `download_cache_dir` | `str` | — | Download a remote file_path (http(s), s3://, gs://, ...) once into this local directory, keyed by URL, and read the local copy on later runs instead of fetching it again. For published files that never change once released. Some sources block repeated remote reads (the NYC TLC trip-data CDN does), so set this for them. Unset (default): read remotely every run. On Dagster+ Serverless the directory only lasts for the run. |
+| `download_cache_dir` | `str` | — | Download a remote file_path (http(s), s3://, gs://, ...) once into this local directory, keyed by URL, and read the local copy on later runs instead of fetching it again. For published files that never change once releas… _(full docs in schema.json + component README)_ |
 | `cache_to_parquet` | `bool` | `false` | Whether to cache the data to a parquet file for better performance |
 | `parquet_path` | `str` | — | Path where parquet cache will be stored (auto-generated if empty) |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as markdown table). Used by builder UIs to render asset shape without warehouse access. |
@@ -157,8 +160,6 @@ from_run_config:
 | `fixed_width_names` | `List[str]` | — | For `format: fixed_width` only — column names list. Required unless the file has a header row (then set `header_row: 0`). |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
-| `file_name_field` | `string` | `null` | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
-| `file_name_format` | `full_path \| name \| stem` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
 
 [//]: # (FIELDS:END)
 

@@ -51,6 +51,94 @@ import dagster as dg
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 
+
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    # The address of a store goes into client_kwargs: s3fs before 2023.9 takes it nowhere else.
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), client_kwargs={"endpoint_url": address}, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(endpoint_url=get("endpoint_url"), region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    login = None
+    if resource_key:
+        # An op gets the client of some connections (dagster-aws, dagster-gcp) in their place: the connection itself is kept beside it.
+        kept = getattr(context.resources, "original_resource_dict", None) or {}
+        login = _bucket_login(kept.get(resource_key) or getattr(context.resources, resource_key))
+    _BUCKET_LOGIN.set(login)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -2033,6 +2121,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
 
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. source_url or dest_url is a bucket of that kind. The storage options go before it. Default: the machine's own sign-in.")
     source_storage_options: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically.",
@@ -2729,6 +2818,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             _required_keys.add(_resource_gate_key(component.resource_gate))
         if component.dest_table and component.table_resource_key and not component.dry_run:
             _required_keys.add(component.table_resource_key)
+        if component.bucket_resource_key:
+            _required_keys.add(component.bucket_resource_key)
         _partitions_def = _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
             component.dynamic_partition_name, component.partition_dimensions,
@@ -2781,6 +2872,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         def _object_store_copy_body(context: dg.AssetExecutionContext, config=None):
             import time
 
+            _sign_in_to_buckets(context, component.bucket_resource_key)
+
             if _run_window_closed(
                 time.time(), component.run_window, exclude_dates=component.run_window_exclude_dates,
                 only_on=component.run_window_only_on, holidays=component.run_window_holidays,
@@ -2821,14 +2914,14 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
         _run_local_command(component, "pre_command", component.pre_command, context)
 
     if component.operation == "create_directory":
-        result = _run_with_timeout(_create_directory, component.timeout_seconds, component, context)
+        result = _run_with_timeout(contextvars.copy_context().run, component.timeout_seconds, _create_directory, component, context)
         if not component.dry_run:
             _run_local_command(component, "post_command", component.post_command, context)
         return result
 
     if component.dest_format or component.dest_table or _wildcard_mode(component) or component._run_files is not None:
         transfer = _transfer_frames if (component.dest_format or component.dest_table) else _transfer_matching
-        result = _run_with_timeout(transfer, component.timeout_seconds, component, context)
+        result = _run_with_timeout(contextvars.copy_context().run, component.timeout_seconds, transfer, component, context)
         if not component.dry_run:
             _run_local_command(component, "post_command", component.post_command, context)
         return result
@@ -2884,7 +2977,7 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
             _after_transfer(component, src_fs, src_path, posixpath.basename(src_path))
         return bytes_copied, action
 
-    bytes_copied, action = _run_with_timeout(_do_copy, component.timeout_seconds)
+    bytes_copied, action = _run_with_timeout(contextvars.copy_context().run, component.timeout_seconds, _do_copy)
     _run_local_command(component, "post_command", component.post_command, context)
     metadata = {
         "source": dg.MetadataValue.text(component.source_url),
@@ -3014,7 +3107,8 @@ def _render_paths(component, context, partition_key=None):
 def _storage_options(component, side: str) -> Dict[str, Any]:
     """`<side>_storage_options` with `<side>_storage_options_env_vars` values (read now, at run time)
     merged over them, then the region_name normalization."""
-    options = dict(getattr(component, f"{side}_storage_options") or {})
+    url = str(getattr(component, "source_url" if side == "source" else "dest_url") or "")
+    options = {**(_bucket_options(url) if "://" in url else {}), **(getattr(component, f"{side}_storage_options") or {})}
     for key, env_var in (getattr(component, f"{side}_storage_options_env_vars") or {}).items():
         import os
         value = os.environ.get(env_var)
@@ -3023,7 +3117,6 @@ def _storage_options(component, side: str) -> Dict[str, Any]:
                 description=f"ObjectStoreCopyAssetComponent: {side}_storage_options_env_vars[{key!r}] names env var {env_var!r}, which is not set."
             )
         options[key] = value
-    url = str(getattr(component, "source_url" if side == "source" else "dest_url") or "")
     if component.sftp_known_hosts and url.split("://", 1)[0].lower() in ("sftp", "ssh") and "://" in url:
         options["host_key_policy"] = _known_hosts_policy(component.sftp_known_hosts)
     return _fsspec_storage_options(options)

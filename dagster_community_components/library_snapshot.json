@@ -439826,6 +439826,31 @@
           "default": null,
           "title": "Schedule"
         },
+        "slack_channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Channel"
+        },
+        "slack_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slack Resource Key",
+          "ui:widget": "resource-picker"
+        },
         "slack_webhook_url_env": {
           "anyOf": [
             {
@@ -439837,6 +439862,43 @@
           ],
           "default": null,
           "title": "Slack Webhook Url Env"
+        },
+        "teams_channel_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Channel Id"
+        },
+        "teams_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Resource Key",
+          "ui:widget": "resource-picker"
+        },
+        "teams_team_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Team Id"
         },
         "teams_webhook_url_env": {
           "anyOf": [
@@ -439862,9 +439924,14 @@
         "default_status",
         "message",
         "slack_webhook_url_env",
+        "slack_resource_key",
+        "slack_channel",
         "pagerduty_routing_key_env",
         "http_heartbeat_url",
-        "teams_webhook_url_env"
+        "teams_webhook_url_env",
+        "teams_resource_key",
+        "teams_team_id",
+        "teams_channel_id"
       ],
       "x-app-managed": true
     },
@@ -640630,7 +640697,7 @@
   },
   "TeamsNotificationJobComponent": {
     "deps_missing": false,
-    "doc": "Send a message to a Microsoft Teams channel via incoming webhook.",
+    "doc": "Send a message to a Microsoft Teams channel, via an incoming webhook or a Teams connection.",
     "module": "dagster_community_components.jobs.teams_notification_job.component",
     "schema": {
       "additionalProperties": false,
@@ -640644,6 +640711,19 @@
           "description": "Dagster job name",
           "title": "Job Name",
           "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker"
         },
         "schedule": {
           "anyOf": [
@@ -640679,6 +640759,30 @@
           "default": null,
           "title": "Tags"
         },
+        "teams_channel_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Channel Id"
+        },
+        "teams_team_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teams Team Id"
+        },
         "text": {
           "description": "Message body (Markdown)",
           "title": "Text",
@@ -640712,6 +640816,9 @@
         "schedule",
         "default_status",
         "tags",
+        "resource_key",
+        "teams_team_id",
+        "teams_channel_id",
         "webhook_url_env",
         "title",
         "text",

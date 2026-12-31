@@ -357,11 +357,21 @@ def _in_pieces(text: str, longest: int) -> List[str]:
     return [p for p in pieces if p.strip()]
 
 
+_CODE_RE = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
+_DEAD_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((?!(?:https?://|mailto:)[^)\s])[^)\n]*\)")
+
+
+def _without_dead_links(text: str) -> str:
+    """An AI sometimes makes a link with no address, such as [price](#). Its name stays; code is left alone."""
+    return "".join(part if i % 2 else _DEAD_LINK_RE.sub(r"\1", part) for i, part in enumerate(_CODE_RE.split(text)))
+
+
 def _layout(title: str, text: str, markdown: bool, footer: str) -> tuple:
     """(the message as plain text, its blocks). The text is what a notification shows, and what is sent if Slack refuses the blocks."""
     if markdown:
         # What an AI wrote can hold anything. "<!channel>" in it would wake everybody.
         text = re.sub(r"<([!@#])", "<\u200b\\1", text)
+        text = _without_dead_links(text)
         plain = _convert_markdown_to_mrkdwn(text)
     else:
         plain = text

@@ -234,7 +234,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.check{border:1px solid var(--border);border-radius:99px;padding:2px 10px;font-size:13px}.rsummary{margin:6px 0 10px}.rsummary p{margin:0 0 8px}
 .rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
 .rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:#fff}
-.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
+.runactions[hidden]{display:none}.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -845,8 +845,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
           done = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(s.status) >= 0;
           if (done) {
             state.className = "runstate " + (s.status === "SUCCESS" ? "ok" : "bad");
-            if (s.result) actions.hidden = false;
-            if (cfg.rows && s.status !== "SUCCESS") document.getElementById("logwrap").open = true;
+            if (s.result && !cfg.rows) actions.hidden = false; // rows have their own download, once there are some
+            if (cfg.rows && s.status !== "SUCCESS") report.innerHTML = "<p>" + (s.status === "CANCELED" ? "This was stopped before it finished." : "This didn't work, so there are no rows to show. Try again in a few minutes. If it keeps happening, tell whoever sent you this page.") + "</p>";
           } else if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 3000);
         })
         .catch(function (x) { state.textContent = x.message; if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 6000); });

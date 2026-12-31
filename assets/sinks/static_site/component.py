@@ -465,6 +465,8 @@ class ToolConfig(dg.Model):
         "one with a last step {name: result, op: lookup, input: <step>, first_row_only: false} and outputs: "
         "{rows: \"@activity('result').output.value\"}. Each visitor gets the rows of their own run, also when two run it at once.")
     total_from: Optional[str] = Field(default=None, description="rows_from: the entry with how many rows there are in all, when rows_from holds only the first ones.")
+    source_asset_keys: Optional[List[str]] = Field(default=None, description="The tables asset_key reads, e.g. [orders]. In one run with the page they go first, "
+        "and the page isn't made while one of them has never been made where this runs: nothing goes online that could only fail.")
     result_columns: Optional[List[str]] = Field(default=None, description="rows_from: the columns to show, in this order. Unset: all of them, by name.")
     asset_keys: Optional[List[str]] = Field(default=None, description="More assets launched in the same run after asset_key, e.g. a chain "
                                                                       "(convert -> upload -> notify). The request's config goes to asset_key; the page's "
@@ -2654,15 +2656,23 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             page_ins[name] = key
             ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
 
-        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={"html"},
+        sources = [dg.AssetKey.from_user_string(k) for k in (self.tool.source_asset_keys if self.tool else None) or []]
+        taken = {i.key for i in ins.values()}
+
+        @dg.asset(name=self.asset_name, ins=ins, deps=[k for k in sources if k not in taken], group_name=self.group_name, kinds={"html"},
                   required_resource_keys={self.hosting_resource_key} if self.hosting_resource_key else set(),
                   description=self.description or f"Static {self.site_type} site rendered into {self.output_dir}.")
         def _site(context: dg.AssetExecutionContext, **kwargs):
+            never = [k.to_user_string() for k in sources if not context.instance.get_latest_materialization_event(k)]
+            if never:
+                raise dg.Failure(f"{' and '.join(never)} {'has' if len(never) == 1 else 'have'} never been made here, so this page could only fail. "
+                                 f"Run {'it' if len(never) == 1 else 'them'} once, or together with {context.asset_key.to_user_string()}.")
             component = self.with_hosting(getattr(context.resources, self.hosting_resource_key)) if self.hosting_resource_key else self
             result = component.write(kwargs.get("rows"), kwargs.get("content"),
                                      page_rows={key: kwargs[name] for name, key in page_ins.items()} or None)
             context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]), "pages": result["pages"],
-                                         "files": dg.MetadataValue.json(result["files"])})
+                                         "files": dg.MetadataValue.json(result["files"]),
+                                         "site_type": self.site_type, "site_title": self.site_title or self.asset_name})  # what a list of a deployment's pages shows
             return result
 
         return dg.Definitions(assets=[_site])
@@ -2908,7 +2918,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.check{border:1px solid var(--border);border-radius:99px;padding:2px 10px;font-size:13px}.rsummary{margin:6px 0 10px}.rsummary p{margin:0 0 8px}
 .rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
 .rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:#fff}
-.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
+.runactions[hidden]{display:none}.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
@@ -3519,8 +3529,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
           done = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(s.status) >= 0;
           if (done) {
             state.className = "runstate " + (s.status === "SUCCESS" ? "ok" : "bad");
-            if (s.result) actions.hidden = false;
-            if (cfg.rows && s.status !== "SUCCESS") document.getElementById("logwrap").open = true;
+            if (s.result && !cfg.rows) actions.hidden = false; // rows have their own download, once there are some
+            if (cfg.rows && s.status !== "SUCCESS") report.innerHTML = "<p>" + (s.status === "CANCELED" ? "This was stopped before it finished." : "This didn't work, so there are no rows to show. Try again in a few minutes. If it keeps happening, tell whoever sent you this page.") + "</p>";
           } else if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 3000);
         })
         .catch(function (x) { state.textContent = x.message; if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 6000); });

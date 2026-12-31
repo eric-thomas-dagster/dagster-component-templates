@@ -318,3 +318,28 @@ def test_the_page_gets_the_columns_in_the_order_asked_for(mod, tmp_path):
     _, site = _write(mod, tmp_path, **APP, result_columns=["id", "amount"])
     html = (site / "index.html").read_text(encoding="utf-8")
     assert '"columns": ["id", "amount"]' in html and '"rows": true' in html
+
+
+def test_page_waits_for_the_table_it_reads(mod, tmp_path):
+    import dagster as dg
+
+    @dg.asset
+    def orders():
+        return [1]
+
+    comp = mod.StaticSiteComponent(asset_name="site", output_dir=str(tmp_path / "site"), site_type="tool", site_title="Orders", tool={**TOOL, "source_asset_keys": ["orders"]})
+    site = list(comp.build_defs(None).assets)[0]
+    with dg.DagsterInstance.ephemeral() as instance:
+        r = dg.materialize([orders, site], selection=[site], instance=instance, raise_on_error=False)
+        assert not r.success and not (tmp_path / "site").exists()
+        assert "orders has never been made here" in str(r.filter_events(lambda e: e.is_step_failure)[0].event_specific_data)
+        assert dg.materialize([orders, site], instance=instance).success      # together: the table goes first
+        assert dg.materialize([orders, site], selection=[site], instance=instance).success
+        made = instance.get_latest_materialization_event(dg.AssetKey("site")).asset_materialization.metadata
+        assert made["site_type"].value == "tool" and made["site_title"].value == "Orders"
+
+
+def test_a_failed_run_offers_no_download(mod, tmp_path):
+    _, site = _write(mod, tmp_path)
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert ".runactions[hidden]{display:none}" in html and "s.result && !cfg.rows" in html

@@ -635,6 +635,7 @@ attributes:
     asset_key: shop_orders_report
     fields_as: run_config
     rows_from: rows
+    source_asset_keys: [orders]   # the page is not made while this table has never been made
     total_from: total
     result_columns: [order_id, customer, item, status, ordered_on, amount]
     submit_label: Get the orders

@@ -450,8 +450,9 @@ class ToolField(dg.Model):
 class ToolConfig(dg.Model):
     """site_type tool: a form whose submit starts one Dagster run (e.g. the skill_run component) and shows its progress, report and result."""
     fields: List[ToolField] = Field(description="The form's inputs, in order.")
-    graphql_url: str = Field(description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql.")
-    location_name: str = Field(description="Code location that owns the asset.")
+    graphql_url: Optional[str] = Field(default=None, description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql. "
+                                                                 "Unset: from hosting_resource_key.")
+    location_name: Optional[str] = Field(default=None, description="Code location that owns the asset. Unset: from hosting_resource_key.")
     asset_key: str = Field(description="Asset each submit materializes (a skill_run asset, or any asset whose config takes input, fields, "
                                        "secrets and requested_by). With asset_routes, the one used when the route field's value has no route.")
     fields_as: Literal["request", "run_config"] = Field(default="request", description="How the fields reach the run. request: as skill_run takes "
@@ -1335,6 +1336,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None, description="template_url in a private repo: env var with a token sent as a Bearer header.",
         json_schema_extra={"ui:widget": "env_var"})
     timezone: str = Field(default="UTC", description="IANA timezone for the 'Updated' stamp.")
+    hosting_resource_key: Optional[str] = Field(default=None, description="site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the "
+                                                                          "Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -1403,15 +1406,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                             raise ValueError(f"chat.direct.mcp_servers {srv.name}: header {hk} looks secret; use ${{ENV_VAR}} "
                                              f"so the value stays out of the page's config")
             else:
-                if not (ch.graphql_url and ch.location_name and ch.asset_key):
+                if not (ch.asset_key and (self.hosting_resource_key or (ch.graphql_url and ch.location_name))):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
-                if not re.match(r"^https?://", ch.graphql_url):
+                if ch.graphql_url and not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
         elif self.site_type == "tool":
             tl = self.tool
             if not tl:
                 raise ValueError("site_type tool needs a tool block (fields, graphql_url, location_name, asset_key)")
-            if not re.match(r"^https?://", tl.graphql_url):
+            if not (tl.graphql_url and tl.location_name) and not self.hosting_resource_key:
+                raise ValueError("site_type tool needs tool.graphql_url and tool.location_name, or a shared hosting_resource_key")
+            if tl.graphql_url and not re.match(r"^https?://", tl.graphql_url):
                 raise ValueError("tool.graphql_url must be an http(s) URL")
             seen = set()
             for f in tl.fields:
@@ -2615,8 +2620,21 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             cfg.update(dashboard_tile_schema())
         return cfg
 
+    def with_hosting(self, hosting: Any) -> "StaticSiteComponent":
+        """This page with the shared connection's Dagster+ address where its form or chat has none of its own."""
+        update = {}
+        for name in ("tool", "chat"):
+            block = getattr(self, name)
+            if not block:
+                continue
+            shared, fields = hosting.dagster_settings(), type(block).model_fields
+            block = block.model_copy(update={k: v for k, v in shared.items() if getattr(block, k) in (None, fields[k].default)})
+            if (name == "tool" or block.backend == "dagster") and not (block.graphql_url and block.location_name):
+                raise ValueError(f"The hosting connection {self.hosting_resource_key!r} has no graphql_url or location_name, and this page's {name} needs both")
+            update[name] = block
+        return self.model_copy(update=update)
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = self
         d = self.chat.direct if self.chat else None
         if d and d.skill_dir and not os.path.isabs(d.skill_dir):
             base = Path(getattr(context, "path", "") or ".")
@@ -2637,8 +2655,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
 
         @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={"html"},
+                  required_resource_keys={self.hosting_resource_key} if self.hosting_resource_key else set(),
                   description=self.description or f"Static {self.site_type} site rendered into {self.output_dir}.")
         def _site(context: dg.AssetExecutionContext, **kwargs):
+            component = self.with_hosting(getattr(context.resources, self.hosting_resource_key)) if self.hosting_resource_key else self
             result = component.write(kwargs.get("rows"), kwargs.get("content"),
                                      page_rows={key: kwargs[name] for name, key in page_ins.items()} or None)
             context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]), "pages": result["pages"],

@@ -1,0 +1,288 @@
+{
+  "component_type": "dagster_community_components.SiteHostingResourceComponent",
+  "description": "Where pages go online: the host, its key and who may open them, set up once and shared by every site and app",
+  "summary": "Set up once where your sites and apps go online.",
+  "category": "resource",
+  "icon": "globe",
+  "x-dagster-io": {},
+  "x-dagster-provides": [
+    "site_hosting_resource"
+  ],
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Name",
+      "required": false,
+      "description": "Name other steps use for this connection.",
+      "default": "site_hosting"
+    },
+    "target": {
+      "type": "string",
+      "label": "Host",
+      "required": false,
+      "description": "The host. These run the small functions behind a form, a chat or a live dashboard.",
+      "default": "vercel",
+      "enum": [
+        "vercel",
+        "netlify",
+        "cloudflare_pages",
+        "aws_lambda",
+        "azure_static_web_apps",
+        "cloud_run"
+      ]
+    },
+    "vercel_token_env_var": {
+      "type": "string",
+      "label": "Vercel token",
+      "required": false,
+      "description": "vercel: env var with an access token (VERCEL_TOKEN when unset).",
+      "default": null,
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
+    },
+    "vercel_team_id": {
+      "type": "string",
+      "label": "Vercel team ID",
+      "required": false,
+      "description": "vercel: team ID, when the pages belong to a team.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
+    },
+    "vercel_protection": {
+      "type": "string",
+      "label": "Vercel protection",
+      "required": false,
+      "description": "vercel: Vercel's own login. all: only your Vercel team can open the pages. off: no Vercel login.",
+      "default": null,
+      "enum": [
+        "all",
+        "previews",
+        "off"
+      ],
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
+    },
+    "vercel_signin": {
+      "type": "object",
+      "label": "Company sign-in",
+      "required": false,
+      "description": "vercel: company sign-in for every page, e.g. {allowed_email_domains: [example.com]}. Takes what static_site_publish's vercel_signin takes.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "vercel"
+        ]
+      }
+    },
+    "protection": {
+      "type": "object",
+      "label": "Login",
+      "required": false,
+      "description": "Other hosts: a login for every page, e.g. {mode: password, password_env_var: SITE_PASSWORD}. Takes what static_site_publish's protection takes.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify",
+          "cloudflare_pages",
+          "aws_lambda",
+          "azure_static_web_apps",
+          "cloud_run"
+        ]
+      }
+    },
+    "netlify_token_env_var": {
+      "type": "string",
+      "label": "Netlify token",
+      "required": false,
+      "description": "netlify: env var with an access token (NETLIFY_AUTH_TOKEN when unset).",
+      "default": null,
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "netlify"
+        ]
+      }
+    },
+    "cloudflare_account_id": {
+      "type": "string",
+      "label": "Cloudflare account id",
+      "required": false,
+      "description": "cloudflare_pages: account ID.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
+    },
+    "cloudflare_token_env_var": {
+      "type": "string",
+      "label": "Cloudflare token",
+      "required": false,
+      "description": "cloudflare_pages: env var with an API token (CLOUDFLARE_API_TOKEN when unset).",
+      "default": null,
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloudflare_pages"
+        ]
+      }
+    },
+    "lambda_role_arn": {
+      "type": "string",
+      "label": "Lambda role ARN",
+      "required": false,
+      "description": "aws_lambda: execution role ARN for new functions.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
+    },
+    "region": {
+      "type": "string",
+      "label": "Region",
+      "required": false,
+      "description": "aws_lambda: AWS region.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "aws_lambda"
+        ]
+      }
+    },
+    "azure_resource_group": {
+      "type": "string",
+      "label": "Azure resource group",
+      "required": false,
+      "description": "azure_static_web_apps: resource group.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
+    },
+    "azure_subscription_id": {
+      "type": "string",
+      "label": "Azure subscription id",
+      "required": false,
+      "description": "azure_static_web_apps: subscription ID.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
+    },
+    "azure_location": {
+      "type": "string",
+      "label": "Azure location",
+      "required": false,
+      "description": "azure_static_web_apps: region for new apps.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
+    },
+    "azure_sku": {
+      "type": "string",
+      "label": "Azure sku",
+      "required": false,
+      "description": "azure_static_web_apps: plan for new apps.",
+      "default": null,
+      "enum": [
+        "Free",
+        "Standard"
+      ],
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "azure_static_web_apps"
+        ]
+      }
+    },
+    "gcp_project": {
+      "type": "string",
+      "label": "Google Cloud project",
+      "required": false,
+      "description": "cloud_run: Google Cloud project.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
+    },
+    "cloud_run_region": {
+      "type": "string",
+      "label": "Cloud run region",
+      "required": false,
+      "description": "cloud_run: region.",
+      "default": null,
+      "x-dagster-visible-when": {
+        "field": "target",
+        "values": [
+          "cloud_run"
+        ]
+      }
+    },
+    "graphql_url": {
+      "type": "string",
+      "label": "Dagster+ address (GraphQL)",
+      "required": false,
+      "description": "For pages with a form or a chat: the Dagster+ GraphQL address they call, e.g. https://<org>.dagster.cloud/<deployment>/graphql.",
+      "default": null
+    },
+    "location_name": {
+      "type": "string",
+      "label": "Code location",
+      "required": false,
+      "description": "For pages with a form or a chat: this project's code location in Dagster+.",
+      "default": null
+    },
+    "token_env_var": {
+      "type": "string",
+      "label": "Dagster+ token",
+      "required": false,
+      "description": "Env var with the Dagster+ token those pages use. It is copied to the host when a page is published, so there is nothing to enter there.",
+      "default": "DAGSTER_API_TOKEN",
+      "ui:widget": "env_var"
+    },
+    "host_env": {
+      "type": "object",
+      "label": "More variables on the host",
+      "required": false,
+      "description": "More variables every page gets on the host: {NAME_ON_HOST: ENV_VAR_HERE}. Names only, never values.",
+      "default": null
+    }
+  }
+}

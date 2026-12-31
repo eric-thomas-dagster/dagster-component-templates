@@ -43,7 +43,7 @@ def test_visible_when_rules_name_real_fields_and_values(name):
 
 def test_target_specific_fields_are_gated_by_target():
     attrs = _schema("static_site_publish")["attributes"]
-    always = {"asset_name", "upstream_asset_key", "source_dir", "public_url", "dry_run", "group_name", "description", "target"}
+    always = {"asset_name", "upstream_asset_key", "source_dir", "hosting_resource_key", "public_url", "dry_run", "group_name", "description", "target"}
     ungated = sorted(n for n, fs in attrs.items() if n not in always and not _rules(fs))
     assert not ungated, f"fields with no x-dagster-visible-when: {ungated}"
 

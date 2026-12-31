@@ -1396,9 +1396,11 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run; protection puts a login in front of them."""
 
     asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
-    target: Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "cloudflare_pages", "aws_lambda",
-                    "azure_static_web_apps", "cloud_run", "notion", "local"] = Field(
-        description="Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one "
+    hosting_resource_key: Optional[str] = Field(default=None, description="Site hosting connection (site_hosting_resource) with the host, its key and who may open the pages, shared by every site. This step's own settings win. Then only what is this site's own is "
+        "needed here, e.g. vercel_project.")
+    target: Optional[Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "cloudflare_pages", "aws_lambda",
+                             "azure_static_web_apps", "cloud_run", "notion", "local"]] = Field(
+        default=None, description="Where to publish (needed unless hosting_resource_key is set): s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one "
                     "Lambda + function URL serves the site), azure_static_web_apps, cloud_run (one container serves the site), "
                     "notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs "
                     "vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run.")
@@ -1529,6 +1531,10 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def _check(self):
         if not (self.upstream_asset_key or self.source_dir):
             raise ValueError("set upstream_asset_key or source_dir")
+        if self.hosting_resource_key:
+            return self    # checked in the run, together with the connection's settings
+        if not self.target:
+            raise ValueError("set target, or hosting_resource_key for a shared site hosting connection")
         need = {"s3": "bucket", "gcs": "bucket", "github_pages": "repo", "netlify": "site_id", "vercel": "vercel_project",
                 "cloudflare_pages": "cloudflare_project", "aws_lambda": "lambda_function_name",
                 "azure_static_web_apps": "azure_static_web_app", "cloud_run": "cloud_run_service",
@@ -1589,6 +1595,20 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
         return ComponentFormConfig(label="Static Site Publish", editable=True)
+
+    def with_hosting(self, hosting: Any) -> "StaticSitePublishComponent":
+        """This step with the shared connection's settings filled in where it has none of its own."""
+        fields = type(self).model_fields
+        own = {k: getattr(self, k) for k in fields if k != "hosting_resource_key" and getattr(self, k) != fields[k].get_default(call_default_factory=True)}
+        shared = hosting.publish_settings()
+        if own.get("target") not in (None, shared.get("target")):
+            raise ValueError(f"target {own['target']} isn't what the hosting connection {self.hosting_resource_key!r} is for ({shared.get('target')})")
+        if own.get("vercel_signin") or own.get("vercel_protection"):      # one login of its own replaces the shared one
+            shared.pop("vercel_signin", None), shared.pop("vercel_protection", None)
+        for env in ("vercel_env", "function_env"):
+            if shared.get(env) and own.get(env):
+                own[env] = {**shared[env], **own[env]}
+        return type(self)(**{**shared, **own})
 
     def _key(self, rel: str) -> str:
         return "/".join(p for p in (self.prefix.strip("/"), rel) if p)
@@ -2325,13 +2345,14 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 **{k: v for k, v in info.items() if k != "url"}}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = self
         ins = {"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else {}
 
-        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={{"cloudflare_pages": "cloudflare", "aws_lambda": "aws", "azure_static_web_apps": "azure", "cloud_run": "googlecloud"}.get(self.target, self.target.replace("_", ""))},
-                  description=self.description or f"Static files published to {self.target}.")
+        @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={{"cloudflare_pages": "cloudflare", "aws_lambda": "aws", "azure_static_web_apps": "azure", "cloud_run": "googlecloud"}.get(self.target, (self.target or "html").replace("_", ""))},
+                  required_resource_keys={self.hosting_resource_key} if self.hosting_resource_key else set(),
+                  description=self.description or f"Static files published to {self.target or 'the shared host'}.")
         def _publish(context: dg.AssetExecutionContext, **kwargs):
             import pandas as pd
+            component = self.with_hosting(getattr(context.resources, self.hosting_resource_key)) if self.hosting_resource_key else self
             previous = None
             if component.target == "notion":  # update the pages the last publish made instead of adding new ones
                 ev = context.instance.get_latest_materialization_event(context.asset_key)

@@ -29203,7 +29203,7 @@
           "sources"
          ]
         },
-        "prompt_template": "Write one blog post about what is new in '{{topic}}'. Readers: {{readers|anyone who is interested}}. How it should sound: {{style|clear and friendly}}. Pick the two or three stories that matter most to them and leave the rest out.\n\nThe articles:\n{input}"
+        "prompt_template": "Write one blog post about what is new in '{{topic}}'. Readers: {{readers|anyone who is interested}}. How it should sound: {{style|clear and friendly}}. Pick the two or three stories that matter most to them and leave the rest out.\n\nThe articles:\n{text}"
        }
       ],
       "outputs": {
@@ -29427,7 +29427,7 @@
           "faq"
          ]
         },
-        "prompt_template": "Write the page from these notes. The button says '{{button|Sign up}}' and goes to {{link}}.\n\nThe notes:\n{input}"
+        "prompt_template": "Write the page from these notes. The button says '{{button|Sign up}}' and goes to {{link}}.\n\nThe notes:\n{text}"
        }
       ],
       "outputs": {

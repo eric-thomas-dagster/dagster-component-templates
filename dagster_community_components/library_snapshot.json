@@ -33591,6 +33591,129 @@
       "tags": []
     }
   },
+  "AnswerRatingsComponent": {
+    "deps_missing": false,
+    "doc": "An asset that keeps ratings of an agent's answers in the receipt store. Each run is one rating.",
+    "module": "dagster_community_components.assets.ai.answer_ratings.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_name": {
+          "default": "answer_ratings",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "context_receipts",
+          "title": "Group Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "rated_by": {
+          "default": "dagster",
+          "title": "Rated By",
+          "type": "string"
+        },
+        "store_resource_key": {
+          "default": "context_receipts",
+          "title": "Store Resource Key",
+          "type": "string",
+          "ui:widget": "resource-picker"
+        }
+      },
+      "title": "Answer Ratings Component",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "store_resource_key",
+        "rated_by",
+        "group_name",
+        "description",
+        "owners",
+        "kinds",
+        "asset_tags"
+      ]
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "AnthropicAgentComponent": {
     "deps_missing": false,
     "doc": "Single-shot agent using the Anthropic SDK directly + MCP tools.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.AnthropicAgentComponent\n        attributes:\n          asset_name: dagster_plus_claude_agent\n          prompt: \"Summarize the last 5 runs in this Dagster+ deployment.\"\n          model: claude-haiku-4-5-20251001\n          api_key_env_var: ANTHROPIC_API_KEY\n          max_iterations: 8\n          mcp_servers:\n            - name: dgp\n              type: http\n              url: https://mcp.agent.dagster.cloud/mcp/\n              headers:\n                Dagster-Cloud-Organization: my-org\n              headers_env:\n                Authorization: DAGSTER_PLUS_BEARER\n        ```\n    ",

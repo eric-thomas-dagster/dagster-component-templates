@@ -33,6 +33,17 @@
       "default": 60,
       "description": "Sensor evaluation interval."
     },
+    "usage_sensor_default_status": {
+      "type": "string",
+      "label": "Usage Sensor Starts",
+      "required": false,
+      "default": "stopped",
+      "enum": [
+        "stopped",
+        "running"
+      ],
+      "description": "Whether the usage sensor starts out running. 'stopped' leaves it to be turned on in Dagster. Somebody turning it on or off there wins."
+    },
     "rebuild_asset_keys": {
       "type": "array",
       "label": "Rebuildable Asset Keys",

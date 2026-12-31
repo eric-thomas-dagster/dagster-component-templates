@@ -259,3 +259,10 @@ def test_component_builds_sensor_when_enabled(mod, tmp_path):
     assert [s.name for s in defs.sensors] == ["context_receipts_usage_sensor"]
     off = mod.ContextReceiptStoreComponent(database_path=str(tmp_path / "d.sqlite3")).build_defs(None)
     assert not list(off.sensors or [])
+
+
+def test_usage_sensor_can_start_out_running(mod, tmp_path):
+    def status(**more):
+        [sensor] = mod.ContextReceiptStoreComponent(database_path=str(tmp_path / "c.sqlite3"), usage_sensor_enabled=True, **more).build_defs(None).sensors
+        return sensor.default_status.value
+    assert status() == "STOPPED" and status(usage_sensor_default_status="running") == "RUNNING"

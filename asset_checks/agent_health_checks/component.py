@@ -138,7 +138,7 @@ class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="before")
     @classmethod
-    def _shapes(cls, data: Any) -> Any:
+    def _coerce_field_shapes(cls, data: Any) -> Any:
         return coerce_field_shapes(data, lists=("result_keys",))
 
     @model_validator(mode="after")

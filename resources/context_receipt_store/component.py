@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field, fields
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import dagster as dg
 from pydantic import Field
@@ -4249,6 +4249,7 @@ def build_usage_sensor(
     default_retention_days: float | None = None,
     publish_recent_ratings: bool = True,
     recent_ratings_limit: int = 20,
+    running: bool = False,
 ) -> dg.SensorDefinition:
     """Cold-path sensor: tail receipts, report aggregated usage, learn priors, request rebuilds.
 
@@ -4269,6 +4270,7 @@ def build_usage_sensor(
     @dg.sensor(
         name=name,
         minimum_interval_seconds=interval_seconds,
+        default_status=dg.DefaultSensorStatus.RUNNING if running else dg.DefaultSensorStatus.STOPPED,
         asset_selection=dg.AssetSelection.assets(*rebuild_keys) if rebuild_keys else None,
         description="Aggregates context receipts onto assets, refreshes item priors, requests rebuilds.",
     )
@@ -4564,6 +4566,10 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     usage_sensor_interval_seconds: int = Field(default=60, description="Sensor evaluation interval.")
+    usage_sensor_default_status: Literal["stopped", "running"] = Field(
+        default="stopped",
+        description="Whether the usage sensor starts out running. 'stopped' leaves it to be turned on in Dagster. Somebody turning it on or off there wins.",
+    )
     publish_recent_ratings: bool = Field(
         default=True,
         description=(
@@ -4773,6 +4779,7 @@ class ContextReceiptStoreComponent(dg.Component, dg.Model, dg.Resolvable):
                     reformulation_window_seconds=self.reformulation_window_seconds,
                     publish_recent_ratings=self.publish_recent_ratings,
                     recent_ratings_limit=self.recent_ratings_limit,
+                    running=self.usage_sensor_default_status == "running",
                 )
             )
         checks = [

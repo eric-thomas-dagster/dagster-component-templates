@@ -97,7 +97,9 @@ class MemoryStore:
             yield
             return
         folder = Path(self._fs()[1])
-        folder.mkdir(parents=True, exist_ok=True)
+        if not folder.exists():  # what is known about people doesn't belong in a repository
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / ".gitignore").write_text("*\n", encoding="utf-8")
         with open(folder / ".lock", "a+", encoding="utf-8") as f:
             _lock(f)
             try:

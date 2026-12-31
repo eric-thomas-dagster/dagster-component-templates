@@ -21,10 +21,11 @@ def _facts(t):
     return [f["fact"] for f in t.call("recall")["facts"]]
 
 
-def test_each_person_has_their_own(tools):
+def test_each_person_has_their_own(tools, tmp_path):
     tools("U1").call("remember", {"fact": "Is called  Ada"})
     tools("U2").call("remember", {"fact": "Is called Ben"})
     assert _facts(tools("U1")) == ["Is called Ada"] and _facts(tools("U2")) == ["Is called Ben"]
+    assert (tmp_path / "memory/.gitignore").read_text() == "*\n"
     # The same id from another place is somebody else.
     assert _facts(tools("U1", "teams/user")) == []
     # And one can't delete another's.

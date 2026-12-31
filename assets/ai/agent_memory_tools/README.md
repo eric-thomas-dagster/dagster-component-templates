@@ -48,7 +48,7 @@ steps:
 
 ## Where it is kept
 
-One small JSON file per person in `storage_uri`: a folder, or any fsspec address such as `s3://`. The file's name doesn't say who it is about. On this computer, writes are locked and a file is replaced as a whole. Elsewhere, when two runs save about the same person at the same moment, the last one wins.
+One small JSON file per person in `storage_uri`: a folder, or any fsspec address such as `s3://`. The file's name doesn't say who it is about. On this computer, writes are locked and a file is replaced as a whole. A new folder gets a `.gitignore`, so what is known about people doesn't end up in a repository. Elsewhere, when two runs save about the same person at the same moment, the last one wins.
 
 Runs on Dagster+ Serverless don't keep a folder, so use a bucket there. The package for the address, such as `s3fs`, has to be installed.
 

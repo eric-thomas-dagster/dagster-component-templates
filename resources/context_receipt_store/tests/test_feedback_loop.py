@@ -217,6 +217,21 @@ def test_sensor_publishes_recent_ratings_by_default(mod, tmp_path):
     assert rating["item_ids"] == [f"i-v1"]
 
 
+def test_sensor_says_it_when_a_rating_is_taken_back(mod, tmp_path):
+    store = mod.ContextReceiptStore(str(tmp_path / "r.db"))
+    rid = store.record_retrieval(context_name="c", items=[{"item_id": "x", "source_asset_key": "docs"}])
+    store.record_outcome(rid, signal="thumbs_up", outcome_ref="ana")
+    sensor = mod.build_usage_sensor(store, name="s", interval_seconds=60, rebuild_asset_keys=[], stale_reads_threshold=3, prior_strength=1.0)
+    with dg.DagsterInstance.ephemeral() as instance:
+        first = sensor(dg.build_sensor_context(instance=instance))
+        assert len(first.asset_events[0].metadata["context_receipts/recent_ratings"].value["ratings"]) == 1
+        store.retract_outcome(rid, "ana")
+        after = sensor(dg.build_sensor_context(instance=instance, cursor=first.cursor))
+        assert [e.asset_key for e in after.asset_events] == [dg.AssetKey("docs")]
+        assert after.asset_events[0].metadata["context_receipts/recent_ratings"].value["ratings"] == []
+        assert isinstance(sensor(dg.build_sensor_context(instance=instance, cursor=after.cursor)), dg.SkipReason)
+
+
 def test_sensor_publish_recent_ratings_false_omits_the_key(mod, tmp_path):
     instance = dg.DagsterInstance.ephemeral()
 

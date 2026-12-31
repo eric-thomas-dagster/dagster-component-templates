@@ -126,6 +126,18 @@ This emits only `{asset_name}_pending_watcher` (no asset — there's no single u
 
 ## `target: run_request`
 
+This is the way to ask for a yes about something an agent made: the agent is finished, nothing waits, and nothing is kept in a file.
+A follow-up question in the thread is a new run of the same agent, which reads the thread first.
+
+- A run that answers a message in this team and channel asks in that message's thread, and what the yes starts (such as `teams_reply`)
+  posts there too: the `teams/*` run tags go along by themselves.
+- Each question is its own request, and each gate only listens to its own, so several can wait in one channel.
+- `teams_reply` posts the text that was approved, even when the asset holds a newer answer by then, and nothing after a no. Any other
+  step reads the asset as it is at that moment.
+- `mode: reactions` (the default) suits threads best: a typed answer in a thread can also start the agent again as a follow-up.
+- An empty upstream (a step that was skipped) asks nobody.
+
+
 For when there's no separate gate component to hand a decision token to — just "post to Teams,
 wait for a vote, launch something":
 
@@ -151,6 +163,7 @@ writes no decision file at all. On quorum, the watcher fires a `dg.RunRequest` w
 - `run_key`: `{sensor_name}:{team_id}:{channel_id}:{message_id}` — Dagster's own run-key dedup
   (not a local file) is what stops a duplicate launch if the sensor processes the same resolved
   message twice.
+- `run_request_on_reject: false`: only a yes starts a run. By default a no starts it too, tagged `approval/approved: "false"`.
 - `run_request_mode: job` + `run_request_job_name`, or `run_request_mode: asset_selection`
   (default) + `run_request_asset_selection`.
 - Tags (namespaced by `run_request_tag_prefix`, default `approval`): `approval/approved`

@@ -97,7 +97,7 @@ class App:
         return [self.run([k.to_user_string() for k in r.asset_selection], tags=r.tags, ok=ok) for r in requests]
 
 
-def _run_request_app(world, tmp_path, *names):
+def _run_request_app(world, tmp_path, *names, on_reject=False):
     gate, reply, slack = world
     parts = []
     for name in names:
@@ -107,7 +107,7 @@ def _run_request_app(world, tmp_path, *names):
         parts += [
             dg.Definitions(assets=[answer]),
             gate.SlackApprovalGateComponent(
-                asset_name=f"{name}_ok", target="run_request", run_request_mode="asset_selection", run_request_on_reject=False,
+                asset_name=f"{name}_ok", target="run_request", run_request_mode="asset_selection", run_request_on_reject=on_reject,
                 run_request_asset_selection=[f"{name}_reply"], upstream_asset_key=f"{name}_answer", slack_channel="C1", approver_allowlist=["U1"]).build_defs(None),
             reply.SlackReplyComponent(asset_name=f"{name}_reply", upstream_asset_key=f"{name}_answer").build_defs(None),
         ]
@@ -147,6 +147,16 @@ def test_a_no_is_said_in_the_thread_and_nothing_runs(world, tmp_path):
     assert app.tick("shop_ok_watcher") == []
     assert slack.sent[-1]["text"] == "<@U1> said no, so I stopped here." and slack.sent[-1]["thread_ts"] == _asked(1)["slack/thread_ts"]
     assert app.tick("shop_ok_watcher") == [] and len(slack.sent) == 2
+
+
+def test_a_no_never_posts_the_answer_even_when_it_starts_the_next_step(world, tmp_path):
+    slack, app = world[2], _run_request_app(world, tmp_path, "shop", on_reject=True)
+    _ask(app, "shop", 1)
+    slack.vote(slack.sent[0], "x")
+    requests = app.tick("shop_ok_watcher")
+    assert len(requests) == 1
+    app.follow(requests)
+    assert [m["text"] for m in slack.sent][1:] == ["<@U1> said no, so I stopped here."]
 
 
 def test_a_yes_to_one_gate_starts_nothing_of_another_in_the_same_channel(world, tmp_path):

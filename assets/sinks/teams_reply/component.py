@@ -752,9 +752,9 @@ class TeamsFunctions:
         message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
         return self.call("post", self._messages(team_id, channel_id), "post to the channel", json=message)
 
-    def reply(self, team_id: str, channel_id: str, message_id: str, html: str) -> dict:
-        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply",
-                         json={"body": {"contentType": "html", "content": html}})
+    def reply(self, team_id: str, channel_id: str, message_id: str, html: str, attachments: list = None) -> dict:
+        message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
+        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply", json=message)
 
     def update_reply(self, team_id: str, channel_id: str, message_id: str, reply_id: str, html: str) -> None:
         """Change a reply. Needs the ChannelMessage.ReadWrite permission, where posting needs only ChannelMessage.Send."""
@@ -1502,6 +1502,9 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                 # Not an answer to a message: a new one, with anything longer in the thread under it.
                 team_id, channel_id, thread_id, message_id, placeholder_id = home_team, home_channel, None, None, None
+            if any(name.endswith("/approved") and value == "false" for name, value in tags.items()):
+                context.log.info("Somebody said no to this, or nobody said yes in time: not posting it")
+                return {"posted": False, "reason": "not approved"}
             approved = None if answer_field else _approved_text(context, upstream_key.to_user_string())
             if approved is None:
                 approved = _extract_answer(agent_output, answer_field)

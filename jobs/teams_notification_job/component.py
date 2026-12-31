@@ -238,9 +238,9 @@ class TeamsFunctions:
         message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
         return self.call("post", self._messages(team_id, channel_id), "post to the channel", json=message)
 
-    def reply(self, team_id: str, channel_id: str, message_id: str, html: str) -> dict:
-        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply",
-                         json={"body": {"contentType": "html", "content": html}})
+    def reply(self, team_id: str, channel_id: str, message_id: str, html: str, attachments: list = None) -> dict:
+        message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
+        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply", json=message)
 
     def update_reply(self, team_id: str, channel_id: str, message_id: str, reply_id: str, html: str) -> None:
         """Change a reply. Needs the ChannelMessage.ReadWrite permission, where posting needs only ChannelMessage.Send."""

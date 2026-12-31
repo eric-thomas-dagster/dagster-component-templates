@@ -13903,7 +13903,7 @@
   },
   "AgentHealthChecksComponent": {
     "deps_missing": false,
-    "doc": "Asset checks on an agent: one fails when its last runs cost clearly more than usual, one when too few of its last ratings are good.",
+    "doc": "Asset checks on an agent: one fails when its last runs cost clearly more than usual, one when too few of its last ratings are good, and one when a backup model had to answer.",
     "module": "dagster_community_components.asset_checks.agent_health_checks.component",
     "schema": {
       "additionalProperties": false,
@@ -13912,6 +13912,18 @@
           "description": "The agent's result the checks go on, e.g. 'inbox_answer'. Pick one that every run of the agent makes.",
           "title": "Asset Key",
           "type": "string"
+        },
+        "check_backup": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Check Backup"
         },
         "check_cost": {
           "anyOf": [
@@ -14114,6 +14126,7 @@
         "min_good_share",
         "recent_ratings",
         "min_ratings",
+        "check_backup",
         "severity"
       ]
     },
@@ -24098,6 +24111,24 @@
           "default": null,
           "title": "Experiments"
         },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallback Models"
+        },
         "finished_calls_dir": {
           "anyOf": [
             {
@@ -24709,6 +24740,7 @@
         "partition_key_parser",
         "run_input_tag",
         "llm_resource_key",
+        "fallback_models",
         "context_notes",
         "outcome_ledger_path",
         "decisions_marker",
@@ -140851,6 +140883,24 @@
           "description": "Mapping of new_column_name -> instruction e.g. {'sentiment': 'positive/negative/neutral'}",
           "title": "Enrichment Fields"
         },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallback Models"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -141327,6 +141377,7 @@
         "keep_columns",
         "remember_answers_in",
         "model",
+        "fallback_models",
         "output_prefix",
         "include_reasoning",
         "bucket_resource_key",
@@ -326319,6 +326370,24 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallback Models"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -326730,6 +326799,7 @@
         "image_path_column",
         "output_column",
         "model",
+        "fallback_models",
         "prompt",
         "max_tokens",
         "include_reasoning",
@@ -327822,6 +327892,24 @@
           "description": "Mapping of column_name -> description, e.g. {'product_name': 'name of product shown', 'price': 'price if visible'}",
           "title": "Extraction Fields"
         },
+        "fallback_models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallback Models"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -328212,6 +328300,7 @@
         "extraction_fields",
         "prompt_prefix",
         "model_id",
+        "fallback_models",
         "max_tokens",
         "llm_max_retries",
         "resource_key",

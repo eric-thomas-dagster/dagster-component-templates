@@ -34,6 +34,7 @@ internally -- confirmed live, `flaml.automl` fails to import without it.
 """
 import json
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -206,6 +207,21 @@ def _encode_non_numeric_features(df: "pd.DataFrame", feature_columns: List[str],
     if encoded_cols:
         context.log.info(f"automl_asset: label-encoded non-numeric feature columns: {encoded_cols}")
     return out
+
+
+def _usable_estimators(wanted: Optional[List[str]], context) -> Optional[List[str]]:
+    """LightGBM needs the computer's own OpenMP library, which a slim container (Dagster+ Serverless, for one) doesn't have.
+    There the search goes on with the other estimators. Call this before flaml is imported: it brings LightGBM in itself."""
+    try:
+        import lightgbm  # noqa: F401
+        return wanted
+    except (ImportError, OSError) as e:
+        sys.modules["lightgbm"] = None  # flaml then takes it as not installed
+        usable = [n for n in wanted or ["rf", "xgboost", "extra_tree", "xgb_limitdepth"] if n != "lgbm"]
+        if not usable:
+            raise RuntimeError(f"estimator_list asks for lgbm only, and LightGBM can't be loaded here: {e}") from e
+        context.log.warning(f"automl_asset: LightGBM can't be loaded here ({e}), so the search uses {', '.join(usable)}.")
+        return usable
 
 
 def _evaluate_holdout(model, test_df: "pd.DataFrame", target: str, features: List[str], task_type: str) -> Dict[str, float]:
@@ -605,7 +621,6 @@ class AutoMLAssetComponent(Component, Model, Resolvable):
         refresh_search = self.refresh_search
         max_state_age_hours = self.max_state_age_hours
         time_budget_seconds = self.time_budget_seconds
-        estimator_list = self.estimator_list
         metric = self.metric
         test_size = self.test_size
         random_state = self.random_state
@@ -678,6 +693,7 @@ class AutoMLAssetComponent(Component, Model, Resolvable):
             if missing:
                 raise ValueError(f"feature_columns not in upstream: {missing}")
 
+            estimator_list = _usable_estimators(self.estimator_list, context)
             try:
                 from flaml import AutoML
             except ImportError:

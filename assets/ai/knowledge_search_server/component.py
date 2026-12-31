@@ -1844,7 +1844,9 @@ class KnowledgeSearchResource(dg.ConfigurableResource):
                 query_hash=hashlib.sha256(query.encode("utf-8")).hexdigest(),
                 dagster_run_id=self.run_id,
             )
-            result["receipt_id"] = receipt_id
+            # First, not last: agents keep only the start of a tool's result in their trace, and feedback on a run has to
+            # find the receipts of what it looked up there.
+            result = {"receipt_id": receipt_id, **result}
         return result
 
     def record_feedback(self, receipt_id: str, signal: str, user_id: Optional[str] = None) -> dict:

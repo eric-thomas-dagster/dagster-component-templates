@@ -23988,6 +23988,57 @@
           "default": true,
           "title": "Remember Finished Calls"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "enum": [
+                "fixed",
+                "linear",
+                "exponential"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 0,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 0,
+          "title": "Retry Policy Max Retries"
+        },
         "run_input_tag": {
           "anyOf": [
             {
@@ -24222,6 +24273,9 @@
         "backfill_policy_max_partitions_per_run",
         "park_warn_after_hours",
         "park_sensor_interval_seconds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
         "remember_finished_calls",
         "bucket_resource_key",
         "finished_calls_dir",
@@ -608832,7 +608886,7 @@
           "type": "string"
         },
         "storage_uri": {
-          "description": "Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins).",
+          "description": "Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via a file lock; remote URIs have no locking (last write wins).",
           "title": "Storage Uri",
           "type": "string"
         }

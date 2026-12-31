@@ -181,7 +181,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "Vision-capable model to use for captioning",
+      "description": "Vision-capable model to use for captioning. claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key.",
       "required": false,
       "default": "gpt-5.4-mini"
     },

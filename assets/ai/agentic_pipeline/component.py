@@ -1451,7 +1451,7 @@ def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
         kwargs = _asked_to_call_the_tool(kwargs)
     sent = {k: v for k, v in kwargs.items() if k == "tool_choice" or k not in refused}
     try:
-        return litellm.completion(**sent)
+        return _ask_model(litellm.completion, **sent)
     except Exception as e:  # noqa: BLE001 - which class it is differs per provider
         kind, said = type(e).__name__.lower(), str(e).lower()
         about = {k for k in ("temperature", "top_p", "top_k") if k in sent and k in said}
@@ -1518,7 +1518,7 @@ def _completion(
     m_lower = model.lower()
     is_openai_ish = m_lower.startswith(("gpt-", "o1", "o3", "o4", "openai/", "azure/", "groq/"))
     is_gemini = m_lower.startswith(("gemini/", "google/", "vertex_ai/gemini", "gemini-"))
-    is_anthropic = (
+    is_anthropic = not _by_claude_code(model) and (
         "claude" in m_lower
         or m_lower.startswith(("anthropic/", "bedrock/anthropic."))
     )
@@ -1608,7 +1608,7 @@ def _completion(
     # doesn't reliably strip them when forwarding to a provider that
     # doesn't accept them (thinking_budget → OpenAI reaches the wire and
     # errors), so filter client-side by model family (detected above).
-    if reasoning_effort is not None and (is_openai_ish or is_gemini):
+    if reasoning_effort is not None and (is_openai_ish or is_gemini or _by_claude_code(model)):
         kwargs["reasoning_effort"] = reasoning_effort
     if thinking_budget is not None:
         if is_gemini:
@@ -1667,7 +1667,8 @@ def _completion(
     # it doesn't know about (self-hosted / niche models).
     cost_usd = None
     try:
-        cost_usd = float(litellm.completion_cost(completion_response=response))
+        # On a Claude plan nothing is billed for the call.
+        cost_usd = 0.0 if _by_claude_code(model) else float(litellm.completion_cost(completion_response=response))
     except Exception:
         cost_usd = None
 
@@ -12547,7 +12548,7 @@ class _LLMSubConfig(BaseModel):
     e.g. debate's arbitrator defaults to max_tokens=512) rather than the model asserting one
     fixed default that wouldn't be accurate everywhere this shape is reused."""
     model_config = ConfigDict(extra="allow")
-    model: Optional[str] = Field(default=None, description="LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, bedrock/…, groq/…, …). Optional if `persona:` on the step resolves it.")
+    model: Optional[str] = Field(default=None, description="LiteLLM model string (gpt-4o, claude-haiku-4-5-20251001, gemini/gemini-3.8-flash, ollama/llama3.2, claude-code/claude-opus-5-6 for the Claude Code on this machine with its own sign-in and no key, bedrock/…, groq/…, …). Optional if `persona:` on the step resolves it.")
     api_key_env_var: Optional[str] = Field(default=None, description="Env var holding the provider's API key (default: the provider's conventional env var name).", json_schema_extra={"ui:widget": "env_var"})
     api_base_env_var: Optional[str] = Field(default=None, description="Env var holding a custom base URL (self-hosted, proxies, Azure OpenAI).", json_schema_extra={"ui:widget": "env_var"})
     system_prompt: Optional[str] = Field(default=None, description="System prompt for this LLM's persona.")
@@ -14945,3 +14946,119 @@ def _final_gen(context: Any, gen: Any):
 
 # Insights counter for this component (a numeric MetadataValue, so Insights can chart failures).
 _FO_COUNTER = {"agentic_failures": dg.MetadataValue.int(1)}
+
+
+# BEGIN claude code as a model (inlined per component; keep copies identical, see tests/test_claude_code_model.py)
+def _by_claude_code(model) -> bool:
+    """Whether the model is claude-code/<model>: the Claude Code installed on this machine answers, with its own sign-in and no key."""
+    return str(model or "").lower().startswith("claude-code/")
+
+
+def _ask_model(complete, **call):
+    """LiteLLM's `complete(**call)`, unless the model is claude-code/<model>."""
+    return _ask_claude_code(**call) if _by_claude_code(call.get("model")) else complete(**call)
+
+
+def _ask_claude_code(model, messages, tools=None, tool_choice=None, reasoning_effort=None, timeout=None, **_not_for_it):
+    """One answer from Claude Code, in the shape LiteLLM gives. It gets no tools, files, connectors or settings: it only answers.
+
+    A key in the environment isn't used, so it runs on the plan this machine is signed in to. When a tool has to be called,
+    the answer is that call."""
+    import json
+    import os
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+    from types import SimpleNamespace
+
+    home = os.path.expanduser("~")
+    places = [os.path.join(home, *f) for f in ((".local", "bin"), (".claude", "local"), (".npm-global", "bin"), (".bun", "bin"))]
+    claude = shutil.which("claude") or next((found for found in (shutil.which("claude", path=p) for p in places) if found), None)
+    if not claude:
+        raise RuntimeError(f"{model}: Claude Code was not found on this machine. Install it (https://claude.com/claude-code) where this runs "
+                           "and sign in with `claude auth login`, or choose a model with a key.")
+
+    system, content = [], []
+    for message in messages:
+        parts = message["content"] if isinstance(message["content"], list) else [{"type": "text", "text": str(message["content"])}]
+        if message["role"] == "system":
+            system += [p["text"] for p in parts]
+            continue
+        if message["role"] == "assistant":
+            content.append({"type": "text", "text": "Your answer to that was:"})
+        for part in parts:
+            if part.get("type") != "image_url":
+                content.append({"type": "text", "text": part["text"]})
+                continue
+            url = part["image_url"]["url"] if isinstance(part["image_url"], dict) else part["image_url"]
+            inline = re.match(r"data:([^;,]+);base64,(.*)$", url, re.S)
+            content.append({"type": "image", "source": {"type": "base64", "media_type": inline[1].replace("image/jpg", "image/jpeg"), "data": inline[2]} if inline else {"type": "url", "url": url}})
+
+    schema, functions = None, [t["function"] for t in tools or []]
+    if functions and tool_choice in (None, "auto", "none"):
+        raise ValueError(f"{model} only answers, so it can't use tools here. Use a claude_code step, or a model with a key.")
+    if len(functions) == 1:
+        schema = functions[0].get("parameters") or {"type": "object"}
+    elif functions:
+        schema = {"type": "object", "required": ["tool", "input"], "properties": {
+            "tool": {"type": "string", "enum": [f["name"] for f in functions]}, "input": {"type": "object"}}}
+        system.append("Choose exactly one of these tools. Give its name as `tool`, and what it takes as `input`:\n" + json.dumps(functions, ensure_ascii=False))
+    # npm's claude.cmd on Windows garbles quotes, and a command line has a limit: then it is asked in words.
+    given = json.dumps(schema) if schema else ""
+    as_setting = bool(schema) and not claude.lower().endswith((".cmd", ".bat")) and len(given) < 8000
+    if schema and not as_setting:
+        system.append("Answer with only a JSON object that fits this JSON Schema, and nothing around it:\n" + given)
+
+    env = {k: v for k, v in os.environ.items() if k.upper() not in (
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION")}
+    seconds = float(timeout or 900)
+    with tempfile.TemporaryDirectory(prefix="claude_code_", ignore_cleanup_errors=True) as folder:
+        told = os.path.join(folder, "system.txt")
+        with open(told, "w", encoding="utf-8") as f:
+            f.write("\n\n".join(system) or "Do what the message asks. Answer with only that.")
+        cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", str(model).split("/", 1)[1],
+               "--system-prompt-file", told, "--setting-sources", "", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
+        if as_setting:
+            cmd += ["--json-schema", given]
+        if reasoning_effort in ("low", "medium", "high", "xhigh", "max"):
+            cmd += ["--effort", reasoning_effort]
+        try:
+            ran = subprocess.run(cmd, input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", cwd=folder, env=env, capture_output=True,
+                                 encoding="utf-8", errors="replace", timeout=seconds, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{model}: no answer from Claude Code after {seconds:g} seconds.") from None
+
+    answer = {}
+    for line in ran.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            answer = event
+    text = str(answer.get("result") or "")
+    if not answer or answer.get("is_error") or answer.get("subtype") != "success":
+        why = text or "; ".join(str(e) for e in answer.get("errors") or []) or answer.get("subtype") or f"it stopped with exit code {ran.returncode}. {ran.stderr.strip()[-600:]}"
+        hint = " Sign in on this machine with `claude auth login`." if "login" in why.lower() else ""
+        raise RuntimeError(f"{model}: {why}{hint}")
+
+    calls = None
+    if schema:
+        said = answer.get("structured_output")
+        if not isinstance(said, dict):
+            try:
+                said = json.loads(text[text.find("{"):text.rfind("}") + 1])
+            except ValueError:
+                said = None
+        if isinstance(said, dict):
+            name, given = (functions[0]["name"], said) if len(functions) == 1 else (said.get("tool"), said.get("input") or {})
+            calls = [SimpleNamespace(id="call_1", type="function", function=SimpleNamespace(name=name, arguments=json.dumps(given, ensure_ascii=False)))]
+    used = answer.get("usage") or {}
+    tokens_in = sum(int(used.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    tokens_out = int(used.get("output_tokens") or 0)
+    return SimpleNamespace(
+        model=model, usage={"prompt_tokens": tokens_in, "completion_tokens": tokens_out, "total_tokens": tokens_in + tokens_out},
+        choices=[SimpleNamespace(finish_reason="tool_calls" if calls else "length" if answer.get("stop_reason") == "max_tokens" else "stop",
+                                 message=SimpleNamespace(role="assistant", content="" if calls else text, tool_calls=calls))])
+# END claude code as a model

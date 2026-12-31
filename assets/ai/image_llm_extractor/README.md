@@ -76,7 +76,7 @@ The Image LLM Extractor Component sends each image to a vision-capable large lan
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model name (litellm format) |
+| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model name (litellm format). claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key. |
 | `input_type` | `str` | `"file"` | Input type: 'file' (base64 encode) or 'url' (pass directly) |
 
 ### Other

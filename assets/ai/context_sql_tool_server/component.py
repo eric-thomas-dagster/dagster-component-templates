@@ -776,18 +776,22 @@ class ContextSqlTools:
 
     def instructions(self) -> str:
         """What the server itself says. Claude Code shows this from the start, and a tool's own description only once it is looked for."""
-        if not self.inline_tables:
-            return ""
-        self._ensure_fresh()
+        try:
+            self._ensure_fresh()
+        except Exception:  # noqa: BLE001 -- GitHub out of reach: the tools say so when they are called
+            return _calendar().strip()
         return (_calendar() + self._agreed(1500)).strip()
 
     def told_up_front(self, most: int = 6000) -> str:
-        """The tables written in the step's settings, with their columns, for run_query's own description: an agent that
+        """The tables that are defined, with their columns, for run_query's own description: an agent that
         knows them doesn't have to guess names or ask first. Hidden columns aren't in it. The numbers with a definition come
         first: with only the tables in view, a model wrote its own sum for "revenue"."""
-        if not self.inline_tables:
+        try:
+            self._ensure_fresh()
+        except Exception:  # noqa: BLE001 -- GitHub out of reach: the tools say so when they are called
             return ""
-        self._ensure_fresh()
+        if not self._tables:
+            return ""
         kinds = {"postgres": "PostgreSQL", "duckdb": "DuckDB", "redshift": "Redshift", "snowflake": "Snowflake", "databricks": "Databricks", "bigquery": "BigQuery"}
         agreed = self._agreed(most // 2)
         agreed = f"{agreed}\nFor anything else:" if agreed else ""

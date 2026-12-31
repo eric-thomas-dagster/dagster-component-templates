@@ -144,7 +144,23 @@ def test_run_query_says_which_numbers_have_a_definition(mod):
     tools = mod.ContextSqlTools(tables=TABLES, metrics=[metric])
     assert "- Revenue:" in tools.instructions() and "Today is" in tools.instructions()
     assert mod.build_mcp_server(tools).instructions == tools.instructions()
-    assert mod.ContextSqlTools(context_local_dir="x").instructions() == ""
+
+
+def test_definitions_in_a_repository_are_told_up_front_too(mod, monkeypatch):
+    files = {"context/tables/orders.yaml": "table: orders\ndescription: One row for each order\ncolumns: {euros: {type: INTEGER}, card: {}}\nhidden_columns: [card]",
+             "context/metrics/revenue.yaml": "name: Revenue\ndescription: Only sent orders.\nkind: expression\ntable: orders\nexpression: SUM(euros)"}
+    monkeypatch.setattr(mod, "_ctx_branch_head_sha", lambda *a, **k: "abc")
+    monkeypatch.setattr(mod, "_ctx_fetch_tree", lambda *a, **k: [{"path": p, "type": "blob"} for p in files])
+    monkeypatch.setattr(mod, "_ctx_fetch_file", lambda repo, path, sha, token: files[path])
+    tools = mod.ContextSqlTools(context_repo="a/b")
+    assert "- Revenue: Only sent orders." in tools.instructions()
+    assert "One row for each order. Columns: " in tools.told_up_front() and "card" not in tools.told_up_front()
+
+    def away(*a, **k):
+        raise mod.ContextSqlToolError("GitHub is out of reach")
+    monkeypatch.setattr(mod, "_ctx_branch_head_sha", away)
+    unreachable = mod.ContextSqlTools(context_repo="a/b")
+    assert unreachable.told_up_front() == "" and unreachable.instructions().startswith("Today is")
 
 
 def test_the_server_gets_the_database_file_in_full(mod, monkeypatch, tmp_path):

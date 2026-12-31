@@ -1,4 +1,12 @@
+import errno
+import subprocess
+import sys
+import threading
 import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from .conftest import load_component_module
 
@@ -104,20 +112,68 @@ def test_persistence_survives_a_fresh_resource_instance(tmp_path):
     assert r2.get("progress") == 42
 
 
-def test_file_backend_uses_flock_for_concurrent_safety(tmp_path, monkeypatch):
-    r = _resource(tmp_path)
-    calls = []
-    import fcntl
-    real_flock = fcntl.flock
+def test_an_operation_waits_while_another_one_holds_the_lock(tmp_path):
+    r, order = _resource(tmp_path), []
+    writer = threading.Thread(target=lambda: (_resource(tmp_path).set("k", "v"), order.append("written")))
 
-    def spy_flock(fd, op):
-        calls.append(op)
-        return real_flock(fd, op)
+    def held():
+        writer.start()
+        writer.join(0.5)
+        order.append("released")
+        return r._read_all()
+    assert r._with_lock(held) == {}
+    writer.join(30)
+    assert order == ["released", "written"] and r.get("k") == "v"
 
-    monkeypatch.setattr(fcntl, "flock", spy_flock)
+
+def test_processes_writing_at_once_lose_no_update(tmp_path):
+    code = (
+        "import importlib.util, sys\n"
+        "spec = importlib.util.spec_from_file_location('ss', sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(m)\n"
+        "r = m.StateStoreResource(storage_uri=sys.argv[2])\n"
+        "print('ready', flush=True)\n"
+        "sys.stdin.readline()\n"
+        "for i in range(40):\n"
+        "    r.set(f'{sys.argv[3]}:{i}', i)\n"
+    )
+    component_py = str(Path(__file__).resolve().parent.parent / "component.py")
+    procs = [subprocess.Popen([sys.executable, "-c", code, component_py, str(tmp_path / "state.json"), name],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8") for name in "ab"]
+    for p in procs:
+        assert p.stdout.readline().strip() == "ready"
+    for p in procs:                                           # both are loaded: go at the same time
+        p.stdin.write("go\n")
+        p.stdin.flush()
+    for p in procs:
+        p.communicate(timeout=60)
+        assert p.returncode == 0
+    assert sorted(_resource(tmp_path).list()) == sorted(f"{name}:{i}" for name in "ab" for i in range(40))
+
+
+def test_file_uri_locks_next_to_the_file(tmp_path):
+    r = _resource(tmp_path, storage_uri=(tmp_path / "sub" / "state.json").as_uri())
     r.set("k", "v")
-    assert fcntl.LOCK_EX in calls
-    assert fcntl.LOCK_UN in calls
+    assert r.get("k") == "v"
+    assert sorted(f.name for f in (tmp_path / "sub").iterdir()) == ["state.json", "state.json.lock"]
+
+
+def test_without_fcntl_the_lock_goes_through_msvcrt(tmp_path, monkeypatch):
+    calls, answers = [], [OSError(errno.EACCES, "busy"), OSError(errno.EACCES, "busy"), None, None, OSError(errno.EBADF, "broken")]
+
+    def locking(fd, mode, nbytes):
+        calls.append((mode, nbytes))
+        answer = answers.pop(0)
+        if answer:
+            raise answer
+    monkeypatch.setitem(sys.modules, "fcntl", None)          # `import fcntl` now raises ImportError
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(LK_UNLCK=0, LK_NBLCK=2, locking=locking))
+    r = _resource(tmp_path)
+    r.set("k", "v")
+    assert calls == [(2, 1)] * 3 + [(0, 1)]                  # busy twice, locked, unlocked
+    with pytest.raises(OSError, match="broken"):             # not a busy lock: don't wait forever
+        r.get("k")
 
 
 def test_component_registers_resource(tmp_path):

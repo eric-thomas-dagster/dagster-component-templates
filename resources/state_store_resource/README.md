@@ -22,7 +22,7 @@ A key-value state store: get/set/delete/clear, an optional per-key retention, an
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `storage_uri` | `str` | — | Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins). |
+| `storage_uri` | `str` | — | Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via a file lock; remote URIs have no locking (last write wins). |
 
 [//]: # (FIELDS:END)
 
@@ -72,7 +72,7 @@ def my_asset(context, state_store_resource: StateStoreResource):
 
 ## Concurrency and consistency
 
-- **Local backend** (a bare path, or `file://...`): every operation runs under a real `flock` on the backing JSON file, so concurrent reads/writes from multiple processes on the same machine are safe (one writer at a time).
+- **Local backend** (a bare path, or `file://...`): every operation runs under a real file lock (`flock`, or `msvcrt` locking on Windows), so concurrent reads/writes from multiple processes on the same machine are safe (one writer at a time).
 - **Remote fsspec backend** (`s3://`, `gs://`, ...): there is **no locking**. Concurrent writers can race and the last write wins. This is fine for the typical retry-recovery pattern (one attempt writes, a later attempt reads after the first one finished or crashed), but this resource is **not** a distributed-coordination primitive -- don't use it for anything that needs true mutual exclusion across machines.
 - The whole key space lives in one JSON file, loaded and rewritten in full on every write. This is simple and good enough for the "checkpoint a task's progress" use case it's built for; it is not meant to scale to a large, high-churn key space.
 

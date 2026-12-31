@@ -1442,6 +1442,15 @@ def _asked_to_call_the_tool(kwargs: Dict[str, Any]) -> Dict[str, Any]:
     return {**kwargs, "tool_choice": "auto", "messages": messages}
 
 
+def _answered_in_text(answer: Any) -> bool:
+    """A finished answer without a tool call. One that was cut off would be cut off again, and JSON written as text is
+    read as it is."""
+    choice = (getattr(answer, "choices", None) or [None])[0]
+    if choice is None or getattr(choice, "finish_reason", None) in ("length", "max_tokens", "content_filter", "refusal"):
+        return False
+    return not getattr(choice.message, "tool_calls", None) and "{" not in (getattr(choice.message, "content", None) or "")
+
+
 def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
     """The model's answer. A sampling setting it says it doesn't take is left out, now and for its next calls. One that
     can't be made to call a tool is asked to instead."""
@@ -1451,7 +1460,13 @@ def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
         kwargs = _asked_to_call_the_tool(kwargs)
     sent = {k: v for k, v in kwargs.items() if k == "tool_choice" or k not in refused}
     try:
-        return _ask_model(litellm.completion, **sent)
+        answer = _ask_model(litellm.completion, **sent)
+        # LiteLLM turns a forced tool into an optional one for models that would refuse it, without saying so. Those
+        # answer in text now and then: ask in words, now and for the model's next calls.
+        if forced and "tool_choice" not in refused and _answered_in_text(answer):
+            refused.add("tool_choice")
+            return _complete(litellm, kwargs)
+        return answer
     except Exception as e:  # noqa: BLE001 - which class it is differs per provider
         kind, said = type(e).__name__.lower(), str(e).lower()
         about = {k for k in ("temperature", "top_p", "top_k") if k in sent and k in said}

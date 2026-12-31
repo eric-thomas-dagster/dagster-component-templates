@@ -63,7 +63,8 @@ def test_non_ollama_keeps_required_tool_choice(mod, fake_litellm):
     fake_litellm.reply("done")
     mod._completion(model="gpt-4o-mini", system_prompt=None, user_prompt="hi", api_key_env_var=None, api_base_env_var=None,
                     temperature=0.0, max_tokens=64, tools=TOOLS, tool_choice="required")
-    assert fake_litellm.calls[-1]["tool_choice"] == "required"
+    assert fake_litellm.calls[0]["tool_choice"] == "required"
+    assert fake_litellm.calls[1]["tool_choice"] == "auto"      # it answered in text, so it is asked in words
 
 
 def test_text_tool_call_is_recovered(mod, fake_litellm):

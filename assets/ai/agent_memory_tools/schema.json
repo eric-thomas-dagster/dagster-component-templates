@@ -1,0 +1,124 @@
+{
+  "name": "Agent Memory Tools",
+  "component_type": "dagster_community_components.AgentMemoryToolsComponent",
+  "description": "Tools with which an agent remembers facts about the person it talks to: recall, remember and forget. Whose memory it is follows from the run (its slack/user or teams/user tag), never from the model. Kept as one small file per person in a folder or bucket.",
+  "summary": "Lets an agent remember the person it talks to.",
+  "category": "ai",
+  "icon": "Brain",
+  "tags": [
+    "agentic",
+    "memory",
+    "mcp"
+  ],
+  "x-dagster-io": {},
+  "attributes": {
+    "resource_key": {
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Resource key the toolset is registered under.",
+      "required": false,
+      "default": "agent_memory_tools"
+    },
+    "storage_uri": {
+      "type": "string",
+      "label": "Storage Uri",
+      "description": "Where the facts are kept: a folder, or any fsspec address (s3://, gs://, ...). Use one that lasts: a folder is gone after a run on Dagster+ Serverless.",
+      "required": false,
+      "default": "agent_memory"
+    },
+    "person_tags": {
+      "type": "array",
+      "label": "Person Tags",
+      "items": {
+        "type": "string"
+      },
+      "description": "Run tags that say who is asking, the first one a run has counts. The Slack and Teams agent sensors set slack/user and teams/user.",
+      "required": false,
+      "default": [
+        "slack/user",
+        "teams/user"
+      ]
+    },
+    "person": {
+      "type": "string",
+      "label": "Person",
+      "description": "Whose memory it is when a run has none of person_tags, such as 'me' for an agent only you use. Everybody without a tag then shares it. Empty: nothing is kept for them.",
+      "required": false,
+      "default": null
+    },
+    "max_facts": {
+      "type": "integer",
+      "label": "Max Facts",
+      "description": "Facts kept about one person, at most.",
+      "required": false,
+      "default": 50
+    },
+    "max_fact_chars": {
+      "type": "integer",
+      "label": "Max Fact Chars",
+      "description": "Length of one fact, at most.",
+      "required": false,
+      "default": 300
+    },
+    "keep_days": {
+      "type": "number",
+      "label": "Keep Days",
+      "description": "Forget a fact this many days after it was last saved. Default: kept until somebody deletes it.",
+      "required": false,
+      "default": null
+    },
+    "allow": {
+      "type": "array",
+      "label": "Allow",
+      "items": {
+        "type": "string",
+        "enum": [
+          "recall",
+          "remember",
+          "forget"
+        ]
+      },
+      "description": "Hard allow-list of tools (default: all). Valid: recall, remember, forget. Only recall: the agent can't change anything.",
+      "required": false,
+      "default": null
+    },
+    "mcp_server_resource_key": {
+      "type": "string",
+      "label": "Mcp Server Resource Key",
+      "description": "If set, ALSO registers a stdio MCP-server resource under this key, so an agent step uses it via server_resource_key.",
+      "required": false,
+      "default": null
+    },
+    "mcp_extra_env_vars": {
+      "type": "array",
+      "label": "Mcp Extra Env Vars",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of environment variables the MCP server needs too, such as AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for s3://.",
+      "required": false,
+      "default": null
+    },
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "description": "If set, adds an asset that reports how many people and facts are kept (never the facts), deletes what is older than keep_days, and deletes everything about the person named in its run config, forget_person.",
+      "required": false,
+      "default": null
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Asset group of asset_name.",
+      "required": false,
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description of asset_name.",
+      "required": false,
+      "default": null
+    }
+  }
+}

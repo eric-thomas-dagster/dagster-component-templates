@@ -7,6 +7,7 @@ already in the project, and run together with it.
 |---|---|
 | `usual_cost` | The last 3 runs cost more than twice as much as the 20 before them. |
 | `good_ratings` | Fewer than 7 of the last 10 ratings are good. |
+| `backup_not_needed` | One of the `fallback_models` had to answer in the last run. Off until you set `check_backup`. |
 
 They only read what Dagster already has, ask no model, and work the same on Dagster+. To hear about a failed check, add
 `inbox_answer:usual_cost` to the `checks` of a `failure_alert_sensor`, or use an alert policy on Dagster+.
@@ -19,6 +20,12 @@ usual and the check passes again. Until there are enough runs it passes and says
 
 `result_keys` lists all results of the agent. Dagster has the cost of a run on the first one it makes, so without that one there is
 nothing to compare.
+
+## The backup
+
+With `fallback_models`, an agent goes on when its model is out of credits, its key is refused, its limit is reached, or it can't be
+reached. The work gets done, so nothing fails and nobody hears that an account needs a top-up. This check says it, with the reason.
+It also goes on a `data_enricher`, `image_captioner` or `image_llm_extractor`: set `check_cost` and `check_ratings` to false there.
 
 ## The ratings
 
@@ -50,6 +57,7 @@ usually comes after the run it is about, so it counts from the agent's next run 
 | `min_good_share` | `float` | `0.7` | good_ratings fails when a smaller share of the last ratings is good. 0.7 means 7 of 10. |
 | `recent_ratings` | `int` | `10` | How many of the last ratings good_ratings looks at. |
 | `min_ratings` | `int` | `5` | good_ratings passes until there are this many ratings. |
+| `check_backup` | `bool` | `false` | Add the check backup_not_needed: it fails when one of the fallback_models had to answer in the last run, because the model's account is out of credits, its key is refused, or it can't be reached. |
 | `severity` | `Literal['error', 'warn']` | `"error"` | How serious a failed check is. The run itself succeeds either way. |
 
 [//]: # (FIELDS:END)

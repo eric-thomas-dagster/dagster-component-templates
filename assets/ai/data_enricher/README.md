@@ -100,6 +100,7 @@ sentiment, classification, summarization, entity extraction.
 | `instructions` | `str` | — | What the model should know or do for every row, in your own words, e.g. who you sell to or what tone to write in. |
 | `keep_columns` | `List[str]` | — | Columns the result has, in this order, new ones included. Leave empty to keep all of them, with the new ones last. |
 | `remember_answers_in` | `str` | — | A JSON file to remember the answers in (a path, or an address like s3://bucket/answers.json). A row that was done before, with the same text, questions and model, gets its answer from there instead of asking the model again. |
+| `fallback_models` | `List[str]` | — | Backup models, in this order, for when the model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OP… _(full docs in schema.json + component README)_ |
 | `include_reasoning` | `bool` | `false` | Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the JSON before parsing; when true it is also written to an extra '<output_prefix>_reasoning' column. |
 | `max_tokens` | `int` | `2000` | The most the model may write for one row. A thinking model's reasoning counts too. |
 | `max_characters_per_column` | `int` | `20000` | Cut long texts after this many characters before the model sees them. 0 keeps all of it. |

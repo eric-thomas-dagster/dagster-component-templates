@@ -1,11 +1,13 @@
 """AgentHealthChecksComponent -- asset checks that say when an agent gets expensive or its answers get worse.
 
-Attaches up to two checks to a result of an agentic_pipeline that is already in the project:
+Attaches up to three checks to a result of an agentic_pipeline that is already in the project:
 
 - ``usual_cost`` fails when the agent's last runs cost clearly more than the ones before them.
 - ``good_ratings`` fails when too few of its last ratings are good.
+- ``backup_not_needed`` fails when one of its ``fallback_models`` had to answer in the last run. The work was done, but an account
+  needs a top-up or a new key. This one also goes on a data_enricher, image_captioner or image_llm_extractor.
 
-Both only read what Dagster already has: the ``agentic_*`` metadata each run leaves on the agent's assets, and the
+They only read what Dagster already has: the ``agentic_*`` metadata each run leaves on the agent's assets, and the
 ``context_receipts/recent_ratings`` that the usage sensor of a context_receipt_store puts there. No model is asked, nothing else is
 stored, and it works the same on Dagster+. The checks run together with the agent, after it.
 """
@@ -119,8 +121,23 @@ def judge_ratings(ratings: List[Dict[str, Any]], recent: int, share: float, min_
     return good / len(last) >= share, {"summary": f"Good ratings: {good} of its last {len(last)}.", "good": good, "rated": len(last), "wanted_share": share}
 
 
+def judge_backup(instance: Any, keys: List[dg.AssetKey]) -> Tuple[bool, Dict[str, Any]]:
+    """Whether the last run did without a backup model."""
+    last = [r[0] for key in keys if (r := instance.fetch_materializations(key, limit=1).records)]
+    newest = max((r.timestamp for r in last), default=0)
+    run = next((r.run_id for r in last if r.timestamp == newest), None)
+    said = [r.asset_materialization.metadata for r in last if r.run_id == run and r.asset_materialization]
+    counts = [n for m in said if (n := _number(m, "backup_model/answers")) is not None]
+    if not counts:
+        return True, {"summary": "No backup model is set, or it hasn't run yet."}
+    if not max(counts):
+        return True, {"summary": "The model answered by itself.", "answers_by_a_backup": 0}
+    why = next((str(m["backup_model/why"].value) for m in said if "backup_model/why" in m), "")
+    return False, {"summary": f"A backup model had to step in. {why}", "answers_by_a_backup": int(max(counts))}
+
+
 class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Asset checks on an agent: one fails when its last runs cost clearly more than usual, one when too few of its last ratings are good."""
+    """Asset checks on an agent: one fails when its last runs cost clearly more than usual, one when too few of its last ratings are good, and one when a backup model had to answer."""
 
     asset_key: str = Field(description="The agent's result the checks go on, e.g. 'inbox_answer'. Pick one that every run of the agent makes.")
     result_keys: Optional[List[str]] = Field(default=None, description="All results of the agent. Dagster has a run's cost on one of them, and ratings on the one that was rated. Default: only asset_key.")
@@ -134,6 +151,7 @@ class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):
     min_good_share: float = Field(default=0.7, ge=0, le=1, description="good_ratings fails when a smaller share of the last ratings is good. 0.7 means 7 of 10.")
     recent_ratings: int = Field(default=10, ge=1, le=100, description="How many of the last ratings good_ratings looks at.")
     min_ratings: int = Field(default=5, ge=1, le=100, description="good_ratings passes until there are this many ratings.")
+    check_backup: bool = Field(default=False, description="Add the check backup_not_needed: it fails when one of the fallback_models had to answer in the last run, because the model's account is out of credits, its key is refused, or it can't be reached.")
     severity: Literal["error", "warn"] = Field(default="error", description="How serious a failed check is. The run itself succeeds either way.")
 
     @model_validator(mode="before")
@@ -143,8 +161,8 @@ class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):
 
     @model_validator(mode="after")
     def _makes_sense(self) -> "AgentHealthChecksComponent":
-        if not (self.check_cost or self.check_ratings):
-            raise ValueError("Set check_cost or check_ratings: with both off there is nothing to check.")
+        if not (self.check_cost or self.check_ratings or self.check_backup):
+            raise ValueError("Set check_cost, check_ratings or check_backup: with all off there is nothing to check.")
         if self.min_usual_runs > self.usual_runs:
             raise ValueError("min_usual_runs can't be more than usual_runs.")
         if self.min_ratings > self.recent_ratings:
@@ -169,4 +187,10 @@ class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):
                 fine, said = judge_ratings(ratings_of(context.instance, keys), self.recent_ratings, self.min_good_share, self.min_ratings)
                 return dg.AssetCheckResult(passed=fine, severity=severity, description=said["summary"], metadata=said)
             checks.append(good_ratings)
+        if self.check_backup:
+            @dg.asset_check(asset=key, name="backup_not_needed", description="In its last run, no backup model had to answer.")
+            def backup_not_needed(context: dg.AssetCheckExecutionContext) -> dg.AssetCheckResult:
+                fine, said = judge_backup(context.instance, keys)
+                return dg.AssetCheckResult(passed=fine, severity=severity, description=said["summary"], metadata=said)
+            checks.append(backup_not_needed)
         return dg.Definitions(asset_checks=checks)

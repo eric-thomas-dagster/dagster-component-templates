@@ -318,6 +318,15 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "fallback_models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Backup AI",
+      "description": "Backup models, in this order, for when the model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OPENAI_API_KEY. The asset's metadata says when one answered.",
+      "required": false
     }
   },
   "tags": [

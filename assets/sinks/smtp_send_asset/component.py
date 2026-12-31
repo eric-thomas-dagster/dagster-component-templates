@@ -662,7 +662,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
             else:
                 raise ValueError(f"unknown mode={mode!r} (must be 'per_row' or 'summary')")
 
-            sent, failed = 0, 0
+            sent, failed, why = 0, 0, None
             errors: List[str] = []
             if dry:
                 for m in messages:
@@ -692,11 +692,14 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                             server.send_message(m)
                             sent += 1
                         except Exception as e:
-                            failed += 1
+                            failed, why = failed + 1, why or e
                             errors.append(f"to={m['To']}: {e}")
                             context.log.warning(
                                 f"send failed To={m['To']} Subj={m['Subject']!r}: {e}"
                             )
+
+            if failed and not sent:
+                raise RuntimeError(f"None of the {failed} email(s) could be sent. {why}")
 
             # Emit a one-row summary
             summary = pd.DataFrame([{

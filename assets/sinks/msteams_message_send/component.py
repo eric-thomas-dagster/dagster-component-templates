@@ -510,6 +510,9 @@ class MSTeamsMessageSendComponent(Component, Model, Resolvable):
                         errors.append(f"{e}")
                         context.log.warning(f"Teams post failed: {e}")
 
+            if failed and not sent:
+                raise RuntimeError(f"Teams took none of the {failed} message(s). {errors[0]}")
+
             # Emit a one-row summary
             summary = pd.DataFrame([{
                 "mode": mode,

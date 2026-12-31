@@ -698,6 +698,10 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
                         errors.append(f"channel={channel}: {e}")
                         context.log.warning(f"Slack post failed channel={channel!r}: {e}")
 
+            refused = [e for e in errors if e.startswith("channel=")]
+            if refused and not sent:
+                raise RuntimeError(f"Slack took none of the {failed} message(s). {refused[0]}")
+
             # Emit a one-row summary
             summary = pd.DataFrame([{
                 "mode": mode,

@@ -41,3 +41,12 @@ def test_loads(pipeline, template):
     assert all(s["op"] in pipeline._OPS for s in settings["steps"])
     made = {k.path[-1] for a in component.build_defs(None).assets or [] for k in a.keys}
     assert {f"{template['name']}_{s['id']}" for s in settings["steps"]} <= made
+
+
+def test_every_pipeline_gives_its_first_ai_step_what_it_is_about():
+    """`{input}` is what is typed when a run is started. A step that reads the source gets it as `{text}`."""
+    pipelines = json.loads((ROOT / "designer_templates" / "pipelines.json").read_text(encoding="utf-8"))["templates"]
+    agents = [(t["id"], s["settings"]) for t in pipelines for s in t["steps"] if s["component"] == "agentic_pipeline"]
+    assert agents
+    for name, settings in agents:
+        assert "{input}" not in json.dumps(settings), name

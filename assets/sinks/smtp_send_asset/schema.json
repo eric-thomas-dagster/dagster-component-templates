@@ -335,6 +335,70 @@
       "required": false,
       "default": null,
       "ui:widget": "env_var"
+    },
+    "text_format": {
+      "type": "string",
+      "enum": [
+        "text",
+        "markdown"
+      ],
+      "label": "Message is written in",
+      "description": "How the body is written. 'text': sent as it is. 'markdown': sent as a designed email, with headings, **bold**, [links](https://example.com), lists, > quotes and tables, and as plain text for email programs that show no HTML.",
+      "required": false
+    },
+    "heading_template": {
+      "type": "string",
+      "label": "Heading",
+      "description": "Heading at the top of a designed email, with `{column}` placeholders. Left empty, it is the subject.",
+      "required": false
+    },
+    "logo_url": {
+      "type": "string",
+      "label": "Logo",
+      "description": "Web address of a picture for the top of a designed email. It has to be online: https://…",
+      "required": false
+    },
+    "accent_color": {
+      "type": "string",
+      "label": "Accent Color",
+      "description": "Color of the line at the top, links and quotes of a designed email, such as #4136d1.",
+      "required": false
+    },
+    "footer_template": {
+      "type": "string",
+      "label": "Small line at the bottom",
+      "description": "Small line at the bottom of a designed email, with `{column}` placeholders. For example 'From the morning report'.",
+      "required": false
+    },
+    "include_run_link": {
+      "type": "boolean",
+      "label": "Link to the run",
+      "description": "Add a link to the Dagster run at the bottom of a designed email. Works by itself on Dagster+; elsewhere it needs webserver_base_url.",
+      "required": false
+    },
+    "webserver_base_url": {
+      "type": "string",
+      "label": "Address of your Dagster",
+      "description": "Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+.",
+      "required": false
+    },
+    "html_template": {
+      "type": "string",
+      "label": "Your own design (HTML)",
+      "description": "Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`.",
+      "required": false
+    },
+    "html_template_url": {
+      "type": "string",
+      "label": "Your own design, from an address",
+      "description": "Get html_template from this https address at every run, such as a raw GitHub link.",
+      "required": false
+    },
+    "html_template_token_env_var": {
+      "type": "string",
+      "label": "Token for that address",
+      "description": "For html_template_url in a private repository: environment variable with a token.",
+      "required": false
     }
   },
   "tags": [

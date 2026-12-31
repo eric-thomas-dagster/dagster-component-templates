@@ -337,6 +337,13 @@ def test_ids_are_unique():
     assert len({t["id"] for t in FILE["templates"]}) == len(FILE["templates"])
 
 
+def test_the_email_layout_fits_the_step():
+    schema = json.loads((ROOT / "assets/sinks/smtp_send_asset/schema.json").read_text(encoding="utf-8"))["attributes"]
+    for key, part in FILE["parts"].items():
+        if any(s["component"] == "smtp_send_asset" for s in part["steps"]):
+            assert set(part["email_layout"]["settings"]) <= set(schema), key
+
+
 def test_the_slack_layout_fits_the_step_and_its_words_are_there():
     schema = json.loads((ROOT / "assets/sinks/slack_message_send/schema.json").read_text(encoding="utf-8"))["attributes"]
     for key, part in FILE["parts"].items():

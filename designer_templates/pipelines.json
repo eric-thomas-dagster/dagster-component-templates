@@ -234,16 +234,24 @@
      "include_run_link": true
     },
     "words": {
-     "body is everything after it. Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "body is everything after it. This newsletter is read in Slack: write it as light Markdown, in ordinary sentences and not as a list. The heading of each story is bold and is its link, **[Heading](https://address)**, on a line of its own with an empty line before it, and the address isn't written again.",
-     "Correct the newsletter and give all of it. Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "Correct the newsletter and give all of it. This newsletter is read in Slack: write it as light Markdown, in ordinary sentences and not as a list. The heading of each story is bold and is its link, **[Heading](https://address)**, on a line of its own with an empty line before it, and the address isn't written again.",
+     "body is everything after it. Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "body is everything after it. Write the newsletter as light Markdown, in ordinary sentences and not as a list. The heading of each story is bold and is its link, **[Heading](https://address)**, on a line of its own with an empty line before it, and the address isn't written again.",
+     "Correct the newsletter and give all of it. Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "Correct the newsletter and give all of it. Write the newsletter as light Markdown, in ordinary sentences and not as a list. The heading of each story is bold and is its link, **[Heading](https://address)**, on a line of its own with an empty line before it, and the address isn't written again.",
      "on what happened and why it matters, followed by its link.": "on what happened and why it matters, under a short headline of its own. That headline is bold and is the link: **[Headline](https://address)**.",
      "For each: two sentences, the paper in brackets, and one link.": "For each: a short headline that is bold and is the link, **[Headline](https://address)**, and under it two sentences and the paper in brackets.",
      "what that could mean for the business in one sentence, and one link.": "and what that could mean for the business in one sentence. Its name is bold and is the link: **[Name](https://address)**.",
      "End each project with the link.": "The heading of each project is its name and version, bold, and is the link: **[Name 1.2.3](https://address)**. Don't write the link anywhere else.",
      "each with the channel, one sentence on why it fits, and the link.": "each with its title, which is bold and is the link, **[Title](https://address)**, and under it the channel and one sentence on why it fits.",
      "three points to make, and the link of the news it builds on.": "three points to make, and the news it builds on, whose headline is the link: [Headline](https://address).",
-     "Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "It is read in Slack: write light Markdown, laid out as the task says. Start each point on a new line with '- '.",
-     "\n\nWrite all of it, every part you were asked for.": "\n\nWrite all of it, every part you were asked for. Lay it out for Slack like this, whatever the text above says about quotes:\n1. First one or two plain sentences with what matters most, not as a list.\n2. Then the parts, each with a **bold heading** on its own line and an empty line before it, and points that start with '- '.\n3. A link is always the name of a thing, with an address the input gives for it. Never a bare address, never a link called 'link' or 'source', and no link when there is no address.\n4. A person's own words always go on a line of their own below the point, like this:\n> the words, copied exactly, without quotation marks\n5. In a point, at most one figure in **bold**, and never a date. Round to two decimals: 336.04, not 336.03999999999996.\n6. To compare the same figures of three or more things, use one small Markdown table instead of points, at most 4 columns and 8 rows.\n7. `code` only for real code, commands and error messages. No # headings, no emoji, and don't repeat the title."
+     "Write plain text, without Markdown. Start each point on a new line with '• '. Write web addresses as they are, never as [text](address).": "Write light Markdown, laid out as the task says. Start each point on a new line with '- '.",
+     "\n\nWrite all of it, every part you were asked for.": "\n\nWrite all of it, every part you were asked for. Lay it out like this, whatever the text above says about quotes:\n1. First one or two plain sentences with what matters most, not as a list.\n2. Then the parts, each with a **bold heading** on its own line and an empty line before it, and points that start with '- '.\n3. A link is always the name of a thing, with an address the input gives for it. Never a bare address, never a link called 'link' or 'source', and no link when there is no address.\n4. A person's own words always go on a line of their own below the point, like this:\n> the words, copied exactly, without quotation marks\n5. In a point, at most one figure in **bold**, and never a date. Round to two decimals: 336.04, not 336.03999999999996.\n6. To compare the same figures of three or more things, use one small Markdown table instead of points, at most 4 columns and 8 rows.\n7. `code` only for real code, commands and error messages. No # headings, no emoji, and don't repeat the title."
+    }
+   },
+   "email_layout": {
+    "since": "0.10.340",
+    "settings": {
+     "text_format": "markdown",
+     "footer_template": "From {{name}}",
+     "include_run_link": true
     }
    }
   },
@@ -561,6 +569,14 @@
      "your limit of {{limit}}. It was": "your limit of **{{limit}}**. It was",
      "'The total was ' || total || '. For a ' || weekday || ', ' || usual || ' is usual. That is ' || abs(percent_from_usual) || '% ' ||": "'The total was **' || total || '**. For a ' || weekday || ', ' || usual || ' is usual. That is **' || abs(percent_from_usual) || '%** ' ||",
      "string_agg('• ' || customer || ': usually every ' || usual_days::INT || ' days, now ' || days_since || ' days. Spent ' || total_spent || ' so far.', chr(10) ORDER BY total_spent DESC) FILTER (place <= 20) || CASE WHEN count(*) > 20 THEN chr(10) || 'And '": "'| Customer | Usually buys every | Last bought | Spent so far |' || chr(10) || '|---|---|---|---|' || chr(10) || string_agg('| ' || replace(customer::VARCHAR, '|', '/') || ' | ' || usual_days::INT || ' days | ' || days_since || ' days ago | ' || total_spent || ' |', chr(10) ORDER BY total_spent DESC) FILTER (place <= 20) || CASE WHEN count(*) > 20 THEN chr(10) || chr(10) || 'And '"
+    }
+   },
+   "email_layout": {
+    "since": "0.10.340",
+    "settings": {
+     "text_format": "markdown",
+     "footer_template": "From {{name}}",
+     "include_run_link": true
     }
    }
   },

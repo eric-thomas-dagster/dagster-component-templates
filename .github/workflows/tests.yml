@@ -44,6 +44,7 @@ env:
     assets/ai/agentic_pipeline/tests
     assets/ai/agent_memory_tools/tests
     assets/ai/agent_eval/tests
+    asset_checks/agent_health_checks/tests
     assets/ai/agent_review_queue/tests
     assets/ai/receipt_outcome_ingestion/tests
     quickstarts/receipts_learning_loop/tests

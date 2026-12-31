@@ -1,0 +1,112 @@
+{
+  "component_type": "dagster_community_components.AgentHealthChecksComponent",
+  "description": "Asset checks for an agentic_pipeline: usual_cost fails when its last runs cost clearly more than the ones before, and good_ratings fails when too few of its last ratings are good. Reads only what Dagster already has, asks no model.",
+  "summary": "Say when an agent gets expensive or its answers get worse.",
+  "category": "check",
+  "icon": "Activity",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "AssetCheckResult",
+      "description": "Asset checks for an agentic_pipeline: usual_cost fails when its last runs cost clearly more than the ones before, and good_ratings fails when too few of its last ratings are good. Reads only what Dagster already has, asks no model."
+    }
+  },
+  "attributes": {
+    "asset_key": {
+      "description": "The agent's result the checks go on, e.g. 'inbox_answer'. Pick one that every run of the agent makes.",
+      "type": "string",
+      "label": "Asset Key",
+      "required": true
+    },
+    "result_keys": {
+      "description": "All results of the agent. Dagster has a run's cost on one of them, and ratings on the one that was rated. Default: only asset_key.",
+      "type": "array",
+      "label": "Result Keys",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "check_cost": {
+      "description": "Add the check usual_cost.",
+      "type": "boolean",
+      "label": "Check Cost",
+      "required": false,
+      "default": true
+    },
+    "max_times_usual": {
+      "description": "usual_cost fails when the last runs cost more than this many times the usual. 2 means twice as much.",
+      "type": "number",
+      "label": "Max Times Usual",
+      "required": false,
+      "default": 2.0
+    },
+    "min_increase_usd": {
+      "description": "usual_cost ignores a smaller increase per run than this, in US dollars.",
+      "type": "number",
+      "label": "Min Increase USD",
+      "required": false,
+      "default": 0.01
+    },
+    "recent_runs": {
+      "description": "How many of the last runs usual_cost looks at.",
+      "type": "integer",
+      "label": "Recent Runs",
+      "required": false,
+      "default": 3
+    },
+    "usual_runs": {
+      "description": "How many runs before those say what is usual.",
+      "type": "integer",
+      "label": "Usual Runs",
+      "required": false,
+      "default": 20
+    },
+    "min_usual_runs": {
+      "description": "usual_cost passes until there are this many runs to compare with.",
+      "type": "integer",
+      "label": "Min Usual Runs",
+      "required": false,
+      "default": 5
+    },
+    "check_ratings": {
+      "description": "Add the check good_ratings. Needs a context_receipt_store with its usage sensor on, which puts the ratings on the agent's assets.",
+      "type": "boolean",
+      "label": "Check Ratings",
+      "required": false,
+      "default": true
+    },
+    "min_good_share": {
+      "description": "good_ratings fails when a smaller share of the last ratings is good. 0.7 means 7 of 10.",
+      "type": "number",
+      "label": "Min Good Share",
+      "required": false,
+      "default": 0.7
+    },
+    "recent_ratings": {
+      "description": "How many of the last ratings good_ratings looks at.",
+      "type": "integer",
+      "label": "Recent Ratings",
+      "required": false,
+      "default": 10
+    },
+    "min_ratings": {
+      "description": "good_ratings passes until there are this many ratings.",
+      "type": "integer",
+      "label": "Min Ratings",
+      "required": false,
+      "default": 5
+    },
+    "severity": {
+      "description": "How serious a failed check is. The run itself succeeds either way.",
+      "type": "string",
+      "label": "Severity",
+      "required": false,
+      "default": "error",
+      "enum": [
+        "error",
+        "warn"
+      ]
+    }
+  }
+}

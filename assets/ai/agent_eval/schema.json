@@ -1,0 +1,111 @@
+{
+  "component_type": "dagster_community_components.AgentEvalComponent",
+  "description": "Tries an agentic_pipeline on example inputs and checks each answer against what a good one does, said in plain words and judged by a model. Runs the agent itself, in memory: nothing is saved, and by default it only gets the tools that look. The asset check fails when too few examples pass.",
+  "summary": "Test an AI agent with examples, and fail when its answers get worse.",
+  "category": "ai",
+  "icon": "ClipboardCheck",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "none",
+      "description": "No return value -- reports eval_summary and eval_results as materialization metadata."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "type": "string",
+      "label": "Asset Name",
+      "required": true,
+      "description": "Dagster asset name"
+    },
+    "agent": {
+      "type": "string",
+      "label": "Agent",
+      "required": true,
+      "description": "The agent to test: the folder of its AgenticPipelineComponent, seen from the project's `defs` folder (e.g. 'inbox' for defs/inbox/defs.yaml)."
+    },
+    "golden_set": {
+      "type": "array",
+      "label": "Golden Set",
+      "required": true,
+      "description": "List of {input: str, expected: [str | {contains: str}], id?: str} dicts. `input` is what the agent is given; empty uses the agent's own source. Each `expected` is one thing a good answer does, in plain words, judged by a model. `{contains: '30 days'}` is looked up instead: those words have to be in the answer. Without any, the agent only has to finish.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "min_score": {
+      "type": "number",
+      "label": "Min Score",
+      "required": false,
+      "description": "The share of examples that has to pass (0-1). The asset check fails below this. Default: all of them.",
+      "default": 1.0
+    },
+    "judge": {
+      "type": "object",
+      "label": "Judge",
+      "required": false,
+      "description": "The model that judges the answers: {model, api_key_env_var?, api_base_env_var?}, or any step of an agentic pipeline that asks a model, with its `op`. Default: the first model the agent itself uses.",
+      "default": null
+    },
+    "with_every_tool": {
+      "type": "boolean",
+      "label": "With Every Tool",
+      "required": false,
+      "description": "Let the examples use every tool and step of the agent for real, so they can write, send and change things. Default: only the tools that look.",
+      "default": false
+    },
+    "looking_tools": {
+      "type": "array",
+      "label": "Looking Tools",
+      "required": false,
+      "description": "Names of the tools that only look, which the agent has during a test. Patterns such as `get_*` work. Default: tools whose name starts with get, list, search, read, find, fetch, resolve, describe or count.",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "description": "Dagster asset group name.",
+      "default": null
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "description": "Asset description.",
+      "default": null
+    },
+    "owners": {
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "description": "Asset owners.",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "description": "Additional key-value tags.",
+      "default": null,
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "kinds": {
+      "type": "array",
+      "label": "Kinds",
+      "required": false,
+      "description": "Asset kinds (defaults to ['agent', 'eval']).",
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

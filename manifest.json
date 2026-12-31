@@ -49709,6 +49709,58 @@
       "summary": "Send bulk profile updates to Klaviyo for other components."
     },
     {
+      "id": "agent_eval",
+      "name": "Agent Eval",
+      "category": "ai",
+      "description": "Tries an agentic_pipeline on example inputs and checks each answer against what a good one does, said in plain words and judged by a model. Runs the agent itself, in memory: nothing is saved, and by default it only gets the tools that look. The asset check fails when too few examples pass.",
+      "path": "assets/ai/agent_eval",
+      "tags": [],
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_eval/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_eval/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_eval/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_eval/example.yaml",
+      "summary": "Test an AI agent with examples, and fail when its answers get worse.",
+      "component_type": "dagster_community_components.AgentEvalComponent",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_eval/requirements.txt",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "dependencies": {
+        "pip": [
+          "dagster>=1.10.0"
+        ]
+      },
+      "first_added": "2026-12-31T00:11:46+00:00",
+      "icon": "ClipboardCheck",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-30"
+      },
+      "produces": [
+        "asset",
+        "asset_check"
+      ],
+      "option_requirements": {},
+      "keywords": [
+        "agent",
+        "eval",
+        "golden set",
+        "regression check",
+        "llm judge",
+        "llm",
+        "genai"
+      ],
+      "agent_hints": {
+        "inputs": "The defs path of an agentic_pipeline in the same project (agent) + a golden_set of {input, expected: [plain-word expectations]} examples.",
+        "outputs": "No return value -- eval_summary and eval_results (with each answer and verdict) as materialization metadata.",
+        "side_effects": "Asks the agent's model for each example and once more to judge it. By default the agent only gets tools that look; with_every_tool: true lets examples write and send for real.",
+        "anti_uses": "Not for a knowledge base (see knowledge_base_eval), and not for grading an outcome asset that already exists (see agent_fixture_check).",
+        "requires_resources": [
+          "the resources the agent itself uses"
+        ],
+        "output_type": "none"
+      }
+    },
+    {
       "id": "knowledge_base_eval",
       "component_type": "dagster_community_components.KnowledgeBaseEvalComponent",
       "name": "Knowledge Base Eval",

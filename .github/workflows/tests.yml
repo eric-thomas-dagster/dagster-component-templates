@@ -42,6 +42,7 @@ env:
     assets/transforms/table_to_note/tests
     assets/ai/rag_pipeline/tests
     assets/ai/agentic_pipeline/tests
+    assets/ai/agent_eval/tests
     assets/ai/agent_review_queue/tests
     assets/ai/receipt_outcome_ingestion/tests
     quickstarts/receipts_learning_loop/tests

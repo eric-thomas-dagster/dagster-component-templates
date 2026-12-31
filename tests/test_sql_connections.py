@@ -193,6 +193,7 @@ FRAME_SINK = {"kind": "table", "if_exists": "replace", "resource_key": "db", "ta
       "pre_copy_script": "CREATE OR REPLACE TABLE before_@{item().id} AS SELECT 1 AS id"}],
 ], ids=["source", "write", "lookup", "copy"])
 def test_a_parallel_foreach_over_dataframes_never_opens_duckdb_while_it_closes(tmp_path, name, steps):
+    pytest.importorskip(name.split("_")[0])
     database = Database("plain", tmp_path)
     database.run("CREATE TABLE items AS SELECT range AS id FROM range(12)")
     database.connection = WatchedDuckDB(path=database.connection.path)
@@ -244,6 +245,34 @@ def test_parallel_lookups_never_open_duckdb_while_it_closes(tmp_path, name):
     OVERLAPS.clear()
     assert _lookup_side_by_side(name, WatchedDuckDB(path=str(tmp_path / "db"))) == list(range(12))
     assert not OVERLAPS
+
+
+@pytest.mark.parametrize("name", INTERPRETERS + ["warehouse_pipeline"])
+def test_a_duckdb_connection_waits_for_the_others_to_finish_opening(name):
+    """A thread can get a DuckDB file that another thread is still opening, before "pandas_scan" exists there."""
+    module, started, quick, finished = _module(name), threading.Event(), threading.Event(), threading.Event()
+
+    class Slow:
+        def get_connection(self):
+            started.set()
+            assert quick.wait(10)
+            time.sleep(0.05)  # time for the quick one to be used too early
+            finished.set()
+            return duckdb.connect()
+
+    class Quick:
+        def get_connection(self):
+            assert started.wait(10)
+            connection = duckdb.connect()
+            quick.set()
+            return connection
+
+    def use(resource):
+        with module._acquire_connection(resource, "db"):
+            return finished.is_set()
+
+    with ThreadPoolExecutor(2) as pool:
+        assert [done.result() for done in [pool.submit(use, Slow()), pool.submit(use, Quick())]] == [True, True]
 
 
 def test_connections_still_open_and_query_side_by_side():
@@ -387,6 +416,12 @@ def test_the_duckdb_open_and_close_block_is_the_same_everywhere():
     found = {n: re.findall(r"# BEGIN duckdb open and close.*?# END duckdb open and close", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
              for n in COPIES + INTERPRETERS}
     assert all(len(blocks) == 1 for blocks in found.values()) and len({blocks[0] for blocks in found.values()}) == 1
+
+
+def test_the_pipelines_open_a_connection_the_same_way():
+    found = {n: re.findall(r"@contextlib.contextmanager\ndef _acquire_connection.*?\n\n\n", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
+             for n in INTERPRETERS + ["warehouse_pipeline"]}
+    assert all(len(copies) == 1 for copies in found.values()) and len({copies[0] for copies in found.values()}) == 1
 
 
 @pytest.mark.parametrize("name", COPIES + ["lookup"])

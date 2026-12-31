@@ -1,13 +1,13 @@
 {
   "component_type": "dagster_community_components.AnswerRatingsComponent",
-  "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run puts good, not good or none on one receipt. Works for every agent that writes receipts, with or without a knowledge base.",
+  "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run is one rating, good, not good or none. Works for every agent that writes receipts, with or without a knowledge base.",
   "summary": "Keep what people think of an agent's answers.",
   "category": "ai",
   "icon": "ThumbsUp",
   "x-dagster-io": {
     "outputs": {
       "type": "none",
-      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run puts good, not good or none on one receipt. Works for every agent that writes receipts, with or without a knowledge base."
+      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run is one rating, good, not good or none. Works for every agent that writes receipts, with or without a knowledge base."
     }
   },
   "attributes": {

@@ -1,6 +1,6 @@
 """AnswerRatingsComponent -- keeps what people think of an agent's answers in the receipt store.
 
-One asset. Each run of it puts one rating on one receipt: good, not good, or none to take an earlier one back. What to rate is the run's
+One asset. Each run of it is one rating of one answer: good, not good, or none to take an earlier one back. What to rate is the run's
 config, so a rating can come from the launchpad in Dagster, Dagster+'s API, a sensor, or an app. It works for every agent that writes
 receipts (``receipts`` on agentic_pipeline), with or without a knowledge base.
 
@@ -67,7 +67,7 @@ SIGNALS = {Rating.good: "thumbs_up", Rating.not_good: "thumbs_down"}
 
 
 class RatingConfig(dg.Config):
-    receipt_id: str = Field(description="The receipt of the answer: receipt_id in the metadata of the agent's asset.")
+    receipt_ids: List[str] = Field(description="The receipt of the answer: receipt_id in the metadata of the agent's asset. Also the receipts of what it looked up for it, when those have their own.")
     rating: Rating = Field(description="good, not_good, or none to take an earlier rating back.")
     rated_by: Optional[str] = Field(default=None, description="Who says so. Their newer rating of the same answer replaces the older one. Default: rated_by of the component.")
 
@@ -113,19 +113,23 @@ class AnswerRatingsComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _rate(context: dg.AssetExecutionContext, config: RatingConfig) -> dg.MaterializeResult:
             store = getattr(context.resources, store_key)
-            receipt, who = config.receipt_id.strip(), (config.rated_by or "").strip() or somebody
-            if store.get_receipt(receipt) is None:
+            who = (config.rated_by or "").strip() or somebody
+            asked = list(dict.fromkeys(r.strip() for r in config.receipt_ids if r.strip()))
+            known = [r for r in asked if store.get_receipt(r) is not None]
+            if not known:
                 raise dg.Failure(
-                    f"The receipt store has no receipt {receipt!r}, so there is nothing to put a rating on."
+                    f"The receipt store has no receipt {', '.join(asked) or 'like that'}, so there is nothing to put a rating on."
                     + (" The store is a file here, and Dagster+ throws files away after each run. Give it a database: backend: sql." if lost_on_dagster_plus(store) else ""),
                     allow_retries=False)
-            if config.rating is Rating.none:
-                store.retract_outcome(receipt, who, actor=who)
-            else:
-                store.record_outcome(receipt, signal=SIGNALS[config.rating], source=RATES_TAG.split("/")[0], outcome_ref=who)
+            for receipt in known:
+                if config.rating is Rating.none:
+                    store.retract_outcome(receipt, who, actor=who)
+                else:
+                    store.record_outcome(receipt, signal=SIGNALS[config.rating], source="answer_ratings", outcome_ref=who)
             # A store that writes in the background has to be done before the run is.
             if callable(getattr(store, "flush", None)):
                 store.flush()
-            return dg.MaterializeResult(metadata={"receipt_id": receipt, "rating": config.rating.value, "rated_by": who})
+            return dg.MaterializeResult(metadata={
+                "receipt_ids": known, "rating": config.rating.value, "rated_by": who, **({"unknown_receipt_ids": missing} if (missing := [r for r in asked if r not in known]) else {})})
 
         return dg.Definitions(assets=[_rate])

@@ -53424,7 +53424,7 @@
       "component_type": "dagster_community_components.AnswerRatingsComponent",
       "name": "Answer Ratings",
       "category": "ai",
-      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run puts good, not good or none on one receipt. Works for every agent that writes receipts, with or without a knowledge base.",
+      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run is one rating, good, not good or none. Works for every agent that writes receipts, with or without a knowledge base.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "assets/ai/answer_ratings",
@@ -53455,8 +53455,8 @@
         "asset"
       ],
       "agent_hints": {
-        "inputs": "No upstream asset. Run config: receipt_id (from the metadata of the agent's asset), rating (good, not_good or none) and optionally rated_by. store_resource_key: the context_receipt_store the agent writes to.",
-        "outputs": "No return value -- an outcome on that receipt in the store, and receipt_id, rating and rated_by as metadata.",
+        "inputs": "No upstream asset. Run config: receipt_ids (from receipt_id in the metadata of the agent's asset), rating (good, not_good or none) and optionally rated_by. store_resource_key: the context_receipt_store the agent writes to.",
+        "outputs": "No return value -- an outcome on each of those receipts in the store, and receipt_ids, rating and rated_by as metadata.",
         "side_effects": "Writes one event to the receipt store.",
         "anti_uses": "Not for reading ratings in bulk from a table, file or API (see receipt_outcome_ingestion). On Dagster+ the store needs a database: a file is gone after each run.",
         "requires_pip": [

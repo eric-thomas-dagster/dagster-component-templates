@@ -31,7 +31,7 @@ The run's config says what to rate, so it can come from the launchpad, the API, 
 ops:
   answer_ratings:
     config:
-      receipt_id: 0f8c…      # receipt_id in the metadata of the agent's asset
+      receipt_ids: [0f8c…]   # receipt_id in the metadata of the agent's asset
       rating: good           # good, not_good, or none to take it back
       rated_by: ana          # optional
 ```

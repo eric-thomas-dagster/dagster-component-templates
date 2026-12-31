@@ -14543,7 +14543,8 @@
             }
           ],
           "default": null,
-          "title": "Mcp Server Resource Key"
+          "title": "Mcp Server Resource Key",
+          "x-dagster-resource-type": []
         },
         "person": {
           "anyOf": [
@@ -14575,7 +14576,8 @@
         "resource_key": {
           "default": "agent_memory_tools",
           "title": "Resource Key",
-          "type": "string"
+          "type": "string",
+          "x-dagster-resource-type": []
         },
         "storage_uri": {
           "default": "agent_memory",

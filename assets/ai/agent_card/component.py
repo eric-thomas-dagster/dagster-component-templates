@@ -148,7 +148,8 @@ class AgentCardComponent(dg.Component, dg.Model, dg.Resolvable):
     invocation: Dict[str, Any] = Field(
         description=(
             "Exactly one of:\n"
-            "  mcp_server: {name, type: stdio|http|sse|fastmcp, command|url, env|headers|headers_env}"
+            "  mcp_server: {name, type: stdio|http|sse|fastmcp, command|url, env|headers|headers_env}, or"
+            " {server_resource_key: <key>} for a tool server registered in this project"
             " (same shape _call_mcp_tool_async in assets/ai/agentic_pipeline/component.py expects)\n"
             "    + tool_name: <the MCP tool on that server this agent's capability maps to>\n"
             "    + tool_args_template (optional): dict, {prompt} substituted with the delegate step's "
@@ -156,6 +157,7 @@ class AgentCardComponent(dg.Component, dg.Model, dg.Resolvable):
             "prior step feeding it real data, that's {extra.src_text}, a SEPARATE placeholder; forgetting "
             "it means the agent only ever sees the instruction and an LLM-backed agent will still "
             "confidently answer, just ungrounded in any real data)\n"
+            "    + response_text_path (optional): where the answer is in a JSON result, such as $.answer\n"
             "  http: {url, url_env_var, method, timeout_seconds, auth_bearer_env_var, headers, headers_env,"
             " payload_template, body_template, response_text_path, ...}"
             " (same shape _call_remote_agent in assets/ai/agentic_pipeline/component.py expects, passed through unchanged)"

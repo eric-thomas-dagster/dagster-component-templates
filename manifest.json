@@ -49761,6 +49761,74 @@
       }
     },
     {
+      "id": "agent_memory_tools",
+      "component_type": "dagster_community_components.AgentMemoryToolsComponent",
+      "name": "Agent Memory Tools",
+      "category": "ai",
+      "description": "Tools with which an agent remembers facts about the person it talks to: recall, remember and forget. Whose memory it is follows from the run (its slack/user or teams/user tag), never from the model. Kept as one small file per person in a folder or bucket.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "assets/ai/agent_memory_tools",
+      "tags": [
+        "agentic",
+        "memory",
+        "mcp"
+      ],
+      "dependencies": {
+        "pip": [
+          "dagster",
+          "pydantic",
+          "fsspec",
+          "mcp>=1.30,<3",
+          "anyio>=4.9,<4.15"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/requirements.txt",
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-30",
+        "evidence": "tests/ in the component dir: people stay apart, limits, expiry, the asset and command line, and the real stdio MCP server through mcp. Not run on Dagster+ or against a real bucket."
+      },
+      "produces": [
+        "resource",
+        "asset"
+      ],
+      "agent_hints": {
+        "when_to_use": "User wants an agent to remember people between conversations (names, preferences, what they are working on). Give its step the server with mcp_servers: [{server_resource_key: <mcp_server_resource_key>}].",
+        "inputs": "None. The asking run's slack/user or teams/user tag says who it is; person is for runs without one.",
+        "outputs": "Resource (default key agent_memory_tools) + optional stdio MCP server resource + optional asset that counts what is kept. Tools: recall, remember, forget.",
+        "requires_resources": [],
+        "side_effects": "Writes one small JSON file per person under storage_uri.",
+        "anti_uses": "Not for forming memories from a table of old conversations (see agent_memory_store), and not for the turns of one chat (see conversation_memory).",
+        "example_prompts": [
+          "Let my support agent remember who it talked to",
+          "Remember what each person in Slack prefers"
+        ],
+        "requires_pip": [
+          "dagster",
+          "pydantic",
+          "fsspec",
+          "mcp>=1.30,<3"
+        ]
+      },
+      "icon": "Brain",
+      "keywords": [
+        "agent",
+        "memory",
+        "remember",
+        "personalization",
+        "mcp",
+        "user",
+        "slack"
+      ],
+      "first_added": "2026-12-31T02:00:00+00:00",
+      "summary": "Lets an agent remember the person it talks to."
+    },
+    {
       "id": "knowledge_base_eval",
       "component_type": "dagster_community_components.KnowledgeBaseEvalComponent",
       "name": "Knowledge Base Eval",

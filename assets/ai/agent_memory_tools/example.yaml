@@ -1,0 +1,9 @@
+type: dagster_community_components.AgentMemoryToolsComponent
+attributes:
+  resource_key: agent_memory_tools
+  mcp_server_resource_key: agent_memory
+  storage_uri: s3://my-bucket/agent_memory
+  mcp_extra_env_vars: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION]
+  person_tags: [slack/user, teams/user]
+  keep_days: 365
+  asset_name: agent_memory

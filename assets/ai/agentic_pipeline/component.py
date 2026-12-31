@@ -3219,9 +3219,9 @@ def _collect_mcp_server_resource_keys(steps: List[Dict[str, Any]]) -> "set[str]"
     `route`/`conditional_route` specialists do the same with `specialists[].mcp_servers` (see
     `_run_specialist_completion`), so those are covered as well.
 
-    `delegate` steps are deliberately NOT covered: their MCP server comes from a
-    DISCOVERED AgentCardComponent's `invocation.mcp_server`, owned by that sibling
-    component, not declared on this component's own step config.
+    `delegate` steps are NOT covered here: their MCP server comes from a DISCOVERED
+    AgentCardComponent's `invocation.mcp_server`, not from this component's own step config.
+    build_defs adds the keys those cards name.
     """
     keys: "set[str]" = set()
     for step in steps or []:
@@ -6690,7 +6690,7 @@ def _do_delegate(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     t0 = time.time()
     if invocation.get("mcp_server"):
         import asyncio
-        server_cfg = invocation["mcp_server"]
+        server_cfg = _resolve_mcp_server_cfg(invocation["mcp_server"], context, where=f"delegate:{selected}")
         tool_name = invocation.get("tool_name")
         if not tool_name:
             raise ValueError(
@@ -6720,8 +6720,15 @@ def _do_delegate(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
             inner = _first_leaf(eg)
             context.log.error(f"[delegate] mcp call failed: {type(inner).__name__}: {inner}")
             raise inner from eg
+        if mcp_result["is_error"]:  # what went wrong is not an answer
+            raise RuntimeError(f"delegate: agent {selected!r} failed: {mcp_result['raw'][:1000]}")
+        value = mcp_result["value"]
+        if invocation.get("response_text_path"):
+            value = _json_path_get(value, invocation["response_text_path"])
+            if value is None:
+                raise RuntimeError(f"delegate: agent {selected!r} answered without {invocation['response_text_path']}: {mcp_result['raw'][:500]}")
         text = (
-            json.dumps(mcp_result["value"], indent=2, default=str)
+            value if isinstance(value, str) else json.dumps(value, indent=2, default=str)
             if mcp_result["kind"] == "json" else mcp_result["raw"]
         )
         invocation_mode = "mcp"
@@ -14005,6 +14012,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                self.bucket_resource_key))
         _required_keys = {_receipts_cfg["resource_key"]} if _receipts_cfg else set()
         _required_keys |= _collect_mcp_server_resource_keys(steps)
+        _required_keys |= {k for c in discovered_sibling_cards if (k := (((c.get("invocation") or {}).get("mcp_server")) or {}).get("server_resource_key"))}
         _required_keys |= _collect_skill_resource_keys(steps)
         _required_keys |= {self.llm_resource_key} if self.llm_resource_key else set()
         _required_keys |= {self.bucket_resource_key} if self.bucket_resource_key else set()

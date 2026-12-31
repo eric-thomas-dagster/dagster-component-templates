@@ -62,7 +62,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.331"
+    __version__ = "0.10.332"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 
@@ -110,6 +110,7 @@ _CLASS_PATHS: dict[str, str] = {
     "AgentEvalComponent": "assets/ai/agent_eval/component.py",
     "AgentFixtureCheckComponent": "assets/ai/agent_fixture_check/component.py",
     "AgentMemoryStoreComponent": "assets/ai/agent_memory_store/component.py",
+    "AgentMemoryToolsComponent": "assets/ai/agent_memory_tools/component.py",
     "AgentResultToDataFrameComponent": "assets/transforms/agent_result_to_dataframe/component.py",
     "AgentReviewQueueComponent": "assets/ai/agent_review_queue/component.py",
     "AgenticPipelineAuthoringToolsComponent": "assets/ai/agentic_pipeline_authoring_tools/component.py",

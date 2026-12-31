@@ -27,6 +27,7 @@ MCP_COMPONENTS = {
     "assets/ai/snowflake_cortex_agent": "client",
     "resources/context_receipt_store": "server (fastmcp gateway examples)",
     "assets/ai/dagster_workflow_tools": "server",
+    "assets/ai/agent_memory_tools": "server",
     "assets/ai/openapi_tool_server": "server (fastmcp from_openapi)",
     "assets/ai/knowledge_search_server": "server",
     "assets/ai/knowledge_graph_search_server": "server",

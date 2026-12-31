@@ -13240,7 +13240,7 @@
               "type": "string"
             }
           ],
-          "description": "Exactly one of:\n  mcp_server: {name, type: stdio|http|sse|fastmcp, command|url, env|headers|headers_env} (same shape _call_mcp_tool_async in assets/ai/agentic_pipeline/component.py expects)\n    + tool_name: <the MCP tool on that server this agent's capability maps to>\n    + tool_args_template (optional): dict, {prompt} substituted with the delegate step's task text (an INSTRUCTION, not upstream data -- if the delegate step also has a source:/prior step feeding it real data, that's {extra.src_text}, a SEPARATE placeholder; forgetting it means the agent only ever sees the instruction and an LLM-backed agent will still confidently answer, just ungrounded in any real data)\n  http: {url, url_env_var, method, timeout_seconds, auth_bearer_env_var, headers, headers_env, payload_template, body_template, response_text_path, ...} (same shape _call_remote_agent in assets/ai/agentic_pipeline/component.py expects, passed through unchanged)",
+          "description": "Exactly one of:\n  mcp_server: {name, type: stdio|http|sse|fastmcp, command|url, env|headers|headers_env}, or {server_resource_key: <key>} for a tool server registered in this project (same shape _call_mcp_tool_async in assets/ai/agentic_pipeline/component.py expects)\n    + tool_name: <the MCP tool on that server this agent's capability maps to>\n    + tool_args_template (optional): dict, {prompt} substituted with the delegate step's task text (an INSTRUCTION, not upstream data -- if the delegate step also has a source:/prior step feeding it real data, that's {extra.src_text}, a SEPARATE placeholder; forgetting it means the agent only ever sees the instruction and an LLM-backed agent will still confidently answer, just ungrounded in any real data)\n    + response_text_path (optional): where the answer is in a JSON result, such as $.answer\n  http: {url, url_env_var, method, timeout_seconds, auth_bearer_env_var, headers, headers_env, payload_template, body_template, response_text_path, ...} (same shape _call_remote_agent in assets/ai/agentic_pipeline/component.py expects, passed through unchanged)",
           "title": "Invocation"
         },
         "name": {
@@ -14398,6 +14398,209 @@
         "partition_dimensions",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "AgentMemoryToolsComponent": {
+    "deps_missing": false,
+    "doc": "Registers tools with which an agent remembers facts about the person it talks to (a resource, and optionally a stdio MCP server\n    resource that agentic_pipeline and the agent components reference via server_resource_key).",
+    "module": "dagster_community_components.assets.ai.agent_memory_tools.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allow"
+        },
+        "asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Name"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "keep_days": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "gt": 0,
+          "title": "Keep Days"
+        },
+        "max_fact_chars": {
+          "anyOf": [
+            {
+              "minimum": 20,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "ge": 20,
+          "title": "Max Fact Chars"
+        },
+        "max_facts": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 50,
+          "ge": 1,
+          "title": "Max Facts"
+        },
+        "mcp_extra_env_vars": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mcp Extra Env Vars"
+        },
+        "mcp_server_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mcp Server Resource Key",
+          "x-dagster-resource-type": []
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Person"
+        },
+        "person_tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "__DAGSTER_UNSET_DEFAULT__",
+          "title": "Person Tags"
+        },
+        "resource_key": {
+          "default": "agent_memory_tools",
+          "title": "Resource Key",
+          "type": "string",
+          "x-dagster-resource-type": []
+        },
+        "storage_uri": {
+          "default": "agent_memory",
+          "title": "Storage Uri",
+          "type": "string"
+        }
+      },
+      "title": "Agent Memory Tools",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "storage_uri",
+        "person_tags",
+        "person",
+        "max_facts",
+        "max_fact_chars",
+        "keep_days",
+        "allow",
+        "mcp_server_resource_key",
+        "mcp_extra_env_vars",
+        "asset_name",
+        "group_name",
+        "description"
       ],
       "x-app-managed": true
     },
@@ -138682,6 +138885,25 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "agents": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agents"
+        },
         "allow": {
           "anyOf": [
             {
@@ -138735,6 +138957,18 @@
           ],
           "default": null,
           "title": "Allow Jobs"
+        },
+        "ask_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 900.0,
+          "title": "Ask Timeout Seconds"
         },
         "connection_resource_key": {
           "anyOf": [
@@ -138907,6 +139141,8 @@
         "allow_assets",
         "allow_jobs",
         "default_tags",
+        "agents",
+        "ask_timeout_seconds",
         "mcp_server_resource_key",
         "mcp_extra_env_vars",
         "inspection_asset_name",

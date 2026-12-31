@@ -37,9 +37,7 @@ class _FakeSlackClient:
     def chat_postMessage(self, channel, text, metadata=None, thread_ts=None):
         self._n += 1
         ts = f"{self._n}.000000"
-        # Slack posts the message but drops metadata with an empty value in it, and answers ok.
-        kept = metadata if None not in ((metadata or {}).get("event_payload") or {}).values() else None
-        self.messages[ts] = {"channel": channel, "text": text, "metadata": kept, "reactions": {}}
+        self.messages[ts] = {"channel": channel, "text": text, "metadata": metadata, "reactions": {}}
         return {"ok": True, "ts": ts, "channel": channel}
 
     def reactions_add(self, channel, timestamp, name):

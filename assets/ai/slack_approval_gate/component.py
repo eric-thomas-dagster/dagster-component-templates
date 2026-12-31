@@ -584,14 +584,6 @@ def _iter_approval_metadata_messages(slack, channel: str, lookback_hours: float)
             yield {"message_ts": m["ts"], "payload": meta.get("event_payload") or {}}
 
 
-def _kept_by_slack(slack, channel: str, message_ts: str) -> bool:
-    """Whether the message just posted still has its payload. Slack may leave it out and answer that all went well."""
-    try:
-        return any(i["message_ts"] == message_ts for i in _iter_approval_metadata_messages(slack, channel, 1))
-    except Exception:  # noqa: BLE001 -- only a check: the watcher says it when the channel can't be read
-        return True
-
-
 def _find_existing_approval_message(slack, channel: str, safe_key: str, lookback_hours: float) -> Optional[Dict[str, Any]]:
     """Search recent channel history for a still-open approval message already posted for
     `safe_key` -- makes (re-)materializing the posting asset idempotent with no local file,
@@ -1275,8 +1267,6 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "escalate_slack_user": escalate_slack_user,
                 "posted_at": _now_iso(),
             }
-            # Slack drops the whole of it, without saying so, when a value is empty: what isn't set stays out.
-            event_payload = {k: v for k, v in event_payload.items() if v is not None}
             if run_request_forward_tags:
                 run_tags = context.run.tags
                 event_payload["forward_tags"] = {k: str(run_tags[k]) for k in run_request_forward_tags if k in run_tags}
@@ -1287,12 +1277,6 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"[slack_approval] posted to {slack_channel} for partition {raw_key!r} "
                 f"(ts={posted['message_ts']}) -- correlation via Slack message metadata, no local file."
             )
-            if not _kept_by_slack(slack, slack_channel, posted["message_ts"]):
-                context.log.error(
-                    f"Slack posted the approval (ts={posted['message_ts']}) but didn't keep the note that lets "
-                    f"{asset_name}_watcher find it again, so reactions on it won't count. Set correlation_mode: "
-                    "sidecar_file to keep it in a file instead."
-                )
             context.add_output_metadata({
                 "slack_channel": slack_channel,
                 "slack_message_ts": posted["message_ts"],

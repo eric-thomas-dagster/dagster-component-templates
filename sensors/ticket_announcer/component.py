@@ -161,6 +161,9 @@ class SlackFunctions:
     try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
 
     longest_wait = 30
+    # Slack posts to a channel by its name, but for these it only takes the id.
+    _by_id = frozenset({"conversations_history", "conversations_replies", "reactions_add", "reactions_get", "reactions_remove", "chat_update", "files_upload_v2"})
+    _known_channels = {}
 
     def get_client(self):
         raise NotImplementedError
@@ -170,6 +173,8 @@ class SlackFunctions:
         import time
 
         arguments = {k: v for k, v in arguments.items() if v is not None}
+        if method in self._by_id and arguments.get("channel"):
+            arguments["channel"] = self.channel_id(arguments["channel"])
         for k in ("oldest", "latest"):
             if len(str(arguments.get(k, "")).partition(".")[2]) > 6:   # Slack finds nothing, and doesn't say why
                 arguments[k] = f"{float(arguments[k]):.6f}"
@@ -202,6 +207,44 @@ class SlackFunctions:
             if attempt == 2 or pause > self.longest_wait:
                 raise SlackRateLimited(method, pause)
             time.sleep(pause)
+
+    def channel_id(self, channel: str) -> str:
+        """The id of a channel given by its name. An id is returned as it is. Only channels the app is in are looked at: it can't read others."""
+        import re
+
+        name = str(channel).strip().lstrip("#")
+        if re.fullmatch(r"[CDGUW][A-Z0-9]*", name):
+            return name
+        known = (getattr(self.get_client(), "token", None), name.lower())
+        if known not in self._known_channels:
+            unread, cursor = "", None
+            types = "public_channel,private_channel"
+            while True:
+                try:
+                    answer = self.call("users_conversations", types=types, exclude_archived=True, limit=200, cursor=cursor)
+                except SlackError as e:
+                    if e.error != "missing_scope":
+                        raise
+                    if types == "public_channel":
+                        raise SlackError("users_conversations", "missing_scope", f": to find {channel} by its name, the app needs the channels:read scope (groups:read for a private channel). Or give the channel's id.") from e
+                    types, cursor, unread = "public_channel", None, " For a private channel, the app also needs the groups:read scope."
+                    continue
+                for c in answer.get("channels") or []:
+                    if c.get("name"):
+                        self._known_channels[(known[0], c["name"].lower())] = c["id"]
+                cursor = (answer.get("response_metadata") or {}).get("next_cursor")
+                if known in self._known_channels or not cursor:
+                    break
+            if known not in self._known_channels:
+                raise SlackError("users_conversations", "channel_not_found", f": the app isn't in a channel called {channel}. Invite it there, or give the channel's id.{unread}")
+        return self._known_channels[known]
+
+    def same_channel(self, one: str, other: str) -> bool:
+        """Whether both are the same channel, each by its name or its id."""
+        try:
+            return bool(one and other) and (one == other or self.channel_id(one) == self.channel_id(other))
+        except SlackError:
+            return False
 
     def post_message(self, channel: str, text: str = None, **more) -> dict:
         """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""

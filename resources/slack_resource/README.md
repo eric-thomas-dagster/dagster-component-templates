@@ -66,6 +66,7 @@ These need a bot token. The last column is the scope the Slack app needs.
 |---|---|---|
 | `post_message(channel, text)` | Post a message. Returns its `ts` and the channel's id | `chat:write` |
 | `reply(channel, thread_ts, text)` | Post in a message's thread | `chat:write` |
+| `channel_id(channel)` | The id of a channel given by its name. The others do this by themselves, so a channel can be given either way | `channels:read` (`groups:read` for private ones) |
 | `update_message(channel, ts, text)` | Change a message this bot posted | `chat:write` |
 | `read_channel(channel, oldest, limit, max_pages)` | A channel's messages, newest first | `channels:history`, private: `groups:history` |
 | `iter_channel(channel, oldest)` | The same, one page at a time as you go | same |

@@ -1854,7 +1854,7 @@ Human-in-the-loop gate. An approval token (written by anything — a Slack bot, 
 | Field | Required | Default | Description |
 |---|---|---|---|
 | `approval_dir` | ✅ | — | Local path or fsspec URI where approval tokens + the pending review queue live. |
-| `key` | | partition key, else step id | Approval record key. |
+| `key` | | partition key, else step id | Approval record key. Can hold `{partition_key}` and `{tag.<run tag>}`. A run that answers a Slack or Teams message adds that message to the default, so each conversation has its own request. |
 | `summary` | | 600-char clip of source text | Shown to the reviewer. |
 | `reuse` | | `until_changed` | `until_changed` (honoured while the fingerprint matches) \| `once` (consumed after one pass) \| `always` (any token approves every later run, fingerprint ignored). |
 | `bind_to` | | `[text, summary]` | What the approval fingerprint is bound to — use `[summary]` when the source text is regenerated on every run. |

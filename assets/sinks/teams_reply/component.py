@@ -1073,6 +1073,43 @@ def _redact(text: str) -> str:
     return s
 
 
+# BEGIN whose answer (inlined per component; keep copies identical — see tests/test_whose_answer.py)
+def _text_of_this_run(context, upstream: str, loaded: str) -> str:
+    """The text of `upstream` that belongs to this run. An asset holds one value: when two people ask at the same moment, the second
+    answer can be there before the first is read. What a run made is also in its own record, so that decides."""
+    try:
+        for event in context.instance.all_logs(context.run_id, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            made = event.asset_materialization
+            if made is None or made.asset_key.to_user_string() != upstream:
+                continue
+            kept = [v for k, v in (made.metadata or {}).items()
+                    if k == "final_answer" or (k.endswith("__text") and upstream.split("/")[-1].endswith(k[: -len("__text")]))]
+            own = str(getattr(kept[0], "md_str", None) or getattr(kept[0], "text", None) or "") if kept else ""
+            if own and own != "_(empty)_" and not loaded.strip().startswith(own.strip()):
+                context.log.warning(f"{upstream} was made again by another run meanwhile: using this run's own text")
+                return own if len(own) < 2000 else own + "…"
+            return loaded
+    except Exception as e:  # noqa: BLE001 -- without the record there is only the asset
+        context.log.warning(f"could not look up which run made {upstream}: {e}")
+    return loaded
+
+
+def _approved_text(context, upstream: str) -> Optional[str]:
+    """In a run that a yes in Slack or Teams started: the text that person saw, whatever the asset holds by now."""
+    asked_in = next((v for k, v in (context.run.tags or {}).items() if k.endswith("/asked_in_run") and v), None)
+    if not asked_in:
+        return None
+    try:
+        for event in context.instance.all_logs(asked_in, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            md = event.asset_materialization.metadata if event.asset_materialization else {}
+            if getattr(md.get("asked_about"), "text", None) == upstream and "approval_text" in md:
+                return md["approval_text"].text
+    except Exception as e:  # noqa: BLE001 -- e.g. the run was deleted
+        context.log.warning(f"could not look up the approved text: {e}")
+    return None
+# END whose answer
+
+
 def _extract_answer(value: Any, answer_field: Optional[str]) -> str:
     """The agent components' own documented output shape is {final_answer, iterations,
     tool_calls_made, stopped_reason, ...} -- default to `final_answer`; answer_field overrides
@@ -1465,7 +1502,12 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                 # Not an answer to a message: a new one, with anything longer in the thread under it.
                 team_id, channel_id, thread_id, message_id, placeholder_id = home_team, home_channel, None, None, None
-            text = _redact(_extract_answer(agent_output, answer_field))
+            approved = None if answer_field else _approved_text(context, upstream_key.to_user_string())
+            if approved is None:
+                approved = _extract_answer(agent_output, answer_field)
+                if not answer_field:
+                    approved = _text_of_this_run(context, upstream_key.to_user_string(), approved)
+            text = _redact(approved)
             if convert_markdown:
                 text = _strip_markdown(text)
             parts = _split_or_truncate(text, max_chars, on_long_answer)
@@ -1583,6 +1625,9 @@ class TeamsReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                 error = _redact(getattr(sensor_context.dagster_event, "message", None) or "the run failed with no further detail.")
                 link = _run_url(webserver_base_url, sensor_context.dagster_run.run_id) if include_run_link else None
                 text = error_message_template.format(error=error)
+                refused = run_tags.get("agentic/not_approved")
+                if refused:  # somebody's no, or nobody's yes: an answer, not an error
+                    text = "That was not approved, so I stopped here." if refused == "rejected" else "Nobody approved this in time, so I stopped here."
                 html_text = TeamsFunctions.to_html(text)
                 if link:
                     # Appended AFTER escaping -- see the success-path asset's own comment.

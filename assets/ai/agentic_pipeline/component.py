@@ -8616,6 +8616,25 @@ def _approval_key(raw: Any) -> str:
     return safe
 
 
+def _run_tags_of(context) -> Dict[str, str]:
+    try:
+        return dict(context.run.tags or {})
+    except Exception:  # noqa: BLE001 -- a context without a run
+        return {}
+
+
+def _approval_key_of(step: Dict[str, Any], state: Dict[str, Any], context) -> str:
+    """`key`, else the partition key, else the step id. A run that answers a chat message adds the message: two people asking at the
+    same time are two requests, not one that replaces the other. A resumed run keeps the key it was parked under."""
+    resume = state.get("__resume__") or {}
+    if resume.get("step") == step["id"] and (resume.get("checkpoint") or {}).get("key"):
+        return resume["checkpoint"]["key"]
+    tags = _run_tags_of(context)
+    raw = _substitute_run_tags(step.get("key"), tags) or _ctx_of(state).get("partition_key")
+    message = tags.get("slack/message_ts") or tags.get("teams/message_id")
+    return _approval_key(raw or (f"{step['id']}-{message}" if message else step["id"]))
+
+
 _APPROVE_REUSE = ("once", "until_changed", "always")
 _APPROVE_MODES = ("wait", "park")
 _APPROVE_ON_TIMEOUT = ("reject", "approve", "pending", "fail")
@@ -8765,7 +8784,7 @@ def _do_approve(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     _validate_approve_options([step])
     reuse = step.get("reuse", "until_changed")
     max_age = float(step["max_age_hours"]) if step.get("max_age_hours") is not None else None
-    key = _approval_key(step.get("key") or _ctx_of(state).get("partition_key") or step["id"])
+    key = _approval_key_of(step, state, context)
     store = _ApprovalStore(approval_dir)
     token_path = store.path(f"{key}.json")
     pending_path = store.path("pending", f"{key}.json")
@@ -8864,6 +8883,10 @@ def _do_approve(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
         detail = (tok or {}).get("reason") or (why if tok is None and why else None) or "not approved"
         if resuming:
             _resume_archive(state, context, status)  # a rejection is a FINAL decision: the checkpoint is done, not "resumable"
+        try:
+            context.instance.add_run_tags(context.run_id, {_NOT_APPROVED_TAG: status})
+        except Exception:  # noqa: BLE001 -- only changes how the reply words it
+            pass
         raise ApprovalRejected(f"[approve:{step['id']}] {status}: {detail} -- stopping the pipeline here")
     return {
         "text": text if approved else "", "op": "approve", "approved": approved, "status": status,
@@ -8883,6 +8906,9 @@ def _do_approve(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
 
 _PARK_VERSION = 1
 _PARK_TAG_CHECKPOINT = "agentic/resume_checkpoint"
+_NOT_APPROVED_TAG = "agentic/not_approved"  # slack_reply and teams_reply read it: a no is an answer, not an error
+_CHAT_THREAD_TAGS = ("slack/channel", "slack/thread_ts", "teams/team_id", "teams/channel_id", "teams/thread_id")
+_RUN_TAGS_KEPT = ("dagster/isolation", "dagster/priority", "dagster/concurrency_key", "dagster/max_runtime")
 _PARK_TAG_OF_RUN = "agentic/resume_of_run"
 _PARK_TAG_REASON = "agentic/resume_reason"
 # state entries that are rebuilt from the component's own config on every run (never checkpointed) vs. the ones that carry the run
@@ -8967,6 +8993,7 @@ def _park_request(step: dict, state: Dict[str, Any], context, *, store: "_Approv
         "state": tstate, "reason": why, "reuse": reuse, "max_age_hours": max_age,
         "expires_at": expires.isoformat() if expires else None, "on_timeout": on_timeout,
         "summary": summary, "preview": _clip(text, 2000),
+        "asked_in": {k: v for k, v in _run_tags_of(context).items() if k in _CHAT_THREAD_TAGS},
         "parked": True, "checkpoint_id": ckpt_id, "checkpoint_dir": ckpt_store.display,
         "approve_by_writing": {"path": store.shown(f"{key}.json"),
                                "json": {"approved": True, "approver": "<you>", "reason": "<why>",
@@ -9541,6 +9568,50 @@ def _validate_park_steps(steps: List[Dict[str, Any]]) -> None:
 
 # ── resume sensor ────────────────────────────────────────────────────────────
 
+def _parked_run(instance, ck: Dict[str, Any]) -> "tuple[Dict[str, str], List[str]]":
+    """What the run that continues takes over from the one that stopped at the gate: its tags (which chat message it answers, its size),
+    and the assets it was going to make after this pipeline (the reply, a table, an email), which it could not without the answer."""
+    try:
+        run = instance.get_run_by_id(ck["run_id"]) if ck.get("run_id") else None
+        if run is None:
+            return {}, []
+        tags = {k: v for k, v in (run.tags or {}).items()
+                if k in _RUN_TAGS_KEPT or not k.startswith(("dagster/", ".dagster/", "dagster-cloud/", "dagster_cloud/", "agentic/"))}
+        of = {t: {e.dagster_event.asset_key.to_user_string() for e in instance.all_logs(run.run_id, of_type=t) if e.dagster_event and e.dagster_event.asset_key}
+              for t in (dg.DagsterEventType.ASSET_MATERIALIZATION_PLANNED, dg.DagsterEventType.ASSET_MATERIALIZATION)}
+        planned, made = of.values()
+        return tags, sorted(planned - made)
+    except Exception:  # noqa: BLE001 -- a run that was deleted: continue without
+        return {}, []
+
+
+class _AndAfter(dg.AssetSelection):
+    """This pipeline's assets and what reads them. Only what has the same partitions and can run by itself: anything else in one job
+    would keep the whole project from loading."""
+
+    def __init__(self, keys: List[str]):
+        object.__setattr__(self, "keys", tuple(keys))
+
+    def resolve_inner(self, asset_graph, allow_missing):
+        own = {k for k in (dg.AssetKey([key]) for key in self.keys) if asset_graph.has(k)}
+        if not own:
+            return own
+        parts = [asset_graph.get(k).partitions_def for k in own]
+        found = own | {k for k in dg.AssetSelection.assets(*own).downstream().resolve(asset_graph)
+                       if asset_graph.get(k).is_materializable and asset_graph.get(k).partitions_def in parts}
+        while True:
+            whole = {k for k in found if k in own or all(o in found for o in asset_graph.get(k).execution_set_asset_keys)}
+            if whole == found:
+                return found
+            found = whole
+
+    def to_serializable_asset_selection(self, asset_graph):
+        return dg.AssetSelection.assets(*self.resolve(asset_graph))
+
+    def __str__(self):
+        return " or ".join(f'key:"{k}"' for k in self.keys)
+
+
 def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, steps: Optional[List[Dict[str, Any]]] = None,
                personas: Any = None, policy: Any = None) -> "tuple[List[Dict[str, Any]], List[str]]":
     """What the sensor should request: ([{checkpoint, reason, run_key, tags, partition_key, asset_selection}], [skip notes]).
@@ -9588,7 +9659,7 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
                     cs.write_atomic(cs.path(name), json.dumps({**ck, "stalled_at": now.isoformat(), "stalled_reason": why}, indent=2))
                     pending = ast.path("pending", f"{ck['key']}.json")
                     if ck.get("request") and not ast.exists(pending):
-                        ast.write_atomic(pending, json.dumps(ck["request"], indent=2))
+                        ast.write_atomic(pending, json.dumps({**ck["request"], "requested_at": now.isoformat()}, indent=2))
 
             since = _parse_iso(ck.get("stalled_at"))
             if ck.get("passed") and since is not None and approved_at is not None and approved_at > since and not tok.get("approved"):
@@ -9631,9 +9702,10 @@ def _park_scan(dirs: List[str], prefix: str, instance, *, partitions_def=None, s
             if recent >= int(ck.get("max_resumes_each") or ck.get("max_resumes", 3)):
                 stalled(f"{recent} resume runs ended before they could continue")
                 continue
+            kept, left = _parked_run(instance, ck)
             reqs.append({
-                "checkpoint": ck, "reason": reason, "partition_key": pk, "run_key": run_key + (f":r{gone}" if gone else ""),
-                "tags": {_PARK_TAG_CHECKPOINT: cid, _PARK_TAG_OF_RUN: str(ck.get("run_id")), _PARK_TAG_REASON: reason},
+                "checkpoint": ck, "reason": reason, "partition_key": pk, "run_key": run_key + (f":r{gone}" if gone else ""), "left": left,
+                "tags": {**kept, _PARK_TAG_CHECKPOINT: cid, _PARK_TAG_OF_RUN: str(ck.get("run_id")), _PARK_TAG_REASON: reason},
                 "selected_outputs": ck.get("selected_outputs"),
             })
     return reqs, notes
@@ -14434,7 +14506,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         keys = [dg.AssetKey([f"{prefix}_{a}"]) for a in asset_ids]
         sel = dg.AssetSelection.assets(*keys)
         check_sel = dg.AssetSelection.checks_for_assets(*keys)
-        job = dg.define_asset_job(name=f"{prefix}_approval_resume_job", selection=sel | check_sel)
+        own = {k.to_user_string() for k in keys}
+        job = dg.define_asset_job(name=f"{prefix}_approval_resume_job", selection=_AndAfter([f"{prefix}_{a}" for a in asset_ids]) | check_sel)
         interval = int(self.park_sensor_interval_seconds)
 
         bucket_keys = {self.bucket_resource_key} if self.bucket_resource_key else None
@@ -14446,12 +14519,22 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             _sign_in_to_buckets(context, self.bucket_resource_key)
             reqs, notes = _park_scan(dirs, prefix, context.instance, partitions_def=partitions_def,
                                      steps=steps, personas=self.personas, policy=self.policy)
-            out = []
+            out, runnable = [], own
+            if any(set(r["left"]) - own for r in reqs):
+                try:
+                    in_job = context.repository_def.get_job(f"{prefix}_approval_resume_job").asset_layer.executable_asset_keys
+                    runnable = own | {k.to_user_string() for k in in_job}
+                except Exception as exc:  # noqa: BLE001 -- the approved work itself still continues
+                    context.log.warning(f"could not see what comes after {prefix}: {exc}")
             for r in reqs:
-                sel_out = r.get("selected_outputs")
+                after = [a for a in r["left"] if a in runnable and a not in own]
+                missed = [a for a in r["left"] if a not in runnable]
+                if missed:
+                    context.log.warning(f"{r['checkpoint']['id']}: not part of the run that continues, so run them yourself: {missed}")
+                sel_out = [*(r.get("selected_outputs") or sorted(own)), *after]
                 out.append(dg.RunRequest(
                     run_key=r["run_key"], tags=r["tags"], partition_key=r["partition_key"],
-                    asset_selection=[dg.AssetKey([o]) for o in sel_out] if sel_out else None))
+                    asset_selection=[dg.AssetKey.from_user_string(o) for o in sel_out]))
                 context.log.info(f"resuming {r['checkpoint']['id']} ({r['reason']})")
             for n in notes:
                 context.log.info(n)

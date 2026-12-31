@@ -74,7 +74,7 @@ def _fake_slack(monkeypatch, mod, *, reactions_by_ts):
         def auth_test(self):
             return {"user_id": "U_BOT"}
 
-    def fake_post(client, channel, text, approve_emoji, reject_emoji, ping_users):
+    def fake_post(client, channel, text, approve_emoji, reject_emoji, ping_users, thread_ts=None):
         state["n"] += 1
         ts = f"{state['n']}.000"
         posted.append({"channel": channel, "text": text, "ts": ts})

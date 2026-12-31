@@ -215,6 +215,41 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "title_template": {
+      "type": "string",
+      "label": "Heading",
+      "description": "Heading above the message, with `{column}` placeholders. At most 150 characters are shown.",
+      "required": false
+    },
+    "text_format": {
+      "type": "string",
+      "enum": [
+        "slack",
+        "markdown"
+      ],
+      "label": "Message is written in",
+      "default": "slack",
+      "description": "How the message is written. 'slack': Slack's own signs, such as *bold* and _italic_. 'markdown': ordinary Markdown, as an AI writes it, with **bold**, [links](https://example.com), lists, > quotes, code and tables.",
+      "required": false
+    },
+    "footer_template": {
+      "type": "string",
+      "label": "Small line under it",
+      "description": "Small grey line under the message, with `{column}` placeholders. For example 'From the morning report'.",
+      "required": false
+    },
+    "include_run_link": {
+      "type": "boolean",
+      "label": "Link to the run",
+      "description": "Add a link to the Dagster run under the message. Works by itself on Dagster+; elsewhere it needs webserver_base_url.",
+      "required": false
+    },
+    "webserver_base_url": {
+      "type": "string",
+      "label": "Address of your Dagster",
+      "description": "Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+.",
+      "required": false
     }
   },
   "tags": [

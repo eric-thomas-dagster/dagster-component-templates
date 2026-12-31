@@ -1,8 +1,9 @@
 """SmtpSendAssetComponent — send emails via SMTP.
 
 Renders a templated subject/body using upstream-row fields, sends one email
-per row (or one summary email per run). Supports plain-text + HTML bodies,
-attachments referenced by file path, CC/BCC, and STARTTLS / SSL transports.
+per row (or one summary email per run). A body written in Markdown can go out
+as a designed email (`text_format: markdown`), in the built-in design or in
+your own Jinja2 template. Supports plain-text + HTML bodies, attachments referenced by file path, CC/BCC, and STARTTLS / SSL transports.
 
 Common use:
   - Notifications from a pipeline: failed rows → on-call alert email
@@ -21,6 +22,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
+from html import escape
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Literal
 
@@ -51,6 +53,146 @@ def _render(template: str, row: Dict[str, Any]) -> str:
         return "" if v is None else str(v)
     return re.sub(r"\{(\w+)\}", sub, template)
 
+
+
+# How a designed email looks. Email programs are strict: no scripts, no stylesheets that all of them read, tables for the page, and
+# every style on its own element. Replace it with html_template or html_template_url: Jinja2, with the names in _designed's `known`.
+EMAIL_TEMPLATE = """\
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>{{ subject }}</title></head>
+<body style="margin:0;padding:0;background:#f1f0fc">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f0fc"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;border-top:6px solid {{ accent }}">
+{% if logo_url %}<tr><td style="padding:24px 32px 0"><img src="{{ logo_url }}" alt="" height="32" style="display:block;height:32px;border:0"></td></tr>{% endif %}
+<tr><td style="padding:24px 32px 4px;font-family:{{ font }};font-size:24px;line-height:1.3;font-weight:700;color:#17162b">{{ heading }}</td></tr>
+<tr><td style="padding:4px 32px 24px;font-family:{{ font }};font-size:15px;line-height:1.55;color:#17162b">{{ body }}</td></tr>
+{% if footer or run_url %}<tr><td style="padding:14px 32px 20px;border-top:1px solid #e3e1f4;font-family:{{ font }};font-size:12px;line-height:1.5;color:#6b6980">{{ footer }}{% if footer and run_url %} &middot; {% endif %}{% if run_url %}<a href="{{ run_url }}" style="color:#6b6980">See the run</a>{% endif %}</td></tr>{% endif %}
+</table></td></tr></table>
+</body></html>
+"""
+_FONT = "'Inter','Segoe UI',Helvetica,Arial,sans-serif"
+
+
+def _inline(text: str, accent: str) -> str:
+    """One line of Markdown as HTML. What isn't Markdown is escaped: the text may come from an AI, or from a customer."""
+    kept: List[str] = []
+
+    def keep(html: str) -> str:
+        kept.append(html)
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = text.replace("\x00", "")
+    text = re.sub(r"`([^`]+)`", lambda m: keep(f'<code style="background:#f1f0fc;padding:1px 4px;font-family:Consolas,Menlo,monospace;font-size:13px">{escape(m[1])}</code>'), text)
+    link = lambda name, url: keep(f'<a href="{escape(url)}" style="color:{escape(accent)};text-decoration:underline">') + name + keep("</a>")  # noqa: E731
+    text = re.sub(r"!?\[([^\]\n]+)\]\(((?:https?://|mailto:)(?:[^\s()\x00]|\([^\s()\x00]*\))+)\)", lambda m: link(m[1], m[2]), text)
+    text = re.sub(r"!?\[([^\]\n]+)\]\([^)\n]*\)", r"\1", text)  # a link that goes nowhere: only its name
+    text = re.sub(r"(?<![\w\x00])https?://[^\s<>\x00]*[^\s<>\x00.,;:!?)\]'\"]", lambda m: link(m[0], m[0]), text)
+    text = escape(text, quote=False)
+    text = re.sub(r"\*\*(\S(?:.*?\S)?)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"~~(\S(?:.*?\S)?)~~", r"<s>\1</s>", text)
+    text = re.sub(r"(?<![\w*])[*](\S(?:[^*]*?\S)?)[*](?![\w*])|(?<!\w)_(\S(?:[^_]*?\S)?)_(?!\w)", lambda m: f"<em>{m[1] or m[2]}</em>", text)
+    while "\x00" in text:
+        text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])], text)
+    return text
+
+
+def markdown_to_email_html(text: str, accent: str = "#4136d1") -> str:
+    """Markdown as HTML for an email: paragraphs, headings, lists, quotes, tables and code, each with its style on it."""
+    out: List[str] = []
+    lines, i = (text or "").replace("\r\n", "\n").split("\n"), 0
+    item = re.compile(r"^(\s*)(?:([-*+\u2022])|(\d+)[.)])\s+(.*)$")
+    headline = re.compile(r"^(<strong><a [^>]*>[^<]*</a></strong>)[:.]?\s+")  # a point that begins with a linked headline: the rest goes under it
+    starts = re.compile(r"^\s*(?:[-*+\u2022]\s|\d+[.)]\s|>|#{1,6}\s|```|\|)")
+    cells = lambda row: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", row.strip().strip("|"))]  # noqa: E731
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+        elif line.strip().startswith("```"):
+            code, i = [], i + 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i])
+                i += 1
+            i += 1
+            out.append(f'<pre style="margin:12px 0;padding:12px;background:#f1f0fc;font-family:Consolas,Menlo,monospace;font-size:13px;line-height:1.45;white-space:pre-wrap">{escape(chr(10).join(code))}</pre>')
+        elif re.match(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$", line):
+            out.append('<hr style="border:0;border-top:1px solid #e3e1f4;margin:20px 0">')
+            i += 1
+        elif (m := re.match(r"^#{1,6}\s+(.*)$", line)) or (m := re.match(r"^\s*(\*\*[^*\n]+\*\*:?)\s*$", line)):
+            out.append(f'<h2 style="margin:22px 0 6px;font-size:17px;line-height:1.35;font-weight:700;color:#17162b">{_inline(m[1].replace("**", ""), accent)}</h2>')
+            i += 1
+        elif line.lstrip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$", lines[i + 1]):
+            head, rows, i = cells(line), [], i + 2
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                rows.append((cells(lines[i]) + [""] * len(head))[:len(head)])
+                i += 1
+            number = [bool(rows) and all(re.fullmatch(r"[-+$\u20ac\u00a3]?[\d.,]+\s?%?", r[c].replace("**", "")) for r in rows) for c in range(len(head))]
+            side = lambda c: "right" if number[c] else "left"  # noqa: E731
+            top = "".join(f'<th align="{side(c)}" style="padding:8px 10px;border-bottom:2px solid {escape(accent)};font-size:13px;color:#17162b">{_inline(h, accent)}</th>' for c, h in enumerate(head))
+            body = "".join("<tr>" + "".join(f'<td align="{side(c)}" style="padding:8px 10px;border-bottom:1px solid #e3e1f4;font-size:14px;color:#17162b">{_inline(v, accent)}</td>' for c, v in enumerate(r)) + "</tr>" for r in rows)
+            out.append(f'<table width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0;border-collapse:collapse"><tr>{top}</tr>{body}</table>')
+        elif line.lstrip().startswith(">"):
+            said = []
+            while i < len(lines) and lines[i].lstrip().startswith(">"):
+                said.append(_inline(lines[i].lstrip()[1:].strip(), accent))
+                i += 1
+            under = 22 if out and out[-1].endswith(("</ul>", "</ol>")) else 0
+            out.append(f'<blockquote style="margin:8px 0 14px {under}px;padding:2px 0 2px 14px;border-left:3px solid {escape(accent)};font-style:italic;color:#45435c">{"<br>".join(said)}</blockquote>')
+        elif m := item.match(line):
+            tag, first, made = ("ol" if m[3] else "ul"), len(m[1]), []
+            start = f' start="{m[3]}"' if m[3] and m[3] != "1" else ""
+            while i < len(lines) and (m := item.match(lines[i])) and ("ol" if m[3] else "ul") == tag or (made and i < len(lines) and item.match(lines[i]) and len(item.match(lines[i])[1]) > first):
+                m = item.match(lines[i])
+                words, deeper, i = [m[4]], len(m[1]) > first, i + 1
+                while i < len(lines) and lines[i].strip() and not starts.match(lines[i]):
+                    words.append(lines[i].strip())
+                    i += 1
+                made.append(f'<li style="margin:0 0 6px{" 20px" if deeper else ""}">{headline.sub(r"\1<br>", _inline(" ".join(words), accent))}</li>')
+            out.append(f'<{tag}{start} style="margin:6px 0 12px;padding-left:22px">{"".join(made)}</{tag}>')
+        else:
+            words, i = [line.strip()], i + 1
+            while i < len(lines) and lines[i].strip() and not starts.match(lines[i]):
+                words.append(lines[i].strip())
+                i += 1
+            out.append(f'<p style="margin:0 0 12px">{"<br>".join(_inline(w, accent) for w in words)}</p>')
+    return "\n".join(out)
+
+
+def markdown_to_plain(text: str) -> str:
+    """The same text for email programs that show no HTML: without the signs, and with addresses written out."""
+    text = re.sub(r"!?\[([^\]\n]+)\]\(((?:https?://|mailto:)(?:[^\s()\x00]|\([^\s()\x00]*\))+)\)", lambda m: m[1] if m[1] == m[2] else f"{m[1]} ({m[2]})", text or "")
+    text = re.sub(r"!?\[([^\]\n]+)\]\([^)\n]*\)", r"\1", text)
+    text = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    text = re.sub(r"\*\*(\S(?:.*?\S)?)\*\*", r"\1", text)
+    text = re.sub(r"(?m)^(\s*)[-*+]\s+", "\\1\u2022 ", text)
+    return re.sub(r"`([^`\n]+)`", r"\1", text)
+
+
+def _fetch_template(url: str, token_env_var: Optional[str]) -> str:
+    import os
+    import urllib.request
+    if not url.startswith("https://"):
+        raise ValueError("html_template_url must be an https:// address.")
+    request = urllib.request.Request(url, headers={"User-Agent": "dagster-smtp-send"})
+    if token_env_var:
+        token = os.environ.get(token_env_var)
+        if not token:
+            raise ValueError(f"html_template_url needs a token, and {token_env_var} isn't set.")
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310 -- https only, checked above
+        return answer.read().decode("utf-8")
+
+
+def _designed(template: str, known: Dict[str, Any]) -> str:
+    """The email from its Jinja2 template. Values are escaped, except `body`, which is HTML made from Markdown already."""
+    from jinja2.sandbox import SandboxedEnvironment
+    from markupsafe import Markup
+
+    accent = known["accent"]
+    env = SandboxedEnvironment(autoescape=True)
+    env.filters["markdown"] = lambda v: Markup(markdown_to_email_html(str(v or ""), accent))
+    return env.from_string(template).render(**{**known, "body": Markup(known["body"]), "font": Markup(_FONT)})
 
 
 # BEGIN upstream-asset-key normalization (inlined per component; keep copies identical — see tests/test_upstream_keys.py)
@@ -306,7 +448,54 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
     )
     html_body_template: Optional[str] = Field(
         default=None,
-        description="Optional HTML body. If both are set, recipient sees text/html alternative.",
+        description="HTML of your own for the body, with `{column}` placeholders put in as they are. For a designed email, use text_format 'markdown' or html_template.",
+    )
+    text_format: Literal["text", "markdown"] = Field(
+        default="text",
+        description=(
+            "How the body is written. 'text': sent as it is. 'markdown': sent as a designed email, with headings, **bold**, "
+            "[links](https://example.com), lists, > quotes and tables, and as plain text for email programs that show no HTML."
+        ),
+    )
+    heading_template: Optional[str] = Field(
+        default=None,
+        description="Heading at the top of a designed email, with `{column}` placeholders. Left empty, it is the subject.",
+    )
+    logo_url: Optional[str] = Field(
+        default=None,
+        description="Web address of a picture for the top of a designed email. It has to be online: https://…",
+    )
+    accent_color: str = Field(
+        default="#4136d1",
+        description="Color of the line at the top, links and quotes of a designed email, such as #4136d1.",
+    )
+    footer_template: Optional[str] = Field(
+        default=None,
+        description="Small line at the bottom of a designed email, with `{column}` placeholders. For example 'From the morning report'.",
+    )
+    include_run_link: bool = Field(
+        default=False,
+        description="Add a link to the Dagster run at the bottom of a designed email. Works by itself on Dagster+; elsewhere it needs webserver_base_url.",
+    )
+    webserver_base_url: Optional[str] = Field(
+        default=None,
+        description="Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+.",
+    )
+    html_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), "
+            "text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`."
+        ),
+    )
+    html_template_url: Optional[str] = Field(
+        default=None,
+        description="Get html_template from this https address at every run, such as a raw GitHub link.",
+    )
+    html_template_token_env_var: Optional[str] = Field(
+        default=None,
+        description="For html_template_url in a private repository: environment variable with a token.",
+        json_schema_extra={"ui:widget": "env_var"},
     )
 
     summary_template: Optional[str] = Field(
@@ -430,6 +619,12 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
             raise ValueError("smtp_send_asset: set host or host_env_var.")
         if not (self.sender or self.sender_env_var):
             raise ValueError("smtp_send_asset: set sender or sender_env_var.")
+        if self.html_template and self.html_template_url:
+            raise ValueError("smtp_send_asset: set html_template or html_template_url, not both.")
+        if self.html_body_template and (self.text_format == "markdown" or self.html_template or self.html_template_url):
+            raise ValueError("smtp_send_asset: html_body_template is the whole HTML. Leave it out to have the email designed.")
+        if not re.fullmatch(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+", self.accent_color):
+            raise ValueError("smtp_send_asset: accent_color is a color such as #4136d1.")
         return self
 
     @classmethod
@@ -525,6 +720,11 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         att_cols = self.attachment_path_columns or []
         dry = self.dry_run
         cap = self.max_send
+        markdown = self.text_format == "markdown"
+        heading_t, footer_t = self.heading_template, self.footer_template or ""
+        logo_url, accent = self.logo_url, self.accent_color
+        run_link, own_url = self.include_run_link, self.webserver_base_url
+        own_design, design_url, design_token = self.html_template, self.html_template_url, self.html_template_token_env_var
 
         @asset(
             key=AssetKey.from_user_string(asset_name),
@@ -630,12 +830,27 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                     m.add_attachment(data, maintype=maintype, subtype=subtype, filename=p.name)
                 return m
 
+            design = _fetch_template(design_url, design_token) if design_url else own_design or (EMAIL_TEMPLATE if markdown else None)
+            dagster_url = (own_url or getattr(context.instance, "dagit_url", None) or "").rstrip("/") if run_link else ""
+            every_row = upstream.to_dict("records") if own_design or design_url else []
+
+            def both(row: Dict[str, Any], text: str) -> tuple:
+                """(the plain text, the HTML or None)"""
+                if not design:
+                    return text, _render(html_t, row) if html_t else None
+                subject = _render(subj_t, row)
+                return markdown_to_plain(text) if markdown else text, _designed(design, {
+                    "subject": subject, "heading": _render(heading_t, row) if heading_t else subject, "text": text,
+                    "body": markdown_to_email_html(text, accent) if markdown else escape(text).replace("\n", "<br>\n"),
+                    "row": row, "rows": every_row, "footer": _render(footer_t, row), "logo_url": logo_url, "accent": accent,
+                    "run_url": f"{dagster_url}/runs/{context.run_id}" if dagster_url else "",
+                })
+
             messages: List[EmailMessage] = []
             if mode == "per_row":
                 for _, src in upstream.iterrows():
                     row = src.to_dict()
-                    text = _render(body_t, row) if body_t else ""
-                    html = _render(html_t, row) if html_t else None
+                    text, html = both(row, _render(body_t, row) if body_t else "")
                     extras = [str(row.get(c) or "") for c in att_cols]
                     messages.append(build_message(row, text, html, extras))
                     if cap is not None and len(messages) >= cap:
@@ -648,8 +863,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                     table_md = upstream.head(50).to_markdown(index=False) if not upstream.empty else "(empty)"
                     row["table_md"] = table_md
                 text = _render(body_t, row) if body_t else (summ_t or "")
-                text = _render(text, row)
-                html = _render(html_t, row) if html_t else None
+                text, html = both(row, _render(text, row))
                 # Deduplicated attachments across all rows
                 extras = []
                 seen = set()

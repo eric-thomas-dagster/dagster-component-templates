@@ -21,6 +21,34 @@ attributes:
     Your account has {issue_count} issue(s).
 ```
 
+## How it looks
+
+With `text_format: markdown` the body goes out as a designed email: the subject as a heading, then headings, lists, links, quotes and
+tables from the Markdown, and a small line at the bottom. A plain text version always goes along. Text from the data is escaped.
+
+```yaml
+  text_format: markdown
+  body_template: "{body}"
+  logo_url: https://example.com/logo.png   # optional
+  accent_color: "#4136d1"
+  footer_template: From the morning report
+  include_run_link: true
+```
+
+For a design of your own, give `html_template` (Jinja2), or `html_template_url` to fetch it at every run:
+
+```yaml
+  html_template: |
+    <h1 style="color:{{ accent }}">{{ heading }}</h1>
+    {{ body }}
+    {% for r in rows %}<p>{{ r.customer }}: {{ r.total }}</p>{% endfor %}
+    {% if run_url %}<a href="{{ run_url }}">See the run</a>{% endif %}
+```
+
+It can use `subject`, `heading`, `body` (the message as HTML), `text`, `row`, `rows`, `footer`, `run_url`, `logo_url`, `accent` and
+`font`, and the filter `markdown`: `{{ row.notes | markdown }}`. Email programs read no scripts and few stylesheets, so put each
+style on its own element. The built-in design is `EMAIL_TEMPLATE` in `component.py`: a good one to start from.
+
 ## Modes
 
 | Mode | Behavior |
@@ -106,7 +134,17 @@ attributes:
 | `bcc_template` | `str` | — | BCC template (optional). |
 | `subject_template` | `str` | `"Pipeline alert"` | Subject line, with `{column}` placeholders. |
 | `body_template` | `str` | — | Plain-text body, with `{column}` placeholders. |
-| `html_body_template` | `str` | — | Optional HTML body. If both are set, recipient sees text/html alternative. |
+| `html_body_template` | `str` | — | HTML of your own for the body, with `{column}` placeholders put in as they are. For a designed email, use text_format 'markdown' or html_template. |
+| `text_format` | `Literal['text', 'markdown']` | `"text"` | How the body is written. 'text': sent as it is. 'markdown': sent as a designed email, with headings, **bold**, [links](https://example.com), lists, > quotes and tables, and as plain text for email programs that show no HTML. |
+| `heading_template` | `str` | — | Heading at the top of a designed email, with `{column}` placeholders. Left empty, it is the subject. |
+| `logo_url` | `str` | — | Web address of a picture for the top of a designed email. It has to be online: https://… |
+| `accent_color` | `str` | `"#4136d1"` | Color of the line at the top, links and quotes of a designed email, such as #4136d1. |
+| `footer_template` | `str` | — | Small line at the bottom of a designed email, with `{column}` placeholders. For example 'From the morning report'. |
+| `include_run_link` | `bool` | `false` | Add a link to the Dagster run at the bottom of a designed email. Works by itself on Dagster+; elsewhere it needs webserver_base_url. |
+| `webserver_base_url` | `str` | — | Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+. |
+| `html_template` | `str` | — | Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`. |
+| `html_template_url` | `str` | — | Get html_template from this https address at every run, such as a raw GitHub link. |
+| `html_template_token_env_var` | `str` | — | For html_template_url in a private repository: environment variable with a token. |
 | `summary_template` | `str` | — | For mode='summary', a template rendered against the whole DataFrame's row summary (use Markdown — gets rendered into the body as text). |
 | `attachment_path_columns` | `List[str]` | — | Columns whose values are local file paths to attach. Per row in per_row mode; in summary mode, deduplicated across all rows. |
 | `dry_run` | `bool` | `false` | If True, render and log every message but don't SMTP-send. Use for staging. |

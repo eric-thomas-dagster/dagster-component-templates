@@ -81,6 +81,17 @@ This emits only `{asset_name}_pending_watcher` (no asset — there's no single u
 
 ## `target: run_request`
 
+This is the way to ask for a yes about something an agent made: the agent is finished, nothing waits, and nothing is kept in a file.
+A follow-up question in the thread is a new run of the same agent, which reads the thread first.
+
+- A run that answers a Slack message in `slack_channel` asks in that message's thread, and what the yes starts (such as `slack_reply`)
+  posts there too: the `slack/*` run tags go along by themselves.
+- Each question is its own request, and each gate only listens to its own, so several can wait in one channel.
+- `slack_reply` and `teams_reply` post the text that was approved, even when the asset holds a newer answer by then. Any other step reads
+  the asset as it is at that moment.
+- An empty upstream (a step that was skipped) asks nobody.
+
+
 For when there's no separate gate component to hand a decision token to — just "post to Slack,
 wait for a reaction, launch something":
 

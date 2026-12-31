@@ -320,13 +320,78 @@ def _approve_pending_record(approval_dir: str, key: str, *, approved: bool, appr
     }
     fs.write_json(fs.path(f"{key}.json"), tok)
     return tok
+
+
+def _read_or_none(fs, path: str) -> Optional[Dict[str, Any]]:
+    try:
+        found = fs.read_json(path) if fs.exists(path) else None
+    except Exception:  # noqa: BLE001 -- half-written
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _is_decided(pend: Dict[str, Any], tok: Optional[Dict[str, Any]]) -> bool:
+    """Does this answer belong to this request? An answer stays where it is as a record, so the next request finds the one before it."""
+    if not tok or tok.get("consumed_at"):
+        return False
+    if pend.get("fingerprint") and tok.get("fingerprint") != pend["fingerprint"]:
+        return False
+    asked, answered = pend.get("requested_at"), tok.get("approved_at")
+    try:
+        return not (asked and answered) or datetime.fromisoformat(str(answered).replace("Z", "+00:00")) >= datetime.fromisoformat(str(asked).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return True
+
+
+def _still_asks(state: Dict[str, Any], pend: Dict[str, Any], tok: Optional[Dict[str, Any]]) -> bool:
+    """Is the message that was posted the one for this request? A vote counts only for the text it was given under."""
+    if state.get("fingerprint") != pend.get("fingerprint"):
+        return False
+    return not (tok and str(tok.get("approved_at") or "") >= str(state.get("posted_at") or ""))
 # END agentic-pipeline approval contract
 
 
+# BEGIN whose answer (inlined per component; keep copies identical — see tests/test_whose_answer.py)
+def _text_of_this_run(context, upstream: str, loaded: str) -> str:
+    """The text of `upstream` that belongs to this run. An asset holds one value: when two people ask at the same moment, the second
+    answer can be there before the first is read. What a run made is also in its own record, so that decides."""
+    try:
+        for event in context.instance.all_logs(context.run_id, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            made = event.asset_materialization
+            if made is None or made.asset_key.to_user_string() != upstream:
+                continue
+            kept = [v for k, v in (made.metadata or {}).items()
+                    if k == "final_answer" or (k.endswith("__text") and upstream.split("/")[-1].endswith(k[: -len("__text")]))]
+            own = str(getattr(kept[0], "md_str", None) or getattr(kept[0], "text", None) or "") if kept else ""
+            if own and own != "_(empty)_" and not loaded.strip().startswith(own.strip()):
+                context.log.warning(f"{upstream} was made again by another run meanwhile: using this run's own text")
+                return own if len(own) < 2000 else own + "…"
+            return loaded
+    except Exception as e:  # noqa: BLE001 -- without the record there is only the asset
+        context.log.warning(f"could not look up which run made {upstream}: {e}")
+    return loaded
+
+
+def _approved_text(context, upstream: str) -> Optional[str]:
+    """In a run that a yes in Slack or Teams started: the text that person saw, whatever the asset holds by now."""
+    asked_in = next((v for k, v in (context.run.tags or {}).items() if k.endswith("/asked_in_run") and v), None)
+    if not asked_in:
+        return None
+    try:
+        for event in context.instance.all_logs(asked_in, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            md = event.asset_materialization.metadata if event.asset_materialization else {}
+            if getattr(md.get("asked_about"), "text", None) == upstream and "approval_text" in md:
+                return md["approval_text"].text
+    except Exception as e:  # noqa: BLE001 -- e.g. the run was deleted
+        context.log.warning(f"could not look up the approved text: {e}")
+    return None
+# END whose answer
+
+
 def _extract_upstream_text(upstream: Any) -> str:
-    """Prefer `text` / `content` / str-coerce."""
+    """Prefer `text` / `content` / an agent's `final_answer` / str-coerce."""
     if isinstance(upstream, dict):
-        for k in ("text", "content", "value"):
+        for k in ("text", "content", "value", "final_answer", "answer"):
             v = upstream.get(k)
             if isinstance(v, str):
                 return v
@@ -534,12 +599,13 @@ def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
 
 def _post_slack_message(
     slack, channel: str, text: str, approve_emoji: str, reject_emoji: str, ping_users: List[str],
-    event_payload: Optional[Dict[str, Any]] = None,
+    event_payload: Optional[Dict[str, Any]] = None, thread_ts: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post, with approve/reject reactions so voters see the buttons. `event_payload` rides along unseen, see below."""
     pings = " ".join(f"<@{u}>" for u in ping_users) + " " if ping_users else ""
     metadata = {"event_type": _APPROVAL_EVENT_TYPE, "event_payload": event_payload} if event_payload is not None else None
-    posted = slack.post_message(channel, f"{pings}{text}", metadata=metadata)
+    more = {"thread_ts": thread_ts} if thread_ts else {}
+    posted = slack.post_message(channel, f"{pings}{text}", metadata=metadata, **more)
     message_ts, channel_id = posted["ts"], posted["channel"]
     for emoji in (approve_emoji, reject_emoji):
         try:
@@ -587,23 +653,49 @@ def _iter_approval_metadata_messages(slack, channel: str, lookback_hours: float)
             yield {"message_ts": m["ts"], "payload": meta.get("event_payload") or {}}
 
 
-def _find_existing_approval_message(slack, channel: str, safe_key: str, lookback_hours: float) -> Optional[Dict[str, Any]]:
+def _find_existing_approval_message(slack, channel: str, safe_key: str, lookback_hours: float, gate: str, thread_ts: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Search recent channel history for a still-open approval message already posted for
     `safe_key` -- makes (re-)materializing the posting asset idempotent with no local file,
     using Slack itself as the source of truth for "have I already posted this"."""
-    for item in _iter_approval_metadata_messages(slack, channel, lookback_hours):
-        if item["payload"].get("safe_key") == safe_key:
+    if thread_ts:  # a channel's history leaves out what is inside its threads
+        found = ({"message_ts": m["ts"], "payload": (m.get("metadata") or {}).get("event_payload") or {}, "thread_ts": thread_ts}
+                 for m in slack.read_thread(channel, thread_ts, include_all_metadata=True)
+                 if (m.get("metadata") or {}).get("event_type") == _APPROVAL_EVENT_TYPE)
+    else:
+        found = _iter_approval_metadata_messages(slack, channel, lookback_hours)
+    for item in found:
+        if item["payload"].get("safe_key") == safe_key and item["payload"].get("gate") == gate:
             return item
     return None
 
 
-def _scan_pending_approval_messages(slack, channel: str, lookback_hours: float, skip_ts: set) -> List[Dict[str, Any]]:
-    """All still-open approval messages in the channel (within the lookback window), excluding
-    any `message_ts` already known-resolved per the sensor's own cursor."""
+def _scan_pending_approval_messages(slack, channel: str, lookback_hours: float, skip_ts: set, gate: str) -> List[Dict[str, Any]]:
+    """This gate's still-open approval messages in the channel (within the lookback window), excluding
+    any `message_ts` already known-resolved per the sensor's own cursor. Other gates can ask in the same channel:
+    a yes to theirs must not start what this one starts."""
     return [
         item for item in _iter_approval_metadata_messages(slack, channel, lookback_hours)
-        if item["message_ts"] not in skip_ts
+        if item["message_ts"] not in skip_ts and item["payload"].get("gate") == gate
     ]
+
+
+def _asked_in_threads(instance, posted_key: dg.AssetKey, lookback_hours: float, skip_ts: set) -> List[Dict[str, Any]]:
+    """This gate's still-open requests inside threads. A channel's history doesn't list those, so they come from what Dagster kept
+    of the step that asked."""
+    import time as _time
+
+    records = instance.fetch_materializations(
+        dg.AssetRecordsFilter(asset_key=posted_key, after_timestamp=_time.time() - lookback_hours * 3600), limit=200).records
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in records:
+        md = (r.asset_materialization.metadata or {}) if r.asset_materialization else {}
+        asked = getattr(md.get("asked_in_thread"), "data", None)
+        if isinstance(asked, dict) and asked.get("message_ts") and asked["message_ts"] not in skip_ts:
+            out.setdefault(asked["message_ts"], asked)
+    return list(out.values())
+
+
+_SLACK_RUN_TAGS = ("slack/channel", "slack/thread_ts", "slack/message_ts", "slack/user", "slack/placeholder_ts")
 
 
 # ── Component ─────────────────────────────────────────────────────────
@@ -1099,8 +1191,8 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         ping_users = list(self.ping_users_on_post or [])
         message_template = self.message_template or (
             "*Approval needed:* {upstream_text}\n\n"
-            "React :{approve_emoji}: to approve, :{reject_emoji}: to reject. "
-            "Requires {required_approvers} of {n_allowlisted} allowlisted approvers."
+            "React with :{approve_emoji}: for yes or :{reject_emoji}: for no."
+            + (" {required_approvers} of {n_allowlisted} people have to agree." if self.required_approvers > 1 else "")
         )
 
         required_approvers = self.required_approvers
@@ -1172,11 +1264,17 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 raw_key = ",".join(str(k) for k in context.partition_keys)
             elif approval_key_tag:
                 raw_key = str(context.run.tags.get(approval_key_tag) or context.run_id)
+            elif target == "run_request" and context.run.tags.get("slack/message_ts"):
+                raw_key = str(context.run.tags["slack/message_ts"])  # each question asked in Slack is its own request
             else:
                 raw_key = "default"
             safe_key = _safe_partition_key(raw_key)
 
-            upstream_text = _extract_upstream_text(upstream)[:2000]
+            whole_text = _text_of_this_run(context, upstream_asset_key, _extract_upstream_text(upstream))
+            if target == "run_request" and whole_text.strip() in ("", "_(empty)_"):
+                context.log.info(f"{upstream_asset_key} is empty this time: nothing to approve, so nobody is asked")
+                return {"nothing_to_approve": True}
+            upstream_text = whole_text if len(whole_text) <= 2000 else whole_text[:2000] + "… (shortened here)"
             body = message_template.format(
                 upstream_text=upstream_text,
                 approve_emoji=approve_emoji,
@@ -1243,7 +1341,16 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             # source of truth for "have I already posted this" -- search recent history for a
             # still-open approval message for this safe_key before posting a new one.
             slack = _slack(bot_token_env_var)
-            existing = _find_existing_approval_message(slack, slack_channel, safe_key, history_lookback_hours)
+            run_tags = context.run.tags or {}
+            # The run answers a message in this very channel: ask under that message, where the conversation is.
+            thread_ts = run_tags.get("slack/thread_ts") if run_tags.get("slack/channel") == slack_channel else None
+            # What was shown is what gets sent: by the time somebody says yes, the asset may hold the answer to another question.
+            shown = {"asked_about": upstream_asset_key, "approval_text": dg.MetadataValue.text(whole_text)}
+
+            def in_thread(asked: Dict[str, Any]) -> Dict[str, Any]:
+                return {"asked_in_thread": dg.MetadataValue.json({**asked, "thread_ts": thread_ts})} if thread_ts else {}
+
+            existing = _find_existing_approval_message(slack, slack_channel, safe_key, history_lookback_hours, asset_name, thread_ts)
             if existing:
                 context.log.info(
                     f"[slack_approval] partition {raw_key!r} already posted "
@@ -1255,10 +1362,13 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     "slack_message_ts": existing["message_ts"],
                     "partition_key": raw_key,
                     "correlation_mode": "message_metadata",
+                    **in_thread(existing),
                 })
                 return existing
 
             event_payload = {
+                "gate": asset_name,
+                "run_id": context.run_id,
                 "safe_key": safe_key,
                 "partition_key": raw_key,
                 "required_approvers": required_approvers,
@@ -1270,12 +1380,14 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "escalate_slack_user": escalate_slack_user,
                 "posted_at": _now_iso(),
             }
-            if run_request_forward_tags:
-                run_tags = context.run.tags
-                event_payload["forward_tags"] = {k: str(run_tags[k]) for k in run_request_forward_tags if k in run_tags}
+            forward = [*run_request_forward_tags, *(t for t in _SLACK_RUN_TAGS if t not in run_request_forward_tags)]
+            forwarded = {k: str(run_tags[k]) for k in forward if k in run_tags}
+            if forwarded:
+                event_payload["forward_tags"] = forwarded
             posted = _post_slack_message(
-                slack, slack_channel, body, approve_emoji, reject_emoji, ping_users, event_payload,
+                slack, slack_channel, body, approve_emoji, reject_emoji, ping_users, event_payload, thread_ts=thread_ts,
             )
+            asked = {"message_ts": posted["message_ts"], "payload": event_payload}
             context.log.info(
                 f"[slack_approval] posted to {slack_channel} for partition {raw_key!r} "
                 f"(ts={posted['message_ts']}) -- correlation via Slack message metadata, no local file."
@@ -1287,12 +1399,14 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "required_approvers": required_approvers,
                 "allowlisted": ",".join(approver_allowlist),
                 "correlation_mode": "message_metadata",
+                **shown, **in_thread(asked),
             })
             return {"message_ts": posted["message_ts"], "channel_id": posted["channel_id"], "payload": event_payload}
 
         # ── Sensor: poll reactions + write token on quorum ─────────────
 
         sensor_name = f"{asset_name}_watcher"
+        posted_key = dg.AssetKey.from_user_string(posted_asset_name)
 
         def _watch_sidecar_file(context: dg.SensorEvaluationContext):
             fs = _ApprovalFS(approval_dir)
@@ -1414,10 +1528,14 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
             slack = _slack(bot_token_env_var, longest_wait=2)
             try:
-                pending = _scan_pending_approval_messages(slack, slack_channel, history_lookback_hours, resolved_ts)
+                pending = _scan_pending_approval_messages(slack, slack_channel, history_lookback_hours, resolved_ts, asset_name)
             except Exception as e:  # noqa: BLE001
                 context.log.error(f"Slack channel scan failed: {e}. Skipping this tick.")
                 return dg.SensorResult(skip_reason=f"Slack channel scan failed: {e}", cursor=context.cursor)
+            try:
+                pending += _asked_in_threads(context.instance, posted_key, history_lookback_hours, resolved_ts)
+            except Exception as e:  # noqa: BLE001 -- what was asked in the channel itself still counts
+                context.log.warning(f"could not look up what was asked in threads: {e}")
 
             if not pending:
                 return dg.SensorResult(skip_reason="no open approval messages in the scanned window", cursor=context.cursor)
@@ -1469,7 +1587,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                 try:
                                     slack.post_message(
                                         channel=slack_channel,
-                                        thread_ts=message_ts,
+                                        thread_ts=item.get("thread_ts") or message_ts,
                                         text=(
                                             f"<@{payload['escalate_slack_user']}> — approval on this "
                                             f"partition (`{payload.get('partition_key', safe_key)}`) has been "
@@ -1483,6 +1601,13 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 if decision is not None:
                     approved, approver, reason = decision
+                    if item.get("thread_ts") and not approved:
+                        said = "Nobody approved this in time, so I stopped here." if approver == "timeout" else (
+                            f"{', '.join(f'<@{u}>' for u in approver.split(','))} said no, so I stopped here.")
+                        try:
+                            slack.reply(slack_channel, item["thread_ts"], said)
+                        except Exception as e:  # noqa: BLE001 -- the decision itself still counts
+                            context.log.warning(f"could not say in the thread that {safe_key} was not approved: {e}")
                     if target == "human_approval_gate":
                         token_body = {
                             "approved": approved, "approver": approver, "reason": reason,
@@ -1502,6 +1627,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             f"{run_request_tag_prefix}/approver": approver,
                             f"{run_request_tag_prefix}/reason": reason,
                             f"{run_request_tag_prefix}/partition_key": payload.get("partition_key", safe_key),
+                            f"{run_request_tag_prefix}/asked_in_run": str(payload.get("run_id") or ""),
                         }
                         # Forwarded tags (e.g. jira/issue_key) never overwrite the decision tags.
                         for k, v in (payload.get("forward_tags") or {}).items():
@@ -1594,12 +1720,13 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 key = pend.get("key")
                 if not key:
                     continue
-                token_path = fs.path(f"{key}.json")
-                if fs.exists(token_path):
-                    continue  # already decided -- agentic_pipeline's own resume sensor picks this up
+                tok = _read_or_none(fs, fs.path(f"{key}.json"))
+                if _is_decided(pend, tok):
+                    continue  # agentic_pipeline's own resume sensor picks this up
 
                 sidecar_path = fs.path(f"{key}{_SLACK_STATE_SUFFIX}")
-                if not fs.exists(sidecar_path):
+                before = _read_or_none(fs, sidecar_path)
+                if before is None or not _still_asks(before, pend, tok):
                     # Not posted yet: post the pipeline's own summary (what the reviewer was actually shown) and
                     # come back next tick to start counting votes -- gives reactions a moment to land first.
                     slack = _slack(bot_token_env_var, longest_wait=2)
@@ -1612,8 +1739,17 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         n_allowlisted=len(approver_allowlist),
                         partition_key=key,
                     )
-                    posted = _post_slack_message(slack, slack_channel, body, approve_emoji, reject_emoji, ping_users)
+                    # Asked in this very channel: the question belongs under the message it is about.
+                    asked_in = pend.get("asked_in") or {}
+                    thread_ts = asked_in.get("slack/thread_ts") if asked_in.get("slack/channel") == slack_channel else None
+                    posted = _post_slack_message(slack, slack_channel, body, approve_emoji, reject_emoji, ping_users, thread_ts=thread_ts)
+                    if before and not (tok and str(tok.get("approved_at") or "") >= str(before.get("posted_at") or "")):
+                        try:
+                            slack.reply(before["channel_id"], before.get("thread_ts") or before["message_ts"], "This has changed since. Please answer the new request instead.")
+                        except Exception as e:  # noqa: BLE001 -- a courtesy
+                            context.log.warning(f"could not say that the earlier request for {key} is replaced: {e}")
                     state = {
+                        "fingerprint": pend.get("fingerprint"), "thread_ts": thread_ts,
                         "message_ts": posted["message_ts"], "channel_id": posted["channel_id"],
                         "partition_key": key, "safe_partition_key": key, "bot_user_id": bot_user_id,
                         "posted_at": _now_iso(), "required_approvers": required_approvers,
@@ -1657,7 +1793,7 @@ class SlackApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             elif on_to == "escalate" and state.get("escalate_slack_user") and not state.get("escalated_at"):
                                 try:
                                     slack.post_message(
-                                        channel=state["channel_id"], thread_ts=state["message_ts"],
+                                        channel=state["channel_id"], thread_ts=state.get("thread_ts") or state["message_ts"],
                                         text=(f"<@{state['escalate_slack_user']}> — approval pending `{key}` has been "
                                               f"waiting {timeout}h. Please review."),
                                     )

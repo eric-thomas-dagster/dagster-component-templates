@@ -308,9 +308,46 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# BEGIN whose answer (inlined per component; keep copies identical — see tests/test_whose_answer.py)
+def _text_of_this_run(context, upstream: str, loaded: str) -> str:
+    """The text of `upstream` that belongs to this run. An asset holds one value: when two people ask at the same moment, the second
+    answer can be there before the first is read. What a run made is also in its own record, so that decides."""
+    try:
+        for event in context.instance.all_logs(context.run_id, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            made = event.asset_materialization
+            if made is None or made.asset_key.to_user_string() != upstream:
+                continue
+            kept = [v for k, v in (made.metadata or {}).items()
+                    if k == "final_answer" or (k.endswith("__text") and upstream.split("/")[-1].endswith(k[: -len("__text")]))]
+            own = str(getattr(kept[0], "md_str", None) or getattr(kept[0], "text", None) or "") if kept else ""
+            if own and own != "_(empty)_" and not loaded.strip().startswith(own.strip()):
+                context.log.warning(f"{upstream} was made again by another run meanwhile: using this run's own text")
+                return own if len(own) < 2000 else own + "…"
+            return loaded
+    except Exception as e:  # noqa: BLE001 -- without the record there is only the asset
+        context.log.warning(f"could not look up which run made {upstream}: {e}")
+    return loaded
+
+
+def _approved_text(context, upstream: str) -> Optional[str]:
+    """In a run that a yes in Slack or Teams started: the text that person saw, whatever the asset holds by now."""
+    asked_in = next((v for k, v in (context.run.tags or {}).items() if k.endswith("/asked_in_run") and v), None)
+    if not asked_in:
+        return None
+    try:
+        for event in context.instance.all_logs(asked_in, of_type=dg.DagsterEventType.ASSET_MATERIALIZATION):
+            md = event.asset_materialization.metadata if event.asset_materialization else {}
+            if getattr(md.get("asked_about"), "text", None) == upstream and "approval_text" in md:
+                return md["approval_text"].text
+    except Exception as e:  # noqa: BLE001 -- e.g. the run was deleted
+        context.log.warning(f"could not look up the approved text: {e}")
+    return None
+# END whose answer
+
+
 def _extract_upstream_text(upstream: Any) -> str:
     if isinstance(upstream, dict):
-        for k in ("text", "content", "value"):
+        for k in ("text", "content", "value", "final_answer", "answer"):
             v = upstream.get(k)
             if isinstance(v, str):
                 return v
@@ -838,6 +875,9 @@ def _extract_approval_metadata(message: Dict[str, Any]) -> Optional[Dict[str, An
     return None
 
 
+_TEAMS_RUN_TAGS = ("teams/team_id", "teams/channel_id", "teams/thread_id", "teams/message_id", "teams/user", "teams/placeholder_id")
+
+
 def _iter_teams_approval_messages(teams, team_id: str, channel_id: str, lookback_hours: float):
     """Yields {message_id, payload} for every message of the last `lookback_hours` that carries one, newest first."""
     for message in teams.iter_channel(team_id, channel_id, hours=lookback_hours):
@@ -846,17 +886,18 @@ def _iter_teams_approval_messages(teams, team_id: str, channel_id: str, lookback
             yield {"message_id": message["id"], "payload": payload}
 
 
-def _find_existing_teams_approval_message(teams, team_id: str, channel_id: str, safe_key: str, lookback_hours: float) -> Optional[Dict[str, Any]]:
+def _find_existing_teams_approval_message(teams, team_id: str, channel_id: str, safe_key: str, lookback_hours: float, gate: str) -> Optional[Dict[str, Any]]:
     for item in _iter_teams_approval_messages(teams, team_id, channel_id, lookback_hours):
-        if item["payload"].get("safe_key") == safe_key:
+        if item["payload"].get("safe_key") == safe_key and item["payload"].get("gate") == gate:
             return item
     return None
 
 
-def _scan_pending_teams_approval_messages(teams, team_id: str, channel_id: str, lookback_hours: float, skip_ids: set) -> List[Dict[str, Any]]:
+def _scan_pending_teams_approval_messages(teams, team_id: str, channel_id: str, lookback_hours: float, skip_ids: set, gate: str) -> List[Dict[str, Any]]:
+    """This gate's own open requests. Other gates can ask in the same channel: a yes to theirs must not start what this one starts."""
     return [
         item for item in _iter_teams_approval_messages(teams, team_id, channel_id, lookback_hours)
-        if item["message_id"] not in skip_ids
+        if item["message_id"] not in skip_ids and item["payload"].get("gate") == gate
     ]
 
 
@@ -880,6 +921,34 @@ def _approve_pending_record(approval_dir: str, key: str, *, approved: bool, appr
     }
     fs.write_json(fs.path(f"{key}.json"), tok)
     return tok
+
+
+def _read_or_none(fs, path: str) -> Optional[Dict[str, Any]]:
+    try:
+        found = fs.read_json(path) if fs.exists(path) else None
+    except Exception:  # noqa: BLE001 -- half-written
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _is_decided(pend: Dict[str, Any], tok: Optional[Dict[str, Any]]) -> bool:
+    """Does this answer belong to this request? An answer stays where it is as a record, so the next request finds the one before it."""
+    if not tok or tok.get("consumed_at"):
+        return False
+    if pend.get("fingerprint") and tok.get("fingerprint") != pend["fingerprint"]:
+        return False
+    asked, answered = pend.get("requested_at"), tok.get("approved_at")
+    try:
+        return not (asked and answered) or datetime.fromisoformat(str(answered).replace("Z", "+00:00")) >= datetime.fromisoformat(str(asked).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return True
+
+
+def _still_asks(state: Dict[str, Any], pend: Dict[str, Any], tok: Optional[Dict[str, Any]]) -> bool:
+    """Is the message that was posted the one for this request? A vote counts only for the text it was given under."""
+    if state.get("fingerprint") != pend.get("fingerprint"):
+        return False
+    return not (tok and str(tok.get("approved_at") or "") >= str(state.get("posted_at") or ""))
 # END agentic-pipeline approval contract
 
 
@@ -1470,11 +1539,17 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 raw_key = context.partition_key
             elif context.has_partition_key_range:
                 raw_key = ",".join(str(k) for k in context.partition_keys)
+            elif target == "run_request":  # each question, and each run, is its own request: a new report isn't approved under the old one
+                raw_key = str(context.run.tags.get("teams/message_id") or context.run_id)
             else:
                 raw_key = "default"
             safe_key = _safe_partition_key(raw_key)
 
-            upstream_text = _extract_upstream_text(upstream)[:2000]
+            whole_text = _text_of_this_run(context, upstream_asset_key, _extract_upstream_text(upstream))
+            if target == "run_request" and whole_text.strip() in ("", "_(empty)_"):
+                context.log.info(f"{upstream_asset_key} is empty this time: nothing to approve, so nobody is asked")
+                return {"nothing_to_approve": True}
+            upstream_text = whole_text if len(whole_text) <= 2000 else whole_text[:2000] + "… (shortened here)"
             html = message_template.format(
                 upstream_text=upstream_text.replace("<", "&lt;").replace(">", "&gt;"),
                 approve=approve_label,
@@ -1547,7 +1622,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             # channel's own message list) is the source of truth for "have I already posted this".
             fs = _ApprovalFS(approval_dir) if approval_dir else None
             teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, state_key=teams_state_key)
-            existing = _find_existing_teams_approval_message(teams, team_id, channel_id, safe_key, history_lookback_hours)
+            existing = _find_existing_teams_approval_message(teams, team_id, channel_id, safe_key, history_lookback_hours, asset_name)
             if existing:
                 context.log.info(
                     f"[teams_approval] partition {raw_key!r} already posted "
@@ -1562,6 +1637,8 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 return existing
 
             event_payload = {
+                "gate": asset_name,
+                "run_id": context.run_id,
                 "safe_key": safe_key,
                 "partition_key": raw_key,
                 "required_approvers": required_approvers,
@@ -1574,6 +1651,9 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "escalate_teams_user": escalate_teams_user,
                 "posted_at": _now_iso(),
             }
+            asked = {k: v for k, v in (context.run.tags or {}).items() if k in _TEAMS_RUN_TAGS}
+            if asked:  # the answer belongs in the conversation it came from
+                event_payload["forward_tags"] = asked
             posted = _post_teams_message(teams, team_id, channel_id, html, event_payload)
             context.log.info(
                 f"[teams_approval] posted to team={team_id} channel={channel_id} for partition "
@@ -1590,6 +1670,8 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "mode": mode,
                 "allowlisted": ",".join(approver_allowlist),
                 "correlation_mode": "message_metadata",
+                # What was shown is what gets sent: by the time somebody says yes, the asset may hold the answer to another question.
+                "asked_about": upstream_asset_key, "approval_text": dg.MetadataValue.text(whole_text),
             })
             return {"message_id": posted["message_id"], "web_url": posted.get("web_url", ""), "payload": event_payload}
 
@@ -1723,7 +1805,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             fs = _ApprovalFS(approval_dir) if approval_dir else None
             try:
                 teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, longest_wait=2, state_key=teams_state_key)
-                pending = _scan_pending_teams_approval_messages(teams, team_id, channel_id, history_lookback_hours, resolved_ids)
+                pending = _scan_pending_teams_approval_messages(teams, team_id, channel_id, history_lookback_hours, resolved_ids, asset_name)
             except Exception as e:  # noqa: BLE001
                 context.log.error(f"Teams channel scan failed: {e}. Skipping this tick.")
                 return dg.SensorResult(skip_reason=f"Teams channel scan failed: {e}", cursor=context.cursor)
@@ -1805,7 +1887,10 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                             f"{run_request_tag_prefix}/approver": approver,
                             f"{run_request_tag_prefix}/reason": reason,
                             f"{run_request_tag_prefix}/partition_key": payload.get("partition_key", safe_key),
+                            f"{run_request_tag_prefix}/asked_in_run": str(payload.get("run_id") or ""),
                         }
+                        for k, v in (payload.get("forward_tags") or {}).items():
+                            tags.setdefault(str(k), str(v))
                         if run_request_mode == "job":
                             run_requests.append(dg.RunRequest(
                                 run_key=run_key, job_name=run_request_job_name,
@@ -1894,12 +1979,13 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 key = pend.get("key")
                 if not key:
                     continue
-                token_path = fs.path(f"{key}.json")
-                if fs.exists(token_path):
-                    continue
+                tok = _read_or_none(fs, fs.path(f"{key}.json"))
+                if _is_decided(pend, tok):
+                    continue  # agentic_pipeline's own resume sensor picks this up
 
                 sidecar_path = fs.path(f"{key}{_TEAMS_STATE_SUFFIX}")
-                if not fs.exists(sidecar_path):
+                before = _read_or_none(fs, sidecar_path)
+                if before is None or not _still_asks(before, pend, tok):
                     html = message_template.format(
                         upstream_text=(pend.get("summary") or pend.get("preview") or "(no summary provided)").replace("<", "&lt;").replace(">", "&gt;"),
                         approve=approve_label, reject=reject_label, required_approvers=required_approvers,
@@ -1907,7 +1993,13 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                     teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, longest_wait=2, state_key=teams_state_key)
                     posted = _post_teams_message(teams, team_id, channel_id, html)
+                    if before and not (tok and str(tok.get("approved_at") or "") >= str(before.get("posted_at") or "")):
+                        try:
+                            teams.reply(before["team_id"], before["channel_id"], before["message_id"], "This has changed since. Please answer the new request instead.")
+                        except Exception as e:  # noqa: BLE001 -- a courtesy
+                            context.log.warning(f"could not say that the earlier request for {key} is replaced: {e}")
                     state = {
+                        "fingerprint": pend.get("fingerprint"),
                         "message_id": posted["message_id"], "web_url": posted.get("web_url", ""),
                         "team_id": team_id, "channel_id": channel_id, "partition_key": key,
                         "safe_partition_key": key, "posted_at": _now_iso(), "required_approvers": required_approvers,

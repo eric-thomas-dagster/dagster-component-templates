@@ -118,6 +118,11 @@ def test_slack_job_uses_the_usual_variable_as_before(project, web, monkeypatch, 
     assert _run(SLACK_JOB, project, **settings)[0] and web.sent[0][0] == "https://hook.example/usual"
 
 
+def test_slack_job_uses_the_token_when_a_form_wrote_the_defaults_out(project, web):
+    assert _run(SLACK_JOB, project, resource_key="bot", channel="#ops", webhook_url_env="SLACK_WEBHOOK_URL", icon_emoji=":robot_face:")[0]
+    assert web.sent == [(SLACK_API, {"channel": "#ops", "text": "done"}, {"Authorization": "Bearer xoxb-team"})]
+
+
 def test_slack_job_says_whats_wrong(project, web, monkeypatch):
     with pytest.raises(ValueError, match="'bot' posts with a bot token. Set channel"):
         _run(SLACK_JOB, project, resource_key="bot")

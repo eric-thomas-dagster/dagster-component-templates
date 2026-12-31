@@ -372,10 +372,15 @@ class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Slack Notification Job', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        # A form may write the usual variable out, so that name alone doesn't say somebody wants a webhook.
+        usual = self.webhook_url_env in ("", type(self).model_fields["webhook_url_env"].default)
+        written = "webhook_url_env" in self.model_fields_set and bool(self.webhook_url_env)
         self = _use_connection(self, context, {"webhook_url_env": "webhook_url_env_var"})
         bot_token_env_var = None
-        if self.resource_key and not (self.webhook_url_env and "webhook_url_env" in self.model_fields_set):  # neither the step nor the connection names a webhook
-            bot_token_env_var = _slack_connection("resource_key", self.resource_key, context).token_env_var
+        if self.resource_key and usual:
+            slack = _slack_connection("resource_key", self.resource_key, context)
+            if slack.token_env_var and not slack.webhook_url_env_var and (self.channel or not written):
+                bot_token_env_var = slack.token_env_var
             if bot_token_env_var and not self.channel:
                 raise ValueError(f"resource_key: the connection {self.resource_key!r} posts with a bot token. Set channel, to say where.")
         _self = self
@@ -386,7 +391,7 @@ class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
             import requests, os
             if bot_token_env_var:
                 # The bot has its own name and picture, and changing them needs a scope of its own: only when asked to.
-                look = {name: getattr(self, name) or None for name in ("username", "icon_emoji") if name in self.model_fields_set}
+                look = {name: getattr(self, name) for name in ("username", "icon_emoji") if getattr(self, name) not in (None, "", type(self).model_fields[name].default)}
                 _post_as_bot(bot_token_env_var, self.channel, self.message, **look)
                 context.log.info(f"sent {len(self.message)} chars to slack")
                 return

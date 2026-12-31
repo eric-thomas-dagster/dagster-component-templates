@@ -1,0 +1,16 @@
+type: dagster_community_components.AgentEvalComponent
+attributes:
+  asset_name: inbox_eval
+  agent: inbox
+  min_score: 1.0
+  golden_set:
+    - id: late_order
+      input: "Where is my order? It was due on Monday."
+      expected:
+        - Asks for the order number
+        - Doesn't promise a date
+    - id: refund
+      input: "I want my money back."
+      expected:
+        - Says the billing team will look at it
+        - contains: billing

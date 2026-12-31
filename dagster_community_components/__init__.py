@@ -62,7 +62,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.329"
+    __version__ = "0.10.330"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 
@@ -107,6 +107,7 @@ _CLASS_PATHS: dict[str, str] = {
     "AdyenIngestionComponent": "assets/ingestion/adyen_ingestion/component.py",
     "AgentCardComponent": "assets/ai/agent_card/component.py",
     "AgentCardWorkspaceComponent": "assets/ai/agent_card_workspace/component.py",
+    "AgentEvalComponent": "assets/ai/agent_eval/component.py",
     "AgentFixtureCheckComponent": "assets/ai/agent_fixture_check/component.py",
     "AgentMemoryStoreComponent": "assets/ai/agent_memory_store/component.py",
     "AgentResultToDataFrameComponent": "assets/transforms/agent_result_to_dataframe/component.py",
@@ -259,8 +260,6 @@ _CLASS_PATHS: dict[str, str] = {
     "CacheInvalidationJobComponent": "jobs/cache_invalidation_job/component.py",
     "CachedAssetComponent": "assets/infrastructure/cached_asset/component.py",
     "CalendarSyncComponent": "assets/sinks/calendar_sync/component.py",
-    "WebsiteSecurityCheckComponent": "assets/analytics/website_security_check/component.py",
-    "TableToNoteComponent": "assets/transforms/table_to_note/component.py",
     "CalendlyIngestionComponent": "assets/ingestion/calendly_ingestion/component.py",
     "CallerContext": "resources/context_receipt_store/component.py",
     "CampaignPerformanceComponent": "assets/analytics/campaign_performance/component.py",
@@ -1676,6 +1675,7 @@ _CLASS_PATHS: dict[str, str] = {
     "TM1ResourceComponent": "resources/tm1_resource/component.py",
     "TM1WorkspaceComponent": "integrations/tm1_workspace/component.py",
     "TSCovariateForecastComponent": "assets/analytics/ts_covariate_forecast/component.py",
+    "TableToNoteComponent": "assets/transforms/table_to_note/component.py",
     "TableauAssetsComponent": "integrations/tableau_assets/component.py",
     "TalendCloudWorkspaceComponent": "integrations/talend_cloud_workspace/component.py",
     "TalkdeskIngestionComponent": "assets/ingestion/talkdesk_ingestion/component.py",
@@ -1822,6 +1822,7 @@ _CLASS_PATHS: dict[str, str] = {
     "WebhookCallbackAssetComponent": "assets/infrastructure/webhook_callback_asset/component.py",
     "WebhookInboxSensorComponent": "sensors/webhook_inbox_sensor/component.py",
     "WebhookLineageExportJobComponent": "jobs/webhook_lineage_export_job/component.py",
+    "WebsiteSecurityCheckComponent": "assets/analytics/website_security_check/component.py",
     "WeightedAverageComponent": "assets/transforms/weighted_average/component.py",
     "WindowCalculationComponent": "transforms/window_calculation/component.py",
     "WooCommerceIngestionComponent": "assets/ingestion/woocommerce_ingestion/component.py",

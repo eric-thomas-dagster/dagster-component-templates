@@ -13538,6 +13538,211 @@
       "tags": []
     }
   },
+  "AgentEvalComponent": {
+    "deps_missing": false,
+    "doc": "Try an agent on examples, and check each answer against what it should do (see module docstring).",
+    "module": "dagster_community_components.assets.ai.agent_eval.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "description": "The agent to test: the folder of its AgenticPipelineComponent, seen from the project's `defs` folder (e.g. 'inbox' for defs/inbox/defs.yaml).",
+          "title": "Agent",
+          "type": "string"
+        },
+        "asset_name": {
+          "description": "Dagster asset name",
+          "title": "Asset Name",
+          "type": "string"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "golden_set": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "List of {input: str, expected: [str | {contains: str}], id?: str} dicts. `input` is what the agent is given; empty uses the agent's own source. Each `expected` is one thing a good answer does, in plain words, judged by a model. `{contains: '30 days'}` is looked up instead: those words have to be in the answer. Without any, the agent only has to finish.",
+          "title": "Golden Set"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "judge": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Judge"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "looking_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Looking Tools"
+        },
+        "min_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.0,
+          "title": "Min Score"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "with_every_tool": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "With Every Tool"
+        }
+      },
+      "required": [
+        "asset_name",
+        "agent",
+        "golden_set"
+      ],
+      "title": "Agent Eval",
+      "type": "object",
+      "ui:order": [
+        "asset_name",
+        "agent",
+        "golden_set",
+        "min_score",
+        "judge",
+        "with_every_tool",
+        "looking_tools",
+        "group_name",
+        "description",
+        "owners",
+        "asset_tags",
+        "kinds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "AgentFixtureCheckComponent": {
     "deps_missing": false,
     "doc": "Attach a fixture-grading asset check to an agent's outcome asset.\n\n    Example:\n\n    ```yaml\n    type: dagster_community_components.AgentFixtureCheckComponent\n    attributes:\n      asset_key: improvement_advisor_outcome\n      fixtures_file: eval/improvement_fixtures.json\n      min_recall: 0.5\n      severity: WARN\n    ```\n    ",

@@ -3880,6 +3880,199 @@
               }
             },
             {
+              "title": "hermes",
+              "type": "object",
+              "required": [
+                "id",
+                "op"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "description": "Optional human name for this step's prompt version (e.g. v3); emitted as agentic_prompt_version. Default: a stable hash of the prompt template, persona, model and params."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Optional prior step id. Its text goes into `prompt_template` as `{text}`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "Typed named inputs (port substitution in system_prompt / prompt_template)."
+                },
+                "when": {
+                  "type": "object",
+                  "required": [
+                    "source"
+                  ],
+                  "description": "Guard: run this step only if the predicate holds. {source: <prior step id>, field: <result key, default text>, <one predicate>, on_skip: <optional>}. Any kind of step takes it, so branch by giving each branch its own `when` instead of nesting a sub_pipeline.",
+                  "properties": {
+                    "source": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "equals": {},
+                    "in": {
+                      "type": "array"
+                    },
+                    "contains": {},
+                    "regex": {
+                      "type": "string"
+                    },
+                    "truthy": {
+                      "type": "boolean"
+                    },
+                    "falsy": {
+                      "type": "boolean"
+                    },
+                    "gt": {
+                      "type": "number"
+                    },
+                    "gte": {
+                      "type": "number"
+                    },
+                    "lt": {
+                      "type": "number"
+                    },
+                    "lte": {
+                      "type": "number"
+                    },
+                    "not": {
+                      "type": "boolean"
+                    },
+                    "on_skip": {
+                      "type": "string",
+                      "enum": [
+                        "marker",
+                        "empty",
+                        "passthrough"
+                      ],
+                      "description": "What a skipped step hands on: 'marker' (default) a note that it was skipped, 'empty' nothing (use it when a later step combines the branches), 'passthrough' its own source text."
+                    }
+                  }
+                },
+                "policy": {
+                  "type": "object",
+                  "description": "Per-step agent policy; can only further restrict the pipeline-level `policy:` block."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "This step's own asset description, shown in the Dagster UI's catalog/asset-graph pages. Falls back to the pipeline-level `description:` field when omitted (today's default -- every step reads the same description). Set per step to tell a pipeline's assets apart in the UI."
+                },
+                "persona": {
+                  "type": "string",
+                  "description": "Name resolved against the top-level personas: block; expands into this step's LLM sub-config(s)."
+                },
+                "op": {
+                  "const": "hermes"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Model, by its provider's name. Default: the one Hermes is set to."
+                },
+                "effort": {
+                  "type": "string",
+                  "description": "How long it thinks: none, minimal, low, medium, high, xhigh, max or ultra. Default: the one Hermes is set to."
+                },
+                "system_prompt": {
+                  "type": "string",
+                  "description": "What it should do. Sent first, followed by prompt_template."
+                },
+                "prompt_template": {
+                  "type": "string",
+                  "description": "What it works on this run. {text} is the source."
+                },
+                "allowed_tools": {
+                  "type": "array",
+                  "description": "The only tools it may use, by Hermes' groups: web, file, terminal, browser, code_execution, vision, skills, memory and more (`hermes tools list`), the name of a tool server added to that Hermes, or <server>__<tool> for one of mcp_servers. file can also write; terminal runs commands as the user this pipeline runs as. Default: web."
+                },
+                "mcp_servers": {
+                  "type": "array",
+                  "description": "Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. Needs api_key_env_var or api_base_env_var."
+                },
+                "required_tool_calls": {
+                  "type": "array",
+                  "description": "Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them."
+                },
+                "working_directory": {
+                  "type": "string",
+                  "description": "Folder it works in, such as a cloned repository. Default: an empty temporary folder."
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this many turns."
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "description": "Stop, and fail, after this long."
+                },
+                "api_key_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds an API key of `provider`. The step then gets a Hermes of its own that knows nothing of the one on this machine, may only write in its folder, and is gone afterwards. Default: the Hermes signed in on this machine (`hermes model`)."
+                },
+                "api_base_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds the address of a model server, in the format of OpenAI, such as http://my-server:8000/v1. In place of provider; also a Hermes of its own."
+                },
+                "env_vars": {
+                  "type": "array",
+                  "description": "Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run; [] gives it none. Needs api_key_env_var or api_base_env_var."
+                },
+                "github_resource_key": {
+                  "type": "string",
+                  "description": "GitHub connection of this project (its resource_key) that may read and change the repository."
+                },
+                "github_token_env_var": {
+                  "type": "string",
+                  "description": "Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used."
+                },
+                "hermes_command": {
+                  "type": "string",
+                  "description": "Full path of the hermes program, when it isn't found by itself."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "Who runs the model, by Hermes' name: anthropic, openai-api, openrouter, gemini, xai, deepseek. Default: the one Hermes is set to. Needed with api_key_env_var, where it is one of these."
+                },
+                "repository": {
+                  "type": "string",
+                  "description": "GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual."
+                },
+                "repository_branch": {
+                  "type": "string",
+                  "description": "Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to."
+                },
+                "repository_pull_requests": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "merge"
+                  ],
+                  "description": "Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither."
+                },
+                "server_key_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds that server's key: what API_SERVER_KEY is set to there. Default: HERMES_SERVER_KEY."
+                },
+                "server_url_env_var": {
+                  "type": "string",
+                  "description": "Name of the variable that holds the address of a Hermes server, such as http://my-server:8642. The work is done there, with the tools and settings it has there, so nothing has to be installed where this runs."
+                },
+                "setup_command": {
+                  "type": "string",
+                  "description": "Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository."
+                },
+                "use_own_settings": {
+                  "type": "boolean",
+                  "description": "Also use what the Hermes signed in on this machine remembers: its memory, its character, its skills and the folder's AGENTS.md."
+                }
+              }
+            },
+            {
               "title": "filter",
               "type": "object",
               "required": [

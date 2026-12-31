@@ -67,6 +67,7 @@ _PROGRAMS = {  # what each program's own tools that only look are called
     "claude_code": ("WebSearch", "WebFetch", "Read", "Glob", "Grep"),
     "opencode": ("read", "glob", "grep", "webfetch", "websearch"),
     "vibe": ("read_file", "web_search", "web_fetch"),
+    "hermes": ("web",),
     "codex": (),
 }
 _IS_A_TEST = ("This is a test. Tools that write, send, save or change something may be left out on purpose. Do the rest, and where you would "
@@ -183,7 +184,7 @@ def _for_a_test(steps: List[Dict[str, Any]], looking: Optional[List[str]], folde
             out.append(_stand_in(step, folder))
         elif looking is None:
             out.append({**step, "steps": _for_a_test(step["steps"], None, folder, server_name)[0]} if op == "sub_pipeline" and step.get("steps") else step)
-        elif op in _ELSEWHERE or step.get("repository") or (op == "mcp_call" and not _matches(str(step.get("mcp_tool_name")), looking)):
+        elif op in _ELSEWHERE or step.get("repository") or step.get("server_url_env_var") or (op == "mcp_call" and not _matches(str(step.get("mcp_tool_name")), looking)):
             gone.append(step["id"])
             out.append(_stand_in(step, folder))
         elif op == "sub_pipeline" and step.get("steps"):
@@ -217,8 +218,9 @@ def _model_of(steps: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     for step in steps:
         op = step.get("op")
         if op in _PROGRAMS:
-            same = ("model", "effort", "api_key_env_var", "api_base_env_var", "timeout_seconds")
-            return {"op": op, **{k: v for k, v in step.items() if k in same or k.endswith(("_command", "_account_folder"))}, **({} if op == "codex" else {"allowed_tools": []})}
+            same = ("model", "provider", "effort", "api_key_env_var", "api_base_env_var", "server_url_env_var", "server_key_env_var", "timeout_seconds")
+            return {"op": op, **{k: v for k, v in step.items() if k in same or k.endswith(("_command", "_account_folder"))},
+                    **({} if op == "codex" or step.get("server_url_env_var") else {"allowed_tools": []})}
         if found := named(step):
             return {"op": "llm_call", **found}
     return None

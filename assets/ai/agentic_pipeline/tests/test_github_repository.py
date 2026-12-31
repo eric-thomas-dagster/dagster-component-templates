@@ -386,5 +386,5 @@ def test_what_cannot_be_a_pull_request(pulls):
 
 def test_every_agent_gets_the_tools(mod):
     desk = SimpleNamespace(name="github_pull_requests", url="http://127.0.0.1:1/x")
-    for op in ("claude_code", "opencode", "codex", "vibe"):
+    for op in ("claude_code", "opencode", "codex", "vibe", "hermes"):
         assert mod._claude_code_servers({"op": op, "_pull_requests": desk}, None, op)["github_pull_requests"]["url"] == desk.url

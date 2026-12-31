@@ -405,6 +405,7 @@ See [`SyntheticPromptGeneratorComponent`](../../source/synthetic_prompt_generato
 | `opencode` | The OpenCode on this machine does the step | An open source coding agent with the model you choose, also a local one. Can only read unless you allow more. |
 | `codex` | OpenAI's Codex on this machine does the step | Runs on a ChatGPT plan or an API key. The way to run a scheduled task from ChatGPT here. Can only read unless you allow more. |
 | `vibe` | Mistral's Vibe on this machine does the step | Runs on the plan it is signed in to or an API key. The way to run a scheduled task from Vibe here. Can only read unless you allow more. |
+| `hermes` | Nous Research's Hermes Agent does the step | The one signed in on this machine, one with an API key of its own, or one on a server, which also works from Dagster+. Can search and read the web unless you allow more. |
 | `handoff` | Invoke user-provided callable (LangGraph / AutoGen / CrewAI / DSPy) | Bring existing framework code as ONE step of the Dagster pipeline. Framework's internal per-node lineage lives in asset metadata; adjacent Dagster steps stay first-class. Composition over wrapping. |
 | `map` | Apply an LLM call to each item in a list source | Fan-out one LLM call per item in a JSON list. Aggregate per-item outputs into one asset (metadata carries the per-item results). `max_concurrent` opt-in threading. |
 | `extract` | Text → structured JSON via schema | Reliable structured extraction using tool_choice-forced JSON. Supply `output_schema` (JSON Schema object); the returned dict lands in metadata (`extracted:`) and its JSON serialization becomes `text` for downstream steps. |
@@ -808,7 +809,7 @@ fresh. A failed run re-executed from Python (`ReexecutionOptions`) always goes o
   sends or changes something. `policy.budget` counts per try. With `per_step_ops: true` only the step that failed is tried again; a planned
   step's tasks have a retry setting of their own (`task_retry_policy_max_retries`).
 - It covers `tool_use_loop`, `plan` tasks that use tools, and `route` specialists that use tools. `claude_code` steps go on
-  too, in their own way: see below. `codex`, `opencode` and `vibe` steps start over.
+  too, in their own way: see below. `codex`, `opencode`, `vibe` and `hermes` steps start over.
 
 **`claude_code` steps** go on with their conversation. Claude Code saves it as it works; the next attempt continues it, knows what was done
 and what came of it, and is told which call was cut off so that it checks before doing that again.
@@ -1364,7 +1365,7 @@ Metadata: `model`, `on_claude_plan`, `cost_usd` (0 on a Claude plan), `price_wit
 
 ### A GitHub repository to work in
 
-`claude_code`, `opencode`, `codex` and `vibe` can work in a GitHub repository, so nothing has to be set up on the machine first. That also makes it work on Dagster+.
+`claude_code`, `opencode`, `codex`, `vibe` and `hermes` can work in a GitHub repository, so nothing has to be set up on the machine first. That also makes it work on Dagster+.
 
 ```yaml
 steps:
@@ -1622,6 +1623,58 @@ outputs: {assets: [morning_news]}
 | `vibe_command` |  | — | Full path of the vibe program, when it isn't found by itself. |
 
 Metadata: `model`, `cost_usd` (as Vibe reports it), `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`.
+
+### `op: hermes`
+
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research does the step, and the pipeline keeps its answer, its schedule, its retries and its history.
+
+```yaml
+source: {kind: literal, text: "Today is {partition_key}."}
+steps:
+  - id: morning_news
+    op: hermes
+    system_prompt: Find what is new about Dagster today and write five lines about it, each with its link.
+    allowed_tools: [web]
+    required_tool_calls: [web_search]
+outputs: {assets: [morning_news]}
+```
+
+**Which Hermes.** One of three:
+
+- **The one signed in on this machine** (`hermes model`), when nothing else is set. It uses the tool servers added to it: name them in `allowed_tools`. When the run is stopped, or `timeout_seconds` is over, this Hermes goes on with what it was doing: it can't be told to stop from outside. The two below do stop.
+- **One of its own**, with `api_key_env_var`, `provider` and `model`, or `api_base_env_var` and `model`. It knows nothing of the one on this machine, may use `mcp_servers` of this project, writes only in its folder, and is gone afterwards. Hermes has to be installed there.
+- **One on a server**, with `server_url_env_var` and `server_key_env_var`. Nothing has to be installed where the pipeline runs, so this also works on Dagster+, as long as that server can be reached from there. Its tools, folder and settings are the ones it has there. Start one with `API_SERVER_ENABLED=true` and an `API_SERVER_KEY` of your own (`hermes gateway`).
+
+**What it may do.** Only the groups of tools in `allowed_tools`; by default it searches and reads the web. What would need somebody's yes is refused and named in `tools_refused`, unless the Hermes signed in on this machine is set to approve by itself. With `terminal` it runs commands, and with `file` it reads what the user the pipeline runs as can read, also outside its folder. For work with text from strangers, give it a container or a machine of its own.
+
+| Field | Required | Default | Description |
+|---|---|---|---|
+| `model` |  | — | Model, by its provider's name. Default: the one Hermes is set to. |
+| `provider` |  | — | Who runs the model, by Hermes' name: anthropic, openai-api, openrouter, gemini, xai, deepseek. Default: the one Hermes is set to. Needed with api_key_env_var, where it is one of these. |
+| `effort` |  | — | How long it thinks: none, minimal, low, medium, high, xhigh, max or ultra. Default: the one Hermes is set to. |
+| `system_prompt` |  | — | What it should do. Sent first, followed by prompt_template. |
+| `prompt_template` |  | `"{text}"` | What it works on this run. {text} is the source. |
+| `allowed_tools` |  | — | The only tools it may use, by Hermes' groups: web, file, terminal, browser, code_execution, vision, skills, memory and more (`hermes tools list`), the name of a tool server added to that Hermes, or <server>__<tool> for one of mcp_servers. file can also write; terminal runs commands as the user this pipeline runs as. Default: web. |
+| `mcp_servers` |  | — | Tool servers of this project it can use as well, the same shape as tool_use_loop.mcp_servers: inline, or {server_resource_key: <key>} for a registered one. All of a server's tools are allowed, unless allowed_tools names some of them. Needs api_key_env_var or api_base_env_var. |
+| `required_tool_calls` |  | — | Tools it must have used successfully, or the step fails. Names or patterns; a list inside the list means any one of them. |
+| `working_directory` |  | — | Folder it works in, such as a cloned repository. Default: an empty temporary folder. |
+| `repository` |  | — | GitHub repository it works in, owner/name, in place of working_directory. Every run gets a fresh copy. What it changes is saved to GitHub when the step has worked; the step itself never gets the token. What it may do with the files is set as usual. |
+| `repository_branch` |  | — | Branch it works on, made when it doesn't exist. Only this branch is saved then. Default: the repository's main branch, and any other branch it pushes to. |
+| `repository_pull_requests` |  | — | Lets it open a pull request for its branch: open, or merge to also let it merge that one. Needs a GitHub connection or token that may write pull requests. Default: neither. |
+| `github_resource_key` |  | — | GitHub connection of this project (its resource_key) that may read and change the repository. |
+| `github_token_env_var` |  | — | Or the name of the variable that holds such a GitHub token. With neither, the git sign-in of the machine is used. |
+| `use_own_settings` |  | `false` | Also use what the Hermes signed in on this machine remembers: its memory, its character, its skills and the folder's AGENTS.md. |
+| `max_turns` |  | — | Stop, and fail, after this many turns. |
+| `env_vars` |  | — | Names of the variables it may see, such as DAGSTER_CLOUD_API_TOKEN, next to what any program needs to start. It and the commands it runs can read their values. Default: all variables of the run; [] gives it none. Needs api_key_env_var or api_base_env_var. |
+| `setup_command` |  | — | Run with bash in the folder it works in, before it starts, such as uv sync. Gets the same variables. When it fails, the agent isn't started. New files it makes aren't saved to the repository. |
+| `timeout_seconds` |  | `1800` | Stop, and fail, after this long. |
+| `api_key_env_var` |  | — | Name of the variable that holds an API key of `provider`. The step then gets a Hermes of its own that knows nothing of the one on this machine, may only write in its folder, and is gone afterwards. Default: the Hermes signed in on this machine (`hermes model`). |
+| `api_base_env_var` |  | — | Name of the variable that holds the address of a model server, in the format of OpenAI, such as http://my-server:8000/v1. In place of provider; also a Hermes of its own. |
+| `server_url_env_var` |  | — | Name of the variable that holds the address of a Hermes server, such as http://my-server:8642. The work is done there, with the tools and settings it has there, so nothing has to be installed where this runs. |
+| `server_key_env_var` |  | — | Name of the variable that holds that server's key: what API_SERVER_KEY is set to there. Default: HERMES_SERVER_KEY. |
+| `hermes_command` |  | — | Full path of the hermes program, when it isn't found by itself. |
+
+Metadata: `model`, `tokens_*`, `n_tool_calls`, `tool_call_trace`, `tools_refused`, `latency_ms`, and, when it may change files in `working_directory`, `n_files_changed` and `files_changed`. Hermes doesn't report what a run cost.
 
 ### `op: filter`
 

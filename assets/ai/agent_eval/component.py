@@ -82,6 +82,7 @@ class AgentEvalRunConfig(dg.Config):
     """Run config for the eval asset."""
 
     only: List[str] = Field(default_factory=list, description="Ids of the examples to run. Empty: all of them. The others keep the result they had.")
+    with_every_tool: Optional[bool] = Field(default=None, description="with_every_tool for this run only. Empty: as the component says.")
 
 
 def _short_hash(*what: Any) -> str:
@@ -403,6 +404,7 @@ class AgentEvalComponent(dg.Component, dg.Model, dg.Resolvable):
             if unknown:
                 raise ValueError(f"only: there is no example with id {sorted(unknown)}")
             before = _earlier(context)
+            tools = looking if config.with_every_tool is None else None if config.with_every_tool else looking if looking is not None else list(_LOOKS)
 
             def server_name(spec: Dict[str, Any]) -> str:
                 key = spec.get("server_resource_key")
@@ -411,8 +413,8 @@ class AgentEvalComponent(dg.Component, dg.Model, dg.Resolvable):
 
             rows: List[Dict[str, Any]] = []
             with tempfile.TemporaryDirectory() as folder:
-                steps, left_out = _for_a_test(settings["steps"], looking, folder, server_name)
-                told = {**settings, "context_notes": "\n\n".join(t for t in (settings.get("context_notes"), _IS_A_TEST) if t)} if looking is not None and _uses_tools(settings["steps"]) else settings
+                steps, left_out = _for_a_test(settings["steps"], tools, folder, server_name)
+                told = {**settings, "context_notes": "\n\n".join(t for t in (settings.get("context_notes"), _IS_A_TEST) if t)} if tools is not None and _uses_tools(settings["steps"]) else settings
                 asks = judge and {"op": "llm_call", **judge} or _model_of(settings["steps"])
 
                 def ask(text: str) -> str:

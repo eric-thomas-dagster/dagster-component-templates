@@ -54,6 +54,8 @@ ops:
       only: [late_order]
 ```
 
+`with_every_tool: true` or `false` next to it counts for that run only.
+
 The others keep the result they had, so the metadata and the check are always about all examples.
 
 ## Metadata

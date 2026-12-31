@@ -129,6 +129,17 @@ def test_nothing_is_saved_and_approvals_are_taken_as_given(mod, pipeline, model,
     assert not sink.exists() and not waits.exists()
 
 
+def test_one_run_can_use_every_tool(mod, pipeline, model):
+    steps = [STEP, {"id": "send", "op": "handoff", "entry_module": "json", "entry_callable": "nothing_like_it", "source": "reply"}]
+    asset = asset_of(mod, agent(pipeline, steps), [{"id": "a", "input": "A"}])
+    with dg.instance_for_test() as instance:
+        model.answers = ["one", "two"]
+        assert run(asset, instance)[1][0]["left_out"] == ["send"]
+        done = dg.materialize([asset], instance=instance, run_config={"ops": {"inbox_eval": {"config": {"with_every_tool": True}}}})
+        row = done.asset_materializations_for_node("inbox_eval")[0].metadata["eval_results"].value[0]
+        assert row["left_out"] == [] and "nothing_like_it" in row["error"]
+
+
 LOOKS = ["get[_-]*", "search[_-]*"]
 
 

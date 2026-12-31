@@ -501,6 +501,17 @@
       "required": false,
       "default": "UTC"
     },
+    "hosting_resource_key": {
+      "type": "string",
+      "label": "Site hosting connection",
+      "required": false,
+      "description": "site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win.",
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SiteHostingResource"
+      ]
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",

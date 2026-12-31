@@ -649,6 +649,8 @@ attributes:
 - Publish it with `static_site_publish` on a host that runs functions (Vercel). `vercel_env: {DAGSTER_API_TOKEN: DAGSTER_API_TOKEN}`
   copies the token from the run's environment, so there is nothing to enter on the host. GitHub Pages can't do it: it
   only serves files, and a token in a file is public.
+- More than one app? Put the host, the sign-in and the Dagster+ address in one `site_hosting_resource` and give both steps
+  `hosting_resource_key: site_hosting`; `graphql_url` and `location_name` can then go.
 - Without a sign-in, anyone with the link can start runs and see the result. `vercel_signin` limits it to your company, and
   `daily_runs_total` caps how often it runs.
 
@@ -820,5 +822,6 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `template_url` | `str` | — | Fetch the template from this https URL every run (e.g. a raw GitHub link to your copy of template.html.j2). |
 | `template_token_env_var` | `str` | — | template_url in a private repo: env var with a token sent as a Bearer header. |
 | `timezone` | `str` | `"UTC"` | IANA timezone for the 'Updated' stamp. |
+| `hosting_resource_key` | `str` | — | site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win. |
 
 [//]: # (FIELDS:END)

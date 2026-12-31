@@ -133,3 +133,32 @@ def test_filter_values_are_escaped_where_the_driver_takes_no_question_mark(mod, 
     tools = mod.ContextSqlTools(tables=[{"table": "orders"}], metrics=[{"name": "n", "kind": "expression", "table": "orders", "expression": "COUNT(*)"}], warehouse_cfg={"warehouse": "postgresql"})
     out = tools.call("run_metric", {"metric": "n", "filters": [{"column": "name", "op": "in", "value": ["O'Hara?", "x"]}, {"column": "n", "op": ">", "value": 3}]})
     assert "error" not in out and not ran[0][1] and "name IN ('O''Hara?', 'x') AND n > 3" in ran[0][0]
+
+
+def test_run_query_says_which_numbers_have_a_definition(mod):
+    metric = {"name": "Revenue", "description": "Add up euros, only sent orders.", "kind": "expression", "table": "orders", "expression": "SUM(euros)"}
+    told = mod.ContextSqlTools(tables=TABLES, metrics=[metric], sql_dialect="duckdb").told_up_front()
+    assert "- Revenue: Add up euros, only sent orders." in told and "run_metric" in told
+    assert told.index("Revenue") < told.index("Tables:")
+    assert "run_metric" not in mod.ContextSqlTools(tables=TABLES, sql_dialect="duckdb").told_up_front()
+    tools = mod.ContextSqlTools(tables=TABLES, metrics=[metric])
+    assert "- Revenue:" in tools.instructions() and "Today is" in tools.instructions()
+    assert mod.build_mcp_server(tools).instructions == tools.instructions()
+    assert mod.ContextSqlTools(context_local_dir="x").instructions() == ""
+
+
+def test_the_server_gets_the_database_file_in_full(mod, monkeypatch, tmp_path):
+    """Claude Code and the like start it from a folder of their own."""
+    monkeypatch.chdir(tmp_path)
+    part = mod.ContextSqlToolServerComponent(resource_key="r", mcp_server_resource_key="s", duckdb_path="data/shop.duckdb", tables=TABLES)
+    env = part.build_defs(None).resources["s"].env
+    assert env["CONTEXT_SQL_TOOL_SERVER_DUCKDB_PATH"] == str(tmp_path / "data" / "shop.duckdb")
+
+
+def test_run_query_says_what_day_it_is(mod):
+    import datetime
+    told = mod._calendar(datetime.date(2026, 12, 30))
+    assert "Today is Wednesday 2026-12-30." in told and "This week began on Monday 2026-12-28; last week was 2026-12-21 to 2026-12-27." in told
+    assert "last month was 2026-11-01 to 2026-11-30" in told
+    assert "last month was 2025-12-01 to 2025-12-31" in mod._calendar(datetime.date(2026, 1, 1))
+    assert str(datetime.date.today()) in mod.ContextSqlTools(tables=TABLES).told_up_front()

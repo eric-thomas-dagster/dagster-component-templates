@@ -412,3 +412,58 @@ def test_the_same_call_on_another_day_is_its_own_request(monkeypatch, mod, tmp_p
     p.approve(key)
     (rr,), _ = p.tick()
     assert p.run(rr.tags)[0].success and p.calls == ["4821", "4821"]
+
+
+def _before_first_claim(mod, monkeypatch, meanwhile):
+    """Run `meanwhile` once, at the moment a resume has read the pending record and is about to claim it."""
+    real, todo = mod._ResumeFiles.create, [meanwhile]
+
+    def create(self, p, data):
+        if todo:
+            todo.pop()()
+        return real(self, p, data)
+    monkeypatch.setattr(mod._ResumeFiles, "create", create)
+
+
+@requires_agents_sdk
+def test_a_resume_that_claims_after_another_one_finished_does_nothing(monkeypatch, mod, tmp_path):
+    p = _Parked(mod, monkeypatch, tmp_path)
+    p.approve()
+    (rr,), _ = p.tick()
+    files, first = mod._ResumeFiles(str(p.dir)), []
+    _before_first_claim(mod, monkeypatch, lambda: first.append(p.run(rr.tags)[0]))
+    late, _ = p.run(rr.tags)
+    assert first[0].success
+    pend = files.get(files.pending(p.key))
+    assert (pend.get("outcome"), pend.get("completed_by_run"), pend["starts"]) == ("done", first[0].run_id, 1)
+    assert not late.success
+    error = str(next(e for e in late.all_events if e.event_type_value == "STEP_FAILURE").event_specific_data.error)
+    assert "finished by another run" in error
+    assert files.get(files.claim(p.key, 1))["run_id"] == first[0].run_id
+    assert not Path(files.claim(p.key, 2)).exists()                     # released
+    assert p.calls == ["4821"] and p.model["n"] == 2 and p.tick()[0] == []
+
+
+def test_a_resume_whose_request_disappears_before_it_claims_is_refused(monkeypatch, mod, tmp_path):
+    files = mod._ResumeFiles(str(tmp_path))
+    files.put(files.pending("k"), {"key": "k"})
+    _before_first_claim(mod, monkeypatch, lambda: Path(files.pending("k")).unlink())
+    with pytest.raises(RuntimeError, match="finished by another run"):
+        mod._claim_resume(files, "k", "late", None)
+    assert not Path(files.pending("k")).exists() and not Path(files.claim("k", 1)).exists()
+
+
+def test_a_resume_that_claims_after_another_one_died_keeps_what_the_record_says_now(monkeypatch, mod, tmp_path):
+    import dagster as dg
+
+    files, inst = mod._ResumeFiles(str(tmp_path)), dg.DagsterInstance.ephemeral()
+    files.put(files.pending("k"), {"key": "k"})
+
+    def meanwhile():                                                    # claims attempt 1, then its run is gone
+        files.put(files.pending("k"), {"key": "k", "starts": 1, "note": "written meanwhile"})
+        files.put(files.claim("k", 1), {"run_id": "gone"})
+    _before_first_claim(mod, monkeypatch, meanwhile)
+    claim = mod._claim_resume(files, "k", "next", inst)
+    mod._resume_beat_stop(claim)
+    assert claim == files.claim("k", 2)
+    assert files.get(files.pending("k")) == {"key": "k", "starts": 2, "note": "written meanwhile"}

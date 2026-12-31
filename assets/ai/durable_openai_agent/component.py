@@ -521,6 +521,12 @@ class _ResumeFiles:
         except FileExistsError:
             return False
 
+    def remove(self, p: str) -> None:
+        try:
+            self.fs.fs.rm(p) if self.fs.is_uri else os.remove(p)
+        except OSError:
+            pass  # gone already, or left behind: a claim of a finished run stops nobody
+
 
 _MAX_STARTS = 3  # resume runs that died without failing, before somebody has to approve again
 
@@ -551,6 +557,11 @@ def _claim_resume(files: _ResumeFiles, key: str, run_id: str, instance) -> str:
             raise RuntimeError(f"resume: request {key!r} is already being continued by run {claim.get('run_id')}")
         k += 1
         if files.create(files.claim(key, k), {"run_id": run_id, "claimed_at": datetime.now(timezone.utc).isoformat(), "beats": True}):
+            # Another run may have finished between reading the request and claiming it. Only what it says now, with the claim held, counts.
+            pend = files.get(files.pending(key))
+            if pend is None or pend.get("outcome"):
+                files.remove(files.claim(key, k))
+                raise RuntimeError(f"resume: request {key!r} was finished by another run while this one was starting, or its record is gone")
             files.put(files.pending(key), {**pend, "starts": k})
             break
     _resume_beat(files, files.claim(key, k), run_id, instance)

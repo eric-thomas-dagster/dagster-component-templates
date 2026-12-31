@@ -10583,7 +10583,7 @@
           "pandas>=2.0.0",
           "scikit-learn>=1.0.0",
           "fsspec>=2024.0.0",
-          "\"flaml[automl]\""
+          "flaml[automl]"
         ]
       },
       "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/analytics/automl_asset/README.md",

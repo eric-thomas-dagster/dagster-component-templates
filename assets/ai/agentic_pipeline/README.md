@@ -807,8 +807,19 @@ fresh. A failed run re-executed from Python (`ReexecutionOptions`) always goes o
   approval and a run stopped by its `policy` are final: they fail at once. Steps without tools are done again, so think twice when one of them
   sends or changes something. `policy.budget` counts per try. With `per_step_ops: true` only the step that failed is tried again; a planned
   step's tasks have a retry setting of their own (`task_retry_policy_max_retries`).
-- It covers `tool_use_loop`, `plan` tasks that use tools, and `route` specialists that use tools. `claude_code`, `codex`, `opencode` and `vibe` steps run
-  their own loop and start over.
+- It covers `tool_use_loop`, `plan` tasks that use tools, and `route` specialists that use tools. `claude_code` steps go on
+  too, in their own way: see below. `codex`, `opencode` and `vibe` steps start over.
+
+**`claude_code` steps** go on with their conversation. Claude Code saves it as it works; the next attempt continues it, knows what was done
+and what came of it, and is told which call was cut off so that it checks before doing that again.
+
+- If Dagster dies and Claude Code works on without it, the next attempt on that machine stops it first. What it did in the meantime counts.
+- A copy of the conversation is kept with the finished calls, so with `finished_calls_dir` set to a bucket another machine can go on. Files it made are
+  only there if its `working_directory` is.
+- Raising `max_turns`, `max_budget_usd` or `timeout_seconds` and re-executing from failure goes on too. The caps count per attempt.
+- With `repository` it starts over: its copy of the repository, with the work in it, went with the attempt. Nothing of it was saved to GitHub, except what
+  a pull request it opened already holds.
+- Claude Code's own copy, in its `projects` folder, is removed when the step is done; after a failure that nobody continues, Claude Code removes it after 30 days (its default).
 
 Emitted metadata includes `tool_call_trace`, `n_llm_calls`, `n_tool_calls`, `stop_reason` (`finalize_called` | `final_answer_no_tool` | `max_iterations`), plus per-turn latency + cost. When `required_tool_calls` is set, also `required_tools_missing`.
 

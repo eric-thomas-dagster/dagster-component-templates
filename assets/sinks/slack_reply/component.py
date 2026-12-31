@@ -922,6 +922,7 @@ def _split_or_truncate(text: str, max_chars: int, mode: str) -> List[str]:
     return parts or [text]
 
 
+# BEGIN slack markdown (inlined per component; keep copies identical, see tests/test_slack_functions.py)
 _CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _TABLE_ROW_RE = re.compile(r"^[ \t]*\|(.+)\|[ \t]*$")
@@ -997,6 +998,7 @@ def _convert_markdown_to_mrkdwn(text: str) -> str:
     protected = re.sub(r"__(.+?)__", r"*\1*", protected)
 
     return re.sub(r"\x00(\d+)\x00", lambda m: placeholders[int(m.group(1))], protected)
+# END slack markdown
 
 
 def _run_url(webserver_base_url: Optional[str], run_id: str) -> Optional[str]:

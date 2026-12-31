@@ -63,5 +63,9 @@ A template in `pipelines.json` is a short form and the steps its answers go into
 **`parts`** are endings several templates share (send it somewhere, save it as a file), used with `"use": [{"part": "send"}]`.
 "Send" needs a step `digest` with a `title` and a `body`, and the same as a one-row table in `message`.
 
+A part with a Slack step can have a **`slack_layout`**: from library version `since` on, Designer gives that step these `settings`
+instead, and swaps the `words` in what the AI is told, so a message for Slack is written with its formatting and one for email stays
+plain. An older Designer ignores it.
+
 `tests/test_designer_pipelines.py` builds every template with every ending and loads it. It can't tell whether the result
 is any good: run a new one with a real, small model and read what it writes. Don't ask a model to count.

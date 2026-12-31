@@ -331,3 +331,7 @@ def test_a_reports_picture_goes_in_the_messages_thread(project, server, tmp_path
     finished = next(s for m, s, _ in server.calls if m == "files.completeUploadExternal")
     assert out == {"via": "bot", "ts": "1.0"} and (finished["channel_id"], finished["thread_ts"]) == ("C1", "1.0")
     assert "Weekly" in str(finished["files"])
+
+
+def test_both_senders_read_markdown_the_same_way():
+    assert _block("assets/sinks/slack_message_send", "slack markdown") == _block("assets/sinks/slack_reply", "slack markdown")

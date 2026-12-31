@@ -259,9 +259,138 @@ def _slack(bot_token_env_var: str, longest_wait: float = 30) -> SlackFunctions:
 # END slack login
 
 
-def _post_slack_message(slack: SlackFunctions, channel: str, text: str, thread_ts: Optional[str] = None) -> Dict[str, Any]:
+def _post_slack_message(slack: SlackFunctions, channel: str, text: str, thread_ts: Optional[str] = None, **more: Any) -> Dict[str, Any]:
     """The one call that leaves this step, so tests can replace it."""
-    return slack.post_message(channel, text, thread_ts=thread_ts)
+    return slack.post_message(channel, text, thread_ts=thread_ts, **more)
+
+
+# BEGIN slack markdown (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+_CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+_TABLE_ROW_RE = re.compile(r"^[ \t]*\|(.+)\|[ \t]*$")
+_TABLE_SEP_RE = re.compile(r"^[ \t]*\|?[\s:|-]+\|?[ \t]*$")
+
+
+def _convert_markdown_tables(text: str) -> str:
+    """Markdown tables (a header row, a `|---|---|`-shaped separator row, then data rows) become
+    an aligned plain-text table wrapped in a code block -- Slack has no native table rendering."""
+    lines = text.split("\n")
+    out: List[str] = []
+    i = 0
+    while i < len(lines):
+        if (
+            _TABLE_ROW_RE.match(lines[i])
+            and i + 1 < len(lines)
+            and _TABLE_SEP_RE.match(lines[i + 1])
+            and "-" in lines[i + 1]
+        ):
+            block = [lines[i]]
+            i += 2  # header row consumed; separator row dropped entirely
+            while i < len(lines) and _TABLE_ROW_RE.match(lines[i]):
+                block.append(lines[i])
+                i += 1
+            rows = [[c.strip() for c in _TABLE_ROW_RE.match(ln).group(1).split("|")] for ln in block]
+            width = max(len(r) for r in rows)
+            widths = [max((len(r[c]) for r in rows if c < len(r)), default=0) for c in range(width)]
+            rendered = "\n".join(
+                " | ".join((r[c] if c < len(r) else "").ljust(widths[c]) for c in range(width)) for r in rows
+            )
+            out.append("```\n" + rendered + "\n```")
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out)
+
+
+def _convert_markdown_to_mrkdwn(text: str) -> str:
+    """Converts common LLM-written markdown to Slack's mrkdwn dialect -- Slack shows
+    **bold**/[text](url)/# Heading/markdown tables as literal characters, not rendered; a model
+    can be told to write mrkdwn instead, but a prompt can't be relied on. Code fences and inline
+    code spans are protected before any other substitution runs (via placeholder swap, restored
+    at the end) so a model's own code/examples are never rewritten."""
+    if not text:
+        return text
+
+    placeholders: List[str] = []
+
+    def _stash(m):
+        placeholders.append(m.group(0))
+        return f"\x00{len(placeholders) - 1}\x00"
+
+    protected = _CODE_FENCE_RE.sub(_stash, text)
+    protected = _INLINE_CODE_RE.sub(_stash, protected)
+
+    protected = _convert_markdown_tables(protected)
+
+    out_lines = []
+    for line in protected.split("\n"):
+        m = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if m:
+            out_lines.append(f"*{m.group(2).strip()}*")
+            continue
+        m = re.match(r"^(\s*)[*-]\s+(.*)$", line)
+        if m:
+            out_lines.append(f"{m.group(1)}• {m.group(2)}")
+            continue
+        out_lines.append(line)
+    protected = "\n".join(out_lines)
+
+    protected = re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r"<\2|\1>", protected)
+    protected = re.sub(r"\*\*(.+?)\*\*", r"*\1*", protected)
+    protected = re.sub(r"__(.+?)__", r"*\1*", protected)
+
+    return re.sub(r"\x00(\d+)\x00", lambda m: placeholders[int(m.group(1))], protected)
+# END slack markdown
+
+
+def _in_pieces(text: str, longest: int) -> List[str]:
+    """The text in pieces of at most this many characters, between lines where that can be."""
+    pieces: List[str] = []
+    for line in text.split("\n"):
+        while len(line) > longest:
+            pieces.append(line[:longest])
+            line = line[longest:]
+        if pieces and len(pieces[-1]) + 1 + len(line) <= longest:
+            pieces[-1] += "\n" + line
+        else:
+            pieces.append(line)
+    return [p for p in pieces if p.strip()]
+
+
+def _layout(title: str, text: str, markdown: bool, footer: str) -> tuple:
+    """(the message as plain text, its blocks). The text is what a notification shows, and what is sent if Slack refuses the blocks."""
+    if markdown:
+        # What an AI wrote can hold anything. "<!channel>" in it would wake everybody.
+        text = re.sub(r"<([!@#])", "<\u200b\\1", text)
+        plain = _convert_markdown_to_mrkdwn(text)
+    else:
+        plain = text
+    said = "\n".join(x for x in (f"*{title}*" if title else "", plain) if x)
+    if not (title or footer or markdown):
+        return said, None
+    blocks: List[Dict[str, Any]] = []
+    if title:
+        blocks.append({"type": "header", "text": {"type": "plain_text", "text": title if len(title) <= 150 else title[:149] + "\u2026"}})
+    if markdown and text.strip() and len(text) <= 12000:   # Slack's limit
+        blocks.append({"type": "markdown", "text": re.sub(r"(?m)^(\s*)\u2022\s+", r"\1- ", text)})
+    else:
+        blocks += [{"type": "section", "text": {"type": "mrkdwn", "text": p}} for p in _in_pieces(plain, 3000)[:47]]
+    if footer:
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": footer[:3000]}]})
+    return said, blocks
+
+
+def _send(slack: SlackFunctions, log: Any, channel: str, text: str, thread_ts: Optional[str], blocks: Optional[List[Dict[str, Any]]]) -> None:
+    if not blocks:
+        _post_slack_message(slack, channel=channel, text=text, thread_ts=thread_ts)
+        return
+    try:
+        _post_slack_message(slack, channel=channel, text=text, thread_ts=thread_ts, blocks=blocks, unfurl_links=False, unfurl_media=False)
+    except Exception as e:  # noqa: BLE001
+        if "block" not in str(getattr(e, "error", "")):
+            raise
+        log.warning(f"Slack refused the layout ({e}), so the message goes out as text.")
+        _post_slack_message(slack, channel=channel, text=text, thread_ts=thread_ts)
 
 
 
@@ -398,6 +527,29 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
         default=None,
         description="For mode='summary', a template rendered against the whole DataFrame's row "
                     "summary (use `{row_count}` / `{table_md}`, a markdown table of up to 50 rows).",
+    )
+    title_template: Optional[str] = Field(
+        default=None,
+        description="Heading above the message, with `{column}` placeholders. At most 150 characters are shown.",
+    )
+    text_format: Literal["slack", "markdown"] = Field(
+        default="slack",
+        description=(
+            "How the message is written. 'slack': Slack's own signs, such as *bold* and _italic_. "
+            "'markdown': ordinary Markdown, as an AI writes it, with **bold**, [links](https://example.com), lists, > quotes, code and tables."
+        ),
+    )
+    footer_template: Optional[str] = Field(
+        default=None,
+        description="Small grey line under the message, with `{column}` placeholders. For example 'From the morning report'.",
+    )
+    include_run_link: bool = Field(
+        default=False,
+        description="Add a link to the Dagster run under the message. Works by itself on Dagster+; elsewhere it needs webserver_base_url.",
+    )
+    webserver_base_url: Optional[str] = Field(
+        default=None,
+        description="Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+.",
     )
     thread_ts_column: Optional[str] = Field(
         default=None,
@@ -590,6 +742,10 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
         thread_col = self.thread_ts_column
         dry = self.dry_run
         cap = self.max_send
+        title_t = self.title_template or ""
+        markdown = self.text_format == "markdown"
+        footer_t = self.footer_template or ""
+        run_link, own_url = self.include_run_link, self.webserver_base_url
 
         @asset(
             key=AssetKey.from_user_string(asset_name),
@@ -652,6 +808,12 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
             else:
                 slack = _slack(token_env)
 
+            dagster_url = (own_url or getattr(context.instance, "dagit_url", None) or "").rstrip("/") if run_link else ""
+
+            def laid_out(text: str, row: Dict[str, Any]) -> tuple:
+                link = f"<{dagster_url}/runs/{context.run_id}|See the run>" if dagster_url else ""
+                return _layout(_render(title_t, row).strip(), text, markdown, "  \u00b7  ".join(x for x in (_render(footer_t, row).strip(), link) if x))
+
             messages_built: List[Any] = []
             if mode == "per_row":
                 for _, src in upstream.iterrows():
@@ -661,7 +823,7 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
                     thread_ts = None
                     if thread_col and row.get(thread_col) not in (None, ""):
                         thread_ts = str(row.get(thread_col))
-                    messages_built.append((channel, text, thread_ts))
+                    messages_built.append((channel, *laid_out(text, row), thread_ts))
                     if cap is not None and len(messages_built) >= cap:
                         break
             elif mode == "summary":
@@ -672,26 +834,26 @@ class SlackMessageSendComponent(Component, Model, Resolvable):
                 channel = _render(chan_t, row)
                 text = _render(msg_t, row) if msg_t else (summ_t or "")
                 text = _render(text, row)
-                messages_built.append((channel, text, None))
+                messages_built.append((channel, *laid_out(text, row), None))
             else:
                 raise ValueError(f"unknown mode={mode!r} (must be 'per_row' or 'summary')")
 
             sent, failed = 0, 0
             errors: List[str] = []
             if dry:
-                for channel, text, thread_ts in messages_built:
+                for channel, text, _blocks, thread_ts in messages_built:
                     context.log.info(
                         f"[DRY-RUN] channel={channel!r} text={text!r} thread_ts={thread_ts}"
                     )
                 sent = len(messages_built)
             else:
-                for channel, text, thread_ts in messages_built:
+                for channel, text, blocks, thread_ts in messages_built:
                     if not channel:
                         failed += 1
                         errors.append("missing channel after template render")
                         continue
                     try:
-                        _post_slack_message(slack, channel=channel, text=text, thread_ts=thread_ts)
+                        _send(slack, context.log, channel, text, thread_ts, blocks)
                         sent += 1
                     except Exception as e:
                         failed += 1

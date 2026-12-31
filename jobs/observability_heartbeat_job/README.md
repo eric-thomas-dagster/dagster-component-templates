@@ -28,11 +28,34 @@ Compound op job: send a heartbeat to multiple destinations (Slack + PagerDuty + 
 | `schedule` | `str` | — | Cron schedule |
 | `message` | `str` | `"dagster heartbeat"` | Common message body |
 | `slack_webhook_url_env` | `str` | — | Slack webhook URL env var |
+| `slack_resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It is used when slack_webhook_url_env is left empty: its webhook, or its bot token to post to slack_channel. |
+| `slack_channel` | `str` | — | For a connection with a bot token (required then): the channel to post to (either `C123ABC456` id or `#channel-name`). A webhook posts to its own channel. |
 | `pagerduty_routing_key_env` | `str` | — | PD routing key env var |
 | `http_heartbeat_url` | `str` | — | GET this URL (e.g. UptimeRobot) |
 | `teams_webhook_url_env` | `str` | — | Teams webhook URL env var |
+| `teams_resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). It is used when teams_webhook_url_env is left empty: its webhook, or its app login to post to teams_channel_id. |
+| `teams_team_id` | `str` | — | For a connection with an app login (required then): the Teams team id (Teams client -> team -> ... -> Get link). |
+| `teams_channel_id` | `str` | — | For a connection with an app login (required then): the Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). A webhook posts to its own channel. |
 
 [//]: # (FIELDS:END)
+
+## Using Slack and Teams connections
+Set `slack_resource_key` or `teams_resource_key` to a connection in the project (a `slack_resource` or `msteams_resource`
+component), instead of a webhook variable:
+
+```yaml
+type: dagster_community_components.ObservabilityHeartbeatJobComponent
+attributes:
+  job_name: ops_heartbeat
+  schedule: "*/5 * * * *"
+  slack_resource_key: slack_resource
+  slack_channel: "#ops"
+  teams_resource_key: msteams
+```
+
+A connection with a webhook posts to that webhook's channel. One with a bot token posts to `slack_channel`, and one with a
+Teams app login to `teams_team_id` and `teams_channel_id`: these are then required. For a connection with both, naming a channel
+uses the token or login. When a post through a connection fails, the other targets still get theirs and then the run fails.
 
 ## What this is
 A **Dagster job** (no asset materialized) — the component installs a `dg.job`

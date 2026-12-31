@@ -28,7 +28,7 @@ def _calls():
             build = next((f for f in getattr(cls, "body", []) if isinstance(f, ast.FunctionDef) and f.name == "build_defs"), None)
             if isinstance(cls, ast.ClassDef) and build:
                 calls = [n for n in ast.walk(build) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_use_connection"]
-                assert calls or "# BEGIN slack alert" in text or "class _StoreSettings" in text or "class _GraphSettings" in text or "class _ConnectionSettings" in text, path
+                assert calls or "# BEGIN slack alert" in text or "# BEGIN teams job post" in text or "class _StoreSettings" in text or "class _GraphSettings" in text or "class _ConnectionSettings" in text, path
                 for nth, call in enumerate(calls):
                     options = {"required": [], "key": "resource_key", **{k.arg: ast.literal_eval(k.value) for k in call.keywords}}
                     out[path if not nth else f"{path}:{options['key']}"] = (cls.name, ast.literal_eval(call.args[2]), options, build, call, nth)

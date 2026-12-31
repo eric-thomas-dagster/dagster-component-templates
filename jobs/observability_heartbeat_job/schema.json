@@ -43,6 +43,23 @@
       "description": "Slack webhook URL env var",
       "required": false
     },
+    "slack_resource_key": {
+      "type": "string",
+      "label": "Slack Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It is used when slack_webhook_url_env is left empty: its webhook, or its bot token to post to slack_channel.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ]
+    },
+    "slack_channel": {
+      "type": "string",
+      "label": "Slack Channel",
+      "description": "For a connection with a bot token (required then): the channel to post to (either `C123ABC456` id or `#channel-name`). A webhook posts to its own channel.",
+      "required": false
+    },
     "pagerduty_routing_key_env": {
       "type": "string",
       "label": "Pagerduty Routing Key Env",
@@ -59,6 +76,29 @@
       "type": "string",
       "label": "Teams Webhook Url Env",
       "description": "Teams webhook URL env var",
+      "required": false
+    },
+    "teams_resource_key": {
+      "type": "string",
+      "label": "Teams Connection",
+      "description": "Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). It is used when teams_webhook_url_env is left empty: its webhook, or its app login to post to teams_channel_id.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MSTeamsResource"
+      ]
+    },
+    "teams_team_id": {
+      "type": "string",
+      "label": "Teams Team Id",
+      "description": "For a connection with an app login (required then): the Teams team id (Teams client -> team -> ... -> Get link).",
+      "required": false
+    },
+    "teams_channel_id": {
+      "type": "string",
+      "label": "Teams Channel Id",
+      "description": "For a connection with an app login (required then): the Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). A webhook posts to its own channel.",
       "required": false
     }
   }

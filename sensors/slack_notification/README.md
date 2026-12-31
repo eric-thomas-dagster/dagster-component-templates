@@ -25,9 +25,14 @@ What happened (the message, file or row) is on the run as JSON, in its tag `sens
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Name of the sensor |
-| `slack_token` | `str` | Slack Bot token (use ${SLACK_TOKEN} for env var) |
 | `channel_id` | `str` | Slack channel ID to monitor |
 | `job_name` | `str` | Name of the job to trigger |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). Its bot token is used instead of slack_token. |
 
 ### Sensor configuration
 
@@ -40,6 +45,7 @@ What happened (the message, file or row) is on the run as JSON, in its tag `sens
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `slack_token` | `str` | — | Slack Bot token (use ${SLACK_TOKEN} for env var). Required without a connection. |
 | `keyword_filter` | `str` | — | Only trigger on messages containing this keyword |
 | `user_filter` | `str` | — | Only trigger on messages from this user ID |
 
@@ -50,12 +56,13 @@ What happened (the message, file or row) is on the run as JSON, in its tag `sens
 ### Required Parameters
 
 - **sensor_name** (string) - Unique identifier for this sensor
-- **slack_token** (string) - Slack Bot User OAuth token (requires `channels:history` and `channels:read` scopes)
+- **slack_token** (string) - Slack Bot User OAuth token (requires `channels:history` and `channels:read` scopes). Not needed with `resource_key`
 - **channel_id** (string) - Slack channel ID to monitor (e.g., `C1234567890`)
 - **job_name** (string) - Name of the Dagster job to trigger
 
 ### Optional Parameters
 
+- **resource_key** (string) - Slack connection in this project (a `slack_resource` component) whose bot token to use instead of `slack_token`
 - **keyword_filter** (string) - Only trigger on messages containing this keyword (default: none, triggers on all messages)
 - **user_filter** (string) - Only trigger on messages from this Slack user ID (default: none, triggers on messages from any user)
 - **minimum_interval_seconds** (number) - How often to check for new messages (default: 60 seconds)
@@ -73,6 +80,20 @@ attributes:
   keyword_filter: "alert"
   minimum_interval_seconds: 60
 ```
+
+### With a Slack connection
+
+```yaml
+type: dagster_community_components.SlackNotificationSensorComponent
+attributes:
+  sensor_name: alert_monitor
+  resource_key: slack_resource
+  channel_id: C1234567890
+  job_name: process_alert_job
+```
+
+The connection has to have a bot token (`token_env_var`), which the sensor reads each time it checks. It is used even when
+`slack_token` or the `SLACK_TOKEN` environment variable is set.
 
 ## Setup Instructions
 
@@ -108,7 +129,7 @@ In Slack, type `/invite @YourBotName` in the channel you want to monitor.
 
 This component uses the following environment variables:
 
-- `SLACK_TOKEN` - Slack Bot User OAuth token (xoxb-...)
+- `SLACK_TOKEN` - Slack Bot User OAuth token (xoxb-...). Without a connection, it is used instead of `slack_token` when set
 
 ## Requirements
 

@@ -1,6 +1,6 @@
 {
   "component_type": "dagster_community_components.TeamsNotificationJobComponent",
-  "description": "Send a message to a Microsoft Teams channel via incoming webhook.",
+  "description": "Send a message to a Microsoft Teams channel, via an incoming webhook or a Teams connection.",
   "summary": "Post a scheduled or ad-hoc notification to a Teams channel.",
   "category": "jobs",
   "icon": "Cog",
@@ -34,6 +34,29 @@
       "type": "object",
       "label": "Tags",
       "description": "Dagster job tags",
+      "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). It is used when webhook_url_env is left empty: its webhook, or its app login to post to teams_channel_id as plain text.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "MSTeamsResource"
+      ]
+    },
+    "teams_team_id": {
+      "type": "string",
+      "label": "Teams Team Id",
+      "description": "For a connection with an app login (required then): the Teams team id (Teams client -> team -> ... -> Get link).",
+      "required": false
+    },
+    "teams_channel_id": {
+      "type": "string",
+      "label": "Teams Channel Id",
+      "description": "For a connection with an app login (required then): the Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). A webhook posts to its own channel.",
       "required": false
     },
     "webhook_url_env": {

@@ -24,7 +24,7 @@ TEAMS_STEPS = ["assets/ai/teams_approval_gate", "assets/ai/teams_chat_tools", "a
     "failed_run_agent_sensor", "github_pull_request_agent_sensor", "scheduled_slack_agent_sensor", "teams_agent_request_sensor",
     "teams_pr_approval_watcher", "teams_run_request_sensor", "ticket_announcer")]
 FOLDERS = [f"resources/{r}_resource" for r in RESOURCES] + [f"assets/ingestion/{i}_ingestion" for i in INGESTIONS] + [
-    *TEAMS_STEPS, "assets/ai/email_approval_gate"]
+    *TEAMS_STEPS, "assets/ai/email_approval_gate", "jobs/observability_heartbeat_job", "jobs/teams_notification_job"]
 
 
 def _block(path):
@@ -34,7 +34,7 @@ def _block(path):
 
 def test_the_copies_are_identical():
     folders = [*FOLDERS, "assets/ai/mcp_token_refresher"]
-    having = {p.parent.relative_to(ROOT).as_posix() for top in ("assets", "resources", "sensors", "integrations", "asset_checks")
+    having = {p.parent.relative_to(ROOT).as_posix() for top in ("assets", "resources", "sensors", "jobs", "integrations", "asset_checks")
               for p in (ROOT / top).rglob("component.py") if BEGIN in p.read_text(encoding="utf-8")}
     assert having == set(folders)
     assert len({_block(ROOT / f / "component.py") for f in folders}) == 1

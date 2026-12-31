@@ -1403,13 +1403,16 @@ def build_mcp_server(tools: ContextSqlTools):
     except ImportError:
         from mcp.server.fastmcp.exceptions import ToolError as _SdkToolError  # mcp 1.x
 
+    from mcp.types import ToolAnnotations
+    only_reads = ToolAnnotations(readOnlyHint=True)  # none of them changes anything, whatever its name: agent_eval keeps such tools in a test
+
     mcp = _Server("context-sql-tool-server", instructions=tools.instructions() or None)
     allowed = set(tools.tool_names())
 
     def _tool(fn):
         if fn.__name__ in allowed:
             more = tools.told_up_front() if fn.__name__ == "run_query" else ""
-            mcp.tool(description=(fn.__doc__ or "") + more)(fn)
+            mcp.tool(description=(fn.__doc__ or "") + more, annotations=only_reads)(fn)
         return fn
 
     def _mcp_call(name: str, args: Dict[str, Any]) -> Dict[str, Any]:

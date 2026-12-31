@@ -57,6 +57,14 @@ def test_stdio_server_runs_a_real_query(fixture_env):
     assert "open" in result.content[0].text
 
 
+def test_every_tool_says_it_only_reads(fixture_env):
+    async def body(s):
+        return (await s.list_tools()).tools
+
+    tools = {t.name: t.model_dump(by_alias=True)["annotations"]["readOnlyHint"] for t in _run(body, env=fixture_env)}
+    assert tools == dict.fromkeys(("context_status", "list_metrics", "list_tables", "describe_table", "run_metric", "run_query"), True)
+
+
 def test_stdio_server_rejected_sql_is_a_real_isError_result(fixture_env):
     """A refused query (an undefined table) must come back as a REAL isError result, not a quiet
     non-error {"error": ...} dict an agent loop's failed-call accounting would miss -- see _mcp_call

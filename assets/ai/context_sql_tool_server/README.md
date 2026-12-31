@@ -11,6 +11,8 @@ Governed, read-only SQL access to a warehouse for an AI agent, gated by a "conte
 | `run_metric(metric, group_by=None, filters=None, limit=50)` | runs a defined metric -- a `kind: query` metric's own `sql` wrapped as a CTE, or a `table`+`expression` pair aggregated directly -- through the same guardrails as `run_query` |
 | `run_query(sql)` | runs one read-only SQL statement (SELECT/CTE/UNION only) against the context's own table allowlist |
 
+Every tool is marked read-only (`readOnlyHint`), so apps that ask before a change don't ask, and a test of an agent keeps them.
+
 Every result is `{"columns": [...], "rows": [...], "truncated": bool, "sql": <the actual, rewritten SQL that ran>, "context_applied": [...], "context_sha": <7-char short SHA>}`; `run_metric` additionally includes `"definition_from"` (the metric's own context-repo source path) -- `run_query` never does, since it isn't backed by any one definition.
 
 ## Context source

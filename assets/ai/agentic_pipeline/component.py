@@ -14217,6 +14217,15 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     def _coerce_field_shapes(cls, data):
         return coerce_field_shapes(data, lists=('kinds', 'owners', 'fallback_models'), csv=(), tags=('tags',))
 
+    @staticmethod
+    def tools_of_server(server: Dict[str, Any], context) -> List[str]:
+        """The names of the tools an entry of a step's `mcp_servers` offers, asked from the server itself. agent_eval limits a test with them."""
+        import asyncio
+
+        cfg = _resolve_mcp_server_cfg(server, context, where="tools_of_server")
+        cfg = {**cfg, "timeout_seconds": cfg.get("timeout_seconds") or 120}  # one written in Python can start slowly on a busy machine
+        return [t["name"] for t in asyncio.run(_discover_mcp_tools_async(context.log, [cfg]))]
+
     @classmethod
     def get_form_config(cls):
         """Register as an App Managed Component so the Dagster / Dagster+

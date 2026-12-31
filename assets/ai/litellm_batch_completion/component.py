@@ -849,6 +849,7 @@ group_name=group_name,
                 "model": model,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "drop_params": True,  # the newest Claude models take no temperature
             }
             if resource_key:
                 kwargs.update(getattr(context.resources, resource_key).login())

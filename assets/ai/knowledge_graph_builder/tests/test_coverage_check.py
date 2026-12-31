@@ -19,7 +19,7 @@ class _R:
 
 
 def _fake(messages_with_triples):
-    def completion(model, messages, api_key, temperature):
+    def completion(model, messages, api_key, temperature, **_):
         text = messages[0]["content"]
         for k in messages_with_triples:
             if k in text:

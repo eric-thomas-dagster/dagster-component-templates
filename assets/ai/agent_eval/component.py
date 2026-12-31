@@ -70,6 +70,8 @@ _PROGRAMS = {  # what each program's own tools that only look are called
     "hermes": ("web",),
     "codex": (),
 }
+_GIVEN = {"claude_code": ("WebSearch", "WebFetch"), "opencode": ("read", "glob", "grep"), "vibe": ("read_file",), "hermes": ("web",), "codex": ()}  # what each has when `allowed_tools` is left out
+_NAMED = {"claude_code": "mcp__{}__{}", "opencode": "{}_{}", "vibe": "{}__{}", "hermes": "{}__{}", "codex": "{}__{}"}  # one tool of a server, in `allowed_tools`
 _IS_A_TEST = ("This is a test. Tools that write, send, save or change something may be left out on purpose. Do the rest, and where you would "
               "use one of them, show in full what you would have written or changed.")
 _JUDGE = """You check the answer of an AI agent for the person who made it. You get what the agent was asked, what it answered, which of its steps ran, which tools it used, and a numbered list of things that have to be true.
@@ -142,17 +144,17 @@ def _tool_limit(step: Dict[str, Any], looking: List[str]) -> Dict[str, Any]:
     return {**step, "policy": {**policy, "tools": tools}}
 
 
-def _program(step: Dict[str, Any], looking: List[str], server_name) -> "tuple[Dict[str, Any], List[str]]":
+def _program(step: Dict[str, Any], looking: List[str], server_name, tools_of) -> "tuple[Dict[str, Any], List[str]]":
     """A step done by a program (Claude Code, Codex, ...) with only what looks, and what it lost."""
     op, step, gone = step["op"], dict(step), []
     if op == "codex" and step.get("file_access") == "change":
         gone.append("file_access")
         step.pop("file_access")
-    names = {m.get("server_resource_key") or m.get("name"): server_name(m) for m in step.get("mcp_servers") or [] if isinstance(m, dict)}
+    names = sorted({server_name(m) for m in step.get("mcp_servers") or [] if isinstance(m, dict)}, key=len, reverse=True)  # shop_orders before shop
 
     def of_server(rule: str) -> "tuple[Optional[str], str]":
         bare = rule[5:] if rule.startswith("mcp__") else rule
-        for n in names.values():
+        for n in names:
             if bare == n:
                 return n, ""
             for between in ("__", "_"):
@@ -160,23 +162,44 @@ def _program(step: Dict[str, Any], looking: List[str], server_name) -> "tuple[Di
                     return n, bare[len(n + between):]
         return None, bare.split("__")[-1]
 
+    rules = [str(r) for r in step.get("allowed_tools") or []]
     kept: List[str] = []
-    for rule in step.get("allowed_tools") or []:
-        rule = str(rule)
+    for rule in rules:
         _, tool = of_server(rule)
         (kept if rule in _PROGRAMS[op] or (tool and "*" not in tool and "(" not in tool and _matches(tool, looking)) else gone).append(rule)
+
+    # A server that isn't named, or is named as a whole, gives all of its tools. Here it gives the ones that look, each by its name.
+    servers = []
+    for m in step.get("mcp_servers") or []:
+        n = server_name(m)
+        named = [r for r in rules if of_server(r)[0] == n]
+        whole = [r for r in named if not of_server(r)[1] or "*" in of_server(r)[1]]
+        added: List[str] = []
+        if (whole or not named) and "__" not in n:  # with "__" in its name, the programs can't tell where the tool's own name starts
+            offered = tools_of(m)
+            if offered is None:  # it can't be asked: what was named by hand as only looking is all that is known
+                offered = [t for t in looking if t not in _LOOKS]
+            had = [of_server(r)[1] for r in kept if of_server(r)[0] == n]
+            inside = [t for t in offered if re.fullmatch(r"[\w.-]+", t) and t not in had and (not whole or _matches(t, [of_server(r)[1] or "*" for r in whole]))]
+            added = [_NAMED[op].format(n, t) for t in inside if _matches(t, looking)]
+            if added:
+                gone = [r for r in gone if r not in whole] + [_NAMED[op].format(n, t) for t in inside if not _matches(t, looking)]
+                kept += added
+        if added or any(of_server(r)[0] == n for r in kept):
+            servers.append(m)
+        elif not any(of_server(r)[0] == n for r in gone):
+            gone.append(n)
     if step.get("allowed_tools") is not None:
         step["allowed_tools"] = kept
-    # A server none of whose tools is named gives all of them, and what those are isn't known here.
-    servers = [m for m in step.get("mcp_servers") or [] if any(of_server(r)[0] == server_name(m) for r in kept)]
-    gone += [server_name(m) for m in step.get("mcp_servers") or [] if m not in servers and not any(of_server(r)[0] == server_name(m) for r in gone)]
+    elif kept:
+        step["allowed_tools"] = [*_GIVEN[op], *kept]
     if step.get("mcp_servers"):
         step["mcp_servers"] = servers
     return step, gone
 
 
-def _for_a_test(steps: List[Dict[str, Any]], looking: Optional[List[str]], folder: str, server_name) -> "tuple[List[Dict[str, Any]], List[str]]":
-    """The agent's steps for one example, and what is left out. `looking`: None gives it every tool."""
+def _for_a_test(steps: List[Dict[str, Any]], looking: Optional[List[str]], folder: str, server_name, tools_of=lambda server: None) -> "tuple[List[Dict[str, Any]], List[str]]":
+    """The agent's steps for one example, and what is left out. `looking`: None gives it every tool. `tools_of`: the names of a server's tools, None when it can't say."""
     out, gone = [], []
     for step in steps:
         op = step.get("op")
@@ -188,11 +211,11 @@ def _for_a_test(steps: List[Dict[str, Any]], looking: Optional[List[str]], folde
             gone.append(step["id"])
             out.append(_stand_in(step, folder))
         elif op == "sub_pipeline" and step.get("steps"):
-            inner, lost = _for_a_test(step["steps"], looking, folder, server_name)
+            inner, lost = _for_a_test(step["steps"], looking, folder, server_name, tools_of)
             out.append({**step, "steps": inner})
             gone += lost
         elif op in _PROGRAMS:
-            now, lost = _program(step, looking, server_name)
+            now, lost = _program(step, looking, server_name, tools_of)
             out.append(now)
             gone += lost
         else:
@@ -413,9 +436,21 @@ class AgentEvalComponent(dg.Component, dg.Model, dg.Resolvable):
                 name = getattr(getattr(context.resources, key), "name", None) if key else spec.get("name")
                 return re.sub(r"[^A-Za-z0-9_-]", "_", str(name or key))
 
+            asked: Dict[str, Optional[List[str]]] = {}
+
+            def tools_of(spec: Dict[str, Any]) -> Optional[List[str]]:
+                known = json.dumps(spec, sort_keys=True, default=str)
+                if known not in asked:
+                    try:
+                        asked[known] = cls.tools_of_server(spec, context)
+                    except Exception as e:  # noqa: BLE001 -- the rest of the agent can still be tested
+                        context.log.warning(f"The tools of {server_name(spec)} couldn't be read, so a test may go without them: {e}")
+                        asked[known] = None
+                return asked[known]
+
             rows: List[Dict[str, Any]] = []
             with tempfile.TemporaryDirectory() as folder:
-                steps, left_out = _for_a_test(settings["steps"], tools, folder, server_name)
+                steps, left_out = _for_a_test(settings["steps"], tools, folder, server_name, tools_of)
                 told = {**settings, "context_notes": "\n\n".join(t for t in (settings.get("context_notes"), _IS_A_TEST) if t)} if tools is not None and _uses_tools(settings["steps"]) else settings
                 asks = judge and {"op": "llm_call", **judge} or _model_of(settings["steps"])
 

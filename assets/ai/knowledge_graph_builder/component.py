@@ -1571,7 +1571,9 @@ def _extract_llm_call(text: str, *, model: str, api_key_env_var: Optional[str], 
     prompt = _EXTRACT_PROMPT_TEMPLATE.format(entity_hint=entity_hint, relation_hint=relation_hint, schema_hint=schema_hint, text=text)
     login = login or {"api_key": os.environ.get(api_key_env_var) if api_key_env_var else None}
     resp = litellm.completion(
-        model=model, messages=[{"role": "user", "content": prompt}], temperature=temperature, **login,
+        model=model, messages=[{"role": "user", "content": prompt}], temperature=temperature,
+        drop_params=True,  # the newest Claude models take no temperature
+        **login,
     )
     content = resp.choices[0].message.content or "[]"
     parsed = _extract_json_block(content)
@@ -2235,7 +2237,7 @@ def _llm_adjudicate_merge(name_a: str, name_b: str, entity_type: Optional[str], 
         f"Are '{name_a}' and '{name_b}'{type_hint} the same real-world entity? "
         "Answer with exactly one word: yes or no."
     )
-    resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], temperature=0.0, max_tokens=5, **login)
+    resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], temperature=0.0, max_tokens=5, drop_params=True, **login)
     return "yes" in (resp.choices[0].message.content or "").strip().lower()
 
 

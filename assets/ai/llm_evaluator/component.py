@@ -623,6 +623,7 @@ def _ask_judge(
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,
+        "drop_params": True,  # the newest Claude models take no temperature
         "max_tokens": max_tokens,
     }
     kwargs.update(login)

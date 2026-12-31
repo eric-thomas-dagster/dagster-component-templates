@@ -1232,7 +1232,7 @@ def _do_enrich(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
             resp = litellm.completion(
                 model=step["model"], temperature=0, max_tokens=int(step.get("max_tokens", 200)),
                 messages=[{"role": "system", "content": _ENRICH_PROMPTS[mode]}, {"role": "user", "content": user}],
-                **{"api_key": api_key, **extra_kwargs},
+                **{"api_key": api_key, "drop_params": True, **extra_kwargs},  # the newest Claude models take no temperature
             )
             values.append(str(resp.choices[0].message.content).strip())
         except Exception as exc:

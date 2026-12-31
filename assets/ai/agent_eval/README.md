@@ -28,7 +28,9 @@ By default the agent only gets tools that look:
   `looking_tools` says which ones instead, by name or pattern. A new tool that isn't in there is left out.
 - Steps that act somewhere else hand on what came in: `invoke_component`, `agent_call`, `delegate`, `handoff`,
   `claude_cloud_task`, an `mcp_call` of a tool that doesn't only look, and a step that works in a `repository`.
-- Claude Code, Codex, OpenCode and Vibe can read and search, not write files or run commands.
+- Claude Code, Codex, OpenCode, Vibe and Hermes can read and search, not write files or run commands. Where their step gives them a whole
+  tool server, the server is asked for its tools once, and they get the ones that look. A server that can't be asked is left out, except for
+  tools that `looking_tools` names in full.
 - Every approval is taken as given.
 
 `with_every_tool: true` turns all of this off except the approvals. The examples can then send and change things for real.

@@ -11,6 +11,7 @@ silently change that guarantee for every existing user.
 | `materialize_assets(asset_keys, run_config?, tags?, partition_key?)` | Triggers a real, synchronous materialization of the given asset keys. Blocks until the run finishes. Returns `{success, run_id, asset_keys}`. |
 | `run_job(job_name, run_config?, tags?, partition_key?)` | Triggers a real, synchronous run of an existing named job from `definitions_module`. Blocks until the run finishes. Returns `{success, run_id, job_name}`. |
 | `launch_job(job_name, run_config?, tags?)` | Launches a named job via the GraphQL `launchRun` mutation and returns `{success, run_id, job_name, url}` **immediately** -- does not wait for the run to finish. Requires the requester (never a tool argument -- see below) to be a listed owner of the job. See "launch_job" below. |
+| `ask_agent(agent, question)` | Asks another agent of this project and waits for its answer. Returns `{answer, agent, run_id}`. Exists only when `agents` is set. See "Agents that ask each other" below. |
 
 Every result is a compact dict; failures come back as `{"error": "..."}` (bad job name, disallowed
 asset/job, run failure), never as an exception. Every triggered run is tagged
@@ -100,6 +101,41 @@ No inline `command`/`env` to hand-write or keep in sync. Leave `mcp_server_resou
 skip this entirely -- the existing `resource_key`-only, in-process `context.resources.
 dagster_workflow_tools.call(...)` path is unchanged either way, and the two can coexist (the
 component can register both resources at once).
+
+## Agents that ask each other (`ask_agent`)
+
+List the agents that may be asked, and register the toolset as a named server:
+
+```yaml
+type: dagster_community_components.DagsterWorkflowToolsComponent
+attributes:
+  resource_key: ask_agents_tools
+  definitions_module: my_project.definitions
+  allow: [ask_agent]                 # asking only, no other runs
+  mcp_server_resource_key: ask_agents
+  agents:
+    - name: shop_rules
+      asset_key: shop_rules_answer
+      description: Answers questions about returns, delivery and warranty.
+```
+
+An agent with `mcp_servers: [{server_resource_key: ask_agents}]` then has the tool `ask_agents__ask_agent`, and sees the
+names and descriptions of the agents it can ask. The asked agent runs as its own Dagster run, with the question where its
+prompts say `{input}` (the `agentic/input` run tag). Its whole answer comes back, not only the start that the metadata shows.
+
+Agents can't ask each other in circles: every asked run carries the agents it was asked through in the tag
+`dagster-community/asked-agents`, and one that is already in there is refused. At most 5 can ask each other in a row.
+
+To let a model pick the agent in a step of its own, give each one an [`agent_card`](../agent_card) and use
+`agentic_pipeline`'s `delegate` step:
+
+```yaml
+invocation:
+  mcp_server: {server_resource_key: ask_agents}
+  tool_name: ask_agent
+  tool_args_template: {agent: shop_rules, question: "{prompt}\n\n{extra.src_text}"}
+  response_text_path: $.answer
+```
 
 ## As a Dagster resource
 
@@ -242,10 +278,12 @@ them without spawning the MCP server to ask. `allowed_tools` matches against `<m
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}."` |
+| `allow` | `List[str]` | — | `f"Hard allow-list of tools (default: all; ask_agent only with `agents`). Valid: {', '.join(ALL_TOOLS)}."` |
 | `allow_assets` | `List[str]` | — | Hard allow-list of asset keys materialize_assets may target (default: any asset in definitions_module). Recommended in production -- an agent should materialize specific, intended assets, not anything in the repo. |
 | `allow_jobs` | `List[str]` | — | Hard allow-list of job names run_job may target (default: any job in definitions_module). |
 | `default_tags` | `Dict[str, str]` | — | Tags merged onto every triggered run, alongside dagster-community/workflow-tool=true (e.g. {'triggered_by': 'support-agent'}) -- for run-tag attribution/audit. |
+| `agents` | `List[Dict[str, str]]` | — | The agents of this project that may be asked with ask_agent, each {name, asset_key, description}. The asset is run with the question as its `agentic/input` run tag, which agentic_pipeline puts where its prompts say {inpu… _(full docs in schema.json + component README)_ |
+| `ask_timeout_seconds` | `float` | `900.0` | mcp_server_resource_key only. How long an agent that asks another one waits for the answer. Used only when `agents` is set. |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with the DAGSTER_WORKFL… _(full docs in schema.json + component README)_ |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy (their current value, read fresh every time a consumer resolves the resource -- same run-time timing as DAGSTER_HOME) from this process into the spawned MCP serve… _(full docs in schema.json + component README)_ |
 | `inspection_asset_name` | `str` | — | If set, ALSO emits a declare-only asset by this name with the allowed tool names + descriptions as metadata (tool_names, tool_descriptions, tool_count) -- the toolset is fixed Python code, not a configurable server, so t… _(full docs in schema.json + component README)_ |

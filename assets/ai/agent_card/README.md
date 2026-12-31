@@ -45,7 +45,7 @@ Not exhaustive — add whatever your fleet actually needs. The point is picking 
 | `name` | `str` | Human-readable agent name. |
 | `description` | `str` | What this agent does, overall. |
 | `skills` | `List[Dict[str, Any]]` | List of {id, name, description, tags: [...], examples: [...]}. This is what a delegate step's picker LLM matches a task against -- write descriptions the way you'd write a route specialist's description. |
-| `invocation` | `Dict[str, Any]` | Exactly one of: mcp_server: {name, type: stdio\|http\|sse\|fastmcp, command\|url, env\|headers\|headers_env} (same shape _call_mcp_tool_async in assets/ai/agentic_pipeline/component.py expects) + tool_name: <the MCP tool… _(full docs in schema.json + component README)_ |
+| `invocation` | `Dict[str, Any]` | Exactly one of: mcp_server: {name, type: stdio\|http\|sse\|fastmcp, command\|url, env\|headers\|headers_env}, or {server_resource_key: <key>} for a tool server registered in this project (same shape _call_mcp_tool_async… _(full docs in schema.json + component README)_ |
 
 ### Catalog metadata
 
@@ -88,6 +88,26 @@ attributes:
       headers_env: {Authorization: REFUNDS_MCP_TOKEN}
     tool_name: lookup_refund
     tool_args_template: {order_context: "{prompt}"}
+```
+
+## Example YAML — another agent of the same project
+
+`dagster_workflow_tools` can run an agent of this project and hand back its answer. Register it once with its `agents`
+and `mcp_server_resource_key`, and point each card at it by that name:
+
+```yaml
+type: dagster_community_components.AgentCardComponent
+attributes:
+  agent_id: shop_rules
+  name: "Shop rules"
+  description: "Answers questions about returns, delivery and warranty."
+  skills:
+    - {id: answer, name: "Shop rules", description: "Returns, delivery and warranty.", tags: [returns]}
+  invocation:
+    mcp_server: {server_resource_key: ask_agents}
+    tool_name: ask_agent
+    tool_args_template: {agent: shop_rules, question: "{prompt}\n\n{extra.src_text}"}
+    response_text_path: $.answer          # where the answer is in a JSON result
 ```
 
 ## Example YAML — plain-HTTP-hosted agent

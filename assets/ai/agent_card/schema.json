@@ -79,7 +79,7 @@
     "invocation": {
       "type": "object",
       "label": "Invocation",
-      "description": "Exactly one of mcp_server (+ tool_name, tool_args_template) or http. See component.py docstring for the full field shapes -- mcp_server mirrors agentic_pipeline's mcp_call.server, http mirrors agentic_pipeline's agent_call remote_agent kind, passed through unchanged.",
+      "description": "Exactly one of mcp_server (+ tool_name, tool_args_template, response_text_path) or http. mcp_server is an inline server, or {server_resource_key: <key>} for a tool server registered in this project. See component.py docstring for the full field shapes -- mcp_server mirrors agentic_pipeline's mcp_call.server, http mirrors agentic_pipeline's agent_call remote_agent kind, passed through unchanged.",
       "required": true,
       "ui:widget": "code"
     },

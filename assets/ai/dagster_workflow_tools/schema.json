@@ -27,7 +27,7 @@
         "type": "string"
       },
       "label": "Allow",
-      "description": "Hard allow-list of tools (default: all). Valid: materialize_assets, run_job.",
+      "description": "Hard allow-list of tools (default: all; ask_agent only with `agents`). Valid: materialize_assets, run_job, launch_job, ask_agent.",
       "required": false,
       "default": null
     },
@@ -57,6 +57,23 @@
       "description": "Tags merged onto every triggered run, alongside dagster-community/workflow-tool=true (e.g. {'triggered_by': 'support-agent'}) -- for run-tag attribution/audit.",
       "required": false,
       "default": null
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "label": "Agents",
+      "description": "The agents of this project that may be asked with ask_agent, each {name, asset_key, description}. The asset is run with the question as its `agentic/input` run tag, which agentic_pipeline puts where its prompts say {input}, and its answer comes back. The names and descriptions are what a model sees when it chooses who to ask. ask_agent exists only when this is set.",
+      "required": false,
+      "default": null
+    },
+    "ask_timeout_seconds": {
+      "type": "number",
+      "label": "Ask Timeout Seconds",
+      "description": "mcp_server_resource_key only. How long an agent that asks another one waits for the answer. Used only when `agents` is set.",
+      "required": false,
+      "default": 900.0
     },
     "mcp_server_resource_key": {
       "ui:widget": "text",

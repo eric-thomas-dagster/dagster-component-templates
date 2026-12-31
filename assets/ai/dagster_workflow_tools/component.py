@@ -148,7 +148,44 @@ def _first_line(s: Any, n: int = 300) -> str:
     return redact_text(line)[:n]
 
 
-ALL_TOOLS = ("materialize_assets", "run_job", "launch_job")
+ALL_TOOLS = ("materialize_assets", "run_job", "launch_job", "ask_agent")
+
+# Which agents a run was asked through, on the run of every asked agent. It keeps agents from asking each other in circles.
+ASKED_TAG = "dagster-community/asked-agents"
+INPUT_TAG = "agentic/input"  # agentic_pipeline's default run_input_tag
+_MAX_ASKED = 5
+_ANSWER_KEYS = ("final_answer", "answer", "response", "text")
+
+
+def _agents(given: Any) -> Dict[str, Dict[str, str]]:
+    """`agents` as {name: {asset_key, description}}."""
+    out: Dict[str, Dict[str, str]] = {}
+    for a in given or []:
+        name, key = str((a or {}).get("name") or "").strip(), str((a or {}).get("asset_key") or "").strip()
+        if not name or not key:
+            raise ValueError(f"every entry of `agents` needs a `name` and an `asset_key`, got {a!r}")
+        if "," in name or name in out:
+            raise ValueError(f"every entry of `agents` needs its own `name`, without a comma; got {name!r}")
+        out[name] = {"asset_key": key, "description": str(a.get("description") or "").strip()}
+    return out
+
+
+def _allowed(allow: Optional[List[str]], agents: Dict[str, Any]) -> List[str]:
+    """The tools that exist. Without `agents` there is nobody to ask, so `ask_agent` is left out."""
+    unknown = sorted(set(allow or []) - set(ALL_TOOLS))
+    if unknown:
+        raise ValueError(f"unknown tool(s) in allow: {unknown}; valid: {list(ALL_TOOLS)}")
+    if allow and "ask_agent" in allow and not agents:
+        raise ValueError("`ask_agent` needs `agents`: the agents that may be asked, each with a name and an asset_key")
+    return [t for t in ALL_TOOLS if (t in allow if allow is not None else t != "ask_agent" or agents)]
+
+
+def _answer_in(metadata: Dict[str, Any]) -> str:
+    """What an agent reported as its answer, whichever component it is."""
+    found = {k: getattr(v, "value", v) for k, v in metadata.items()}
+    key = next((k for k in found if k.endswith("__text")), None) or next((k for k in _ANSWER_KEYS if found.get(k)), None)
+    text = found.get(key) if key else None
+    return "" if text in (None, "_(empty)_") else str(text)
 
 
 def load_definitions(spec: str) -> "dg.Definitions":
@@ -202,15 +239,14 @@ class DagsterWorkflowTools:
         repository_name: str = "__repository__",
         job_owners: Optional[Dict[str, List[str]]] = None,
         requester: Optional[str] = None,
+        agents: Optional[List[Dict[str, str]]] = None,
+        asked: Optional[List[str]] = None,
     ):
         self.instance = instance
         self.definitions_module = definitions_module
-        if allow is None:
-            allow = list(ALL_TOOLS)
-        unknown = sorted(set(allow) - set(ALL_TOOLS))
-        if unknown:
-            raise ValueError(f"unknown tool(s) in allow: {unknown}; valid: {list(ALL_TOOLS)}")
-        self.allow = frozenset(allow)
+        self.agents = _agents(agents)
+        self.asked = [a for a in (asked or []) if a]  # the agents already being asked on the way here
+        self.allow = frozenset(_allowed(allow, self.agents))
         self.allow_assets = frozenset(allow_assets) if allow_assets is not None else None
         self.allow_jobs = frozenset(allow_jobs) if allow_jobs is not None else None
         self.default_tags = dict(default_tags or {})
@@ -271,6 +307,7 @@ class DagsterWorkflowTools:
             kwargs["run_config"] = run_config
             kwargs["tags"] = self._run_tags(tags)
         result = dg.execute_job(reconstructable_job, instance=self.instance, **kwargs)
+        self._last = result
         return {
             "success": bool(result.success),
             "run_id": result.run_id,
@@ -297,6 +334,46 @@ class DagsterWorkflowTools:
         if self.allow_jobs is not None and job_name not in self.allow_jobs:
             raise ToolError(f"job {job_name!r} is not in allow_jobs")
         return self._execute(job_name=job_name, asset_keys=None, run_config=run_config, tags=tags, partition_key=partition_key)
+
+    def t_ask_agent(self, agent: str, question: str) -> Dict[str, Any]:
+        """Ask another agent of this project a question and wait for its answer. The agent runs as
+        its own Dagster run. Returns {answer, agent, run_id}."""
+        if agent not in self.agents:
+            raise ToolError(f"there is no agent {agent!r} to ask; available: {sorted(self.agents)}")
+        if not str(question or "").strip():
+            raise ToolError("ask_agent requires a question")
+        if agent in self.asked:
+            raise ToolError(f"{agent!r} is already being asked ({' -> '.join(self.asked)}), so asking it again would go in circles. Answer with what you have.")
+        if len(self.asked) >= _MAX_ASKED:
+            raise ToolError(f"{len(self.asked)} agents are already asking each other, which is the most. Answer with what you have.")
+        key = self.agents[agent]["asset_key"]
+        ran = self._execute(job_name=None, asset_keys=[key], run_config=self._ask_run_config, partition_key=None,
+                            tags={INPUT_TAG: str(question), ASKED_TAG: ",".join([*self.asked, agent])})
+        result = self._last
+        if not ran["success"]:
+            why = next((e.step_failure_data.error for e in result.get_step_failure_events() if e.step_failure_data.error), None)
+            while why is not None and why.cause is not None:
+                why = why.cause
+            raise ToolError(f"{agent!r} could not answer: {_first_line(why.message) if why else 'its run failed'} (run {ran['run_id']})")
+        asset_key = dg.AssetKey.from_user_string(key)
+        events = [e.step_materialization_data.materialization for e in result.get_asset_materialization_events()]
+        shown = next((_answer_in(m.metadata) for m in events if m.asset_key == asset_key), "")
+        return {"answer": self._whole_answer(asset_key, shown), "agent": agent, "run_id": ran["run_id"]}
+
+    _ask_run_config: Optional[dict] = None
+
+    def _whole_answer(self, asset_key: "dg.AssetKey", shown: str) -> str:
+        """Metadata keeps only the start of a long answer. The asset's stored value has all of it, and is
+        used only if it starts the same: the agent may have answered someone else in the meantime."""
+        if 0 < len(shown) < 2000:
+            return shown
+        try:
+            value = load_definitions(self.definitions_module).load_asset_value(asset_key, instance=self.instance)
+        except Exception:  # noqa: BLE001 -- not every agent stores its answer
+            value = None
+        text = value.get("text") if isinstance(value, dict) else value
+        text = text if isinstance(text, str) else ""
+        return text if text and text.startswith(shown) else shown
 
     def _job_owners(self, job_name: str) -> Optional[List[str]]:
         """Who's authorized to launch_job(job_name) -- an explicit `job_owners` entry wins if
@@ -471,6 +548,7 @@ class _McpServerShapeResource(dg.ConfigurableResource):
     headers: Optional[Dict[str, str]] = None
     headers_env: Optional[Dict[str, str]] = None
     live_env_passthrough: Optional[List[str]] = None
+    timeout_seconds: float = 300.0
 
     def model_dump(self, *args, **kwargs):
         dumped = super().model_dump(*args, **kwargs)
@@ -579,7 +657,7 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     allow: Optional[List[str]] = Field(
         default=None,
-        description=f"Hard allow-list of tools (default: all). Valid: {', '.join(ALL_TOOLS)}.",
+        description=f"Hard allow-list of tools (default: all; ask_agent only with `agents`). Valid: {', '.join(ALL_TOOLS)}.",
     )
     allow_assets: Optional[List[str]] = Field(
         default=None,
@@ -592,6 +670,19 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
     default_tags: Optional[Dict[str, str]] = Field(
         default=None,
         description="Tags merged onto every triggered run, alongside dagster-community/workflow-tool=true (e.g. {'triggered_by': 'support-agent'}) -- for run-tag attribution/audit.",
+    )
+    agents: Optional[List[Dict[str, str]]] = Field(
+        default=None,
+        description=(
+            "The agents of this project that may be asked with ask_agent, each {name, asset_key, description}. "
+            "The asset is run with the question as its `agentic/input` run tag, which agentic_pipeline puts "
+            "where its prompts say {input}, and its answer comes back. The names and descriptions are what a model sees "
+            "when it chooses who to ask. ask_agent exists only when this is set."
+        ),
+    )
+    ask_timeout_seconds: float = Field(
+        default=900.0,
+        description="mcp_server_resource_key only. How long an agent that asks another one waits for the answer. Used only when `agents` is set.",
     )
     mcp_server_resource_key: Optional[str] = Field(
         default=None,
@@ -704,11 +795,8 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"graphql_api_token_env_var": "secret_env_var"}, service="Dagster+", key="connection_resource_key")
-        allow = list(self.allow) if self.allow else None
-        if allow is not None:
-            bad = sorted(set(allow) - set(ALL_TOOLS))
-            if bad:
-                raise ValueError(f"unknown tool(s) in allow: {bad}; valid: {list(ALL_TOOLS)}")
+        allow, agents = list(self.allow) if self.allow else None, self.agents
+        enabled = _allowed(allow, _agents(agents))
         definitions_module = self.definitions_module
         allow_assets, allow_jobs, default_tags = self.allow_assets, self.allow_jobs, self.default_tags
         graphql_url, graphql_api_token_env_var = self.graphql_url, self.graphql_api_token_env_var
@@ -721,7 +809,7 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
                 allow_assets=allow_assets, allow_jobs=allow_jobs, default_tags=default_tags,
                 graphql_url=graphql_url, graphql_api_token_env_var=graphql_api_token_env_var,
                 repository_location_name=repository_location_name, repository_name=repository_name,
-                job_owners=job_owners,
+                job_owners=job_owners, agents=agents,
                 # No `requester` here -- the in-process resource_key path is for direct Python
                 # usage inside ops/assets, not a per-chat-message identity; launch_job via this
                 # path will always refuse (no requester) unless a caller constructs its own
@@ -757,6 +845,10 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
             mcp_env["DAGSTER_WORKFLOW_TOOLS_REPOSITORY_NAME"] = repository_name
             if job_owners:
                 mcp_env["DAGSTER_WORKFLOW_TOOLS_JOB_OWNERS"] = json.dumps(job_owners)
+            if agents:
+                mcp_env["DAGSTER_WORKFLOW_TOOLS_AGENTS"] = json.dumps(agents)
+                # Filled in by the asking agent from its own run's tags, like requester_template.
+                mcp_env["DAGSTER_WORKFLOW_TOOLS_ASKED"] = "{tag." + ASKED_TAG + "}"
             if self.requester_template:
                 # Passed through VERBATIM -- the calling agent's own {tag.*} substitution
                 # resolves this placeholder at run time, right before spawning the subprocess
@@ -783,11 +875,11 @@ class DagsterWorkflowToolsComponent(dg.Component, dg.Model, dg.Resolvable):
                     *([graphql_api_token_env_var] if graphql_api_token_env_var else []),
                     *(self.mcp_extra_env_vars or []),
                 ],
+                **({"timeout_seconds": self.ask_timeout_seconds} if agents else {}),
             )
 
         defs = dg.Definitions(resources=resources)
         if self.inspection_asset_name:
-            enabled = allow if allow is not None else list(ALL_TOOLS)
             tool_descriptions = {t: " ".join((getattr(DagsterWorkflowTools, f"t_{t}").__doc__ or "").split()) for t in enabled}
             spec = dg.AssetSpec(
                 key=dg.AssetKey.from_user_string(self.inspection_asset_name),
@@ -862,6 +954,15 @@ def build_mcp_server(tools: DagsterWorkflowTools):
         """Launch a named job and return {success, run_id, job_name, url} IMMEDIATELY -- does NOT wait for the run to finish. Requires the caller be a listed owner of the job (checked in code; see README)."""
         return _mcp_call("launch_job", {"job_name": job_name, "run_config": run_config, "tags": tags})
 
+    if "ask_agent" in allowed:
+        who = "\n".join(f"- {name}: {a['description']}" if a["description"] else f"- {name}" for name, a in tools.agents.items())
+
+        def ask_agent(agent: str, question: str) -> dict:
+            return _mcp_call("ask_agent", {"agent": agent, "question": question})
+
+        mcp.tool(description="Ask another agent a question and wait for its answer. It sees only the question, so put everything it needs to know in it. "
+                             f"Returns {{answer, agent, run_id}}. The agents you can ask:\n{who}")(ask_agent)
+
     return mcp
 
 
@@ -873,6 +974,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     MCP-server entrypoint has the same default_tags the in-process resource_key path gets.
     DAGSTER_CLOUD_DEPLOYMENT_NAME (optional) -- set this on a Dagster+ agent so runs launch
     against the right deployment; see below.
+
+    ask_agent only: DAGSTER_WORKFLOW_TOOLS_AGENTS (JSON [{name, asset_key, description}]) and _ASKED (the
+    agents already being asked, comma-separated; filled in from the calling run's own tag).
 
     launch_job only: DAGSTER_WORKFLOW_TOOLS_GRAPHQL_URL, _GRAPHQL_API_TOKEN_ENV_VAR (the NAME of
     a separate env var holding the real token), _REPOSITORY_LOCATION_NAME, _REPOSITORY_NAME
@@ -897,6 +1001,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     job_owners_env = os.environ.get("DAGSTER_WORKFLOW_TOOLS_JOB_OWNERS")
     job_owners = json.loads(job_owners_env) if job_owners_env else None
 
+    agents_env = os.environ.get("DAGSTER_WORKFLOW_TOOLS_AGENTS")
+    asked = os.environ.get("DAGSTER_WORKFLOW_TOOLS_ASKED") or ""
+
     instance = dg.DagsterInstance.get()
     deployment_name = os.environ.get("DAGSTER_CLOUD_DEPLOYMENT_NAME")
     if deployment_name and hasattr(instance, "ref_for_deployment"):
@@ -917,6 +1024,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         repository_name=os.environ.get("DAGSTER_WORKFLOW_TOOLS_REPOSITORY_NAME", "__repository__"),
         job_owners=job_owners,
         requester=os.environ.get("DAGSTER_WORKFLOW_TOOLS_REQUESTER") or None,
+        agents=json.loads(agents_env) if agents_env else None,
+        # Still "{tag....}" when the calling run has no such tag: nobody asked it.
+        asked=[] if asked.startswith("{tag.") else asked.split(","),
     )
     build_mcp_server(tools).run(transport="stdio")
 

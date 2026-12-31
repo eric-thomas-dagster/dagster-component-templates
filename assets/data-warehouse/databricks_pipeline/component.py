@@ -1493,14 +1493,21 @@ _CONNECTION_DOOR = _ConnectionDoor()
 # END duckdb open and close
 
 
+@contextlib.contextmanager
 def _acquire_connection(resource, resource_key: str):
-    from contextlib import nullcontext
     if hasattr(resource, "get_connection"):
-        gc = resource.get_connection()
-        return gc if hasattr(gc, "__enter__") else nullcontext(gc)
+        with contextlib.ExitStack() as door, contextlib.ExitStack() as stack:
+            with _CONNECTION_DOOR.opening():
+                gc = resource.get_connection()
+                conn = stack.enter_context(gc) if hasattr(gc, "__enter__") else gc
+            stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(conn)))  # runs first, then the close
+            yield conn
+        return
     if hasattr(resource, "get_engine"):
         eng = resource.get_engine()
-        return eng if hasattr(eng, "__enter__") else nullcontext(eng)
+        with eng if hasattr(eng, "__enter__") else contextlib.nullcontext(eng) as conn:
+            yield conn
+        return
     raise ValueError(f"resource {resource_key!r} must expose .get_connection() or .get_engine()")
 
 
@@ -2354,6 +2361,8 @@ class _DatabricksEngine:
         return self.execute(f"SELECT * FROM ({f.sql}) AS _probe LIMIT 0", f.params, log=False)[0]
 
     def to_records(self, f, n):
+        if not isinstance(f, _Rel):                         # rows of another database (see read)
+            return json.loads(f.head(int(n)).to_json(orient="records", date_format="iso", date_unit="us", double_precision=15, default_handler=str))
         rows = self.execute(f"SELECT * FROM ({f.sql}) AS _rows LIMIT {int(n)}", f.params)[1]
         return json.loads(json.dumps(rows, default=str))
 
@@ -2386,8 +2395,13 @@ class _DatabricksEngine:
             self.previews.record(run, scope, st, [("source", rel)], rel)
         return rel
 
-    def read(self, spec, run):                            # lookups are handled by _op_db_lookup; this is a fallback
-        raise PipelineExprError("databricks_pipeline lookups take input:, query: or source:")
+    def read(self, spec, run):
+        """A lookup's query on another database (resource_key): a pandas DataFrame. _op_db_lookup runs the other lookups."""
+        if not (spec.get("resource_key") and spec.get("query")):
+            raise PipelineExprError("a lookup takes input:, source:, query:, or resource_key: with query:")
+        import pandas as pd
+        with _acquire_connection(getattr(run.resources, spec["resource_key"]), spec["resource_key"]) as conn:
+            return pd.read_sql(spec["query"], conn)
 
     def write(self, f, spec, run):
         table = _db_name(spec.get("table"), "write table")

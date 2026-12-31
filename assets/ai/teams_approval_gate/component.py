@@ -459,9 +459,9 @@ class TeamsFunctions:
         message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
         return self.call("post", self._messages(team_id, channel_id), "post to the channel", json=message)
 
-    def reply(self, team_id: str, channel_id: str, message_id: str, html: str) -> dict:
-        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply",
-                         json={"body": {"contentType": "html", "content": html}})
+    def reply(self, team_id: str, channel_id: str, message_id: str, html: str, attachments: list = None) -> dict:
+        message = {"body": {"contentType": "html", "content": html}, **({"attachments": attachments} if attachments else {})}
+        return self.call("post", self._messages(team_id, channel_id, message_id, "replies"), "reply", json=message)
 
     def update_reply(self, team_id: str, channel_id: str, message_id: str, reply_id: str, html: str) -> None:
         """Change a reply. Needs the ChannelMessage.ReadWrite permission, where posting needs only ChannelMessage.Send."""
@@ -763,13 +763,40 @@ def _teams(tenant_id_env: str, client_id_env: str, client_secret_env: str, refre
 # END teams login
 
 
-def _post_teams_message(teams, team_id: str, channel_id: str, html_body: str, event_payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Post the request. `event_payload` rides along unseen in a card, see _build_metadata_card."""
+def _asked_in_threads(instance, posted_key: dg.AssetKey, lookback_hours: float, skip_ids: set) -> List[Dict[str, Any]]:
+    """This gate's still-open requests inside threads. A channel's list of messages leaves replies out, so they come from what Dagster
+    kept of the step that asked."""
+    import time as _time
+
+    records = instance.fetch_materializations(
+        dg.AssetRecordsFilter(asset_key=posted_key, after_timestamp=_time.time() - lookback_hours * 3600), limit=200).records
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in records:
+        md = (r.asset_materialization.metadata or {}) if r.asset_materialization else {}
+        asked = getattr(md.get("asked_in_thread"), "data", None)
+        if isinstance(asked, dict) and asked.get("message_id") and asked["message_id"] not in skip_ids:
+            out.setdefault(asked["message_id"], asked)
+    return list(out.values())
+
+
+def _thread_of(tags: Dict[str, str], team_id: str, channel_id: str) -> Optional[str]:
+    """The conversation a run answers, when it is in the channel this gate asks in: that is where the request belongs."""
+    here = tags.get("teams/team_id") == team_id and tags.get("teams/channel_id") == channel_id
+    return tags.get("teams/thread_id") if here else None
+
+
+def _post_teams_message(teams, team_id: str, channel_id: str, html_body: str, event_payload: Optional[Dict[str, Any]] = None,
+                        thread_id: Optional[str] = None) -> Dict[str, Any]:
+    """Post the request, under `thread_id` when it belongs to a conversation. `event_payload` rides along unseen in a card, see
+    _build_metadata_card."""
     attachments = event_payload and [{
         "id": "1", "contentType": "application/vnd.microsoft.card.adaptive", "content": json.dumps(_build_metadata_card(event_payload)),
     }]
-    posted = teams.post_to_channel(team_id, channel_id, html_body, attachments)
-    return {"message_id": posted["id"], "web_url": posted.get("webUrl", "")}
+    if thread_id:
+        posted = teams.reply(team_id, channel_id, thread_id, html_body, attachments)
+    else:
+        posted = teams.post_to_channel(team_id, channel_id, html_body, attachments)
+    return {"message_id": posted["id"], "web_url": posted.get("webUrl") or ""}
 
 
 def _classify_reaction_votes(
@@ -826,9 +853,20 @@ def _classify_reply_votes(
 
 
 def _fetch_votes(teams, team_id: str, channel_id: str, message_id: str, mode: str,
-                  approve_label: str, reject_label: str, allowlist: List[str]) -> Dict[str, List[str]]:
+                  approve_label: str, reject_label: str, allowlist: List[str], thread_id: Optional[str] = None) -> Dict[str, List[str]]:
     """Shared by both watcher sensors (target: human_approval_gate's `_watcher` and target: agentic_pipeline's
-    `_pending_watcher`) -- same reactions-vs-reply dispatch either way."""
+    `_pending_watcher`) -- same reactions-vs-reply dispatch either way. A request inside a thread is a reply itself. What people type
+    there counts for the request it was typed under: from that one up to the next."""
+    if thread_id:
+        replies = sorted(teams.read_replies(team_id, channel_id, thread_id), key=lambda r: str(r.get("createdDateTime") or ""))
+        at = next((i for i, r in enumerate(replies) if r.get("id") == message_id), None)
+        if at is None:
+            raise LookupError("the request is not in its thread any more")
+        if mode == "reactions":
+            return _classify_reaction_votes(replies[at], approve_label, reject_label, allowlist)
+        after = replies[at + 1:]
+        until = next((i for i, r in enumerate(after) if _extract_approval_metadata(r) is not None), len(after))
+        return _classify_reply_votes(after[:until], approve_label, reject_label, allowlist)
     if mode == "reactions":
         message = teams.read_message(team_id, channel_id, message_id)
         return _classify_reaction_votes(message, approve_label, reject_label, allowlist)
@@ -886,8 +924,14 @@ def _iter_teams_approval_messages(teams, team_id: str, channel_id: str, lookback
             yield {"message_id": message["id"], "payload": payload}
 
 
-def _find_existing_teams_approval_message(teams, team_id: str, channel_id: str, safe_key: str, lookback_hours: float, gate: str) -> Optional[Dict[str, Any]]:
-    for item in _iter_teams_approval_messages(teams, team_id, channel_id, lookback_hours):
+def _find_existing_teams_approval_message(teams, team_id: str, channel_id: str, safe_key: str, lookback_hours: float, gate: str,
+                                          thread_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if thread_id:  # a channel's list of messages leaves out what is inside its threads
+        found = ({"message_id": r["id"], "payload": _extract_approval_metadata(r) or {}, "thread_id": thread_id}
+                 for r in teams.read_replies(team_id, channel_id, thread_id))
+    else:
+        found = _iter_teams_approval_messages(teams, team_id, channel_id, lookback_hours)
+    for item in found:
         if item["payload"].get("safe_key") == safe_key and item["payload"].get("gate") == gate:
             return item
     return None
@@ -1319,6 +1363,15 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="target: run_request + run_request_mode='asset_selection' (required then). Asset keys to materialize on quorum.",
     )
+    run_request_on_reject: bool = Field(
+        default=True,
+        description=(
+            "target: run_request only. True (default): a rejection (reject quorum, or a timeout with "
+            "on_timeout: reject) also launches the run, tagged '{prefix}/approved: false', so the launched "
+            "step must check that tag. False: only an approval launches a run; a rejection is resolved "
+            "and logged on the sensor tick without launching anything."
+        ),
+    )
     run_request_run_config: Optional[Dict[str, Any]] = Field(
         default=None,
         description="target: run_request only. Optional run config passed through to the launched RunRequest.",
@@ -1431,6 +1484,8 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         asset_name = self.asset_name
         target = self.target
         posted_asset_name = f"{asset_name}_posted"
+        posted_key = dg.AssetKey.from_user_string(posted_asset_name)
+        run_request_on_reject = self.run_request_on_reject
         upstream_asset_key = self.upstream_asset_key
         if target in ("human_approval_gate", "run_request") and not upstream_asset_key:
             raise ValueError(f"target: {target} requires upstream_asset_key (the asset whose text is posted for approval)")
@@ -1464,13 +1519,13 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
         message_template = self.message_template or (
             "<b>Approval needed:</b><br/>"
             "<pre>{upstream_text}</pre>"
-            "<br/>Vote by {vote_hint}. "
-            "Requires {required_approvers} of {n_allowlisted} allowlisted approvers."
+            "<br/>Answer by {vote_hint}."
+            + (" {required_approvers} of {n_allowlisted} people have to agree." if self.required_approvers > 1 else "")
         )
         vote_hint = (
-            f"reacting with :{approve_label}: (approve) or :{reject_label}: (reject)"
+            f"reacting with {approve_label} for yes or {reject_label} for no"
             if mode == "reactions"
-            else f"replying with `{approve_label}` (approve) or `{reject_label}` (reject)"
+            else f"replying {approve_label} for yes or {reject_label} for no"
         )
 
         required_approvers = self.required_approvers
@@ -1622,7 +1677,12 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             # channel's own message list) is the source of truth for "have I already posted this".
             fs = _ApprovalFS(approval_dir) if approval_dir else None
             teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, state_key=teams_state_key)
-            existing = _find_existing_teams_approval_message(teams, team_id, channel_id, safe_key, history_lookback_hours, asset_name)
+            thread_id = _thread_of(context.run.tags or {}, team_id, channel_id)
+
+            def in_thread(asked: Dict[str, Any]) -> Dict[str, Any]:
+                return {"asked_in_thread": dg.MetadataValue.json({**asked, "thread_id": thread_id})} if thread_id else {}
+
+            existing = _find_existing_teams_approval_message(teams, team_id, channel_id, safe_key, history_lookback_hours, asset_name, thread_id)
             if existing:
                 context.log.info(
                     f"[teams_approval] partition {raw_key!r} already posted "
@@ -1633,6 +1693,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     "teams_team_id": team_id, "teams_channel_id": channel_id,
                     "teams_message_id": existing["message_id"], "partition_key": raw_key,
                     "correlation_mode": "message_metadata",
+                    **in_thread(existing),
                 })
                 return existing
 
@@ -1654,7 +1715,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             asked = {k: v for k, v in (context.run.tags or {}).items() if k in _TEAMS_RUN_TAGS}
             if asked:  # the answer belongs in the conversation it came from
                 event_payload["forward_tags"] = asked
-            posted = _post_teams_message(teams, team_id, channel_id, html, event_payload)
+            posted = _post_teams_message(teams, team_id, channel_id, html, event_payload, thread_id)
             context.log.info(
                 f"[teams_approval] posted to team={team_id} channel={channel_id} for partition "
                 f"{raw_key!r} (id={posted['message_id']}) -- correlation via an Adaptive Card "
@@ -1672,6 +1733,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 "correlation_mode": "message_metadata",
                 # What was shown is what gets sent: by the time somebody says yes, the asset may hold the answer to another question.
                 "asked_about": upstream_asset_key, "approval_text": dg.MetadataValue.text(whole_text),
+                **in_thread({"message_id": posted["message_id"], "payload": event_payload}),
             })
             return {"message_id": posted["message_id"], "web_url": posted.get("web_url", ""), "payload": event_payload}
 
@@ -1809,6 +1871,10 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
             except Exception as e:  # noqa: BLE001
                 context.log.error(f"Teams channel scan failed: {e}. Skipping this tick.")
                 return dg.SensorResult(skip_reason=f"Teams channel scan failed: {e}", cursor=context.cursor)
+            try:
+                pending += _asked_in_threads(context.instance, posted_key, history_lookback_hours, resolved_ids)
+            except Exception as e:  # noqa: BLE001 -- what was asked in the channel itself still counts
+                context.log.warning(f"could not look up what was asked in threads: {e}")
 
             if not pending:
                 return dg.SensorResult(skip_reason="no open approval messages in the scanned window", cursor=context.cursor)
@@ -1832,7 +1898,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                     teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, longest_wait=2, state_key=teams_state_key)
                     votes = _fetch_votes(
                         teams, team_id, channel_id, message_id, payload["mode"],
-                        payload["approve_label"], payload["reject_label"], payload["approver_allowlist"],
+                        payload["approve_label"], payload["reject_label"], payload["approver_allowlist"], item.get("thread_id"),
                     )
                 except Exception as e:  # noqa: BLE001
                     context.log.error(f"Teams fetch failed for id={message_id}: {e}. Skipping this tick.")
@@ -1862,7 +1928,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                         f"(<code>{payload.get('partition_key', safe_key)}</code>) has been "
                                         f"pending for {timeout}h. Please review."
                                     )
-                                    teams.reply(team_id, channel_id, message_id, escalation_body)
+                                    teams.reply(team_id, channel_id, item.get("thread_id") or message_id, escalation_body)
                                     newly_escalated.append(message_id)
                                     actions.append(f"{safe_key}: escalated")
                                 except Exception as e:  # noqa: BLE001
@@ -1870,6 +1936,12 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 if decision is not None:
                     approved, approver, reason = decision
+                    if item.get("thread_id") and not approved:
+                        try:
+                            teams.reply(team_id, channel_id, item["thread_id"], "Nobody approved this in time, so I stopped here."
+                                        if approver == "timeout" else "That was not approved, so I stopped here.")
+                        except Exception as e:  # noqa: BLE001 -- the decision itself still counts
+                            context.log.warning(f"could not say in the thread that {safe_key} was not approved: {e}")
                     if target == "human_approval_gate":
                         token_body = {
                             "approved": approved, "approver": approver, "reason": reason,
@@ -1880,6 +1952,8 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         token_fs.mkdir()
                         token_fs.write_json(token_fs.path(f"{safe_key}.json"), token_body)
                         actions.append(f"{safe_key}: wrote token ({'approved' if approved else 'rejected'})")
+                    elif not approved and not run_request_on_reject:
+                        actions.append(f"{safe_key}: rejected ({reason}); run_request_on_reject is false, so no run was launched")
                     else:  # target == "run_request"
                         run_key = f"{sensor_name}:{team_id}:{channel_id}:{message_id}"
                         tags = {
@@ -1992,14 +2066,16 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                         n_allowlisted=len(approver_allowlist), partition_key=key, mode=mode, vote_hint=vote_hint,
                     )
                     teams = _teams(tenant_env, client_id_env, client_secret_env, refresh_token_env, fs, longest_wait=2, state_key=teams_state_key)
-                    posted = _post_teams_message(teams, team_id, channel_id, html)
+                    thread_id = _thread_of(pend.get("asked_in") or {}, team_id, channel_id)
+                    card = {"gate": asset_name, "safe_key": key} if thread_id else None  # tells typed answers to it from those to the next
+                    posted = _post_teams_message(teams, team_id, channel_id, html, card, thread_id)
                     if before and not (tok and str(tok.get("approved_at") or "") >= str(before.get("posted_at") or "")):
                         try:
-                            teams.reply(before["team_id"], before["channel_id"], before["message_id"], "This has changed since. Please answer the new request instead.")
+                            teams.reply(before["team_id"], before["channel_id"], before.get("thread_id") or before["message_id"], "This has changed since. Please answer the new request instead.")
                         except Exception as e:  # noqa: BLE001 -- a courtesy
                             context.log.warning(f"could not say that the earlier request for {key} is replaced: {e}")
                     state = {
-                        "fingerprint": pend.get("fingerprint"),
+                        "fingerprint": pend.get("fingerprint"), "thread_id": thread_id,
                         "message_id": posted["message_id"], "web_url": posted.get("web_url", ""),
                         "team_id": team_id, "channel_id": channel_id, "partition_key": key,
                         "safe_partition_key": key, "posted_at": _now_iso(), "required_approvers": required_approvers,
@@ -2017,7 +2093,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                 try:
                     teams = _teams(state["tenant_env"], state["client_id_env"], state["client_secret_env"], state["refresh_token_env"], fs, longest_wait=2, state_key=teams_state_key)
                     votes = _fetch_votes(teams, state["team_id"], state["channel_id"], state["message_id"], state["mode"],
-                                         state["approve_label"], state["reject_label"], state["approver_allowlist"])
+                                         state["approve_label"], state["reject_label"], state["approver_allowlist"], state.get("thread_id"))
                 except Exception as e:  # noqa: BLE001
                     context.log.error(f"Teams fetch failed for {key}: {e}. Skipping this tick.")
                     continue
@@ -2042,7 +2118,7 @@ class TeamsApprovalGateComponent(dg.Component, dg.Model, dg.Resolvable):
                                 try:
                                     mention_html = f"<at id=\"0\">{state['escalate_teams_user']}</at>"
                                     escalation_body = f"{mention_html} — approval pending `{key}` has been waiting {timeout}h. Please review."
-                                    teams.reply(state["team_id"], state["channel_id"], state["message_id"], escalation_body)
+                                    teams.reply(state["team_id"], state["channel_id"], state.get("thread_id") or state["message_id"], escalation_body)
                                     state["escalated_at"] = _now_iso()
                                     fs.write_json(sidecar_path, state)
                                     actions.append(f"{key}: escalated")

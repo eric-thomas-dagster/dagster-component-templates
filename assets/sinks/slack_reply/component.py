@@ -1372,6 +1372,9 @@ class SlackReplyComponent(dg.Component, dg.Model, dg.Resolvable):
                     )
                 # Not an answer to a message: a new one, with anything longer in the thread under it.
                 channel, thread_ts, message_ts, placeholder_ts = home_channel, None, None, None
+            if any(name.endswith("/approved") and value == "false" for name, value in tags.items()):
+                context.log.info("Somebody said no to this, or nobody said yes in time: not posting it")
+                return {"posted": False, "reason": "not approved"}
             approved = None if answer_field else _approved_text(context, upstream_key.to_user_string())
             if approved is None:
                 approved = _extract_answer(agent_output, answer_field)

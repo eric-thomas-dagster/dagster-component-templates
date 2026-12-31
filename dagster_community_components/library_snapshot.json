@@ -640428,6 +640428,18 @@
           "default": "asset_selection",
           "title": "Run Request Mode"
         },
+        "run_request_on_reject": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Run Request On Reject"
+        },
         "run_request_run_config": {
           "anyOf": [
             {
@@ -640607,6 +640619,7 @@
         "run_request_mode",
         "run_request_job_name",
         "run_request_asset_selection",
+        "run_request_on_reject",
         "run_request_run_config",
         "run_request_tag_prefix",
         "group_name",

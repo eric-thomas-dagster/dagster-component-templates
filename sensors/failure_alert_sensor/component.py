@@ -190,6 +190,9 @@ class SlackFunctions:
         import time
 
         arguments = {k: v for k, v in arguments.items() if v is not None}
+        for k in ("oldest", "latest"):
+            if len(str(arguments.get(k, "")).partition(".")[2]) > 6:   # Slack finds nothing, and doesn't say why
+                arguments[k] = f"{float(arguments[k]):.6f}"
         client = self.get_client()
         for attempt in (1, 2):
             headers, answer = {}, {}

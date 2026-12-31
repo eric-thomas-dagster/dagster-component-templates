@@ -54,6 +54,7 @@ class _FakeSlackClient:
             {"ts": ts, "metadata": m["metadata"]}
             for ts, m in sorted(self.messages.items(), key=lambda kv: float(kv[0]), reverse=True)
             if m["channel"] == channel
+            and len(str(oldest or "").partition(".")[2]) <= 6   # the real one finds nothing for a longer time, and answers ok
         ]
         return {"ok": True, "messages": msgs, "response_metadata": {"next_cursor": ""}}
 

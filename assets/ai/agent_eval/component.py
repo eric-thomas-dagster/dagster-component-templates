@@ -446,7 +446,8 @@ class AgentEvalComponent(dg.Component, dg.Model, dg.Resolvable):
                         # One that couldn't be checked is no pass, and no fail either.
                         "ok": False if not came["ok"] or False in said else None if None in said else True, "before": last.get("ok") if last else None,
                         "error": came["error"], "checks": checks, "answer": answer[:_ANSWER_KEPT], "tools": list(dict.fromkeys(t for v in came["steps"].values() for t in _tools_of(v))),
-                        "left_out": left_out, "seconds": round(time.time() - began, 1), "cost_usd": round(sum(costs), 6) if costs else None, "agent_version": version,
+                        "left_out": left_out, "seconds": round(time.time() - began, 1), "cost_usd": round(sum(costs), 6) if costs else None,
+                        "on_plan": any(v.get("on_claude_plan") is True for v in came["steps"].values()), "agent_version": version,
                     })
                     context.log.info(f"example {example['id']}: {'passed' if rows[-1]['ok'] else 'could not be checked' if rows[-1]['ok'] is None else 'did not pass'}")
 

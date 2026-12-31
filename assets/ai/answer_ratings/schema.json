@@ -1,0 +1,81 @@
+{
+  "component_type": "dagster_community_components.AnswerRatingsComponent",
+  "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run puts good, not good or none on one receipt. Works for every agent that writes receipts, with or without a knowledge base.",
+  "summary": "Keep what people think of an agent's answers.",
+  "category": "ai",
+  "icon": "ThumbsUp",
+  "x-dagster-io": {
+    "outputs": {
+      "type": "none",
+      "description": "An asset that keeps ratings of an agent's answers in the receipt store, wherever that is: each run puts good, not good or none on one receipt. Works for every agent that writes receipts, with or without a knowledge base."
+    }
+  },
+  "attributes": {
+    "asset_name": {
+      "description": "Name of the asset.",
+      "type": "string",
+      "label": "Asset Name",
+      "required": false,
+      "default": "answer_ratings"
+    },
+    "store_resource_key": {
+      "description": "Name (resource_key) of the context_receipt_store the agent writes its receipts to.",
+      "type": "string",
+      "label": "Store Resource Key",
+      "required": false,
+      "default": "context_receipts",
+      "ui:widget": "resource-picker"
+    },
+    "rated_by": {
+      "description": "Who a rating is by when the run doesn't say. One person's newer rating of an answer replaces the older one.",
+      "type": "string",
+      "label": "Rated By",
+      "required": false,
+      "default": "dagster"
+    },
+    "group_name": {
+      "description": "Asset group.",
+      "type": "string",
+      "label": "Group Name",
+      "required": false,
+      "default": "context_receipts"
+    },
+    "description": {
+      "description": "Asset description.",
+      "type": "string",
+      "label": "Description",
+      "required": false,
+      "default": null
+    },
+    "owners": {
+      "description": "Asset owners (team:name or emails).",
+      "type": "array",
+      "label": "Owners",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "kinds": {
+      "description": "Asset kinds for the catalog.",
+      "type": "array",
+      "label": "Kinds",
+      "required": false,
+      "default": null,
+      "items": {
+        "type": "string"
+      }
+    },
+    "asset_tags": {
+      "description": "Tags added to the asset.",
+      "type": "object",
+      "label": "Asset Tags",
+      "required": false,
+      "default": null,
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  }
+}

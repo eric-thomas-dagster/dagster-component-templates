@@ -108,6 +108,7 @@ _CLASS_PATHS: dict[str, str] = {
     "AgentCardComponent": "assets/ai/agent_card/component.py",
     "AgentCardWorkspaceComponent": "assets/ai/agent_card_workspace/component.py",
     "AgentEvalComponent": "assets/ai/agent_eval/component.py",
+    "AnswerRatingsComponent": "assets/ai/answer_ratings/component.py",
     "AgentHealthChecksComponent": "asset_checks/agent_health_checks/component.py",
     "AgentFixtureCheckComponent": "assets/ai/agent_fixture_check/component.py",
     "AgentMemoryStoreComponent": "assets/ai/agent_memory_store/component.py",

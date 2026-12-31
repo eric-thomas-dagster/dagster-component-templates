@@ -18,12 +18,14 @@ fixed key to deliberately share state across runs.
 
 Backed by a single JSON file via fsspec, so `storage_uri` can be a local path
 or any fsspec URI (s3://, gs://, ...). A local (file:// or bare-path)
-backend gets a real flock-protected read-modify-write, safe for concurrent
-access from multiple processes on the same machine. A remote fsspec backend
+backend gets a real lock-protected read-modify-write (flock, or msvcrt on
+Windows), safe for concurrent access from multiple processes on the same
+machine. A remote fsspec backend
 has no locking at all -- concurrent writers can race (last write wins). This
 is fine for the typical "one attempt writes, a later attempt reads during
 retry recovery" use case; it is not a distributed-coordination primitive.
 """
+import errno
 import json
 import time
 from pathlib import Path
@@ -31,6 +33,31 @@ from typing import Any, List, Optional
 
 import dagster as dg
 from pydantic import Field
+
+try:
+    import fcntl
+except ImportError:  # Windows has no fcntl: lock one byte of the lock file through msvcrt instead
+    import msvcrt
+
+    def _lock(f) -> None:
+        while True:  # wait for as long as it takes, as flock(LOCK_EX) does
+            f.seek(0)
+            try:
+                return msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as e:
+                if e.errno not in (errno.EACCES, errno.EDEADLK):
+                    raise
+            time.sleep(0.02)  # somebody else has it
+
+    def _unlock(f) -> None:
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+else:
+    def _lock(f) -> None:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+    def _unlock(f) -> None:
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 class StateStoreResource(dg.ConfigurableResource):
@@ -45,11 +72,6 @@ class StateStoreResource(dg.ConfigurableResource):
 
     def _is_local(self) -> bool:
         return self.storage_uri.startswith("file://") or "://" not in self.storage_uri
-
-    def _local_path(self) -> str:
-        if self.storage_uri.startswith("file://"):
-            return self.storage_uri[len("file://"):]
-        return self.storage_uri
 
     def _read_all(self) -> dict:
         fs, path = self._get_fs()
@@ -73,21 +95,20 @@ class StateStoreResource(dg.ConfigurableResource):
             f.write(json.dumps(data).encode("utf-8"))
 
     def _with_lock(self, fn):
-        """Run fn() under an flock on the backing file. Local backends only -- a
+        """Run fn() under a lock next to the backing file. Local backends only -- a
         remote fsspec URI has no cross-process locking available, so fn() just runs
         directly there (documented race in the class docstring)."""
         if not self._is_local():
             return fn()
-        import fcntl
-        path = Path(self._local_path())
+        path = Path(self._get_fs()[1])  # as fsspec reads it, so file:///C:/... and ~ work too
         path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = str(path) + ".lock"
         with open(lock_path, "a+", encoding="utf-8") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            _lock(lock_file)
             try:
                 return fn()
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                _unlock(lock_file)
 
     def get(self, key: str, default: Any = None) -> Any:
         def _op():
@@ -153,7 +174,7 @@ class StateStoreResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """
 
     resource_key: str = Field(default="state_store_resource", description="Key used to register this resource. Other components reference it via resource_key.")
-    storage_uri: str = Field(description="Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins).")
+    storage_uri: str = Field(description="Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via a file lock; remote URIs have no locking (last write wins).")
 
     @classmethod
     def get_form_config(cls):

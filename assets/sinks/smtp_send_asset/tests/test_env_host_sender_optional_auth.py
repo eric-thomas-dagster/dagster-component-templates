@@ -96,3 +96,11 @@ def test_a_connection_with_a_login_is_used_whole(mod, monkeypatch, tmp_path):
     comp = mod.SmtpSendAssetComponent(asset_name="sent", upstream_asset_key="src", resource_key="mail", sender="me@x.com", to_template="you@x.com")
     used = mod._use_connection(comp, SimpleNamespace(path=tmp_path / "defs" / "sent"), {"host": "host", "username": "username", "password_env_var": "password_env_var"})
     assert (used.host, used.username, used.password_env_var) == ("smtp.x.com", "me@x.com", "P")
+
+
+def test_a_message_that_was_not_sent_says_why(mod, monkeypatch):
+    def refuse(self, m):
+        raise RuntimeError("550 mailbox unavailable")
+    monkeypatch.setattr(FakeSMTP, "send_message", refuse)
+    said = _run(mod, host="relay.local", sender="me@x.com").asset_materializations_for_node("sent")[0].metadata
+    assert said["messages_failed"].value == 1 and said["first_errors"].value == ["to=a@x.com: 550 mailbox unavailable"]

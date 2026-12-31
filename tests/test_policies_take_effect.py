@@ -25,6 +25,7 @@ FOLDERS = sorted(p.parent for p in ROOT.glob("assets/*/*/example.yaml") if (p.pa
 
 # Components that cannot be built from their example with these settings, and why. Anything else must build.
 UNBUILDABLE = {
+    "ai/agent_eval": "loads the agent it tests from the project, so it needs a real project load context",
     "ai/agentic_pipeline": "backfill_policy='single_run' is refused by design (a run over a range cannot carry per-partition state)",
     "ai/llm_multi_path_router": "its example turns on dynamic partitions, which need partition_values",
     "ingestion/google_sheets_ingestion": "its example gives credentials as a string",

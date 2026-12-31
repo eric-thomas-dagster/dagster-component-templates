@@ -500,7 +500,7 @@ def test_build_defs_with_mcp_server_resource_key_also_registers_a_stdio_resource
     assert isinstance(mcp_resource, mod._McpServerShapeResource)
     assert mcp_resource.type == "stdio"
     dumped = mcp_resource.model_dump()
-    assert dumped["env"]["DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL"] == "gpt-4o"
+    assert dumped["env"]["DOCUMENT_INTELLIGENCE_TOOLS_DEFAULT_MODEL"] == mod.DocumentIntelligenceToolsComponent.model_fields["default_model"].default
 
 
 def test_get_form_config_is_editable(mod):

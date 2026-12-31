@@ -608832,7 +608832,7 @@
           "type": "string"
         },
         "storage_uri": {
-          "description": "Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via flock; remote URIs have no locking (last write wins).",
+          "description": "Where state is persisted: a local path (optionally file://...) or any fsspec URI (s3://, gs://, ...). Local paths get safe concurrent access via a file lock; remote URIs have no locking (last write wins).",
           "title": "Storage Uri",
           "type": "string"
         }

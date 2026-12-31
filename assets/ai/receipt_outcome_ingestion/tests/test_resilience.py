@@ -172,14 +172,19 @@ def test_connection_refused_is_retried_then_fails_clearly(mod, store, flaky, sle
 
 
 def test_request_timeout_is_applied_and_retried(mod, store, flaky, sleeps):
+    # The first answer is held back until the retry arrives, so there is only a second request if the timeout ended the first one.
+    # Nothing here measures how long that took: a busy machine is slow, not wrong.
+    retried = threading.Event()
+
     def respond(n, p, q):
         if n == 0:
-            time.sleep(0.8)                          # longer than timeout_seconds
+            retried.wait(30)
+        else:
+            retried.set()
         return ok([rec(store.rids[1])])
     f = flaky(respond)
-    t0 = time.time()
-    result, _ = run(http_comp(mod, f, store.rids, source={"timeout_seconds": 0.2}), store)
-    assert result.success and f.count == 2 and len(sleeps) == 1 and time.time() - t0 < 5
+    result, _ = run(http_comp(mod, f, store.rids, source={"timeout_seconds": 1}), store)
+    assert result.success and f.count == 2 and len(sleeps) == 1
 
 
 def test_malformed_json_and_bad_records_path_are_clear_errors_not_retried(mod, store, flaky, sleeps):

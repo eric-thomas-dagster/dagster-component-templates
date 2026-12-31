@@ -385,6 +385,7 @@
     "html_template": {
       "type": "string",
       "label": "Your own design (HTML)",
+      "multiline": true,
       "description": "Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`.",
       "required": false
     },

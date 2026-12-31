@@ -372,14 +372,13 @@ class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Slack Notification Job', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        # A form may write the usual variable out, so that name alone doesn't say somebody wants a webhook.
-        usual = self.webhook_url_env in ("", type(self).model_fields["webhook_url_env"].default)
-        written = "webhook_url_env" in self.model_fields_set and bool(self.webhook_url_env)
         self = _use_connection(self, context, {"webhook_url_env": "webhook_url_env_var"})
         bot_token_env_var = None
-        if self.resource_key and usual:
+        # A form may write the usual variable out, so that name alone doesn't say somebody wants a webhook.
+        if self.resource_key and self.webhook_url_env in ("", type(self).model_fields["webhook_url_env"].default):
             slack = _slack_connection("resource_key", self.resource_key, context)
-            if slack.token_env_var and not slack.webhook_url_env_var and (self.channel or not written):
+            written = self.webhook_url_env and "webhook_url_env" in self.model_fields_set
+            if not slack.webhook_url_env_var and (self.channel or not written):
                 bot_token_env_var = slack.token_env_var
             if bot_token_env_var and not self.channel:
                 raise ValueError(f"resource_key: the connection {self.resource_key!r} posts with a bot token. Set channel, to say where.")

@@ -2719,9 +2719,15 @@ def _run_sql_on(resource, key: str, sql: str):
         return
     if not hasattr(resource, "get_connection"):
         raise PipelineExprError(f"resource {key!r} must expose .get_connection() or .get_engine()")
-    got = resource.get_connection()
-    conn = got.__enter__() if hasattr(got, "__enter__") else got
-    try:
+    with contextlib.ExitStack() as door, contextlib.ExitStack() as stack:
+        with _CONNECTION_DOOR.opening():
+            got = resource.get_connection()
+            conn = got.__enter__() if hasattr(got, "__enter__") else got
+        if hasattr(got, "__exit__"):
+            stack.callback(got.__exit__, None, None, None)
+        elif hasattr(got, "close"):
+            stack.callback(got.close)
+        stack.callback(lambda: door.enter_context(_CONNECTION_DOOR.closing(conn)))  # runs first, then the close
         if hasattr(conn, "exec_driver_sql"):
             conn.exec_driver_sql(sql)
         elif hasattr(conn, "cursor") and not hasattr(conn, "register"):
@@ -2730,11 +2736,6 @@ def _run_sql_on(resource, key: str, sql: str):
             conn.execute(sql)
         if hasattr(conn, "commit") and not hasattr(conn, "register"):
             conn.commit()
-    finally:
-        if hasattr(got, "__exit__"):
-            got.__exit__(None, None, None)
-        elif hasattr(got, "close"):
-            got.close()
 
 
 def _op_copy(run, scope, st):

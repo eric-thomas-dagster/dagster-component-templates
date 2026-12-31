@@ -21,6 +21,7 @@ WAREHOUSE = ["warehouse_" + x for x in ("dedup", "filter", "formula", "multi_fie
 SOURCES = ["database_query", "dataframe_from_sql", "dataframe_from_table"]
 JOBS = ["sql_command_job", "warehouse_maintenance_job", "iceberg_maintenance_job"]
 COPIES = WAREHOUSE + SOURCES + JOBS + ["sql_transform", "sql_server_change_tracking_asset"]
+INTERPRETERS = [x + "_pipeline" for x in ("pandas", "polars", "pyspark", "snowpark", "snowflake", "databricks", "ml")]  # and warehouse_pipeline
 ROWS = [(1, "a", 10.0, "paid"), (2, "a", 30.0, "paid"), (3, "b", 5.0, "open")]
 
 
@@ -178,6 +179,31 @@ def test_a_parallel_foreach_never_opens_duckdb_while_it_closes(tmp_path, steps):
     assert not OVERLAPS
 
 
+FRAME = {"kind": "inline", "rows": [{"id": 1}, {"id": 2}, {"id": 3}]}
+FRAME_SINK = {"kind": "table", "if_exists": "replace", "resource_key": "db", "table": "result_@{item().id}"}
+
+
+@pytest.mark.parametrize("name", ["pandas_pipeline", "polars_pipeline"])
+@pytest.mark.parametrize("steps", [
+    [{"id": "one", "source": {"kind": "sql", "resource_key": "db", "query": "SELECT @{item().id} AS id"}}],
+    [{"id": "one", "source": FRAME}, {"name": "save", "op": "write", "from": "one", "depends_on": "one", **FRAME_SINK}],
+    [{"name": "look", "op": "lookup", "resource_key": "db", "query": "SELECT @{item().id} AS id"}],
+    [{"name": "copy", "op": "copy", "source": FRAME, "sink": FRAME_SINK,
+      "pre_copy_script": "CREATE OR REPLACE TABLE before_@{item().id} AS SELECT 1 AS id"}],
+], ids=["source", "write", "lookup", "copy"])
+def test_a_parallel_foreach_over_dataframes_never_opens_duckdb_while_it_closes(tmp_path, name, steps):
+    database = Database("plain", tmp_path)
+    database.run("CREATE TABLE items AS SELECT range AS id FROM range(12)")
+    database.connection = WatchedDuckDB(path=database.connection.path)
+    OVERLAPS.clear()
+    _materialize(database, _defs(name, {"asset_name": "out", "steps": [
+        {"name": "ids", "op": "lookup", "first_row_only": False, "resource_key": "db", "query": "SELECT id FROM items"},
+        {"name": "each", "op": "foreach", "items": "@activity('ids').output.value", "depends_on": "ids", "batch_count": 4, "steps": steps}]}))
+    assert not OVERLAPS
+    if steps[-1].get("op") in ("write", "copy"):
+        assert database.run("SELECT COUNT(*) FROM result_11") == [(3,)]
+
+
 def test_connections_still_open_and_query_side_by_side():
     door, together = _module("warehouse_pipeline")._ConnectionDoor(), threading.Barrier(2, timeout=10)
 
@@ -317,7 +343,7 @@ def test_the_helper_is_the_same_everywhere():
 
 def test_the_duckdb_open_and_close_block_is_the_same_everywhere():
     found = {n: re.findall(r"# BEGIN duckdb open and close.*?# END duckdb open and close", (_dir(n) / "component.py").read_text(encoding="utf-8"), re.S)
-             for n in COPIES}
+             for n in COPIES + INTERPRETERS}
     assert all(len(blocks) == 1 for blocks in found.values()) and len({blocks[0] for blocks in found.values()}) == 1
 
 

@@ -581575,6 +581575,11 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4136d1",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "asset_name": {
           "description": "Output asset name (summary row).",
           "title": "Asset Name",
@@ -581697,6 +581702,18 @@
           "default": null,
           "title": "Dynamic Partition Name"
         },
+        "footer_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer Template"
+        },
         "freshness_cron": {
           "anyOf": [
             {
@@ -581736,6 +581753,18 @@
           "default": null,
           "title": "Group Name"
         },
+        "heading_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heading Template"
+        },
         "host": {
           "default": "",
           "title": "Host",
@@ -581765,6 +581794,67 @@
           ],
           "default": null,
           "title": "Html Body Template"
+        },
+        "html_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Html Template"
+        },
+        "html_template_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Html Template Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "html_template_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Html Template Url"
+        },
+        "include_run_link": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Run Link"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "max_send": {
           "anyOf": [
@@ -582025,6 +582115,22 @@
           "default": null,
           "title": "Tags"
         },
+        "text_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "text",
+                "markdown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "text",
+          "title": "Text Format"
+        },
         "to_template": {
           "description": "Recipient template \u2014 `{column}` placeholders against upstream row. Example: '{user_email}' or 'alerts@me.com,team@me.com' (literal list).",
           "title": "To Template",
@@ -582093,6 +582199,18 @@
           "default": null,
           "title": "Username Env Var",
           "ui:widget": "env_var"
+        },
+        "webserver_base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webserver Base Url"
         }
       },
       "required": [
@@ -582123,6 +582241,16 @@
         "subject_template",
         "body_template",
         "html_body_template",
+        "text_format",
+        "heading_template",
+        "logo_url",
+        "accent_color",
+        "footer_template",
+        "include_run_link",
+        "webserver_base_url",
+        "html_template",
+        "html_template_url",
+        "html_template_token_env_var",
         "summary_template",
         "attachment_path_columns",
         "dry_run",

@@ -36,7 +36,8 @@
   "automl_asset": "0.10.305",
   "calendar_sync": "0.10.312",
   "website_security_check": "0.10.312",
-  "table_to_note": "0.10.312"
+  "table_to_note": "0.10.312",
+  "smtp_send_asset": "0.10.340"
  },
  "parts": {
   "send": {
@@ -134,6 +135,28 @@
        },
        "example": "team@example.com",
        "help": "Separate several addresses with commas."
+      },
+      {
+       "id": "mail_logo",
+       "label": "Logo",
+       "setting": "email.logo_url",
+       "type": "text",
+       "when": {
+        "send_to": "email"
+       },
+       "example": "https://example.com/logo.png",
+       "help": "Web address of a picture for the top of the email. Optional."
+      },
+      {
+       "id": "mail_color",
+       "label": "Color",
+       "setting": "email.accent_color",
+       "type": "text",
+       "when": {
+        "send_to": "email"
+       },
+       "example": "#4136d1",
+       "help": "For the line at the top, the links and the quotes. Optional."
       },
       {
        "id": "notion",
@@ -504,6 +527,28 @@
        },
        "example": "team@example.com",
        "help": "Separate several addresses with commas."
+      },
+      {
+       "id": "mail_logo",
+       "label": "Logo",
+       "setting": "email.logo_url",
+       "type": "text",
+       "when": {
+        "send_to": "email"
+       },
+       "example": "https://example.com/logo.png",
+       "help": "Web address of a picture for the top of the email. Optional."
+      },
+      {
+       "id": "mail_color",
+       "label": "Color",
+       "setting": "email.accent_color",
+       "type": "text",
+       "when": {
+        "send_to": "email"
+       },
+       "example": "#4136d1",
+       "help": "For the line at the top, the links and the quotes. Optional."
       }
      ]
     }

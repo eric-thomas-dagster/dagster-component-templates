@@ -1,13 +1,20 @@
-"""Ratings against the real receipt store, in real runs."""
+"""Ratings against the real receipt store, in real runs. With RECEIPTS_TEST_DATABASE_URL also in that database."""
+import os
+import uuid
+
 import dagster as dg
 import pytest
 
 
-@pytest.fixture(params=["file", "database"])
+@pytest.fixture(params=["file", "database", "server"])
 def store(request, receipts, tmp_path, monkeypatch):
     if request.param == "file":
         return receipts.ContextReceiptStore(str(tmp_path / "receipts.sqlite3"))
     pytest.importorskip("sqlalchemy")
+    if request.param == "server":
+        if not (url := os.environ.get("RECEIPTS_TEST_DATABASE_URL")):
+            pytest.skip("RECEIPTS_TEST_DATABASE_URL isn't set")
+        return receipts.SqlContextReceiptStore(url, table_prefix=f"t{uuid.uuid4().hex[:8]}_")
     return receipts.SqlContextReceiptStore(f"sqlite:///{tmp_path / 'database.db'}")
 
 

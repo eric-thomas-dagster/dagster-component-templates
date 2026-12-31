@@ -119,6 +119,30 @@ jobs:
           pip install dagster pandas
           python tools/verify_receipts_backend.py sqlite --path "$RUNNER_TEMP/receipts.sqlite3"
 
+  postgres:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: only-for-this-check
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      RECEIPTS_TEST_DATABASE_URL: postgresql://postgres:only-for-this-check@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install dagster pandas sqlalchemy psycopg2-binary pytest
+      - name: Ratings and receipts in a real Postgres
+        run: |
+          python -m pytest assets/ai/answer_ratings/tests -q -p no:cacheprovider -W ignore -rs
+          python tools/verify_receipts_backend.py sql --url-env RECEIPTS_TEST_DATABASE_URL --prefix check_
+
   tests:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest

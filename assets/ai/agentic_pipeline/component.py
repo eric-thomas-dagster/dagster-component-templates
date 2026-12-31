@@ -4234,7 +4234,7 @@ def _calls_forget(context, setting: Dict[str, Any]) -> None:
 class _FinishedCalls:
     """What one tool-using step finished so far. Off (it keeps and knows nothing) outside a Dagster run, or when it can't be written."""
 
-    def __init__(self, step: Dict[str, Any], state: Dict[str, Any], context, asked: Any):
+    def __init__(self, step: Dict[str, Any], state: Dict[str, Any], context, asked: Any, say: bool = True):
         self.log, self.run_id, self.store, self.known = context.log, getattr(context, "run_id", None), None, set()
         setting = _ctx_of(state).get("finished_calls") or _CALLS_SETTING.get()
         if not setting.get("on", True) or not self.run_id:
@@ -4262,7 +4262,7 @@ class _FinishedCalls:
         if not store.list_names(run):
             _calls_prune(store)
         self.known = set(store.list_names(*self.folder))
-        if self.known:
+        if self.known and say:
             self.log.info(f"[tool_use_loop:{step.get('id', '?')}] continues after {sum(k.endswith('.json') for k in self.known)} finished call(s) of an earlier attempt")
 
     def _off(self, why: Any) -> None:
@@ -9633,7 +9633,7 @@ def _when_ok(when: Dict[str, Any], state: Dict[str, Any]) -> "tuple[bool, str]":
 
 _CLAUDE_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 # What a session leaves in the environment of the programs it starts; a new one must not think it is inside it.
-_CLAUDE_SESSION_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID")
+_CLAUDE_SESSION_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION")
 
 
 def _find_claude(command: Optional[str]) -> str:
@@ -9699,7 +9699,7 @@ def _claude_code_command(step: dict, claude: str, allowed: List[str], denied: Li
     uses_connectors = bool(servers - set(own))
     if servers:
         built_in.append("ToolSearch")  # their tools are looked up through it
-    cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+    cmd = [claude, "-p", "--output-format", "stream-json", "--verbose",
            "--setting-sources", "project" if step.get("use_project_settings") else "", "--tools", ",".join(built_in)]
     if allowed:
         cmd += ["--allowedTools", ",".join(allowed)]
@@ -10245,6 +10245,229 @@ def _may_come(servers: List[Any], allowed: List[str]) -> bool:
     return bool(missing) and all(m.get("status") != "needs-auth" for m in missing)
 
 
+def _command_of(pid: int) -> str:
+    """The command line of a running program, empty when there is none with that number."""
+    import subprocess
+
+    try:
+        if os.name == "nt":
+            cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"]
+        elif os.path.isdir("/proc/self"):
+            with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+                return f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        else:
+            cmd = ["ps", "-ww", "-o", "command=", "-p", str(int(pid))]
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _stop_left_behind(pid: int, session: str) -> bool:
+    """Stops the Claude Code of an attempt whose own process died: it works on without it. Its number may be somebody else's by now,
+    so only a program that was started with this session is touched."""
+    import signal
+    import subprocess
+
+    if session not in _command_of(pid):
+        return False
+    for how in ("TERM", "KILL"):  # asked first, it also ends the commands it is running
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            else:
+                os.kill(pid, getattr(signal, f"SIG{how}"))
+        except ProcessLookupError:
+            return True
+        until = time.time() + 8
+        while time.time() < until:
+            if session not in _command_of(pid):
+                return True
+            time.sleep(0.2)
+    raise RuntimeError(f"claude_code: an earlier attempt of this step is still working (process {pid}) and can't be stopped. Stop it, then try again.")
+
+
+class _ClaudeSession:
+    """The conversation of a claude_code step, kept until the run is done: an attempt that is cut off is continued by the next one.
+    Claude Code saves it as it goes; a copy goes where finished calls are kept, for when the next attempt is on another machine.
+    The calls are noted here as well, because a continued conversation doesn't mention the one it was cut off in."""
+
+    def __init__(self, step: Dict[str, Any], state: Dict[str, Any], context, label: str, asked: Any, config: str):
+        self.kept = _FinishedCalls(step, state, context, asked, say=False)
+        self.log, self.label, self.config = context.log, label, config
+        self.continues = "_origin" not in step  # what it did in a copy of a repository went with that copy
+        was = self.kept.get("session") or {}
+        self.last, self.sessions, self.calls, self.paid = was, list(was.get("sessions") or []), list(was.get("calls") or []), float(was.get("paid") or 0)
+        self.text: Optional[str] = None
+        self.earlier: List[Dict[str, Any]] = []
+        self._pid, self._size, self._next = None, -1, 0.0
+
+    @property
+    def on(self) -> bool:
+        return self.kept.store is not None
+
+    def answer(self) -> Optional[Dict[str, Any]]:
+        """What the step ended with, when it was a later step that failed."""
+        kept = self.kept.get("answer") if self.continues else None
+        if kept is None:
+            return None
+        self.log.info(f"[{self.label}] done by an earlier attempt")
+        result = kept["result"]
+        if self.kept.mine(kept):
+            return result
+        return {**result, "remembered_llm_calls": result.get("n_llm_calls"), "remembered_tool_calls": result.get("n_tool_calls"), "remembered_cost_usd": result.get("cost_usd"),
+                "n_llm_calls": 0, "n_tool_calls": 0, "cost_usd": 0.0, "price_without_plan_usd": 0.0, "tokens_in": None, "tokens_out": None, "tokens_total": None}
+
+    def _files(self, session: str) -> List[str]:
+        import glob
+
+        return glob.glob(os.path.join(glob.escape(self.config), "projects", "*", f"{session}.jsonl"))
+
+    def _read(self, session: str) -> Optional[str]:
+        for path in self._files(session):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    return f.read()
+            except OSError:
+                pass
+        return None
+
+    def pick_up(self) -> None:
+        """Where the attempt before this one was: `text` is its conversation."""
+        import socket
+
+        if not self.sessions:
+            return
+        if self.last.get("pid") and self.last.get("host") == socket.gethostname() and _stop_left_behind(int(self.last["pid"]), self.sessions[-1]):
+            self.log.info(f"[{self.label}] stopped the Claude Code an earlier attempt left behind")
+        if not self.continues:
+            self.calls = []
+            return
+        copy = self.kept.get("transcript") or {}
+        self.text = self._read(self.sessions[-1]) or copy.get("text") or None
+        self._look_through(self.text or "")
+        self.earlier = [c for c in self.calls if c.get("done")]
+        if self.text or self.calls:
+            self.log.info(f"[{self.label}] continues an earlier attempt, after {len(self.earlier)} finished tool call(s)")
+
+    def _look_through(self, text: str) -> None:
+        """Calls it made after nobody was listening any more. How a conversation is saved is Claude Code's own business, so what isn't understood is skipped."""
+        known = {c["id"]: c for c in self.calls}
+        for line in text.split("\n"):
+            try:
+                event = json.loads(line)
+                blocks = event["message"]["content"] if not event.get("isSidechain") else []
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            for b in blocks if isinstance(blocks, list) else []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "tool_use" and b.get("id") and b["id"] not in known:
+                    self.began(b["id"], b.get("name"), b.get("input"))
+                    known[b["id"]] = self.calls[-1]
+                elif b.get("type") == "tool_result" and b.get("tool_use_id") in known:
+                    known[b["tool_use_id"]].update(done=True, error=bool(b.get("is_error")), in_text=True)
+
+    def began(self, call: str, name: Any, args: Any, inner: bool = False) -> None:
+        self.calls.append({"id": call, "name": str(name), "args": json.dumps(args, ensure_ascii=False, default=str)[:600], **({"inner": True} if inner else {})})
+
+    def ended(self, call: str, said: str, error: bool) -> None:
+        for c in self.calls:
+            if c["id"] == call:
+                c.update(done=True, error=error, said=said[:600])
+
+    def message(self, task: str, own_folder: bool) -> str:
+        """What this attempt is told: the task, or where the last one stopped."""
+        if not (self.text or self.calls):
+            return task
+        said, lines = self.text or "", []
+        show = lambda c: f"- {c['name']} {c['args']}"
+        cut = [c for c in self.calls if not c.get("done") and not c.get("inner") and f"(cut off: {c['id']})" not in said]
+        lost = [c for c in self.earlier if not c.get("inner") and not c.get("in_text")]
+        if said:
+            lines.append("You were cut off in the middle of this task, and this is the next attempt. Go on where you stopped and don't repeat what is done. "
+                         "If you were done already, give your complete final answer again.")
+        else:
+            lines.append(f"{task}\n\nAn earlier attempt at this task was cut off. Don't repeat what it did.")
+        if cut:
+            lines.append("These calls were cut off before their result arrived. They may or may not have gone through. Check that before you do them again. "
+                         "If you can't check, say so in your answer.\n" + "\n".join(f"{show(c)} (cut off: {c['id']})" for c in cut))
+        if lost:
+            lines.append("These calls were finished:\n" + "\n".join(f"{show(c)}\n  It {'failed' if c.get('error') else 'answered'}: {c.get('said', '')}" for c in lost))
+        if not own_folder:
+            lines.append("The folder you work in is a new, empty one: files you made there before are gone.")
+        return "\n\n".join(lines)
+
+    def flags(self, private: str) -> List[str]:
+        """For one start of Claude Code. Each has a session of its own, so nothing else writes to it."""
+        session = str(uuid.uuid4())
+        if not self.on:
+            return ["--no-session-persistence"]
+        self.sessions.append(session)
+        self._size = -1
+        if not self.continues:
+            return ["--no-session-persistence", "--session-id", session]
+        if not self.text:
+            return ["--session-id", session]
+        path = os.path.join(private, "before.jsonl")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(self.text)
+        return ["--resume", path, "--fork-session", "--session-id", session]
+
+    def started(self, pid: int) -> None:
+        self._pid = pid
+        self.save()
+
+    def save(self, last: bool = False) -> None:
+        import socket
+
+        if not self.on:
+            return
+        self.kept.keep("session", pid=self._pid, host=socket.gethostname(), sessions=self.sessions, calls=self.calls, paid=self.paid)
+        if not self.continues or not (last or time.time() >= self._next):
+            return
+        t0, files = time.time(), self._files(self.sessions[-1])
+        try:
+            size = os.path.getsize(files[0]) if files else -1
+        except OSError:
+            size = -1
+        if size > 0 and size != self._size:
+            text = self._read(self.sessions[-1])
+            if text:
+                self.kept.keep("transcript", text=text)
+                self._size = size
+        self._next = time.time() + 10 * (time.time() - t0)  # a long conversation or a slow bucket: less often
+
+    def price(self, total: float, version: Any) -> float:
+        """What this attempt cost. From 2.1.277 on, the total of a continued conversation includes what was paid before."""
+        found = re.match(r"(\d+)\.(\d+)\.(\d+)", str(version or ""))
+        whole = bool(self.text and found and tuple(int(x) for x in found.groups()) >= (2, 1, 277))
+        now = max(0.0, total - self.paid) if whole else total
+        self.paid = max(self.paid, total) if whole else self.paid + total
+        return now
+
+    def finished(self, result: Dict[str, Any]) -> None:
+        if self.on and self.continues:
+            self.kept.keep("answer", result=result)
+        self._remove()
+
+    def drop(self) -> None:
+        """It came to its end and that end is no good: the next attempt has to do it differently."""
+        self.kept.drop()
+        self._remove()
+
+    def _remove(self) -> None:
+        """Claude Code's own copies, with what it put next to them."""
+        for session in self.sessions if self.on else []:
+            for path in self._files(session):
+                shutil.rmtree(path[: -len(".jsonl")], ignore_errors=True)
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+
 @_in_repository
 def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any]:
     """One step done by the Claude Code installed on this machine, with the person's own Claude sign-in and connectors."""
@@ -10317,10 +10540,23 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         cmd += ["--settings", json.dumps(limits)]
     timeout = float(step.get("timeout_seconds") or 1800)
 
+    _resume_still_mine(state, context)
+    # Not the caps (`max_turns`, `max_budget_usd`, `timeout_seconds`): raising one and going on is the point.
+    session = _ClaudeSession(step, state, context, label, [
+        message, sorted(allowed), sorted(denied), sorted(own), account, None if step.get("repository") else folder,
+        *(step.get(k) for k in ("model", "effort", "allowed_domains", "use_project_settings", "repository", "repository_branch"))],
+        env.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"))
+    done = session.answer()
+    if done is not None:
+        return done
+    session.pick_up()
+    if session.on and session.continues:
+        env["CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"] = "1"  # also when Dagster itself was started by a Claude Code that keeps nothing
+
     trajectory: List[Dict[str, Any]] = []
     waiting: Dict[str, Dict[str, Any]] = {}
     answer: Optional[Dict[str, Any]] = None
-    model, on_plan, n_llm_calls, message_ids = step.get("model"), not key_var, 0, set()
+    model, on_plan, n_llm_calls, message_ids, version = step.get("model"), not key_var, 0, set(), None
     late = threading.Event()
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="claude_code_") as empty, tempfile.TemporaryDirectory(prefix="claude_code_") as private, tempfile.TemporaryFile() as errors:
@@ -10331,7 +10567,7 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
             cmd += ["--mcp-config", settings]
         _prepare(step, folder or empty, context)
         for starts_left in (2, 1, 0):
-            proc = subprocess.Popen(cmd, cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+            proc = subprocess.Popen(cmd + session.flags(private), cwd=folder or empty, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
             def _stop():
@@ -10342,8 +10578,9 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
             timer.daemon = True
             timer.start()
             try:
+                session.started(proc.pid)  # before it is told what to do
                 try:
-                    proc.stdin.write(message.encode("utf-8"))
+                    proc.stdin.write(session.message(message, bool(folder)).encode("utf-8"))
                     proc.stdin.close()
                 except OSError:  # it stopped early; its own error is reported below
                     pass
@@ -10356,6 +10593,7 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
                         continue
                     kind = event.get("type")
                     if kind == "system" and event.get("subtype") == "init":
+                        version = event.get("claude_code_version")
                         model = event.get("model") or model
                         on_plan = event.get("apiKeySource") in (None, "none")
                         problem = _connector_problem(event.get("mcp_servers") or [], allowed, tuple(own))
@@ -10373,6 +10611,8 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
                                 entry = {"iteration": n_llm_calls, "phase": "tool_call", "tool_name": block.get("name"), "tool_args": block.get("input")}
                                 waiting[block.get("id")] = entry
                                 trajectory.append(entry)
+                                session.began(block.get("id"), block.get("name"), block.get("input"), inner=bool(event.get("parent_tool_use_id")))
+                                session.save()
                                 _note_tool_call()
                                 context.log.info(f"[{label}] {block.get('name')}")
                             elif block.get("type") == "tool_result" and block.get("tool_use_id") in waiting:
@@ -10382,9 +10622,18 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
                                     entry.update(phase="tool_call_error", error=text[:600])
                                 else:
                                     entry.update(tool_result_preview=text[:600], tool_result_chars=len(text))
+                                session.ended(block["tool_use_id"], text, bool(block.get("is_error")))
+                                session.save()
                     elif kind == "result":
                         answer = event
                 proc.wait()
+                if session.text and starts_left and not n_llm_calls and not late.is_set() and (answer is None or answer.get("subtype") == "error_during_execution"):
+                    # It couldn't open the conversation (an older version, or one saved by a newer one), so it did nothing yet.
+                    context.log.warning(f"[{label}] the earlier attempt's conversation can't be continued: {(answer or {}).get('errors') or 'no reason given'}. It starts over, and is told what was done.")
+                    session.text, answer = None, None
+                    for c in session.calls:
+                        c.pop("in_text", None)
+                    continue
                 break
             except _ConnectorsLate as e:  # it has done nothing yet, so it can start again
                 if not starts_left:
@@ -10396,13 +10645,15 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
                     proc.kill()
                 proc.wait()
                 proc.stdout.close()
+                session.save(last=True)
         errors.seek(0)
         stderr = errors.read().decode("utf-8", "replace").strip()
 
     usage = (answer or {}).get("usage") or {}
     tokens_in = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
     tokens_out = int(usage.get("output_tokens") or 0)
-    list_price = float((answer or {}).get("total_cost_usd") or 0.0)
+    list_price = session.price(float((answer or {}).get("total_cost_usd") or 0.0), version)
+    session.save(last=True)
     # On a Claude plan nothing is billed for this run; what it would have cost with a key is kept next to it.
     cost = 0.0 if on_plan else list_price
     if answer is not None:
@@ -10446,14 +10697,18 @@ def _do_claude_code(step: dict, state: Dict[str, Any], context) -> Dict[str, Any
         "tools_refused": refused,
         "materialized_at": materialized_at,
     }
+    if session.earlier:
+        result["remembered_tool_calls"] = len(session.earlier)
     required = step.get("required_tool_calls")
     if required:
         # A tool that failed or was refused didn't do its job.
-        called = [(str(t["tool_name"]).split("__")[-1], str(t["tool_name"])) for t in trajectory if t["phase"] == "tool_call"]
-        missing = _missing_required_tool_groups(called, required)
+        names = [str(t["tool_name"]) for t in trajectory if t["phase"] == "tool_call"] + [c["name"] for c in session.earlier if not c.get("error")]
+        missing = _missing_required_tool_groups([(n.split("__")[-1], n) for n in names], required)
         result["required_tools_missing"] = missing
         if missing:
+            session.drop()
             raise RuntimeError(f"claude_code: it finished without using {'; '.join(' or '.join(m) if isinstance(m, list) else m for m in missing)}. Its answer: {text[:400]}")
+    session.finished(result)
     return result
 
 

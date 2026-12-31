@@ -148,7 +148,8 @@ def markdown_to_email_html(text: str, accent: str = "#4136d1") -> str:
                 while i < len(lines) and lines[i].strip() and not starts.match(lines[i]):
                     words.append(lines[i].strip())
                     i += 1
-                made.append(f'<li style="margin:0 0 6px{" 20px" if deeper else ""}">{headline.sub(r"\1<br>", _inline(" ".join(words), accent))}</li>')
+                said = headline.sub(r"\1<br>", _inline(" ".join(words), accent))  # not in the f-string: Python before 3.12 takes no backslash there
+                made.append(f'<li style="margin:0 0 6px{" 20px" if deeper else ""}">{said}</li>')
             out.append(f'<{tag}{start} style="margin:6px 0 12px;padding-left:22px">{"".join(made)}</{tag}>')
         else:
             words, i = [line.strip()], i + 1

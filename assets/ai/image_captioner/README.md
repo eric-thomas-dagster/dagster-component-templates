@@ -82,6 +82,7 @@
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
+| `fallback_models` | `List[str]` | — | Backup models, in this order, for when the model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OP… _(full docs in schema.json + component README)_ |
 | `prompt` | `str` | `"Describe this image concisely."` | Prompt to send with each image |
 | `max_tokens` | `int` | `200` | Maximum tokens in the caption response |
 | `include_reasoning` | `bool` | `false` | Reasoning models (Qwen3, DeepSeek-R1, ...) inline <think>...</think>. The thinking is always stripped from the caption; when true it is also written to an extra '<output_column>_reasoning' column. |

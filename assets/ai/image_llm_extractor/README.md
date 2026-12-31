@@ -84,6 +84,7 @@ The Image LLM Extractor Component sends each image to a vision-capable large lan
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `prompt_prefix` | `str` | — | Extra instruction prepended to the extraction prompt |
+| `fallback_models` | `List[str]` | — | Backup models, in this order, for when the model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OP… _(full docs in schema.json + component README)_ |
 | `max_tokens` | `int` | `500` | Maximum tokens in LLM response |
 | `llm_max_retries` | `int` | `2` | Retry an image's LLM call up to this many times on transient errors (rate limits, timeouts) before giving up on that row -- forwarded to litellm's own num_retries. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |

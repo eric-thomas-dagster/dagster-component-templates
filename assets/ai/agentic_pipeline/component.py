@@ -865,7 +865,7 @@ _STEP_STACK: "contextvars.ContextVar[tuple]" = contextvars.ContextVar("agentic_s
 
 
 def _new_spend() -> Dict[str, Any]:
-    return {"cost_usd": 0.0, "tokens": 0, "llm_calls": 0, "unknown_cost_calls": 0, "tool_calls": 0,
+    return {"cost_usd": 0.0, "tokens": 0, "llm_calls": 0, "unknown_cost_calls": 0, "tool_calls": 0, "backups": [],
             "children": {"cost_usd": 0.0, "tokens": 0, "llm_calls": 0, "unknown_cost_calls": 0, "tool_calls": 0}}
 
 
@@ -880,6 +880,13 @@ def _note_spend(cost_usd: Optional[float], tokens: Optional[int]) -> None:
             sp["unknown_cost_calls"] += 1
         else:
             sp["cost_usd"] += float(cost_usd)
+
+
+def _note_backup(lines: List[str]) -> None:
+    sp = _STEP_SPEND.get()
+    if sp is not None and lines:
+        with _SPEND_LOCK:
+            sp["backups"] += lines
 
 
 def _note_tool_call() -> None:
@@ -919,6 +926,8 @@ _CONTEXT_NOTES: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar
 # The login of the pipeline's model connection, for the steps that have none of their own. Only the connection's name is ever put in
 # `state`, which is saved between ops and by parked runs.
 _MODEL_LOGIN: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("agentic_model_login", default=None)
+# The pipeline's fallback_models.
+_BACKUPS: "contextvars.ContextVar[Optional[List[str]]]" = contextvars.ContextVar("agentic_backups", default=None)
 
 
 def _connection_login(api_key_env_var: Optional[str], api_base_env_var: Optional[str]) -> Dict[str, Any]:
@@ -1452,6 +1461,14 @@ def _answered_in_text(answer: Any) -> bool:
 
 
 def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
+    """The model's answer, or that of one of the pipeline's fallback_models when it can't answer."""
+    stepped_in: List[str] = []
+    answer = _ask_or_backup(lambda call: _complete_with(litellm, call), kwargs, _BACKUPS.get(), stepped_in)
+    _note_backup(stepped_in)
+    return answer
+
+
+def _complete_with(litellm: Any, kwargs: Dict[str, Any]) -> Any:
     """The model's answer. A sampling setting it says it doesn't take is left out, now and for its next calls. One that
     can't be made to call a tool is asked to instead."""
     refused = _REFUSED.setdefault(str(kwargs.get("model")), set())
@@ -1465,14 +1482,14 @@ def _complete(litellm: Any, kwargs: Dict[str, Any]) -> Any:
         # answer in text now and then: ask in words, now and for the model's next calls.
         if forced and "tool_choice" not in refused and _answered_in_text(answer):
             refused.add("tool_choice")
-            return _complete(litellm, kwargs)
+            return _complete_with(litellm, kwargs)
         return answer
     except Exception as e:  # noqa: BLE001 - which class it is differs per provider
         kind, said = type(e).__name__.lower(), str(e).lower()
         about = {k for k in ("temperature", "top_p", "top_k") if k in sent and k in said}
         if forced and "tool_choice" not in refused and "tool_choice" in said and ("badrequest" in kind or "unsupported" in kind):
             refused.add("tool_choice")
-            return _complete(litellm, kwargs)
+            return _complete_with(litellm, kwargs)
         if not about or not ("badrequest" in kind or "unsupported" in kind):
             raise
         refused |= about
@@ -1683,7 +1700,7 @@ def _completion(
     cost_usd = None
     try:
         # On a Claude plan nothing is billed for the call.
-        cost_usd = 0.0 if _by_claude_code(model) else float(litellm.completion_cost(completion_response=response))
+        cost_usd = 0.0 if _by_claude_code(getattr(response, "model", None)) else float(litellm.completion_cost(completion_response=response))
     except Exception:
         cost_usd = None
 
@@ -7365,6 +7382,8 @@ def _agentic_metadata(aid: str, entry: Any, state: Dict[str, Any], *, first: boo
         md["agentic_prompt_hash"] = dg.MetadataValue.text(pv[aid]["hash"])
     md["agentic_prompt_versions"] = dg.MetadataValue.json({k: v["version"] for k, v in pv.items()})
     md.update(_experiment_metadata(state))
+    if state.get("__fallback_models__"):  # of the whole pipeline, on each of its assets
+        md.update(_backup_metadata([line for lines in (state.get("__backups__") or {}).values() for line in lines]))
     if first:
         tot = {k: 0 for k in ("cost_usd", "tokens", "llm_calls", "tool_calls", "unknown_cost_calls")}
         for v in (state.get("__spend__") or {}).values():
@@ -8112,7 +8131,8 @@ def _plan_round_batch(queue: List[Dict[str, Any]], done: List[Dict[str, Any]], b
     return batch[:budget] if budget else []
 
 
-def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set, llm_resource_key: Optional[str] = None):
+def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resource_keys: set, llm_resource_key: Optional[str] = None,
+                         fallback_models: Optional[List[str]] = None):
     """Builds the fixed chain of up to `max_steps` ROUND graphs for a `plan` step (per_step_ops=True only) -- see
     the module comment above `_PLAN_JSON_HINT_V2` for the full design rationale. Returns a list of graph-composed
     callables, each taking/returning the whole pipeline `state` dict exactly like `_make_step_op`'s plain ops do,
@@ -8126,6 +8146,7 @@ def _make_plan_round_ops(step: dict, *, prefix: str, fo_op_guard, required_resou
     def _sign_in(context) -> None:
         """These ops call the model outside _run_step, which is what signs in for the other steps."""
         _MODEL_LOGIN.set(_model_login(context, llm_resource_key) if llm_resource_key else None)
+        _BACKUPS.set(fallback_models)
 
     def _make_round(round_index: int):
         round_label = f"{step_id}__round_{round_index}"
@@ -9480,6 +9501,7 @@ def _load_resumed_state(context, *, dirs: List[str], ckpt_id: str, base_state: D
     # clock restarts (time spent parked is not compute), the new run owns its ledger entries (keyed by its own run id, today's day).
     usage.update(started_at=time.time(), run_id=run_id, ledger_slots={})
     state["__spend__"] = {}
+    state.pop("__backups__", None)
     state["__t0__"] = time.time()
     state.pop("__parked__", None)
     state["__resume__"] = {"step": ck["step"], "checkpoint_id": ckpt_id, "checkpoint_dir": store.display, "expires_at": ck.get("expires_at"),
@@ -11877,6 +11899,8 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
     ml_token = None
     if _connection or _parent_spend is None:  # a nested step keeps what its pipeline set
         ml_token = _MODEL_LOGIN.set(_model_login(context, _connection) if _connection else None)
+    _backups = state.get("__fallback_models__")
+    bu_token = _BACKUPS.set(_backups) if _backups or _parent_spend is None else None
     try:
         result = _OPS[op](step, state, context)
         trace = _REASONING_TRACE.get()
@@ -11890,6 +11914,8 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
             _CONTEXT_NOTES.reset(cn_token)
         if ml_token is not None:
             _MODEL_LOGIN.reset(ml_token)
+        if bu_token is not None:
+            _BACKUPS.reset(bu_token)
         if p_token is not None:
             _ACTIVE_POLICY.reset(p_token)
         _STEP_SPEND.reset(_sp_token)
@@ -11900,7 +11926,10 @@ def _run_step(step: dict, state: Dict[str, Any], context) -> None:
             with _SPEND_LOCK:
                 for _k, _v in _tot.items():
                     _parent_spend["children"][_k] += _v
+                _parent_spend["backups"] += _spend["backups"]
         else:
+            if _spend["backups"]:
+                state.setdefault("__backups__", {})[str(step_id)] = _spend["backups"]
             state.setdefault("__spend__", {})[str(step_id)] = _tot
     if isinstance(result, dict):
         result["agentic_spend"] = _tot
@@ -13726,6 +13755,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         ),
     )
     llm_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the model connection to use, set up once in this project. Used by every step, and part of a step, that has no api_key_env_var or api_base_env_var of its own.")
+    fallback_models: Optional[List[str]] = Field(default=None, description="Backup models, in this order, for every step whose model can't answer: no credits left, a refused key, its limit reached, or the provider can't be reached. Each signs in with its provider's usual environment variable, such as OPENAI_API_KEY. The metadata of the pipeline's assets says when one answered.")
     context_notes: Optional[str] = Field(
         default=None,
         description=(
@@ -13779,7 +13809,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('kinds', 'owners'), csv=(), tags=('tags',))
+        return coerce_field_shapes(data, lists=('kinds', 'owners', 'fallback_models'), csv=(), tags=('tags',))
 
     @classmethod
     def get_form_config(cls):
@@ -14132,7 +14162,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             _base_state: Dict[str, Any] = {
                 "__personas__": self.personas or {}, "__policy__": self.policy or {}, "__agents__": self.agents or {},
                 "__sibling_agent_cards__": discovered_sibling_cards, "__pipeline__": {"prefix": prefix, "asset": _receipt_asset},
-                "__context_notes__": self.context_notes, "__llm_resource_key__": self.llm_resource_key,
+                "__context_notes__": self.context_notes, "__llm_resource_key__": self.llm_resource_key, "__fallback_models__": self.fallback_models,
             }
             _pver = _code_version({"steps": steps, "source": source_config, "outputs": outputs, "personas": self.personas,
                                    "agents": self.agents, "policy": _policy_for_version(self.policy)})
@@ -14502,7 +14532,8 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         def _base_state() -> Dict[str, Any]:
             return {"__personas__": _self.personas or {}, "__policy__": _self.policy or {}, "__agents__": _self.agents or {},
                     "__sibling_agent_cards__": discovered_sibling_cards, "__pipeline__": {"prefix": prefix, "asset": receipt_asset},
-                    "__context_notes__": _self.context_notes, "__llm_resource_key__": _self.llm_resource_key}
+                    "__context_notes__": _self.context_notes, "__llm_resource_key__": _self.llm_resource_key,
+                    "__fallback_models__": _self.fallback_models}
 
         def _fo_op_guard(step_label: str):
             """Per-step op wrapper: when the op raises, log the failure observation for every selected asset (in per-step mode all
@@ -14658,7 +14689,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                 # `for step_op in step_ops: state = step_op(state)` composition below
                 # needs no change: a @dg.graph callable composes exactly like a plain op.
                 step_ops.extend(_make_plan_round_ops(step, prefix=prefix, fo_op_guard=_fo_op_guard, required_resource_keys=required_keys,
-                                                     llm_resource_key=_self.llm_resource_key))
+                                                     llm_resource_key=_self.llm_resource_key, fallback_models=_self.fallback_models))
             else:
                 step_ops.append(_make_step_op(step))
 
@@ -14961,6 +14992,79 @@ def _final_gen(context: Any, gen: Any):
 
 # Insights counter for this component (a numeric MetadataValue, so Insights can chart failures).
 _FO_COUNTER = {"agentic_failures": dg.MetadataValue.int(1)}
+
+
+# BEGIN backup models (inlined per component; keep copies identical, see tests/test_backup_models.py)
+_NOT_NOW: dict = {}  # (model, key) -> (until when it isn't asked again, why)
+
+
+def _cant_answer(model, error):
+    """Why this model can't answer anything at the moment. None when it is about this one request: another model would only hide that."""
+    kind, said, code = type(error).__name__.lower(), str(error).lower(), getattr(error, "status_code", None)
+    if str(model).startswith("claude-code/") and isinstance(error, RuntimeError):
+        return f"can't answer ({str(error)[:200]})"
+    if code == 402 or any(s in said for s in ("credit balance is too low", "credits are depleted", "insufficient_quota", "insufficient credits", "insufficient balance")):
+        return "is out of credits"
+    if code in (401, 403) or "authentication" in kind or "permissiondenied" in kind:
+        return "doesn't accept the key"
+    if code == 429 or "ratelimit" in kind:
+        return "is at its limit"
+    if (isinstance(code, int) and code >= 500) or any(s in kind for s in ("timeout", "connection", "serviceunavailable", "internalserver")):
+        return "can't be reached"
+    return None
+
+
+def _ask_or_backup(ask, call, backups, stepped_in):
+    """`ask(call)`. When its model can't answer, the first of the backup models that can does, and `stepped_in` gets a line that says so.
+
+    A backup signs in with its provider's usual environment variable, or as the model does when it is of the same provider."""
+    import time
+
+    model, me = call.get("model"), (call.get("model"), call.get("api_key"))
+    until, why = _NOT_NOW.get(me, (0, None))
+    first = None
+    if not backups or time.time() >= until:
+        try:
+            return ask(call)
+        except Exception as e:  # noqa: BLE001 - which class it is differs per provider
+            why, first = _cant_answer(model, e), e
+            if not backups or not why:
+                raise
+            if why in ("is out of credits", "doesn't accept the key"):  # that takes a person: don't lose time on it for every row
+                _NOT_NOW[me] = (time.time() + 600, why)
+
+    def provider(name):
+        try:
+            import litellm
+            return litellm.get_llm_provider(name)[1]
+        except Exception:  # noqa: BLE001
+            return str(name).split("/")[0]
+
+    said = [f"{model} {why}"]
+    for other in backups:
+        other = f"gemini/{other}" if str(other).startswith("gemini-") else other  # without it LiteLLM asks Vertex AI
+        if other == model:
+            continue
+        theirs = ("thinking", "thinking_budget", "reasoning_effort") + (() if provider(other) == provider(model) else ("api_key", "api_base", "api_version"))
+        try:
+            answer = ask({**{k: v for k, v in call.items() if k not in theirs}, "model": other, "drop_params": True})
+        except Exception as e:  # noqa: BLE001
+            said.append(f"{other} {_cant_answer(other, e) or f'failed: {type(e).__name__}: {str(e)[:300]}'}")
+            continue
+        stepped_in.append(f"{'; '.join(said)}; so {other} answered")
+        return answer
+    raise RuntimeError(f"No model could answer: {'; '.join(said)}.") from first
+
+
+def _backup_metadata(stepped_in) -> dict:
+    """How often a backup model answered, and why. For the check backup_not_needed of agent_health_checks."""
+    from collections import Counter
+    from dagster import MetadataValue
+
+    times = Counter(stepped_in)
+    return {"backup_model/answers": MetadataValue.int(sum(times.values())),
+            **({"backup_model/why": MetadataValue.text("\n".join(f"{line} ({n}x)." for line, n in times.items()))} if times else {})}
+# END backup models
 
 
 # BEGIN claude code as a model (inlined per component; keep copies identical, see tests/test_claude_code_model.py)

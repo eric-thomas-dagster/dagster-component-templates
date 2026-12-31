@@ -239,7 +239,7 @@ def _lookup_side_by_side(name, connection):
     return [int(frame["id"][0]) for frame in frames]
 
 
-@pytest.mark.parametrize("name", ["pyspark_pipeline", "snowpark_pipeline", "snowflake_pipeline"])
+@pytest.mark.parametrize("name", ["pyspark_pipeline", "snowpark_pipeline", "snowflake_pipeline", "databricks_pipeline"])
 def test_parallel_lookups_never_open_duckdb_while_it_closes(tmp_path, name):
     OVERLAPS.clear()
     assert _lookup_side_by_side(name, WatchedDuckDB(path=str(tmp_path / "db"))) == list(range(12))

@@ -29,7 +29,8 @@ On each tick it reads the runs that finished (SUCCESS or FAILURE) since its curs
 - One notification when a target **starts** failing. It doesn't repeat while the target keeps failing; after it recovers, the next
   failure alerts again. `notify_on_recovery: true` also sends the recovery.
 - The message has the root-cause error (the innermost cause of the step failure), the run, its job, what launched it (schedule,
-  sensor, retry, backfill or a person) and a link to the run when `ui_url` is set.
+  sensor, retry, backfill or a person) and a link to the run: on Dagster+ by itself, elsewhere when `ui_url` is set.
+- An error that a service answered with is shown as what it said, without the exception names and JSON around it. The run has all of it.
 - Which targets are failing is kept in the sensor cursor, so it survives fresh containers (Dagster+ serverless) with no storage.
 - The first tick only sets the cursor: failures from before the sensor started never alert.
 - Runs are read from the instance, so the watched assets can be in any code location of the deployment.
@@ -58,10 +59,10 @@ A channel that fails is logged and doesn't stop the others. `dry_run: true` writ
 | `checks` | | `<asset key>:<check name>` |
 | `label` | the asset or check | Name in messages |
 | `include_warnings` | `false` | Alert on WARN-severity check failures too |
-| `include_check_details` | `false` | Add the check name, the partition key and the check evaluation's metadata to each message (assets get the partition key) |
+| `include_check_details` | `false` | Add the partition key and the check evaluation's metadata to each message (assets get the partition key) |
 | `check_details_max_metadata` | `5` | With `include_check_details`: how many metadata entries to show (0-20) |
 | `notify_on_recovery` | `false` | |
-| `ui_url` | | Dagster UI base for run links |
+| `ui_url` | | Dagster UI base for run links; found by itself on Dagster+ |
 | `requested_by` | | Shown in the sensor description |
 | `slack` / `teams` / `email` | | At least one |
 | `slack_resource_key` | | A Slack connection (`slack_resource`) to sign in with. `slack` then only needs `channel`, or nothing when the connection is a webhook |

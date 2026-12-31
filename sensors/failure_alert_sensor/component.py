@@ -399,6 +399,9 @@ def _teams_target(target, connection, context, where="teams"):
 # END teams alert
 
 
+SMALL_PRINT = ("Asset", "Check", "Job", "Run", "Launched by")   # one quiet line under a Slack message
+
+
 def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[str, str]], link: Optional[str], link_label: str,
                        email: Optional[EmailTarget], slack: Optional[SlackTarget], teams: Optional[TeamsTarget],
                        dry_run: bool, out_dir: Optional[str], log: Any) -> List[Dict[str, Any]]:
@@ -427,13 +430,19 @@ def send_notifications(*, kind: str, title: str, body: str, facts: List[Tuple[st
     if slack:
         def _slack():
             prefix = f"{slack.mention} " if slack.mention and kind != "recovery" else ""
-            blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"{prefix}*{title}*\n{body}"}}]
-            for i in range(0, len(facts), 10):   # Slack allows 10 fields per section
-                blocks.append({"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{v}"} for k, v in facts[i:i + 10]]})
+            clean = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")  # noqa: E731 -- Slack reads these as markup
+            blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}},
+                      {"type": "section", "text": {"type": "mrkdwn", "text": f"{prefix}{clean(body)}"[:3000]}}]
+            small = [(k, v) for k, v in facts if k in SMALL_PRINT and v != "unknown"]
+            rest = [(k, v) for k, v in facts if k not in SMALL_PRINT and k != "Status"]   # the title says how it went
+            for i in range(0, len(rest), 10):   # Slack allows 10 fields per section
+                blocks.append({"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{clean(k)}*\n{clean(v)}"[:2000]} for k, v in rest[i:i + 10]]})
+            if small:
+                blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": "  ·  ".join(f"{k}: {clean(v)}" for k, v in small)[:3000]}]})
             if link:
                 blocks.append({"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": link_label[:75]}, "url": link}]})
             use_bot = bool(slack.bot_token_env_var and slack.channel)
-            payload = {"text": f"{prefix}{title}: {body}", "blocks": blocks, **({"channel": slack.channel} if use_bot else {})}
+            payload = {"text": f"{prefix}{title}: {clean(body)}", "blocks": blocks, **({"channel": slack.channel} if use_bot else {})}
             if dry_run:
                 return {"file": dump("slack.json", {"via": "chat.postMessage" if use_bot else "webhook", "payload": payload})}
             if use_bot:
@@ -622,6 +631,33 @@ def _dur(seconds: float) -> str:
     return f"{s // 86400}d {(s % 86400) // 3600}h"
 
 
+def plain_reason(why: str) -> str:
+    """An error as a person would want to read it: what the service said, without the exception names and JSON around it."""
+    text = why.strip()
+    said = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.)+)"', text)
+    if said:
+        kind = re.search(r'"type"\s*:\s*"(?!error")([a-z_]+)"', text)
+        words = kind.group(1).replace("_", " ").capitalize() + ": " if kind else ""
+        text = words + said.group(1).replace('\\"', '"').replace("\\n", " ")
+    else:
+        text = re.sub(r"^(?:[A-Za-z_][\w]*\.)*[A-Z]\w*(?:Error|Exception|Failure|Timeout):\s+(?=\S+\s)", "", text)
+    return text[:1].upper() + text[1:]
+
+
+def run_base(ui_url: Optional[str], instance: Any) -> Optional[str]:
+    """Where runs open: `ui_url`, or on Dagster+ the deployment this runs in."""
+    if ui_url:
+        return ui_url
+    deployment = (os.environ.get("DAGSTER_CLOUD_DEPLOYMENT_NAME") or "").strip()
+    try:
+        site = str(instance.dagit_url or "").rstrip("/") if deployment else ""
+    except Exception:  # noqa: BLE001 -- a message without a link is better than none
+        return None
+    if not site.startswith("https://"):
+        return None
+    return site if site.endswith(f"/{deployment}") else f"{site}/{deployment}"
+
+
 def message(note: Dict[str, Any], ui_url: Optional[str], label: Optional[str]) -> Dict[str, Any]:
     r, target = note["run"], note["target"]
     is_check = ":" in target
@@ -630,18 +666,20 @@ def message(note: Dict[str, Any], ui_url: Optional[str], label: Optional[str]) -
     name = f"{label}: check {target.split(':', 1)[1]}" if label and is_check else label or what
     if note["kind"] == "alert":
         title = f"🔴 {name} failed"
-        body = f"{what[0].upper() + what[1:]} failed in run {r['run_id'][:8]}: {note['why']}"
+        check = re.fullmatch(r"failed \((?:ERROR|WARN)\)(?:: (.+))?", note["why"], re.S) if is_check else None
+        body = (check.group(1) or "The check didn't pass.") if check else plain_reason(note["why"])
     else:
         took = f" after {_dur(float(r['ts']) - float(note['since']))}" if note.get("since") else ""
         title = f"✅ {name} recovered"
-        body = f"{what[0].upper() + what[1:]} {note['why']} in run {r['run_id'][:8]}{took}."
-    facts = [("Run", r["run_id"][:8]), ("Status", r["status"]), ("Launched by", launched_by(r.get("tags") or {}))]
+        body = f"It works again{took}."
+    facts = [("Asset", target.split(":", 1)[0]), ("Run", r["run_id"][:8]), ("Status", r["status"]),
+             ("Launched by", launched_by(r.get("tags") or {}))]
+    if is_check:
+        facts.insert(1, ("Check", target.split(":", 1)[1]))
     if r.get("job"):
-        facts.insert(1, ("Job", r["job"]))
+        facts.insert(-2, ("Job", r["job"]))
     details = note.get("details")
     if details:   # include_check_details
-        if is_check:
-            facts.append(("Check", target.split(":", 1)[1]))
         if details.get("partition"):
             facts.append(("Partition", str(details["partition"])))
         facts.extend((str(k), str(v)) for k, v in details.get("metadata") or [])
@@ -660,13 +698,13 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     checks: Optional[List[str]] = Field(default=None, description="Asset checks to watch, as <asset key>:<check name> (e.g. raw/orders:not_null_id).")
     label: Optional[str] = Field(default=None, description="Name used in messages instead of the asset or check (e.g. Orders sync).")
     include_warnings: bool = Field(default=False, description="Also alert on checks that fail with WARN severity.")
-    include_check_details: bool = Field(default=False, description="Add the check name, the partition key and the first "
+    include_check_details: bool = Field(default=False, description="Add the partition key and the first "
                                         "check_details_max_metadata entries of the check evaluation's metadata to each message "
                                         "(assets get the partition key).")
     check_details_max_metadata: int = Field(default=5, ge=0, le=20, description="With include_check_details: how many metadata "
                                             "entries of the check evaluation to show.")
     notify_on_recovery: bool = Field(default=False, description="Also notify when a failing target succeeds again.")
-    ui_url: Optional[str] = Field(default=None, description="Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod.")
+    ui_url: Optional[str] = Field(default=None, description="Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod. On Dagster+ it's found by itself.")
     requested_by: Optional[str] = Field(default=None, description="Who asked for this subscription (shown in the sensor description).")
     email: Optional[EmailTarget] = Field(default=None, description="Send an email.")
     slack: Optional[SlackTarget] = Field(default=None, description="Post to Slack (webhook, or bot token + channel).")
@@ -745,7 +783,7 @@ class FailureAlertSensorComponent(dg.Component, dg.Model, dg.Resolvable):
         new_cur, notes = step(cur, runs, self.notify_on_recovery)
         results = []
         for n in notes:
-            m = message(n, self.ui_url, self.label)
+            m = message(n, run_base(self.ui_url, instance), self.label)
             sent = send_notifications(kind=m["kind"], title=m["title"], body=m["body"], facts=m["facts"], link=m["link"],
                                       link_label="Open the run", email=self.email, slack=self.slack, teams=self.teams,
                                       dry_run=self.dry_run, out_dir=self.output_dir, log=log)

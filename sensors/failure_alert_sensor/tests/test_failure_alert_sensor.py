@@ -83,7 +83,7 @@ def test_alerts_once_per_failure_streak_and_on_recovery(tmp_path):
     _run(instance, orders)
     cursor, res = c.tick(instance, cursor, LOG)
     assert [r["message"]["title"] for r in res] == ["✅ asset raw/orders recovered"]
-    assert "materialized" in res[0]["message"]["body"]
+    assert res[0]["message"]["body"].startswith("It works again")
     assert json.loads(cursor)["failing"] == {}
 
 
@@ -193,7 +193,7 @@ def test_check_details_are_opt_in(tmp_path):
 
     _, res = plain.tick(instance, cur_plain, LOG)
     facts = dict(res[0]["message"]["facts"])
-    assert "Partition" not in facts and "row_count" not in facts and "Check" not in facts   # default unchanged
+    assert "Partition" not in facts and "row_count" not in facts   # default unchanged
 
     _, res = detailed.tick(instance, cur_det, LOG)
     facts = res[0]["message"]["facts"]
@@ -211,4 +211,34 @@ def test_a_failed_check_is_named_next_to_the_label_with_its_reason():
     why = mod.outcomes_of_run("SUCCESS", [event], set(), {"bot:usual_cost"}, False)["bot:usual_cost"]["why"]
     m = mod.message({"kind": "alert", "target": "bot:usual_cost", "why": why, "run": {"run_id": "1234567890ab", "status": "SUCCESS", "ts": 10}}, None, "Bot")
     assert m["title"] == "🔴 Bot: check usual_cost failed"
-    assert m["body"] == "Check usual_cost on bot failed in run 12345678: failed (ERROR): Twice as much as usual."
+    assert m["body"] == "Twice as much as usual." and ("Asset", "bot") in m["facts"] and ("Check", "usual_cost") in m["facts"]
+
+
+def test_an_answer_from_a_service_reads_as_what_it_said():
+    why = ('litellm.exceptions.NotFoundError: litellm.NotFoundError: AnthropicException - {"type":"error","error":'
+           '{"type":"not_found_error","message":"model: no-such-model"},"request_id":"req_1"}')
+    assert mod.plain_reason(why) == "Not found error: model: no-such-model"
+    assert mod.plain_reason("requests.exceptions.ConnectionError: no route to host") == "No route to host"
+    assert mod.plain_reason("KeyError: 'id'") == "KeyError: 'id'"
+
+
+def test_slack_gets_a_title_the_reason_and_one_quiet_line(tmp_path):
+    run = {"run_id": "1234567890", "status": "FAILURE", "ts": 1.0, "tags": {}, "job": None}
+    m = mod.message({"kind": "alert", "target": "bot", "run": run, "why": "a <b> & c"}, "https://acme.dagster.cloud/prod", "Bot")
+    [sent] = mod.send_notifications(kind="alert", title=m["title"], body=m["body"], facts=m["facts"], link=m["link"], link_label="Open the run",
+                                    email=None, slack=mod.SlackTarget(webhook_url_env_var="X"), teams=None, dry_run=True, out_dir=str(tmp_path), log=None)
+    blocks = json.load(open(sent["file"], encoding="utf-8"))["payload"]["blocks"]
+    assert [b["type"] for b in blocks] == ["header", "section", "context", "actions"]
+    assert blocks[0]["text"]["text"] == "🔴 Bot failed" and blocks[1]["text"]["text"] == "A &lt;b&gt; &amp; c"
+    assert blocks[2]["elements"][0]["text"] == "Asset: bot  ·  Run: 12345678"   # not who launched it, when that's unknown
+
+
+def test_runs_open_on_dagster_plus_without_being_told_where(monkeypatch):
+    class Plus:
+        dagit_url = "https://acme.dagster.cloud/"
+    monkeypatch.delenv("DAGSTER_CLOUD_DEPLOYMENT_NAME", raising=False)
+    assert mod.run_base(None, Plus()) is None
+    monkeypatch.setenv("DAGSTER_CLOUD_DEPLOYMENT_NAME", "prod")
+    assert mod.run_base(None, Plus()) == "https://acme.dagster.cloud/prod"
+    assert mod.run_base("https://mine", Plus()) == "https://mine"
+    assert mod.run_base(None, object()) is None

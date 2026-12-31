@@ -51,7 +51,7 @@
     "include_check_details": {
       "type": "boolean",
       "label": "Include Check Details",
-      "description": "Add the check name, the partition key and the first check_details_max_metadata entries of the check evaluation's metadata to each message (assets get the partition key).",
+      "description": "Add the partition key and the first check_details_max_metadata entries of the check evaluation's metadata to each message (assets get the partition key).",
       "required": false,
       "default": false
     },
@@ -72,7 +72,7 @@
     "ui_url": {
       "type": "string",
       "label": "Ui Url",
-      "description": "Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod.",
+      "description": "Dagster UI base for run links, e.g. https://my-org.dagster.cloud/prod. On Dagster+ it's found by itself.",
       "required": false
     },
     "requested_by": {

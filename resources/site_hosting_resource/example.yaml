@@ -1,0 +1,10 @@
+type: dagster_community_components.SiteHostingResourceComponent
+attributes:
+  resource_key: site_hosting
+  target: vercel
+  vercel_token_env_var: VERCEL_TOKEN
+  vercel_signin:
+    allowed_email_domains: [example.com]
+  graphql_url: https://acme.dagster.cloud/prod/graphql
+  location_name: shop
+  token_env_var: DAGSTER_API_TOKEN

@@ -598,6 +598,62 @@ attributes:
 - **Store**: two tables, `hitl_requests` and `hitl_events` (votes and status changes), created on first use by either
   side. Put them in any Postgres both can reach, e.g. a Neon database.
 
+**An app for colleagues: a form that runs one of your steps and shows its table (`site_type: tool`).** People pick
+dates and choices, press the button, and get the rows as a table and a CSV file. With `fields_as: run_config` each field
+is a run config value of the step, so any step that takes values works. Here a `pandas_pipeline` filters a table that
+is already made:
+
+```yaml
+type: dagster_community_components.PandasPipelineComponent
+attributes:
+  asset_name: shop_orders_report
+  parameters:
+    from_date: {type: string, default: ""}
+    status: {type: string, default: ""}
+  steps:
+    - id: found
+      source: {kind: upstream, upstream_asset_key: orders}
+      operations:
+        - op: filter
+          predicate: >-
+            (@{pipeline().parameters.from_date} = '' OR ordered_on >= TRY_CAST(@{pipeline().parameters.from_date} AS DATE))
+            AND (@{pipeline().parameters.status} = '' OR status = @{pipeline().parameters.status})
+    - {name: result, op: lookup, input: found, first_row_only: false, max_rows: 1000}
+  outputs:
+    rows: "@activity('result').output.value"
+    total: "@activity('found').output.rowCount"
+---
+type: dagster_community_components.StaticSiteComponent
+attributes:
+  asset_name: shop_orders_app
+  site_type: tool
+  output_dir: out/shop_orders_app
+  site_title: Shop orders report
+  tool:
+    graphql_url: https://acme.dagster.cloud/prod/graphql
+    location_name: shop
+    asset_key: shop_orders_report
+    fields_as: run_config
+    rows_from: rows
+    total_from: total
+    result_columns: [order_id, customer, item, status, ordered_on, amount]
+    submit_label: Get the orders
+    fields:
+      - {name: from_date, label: Ordered from, type: date, default: today-30}
+      - {name: status, label: Status, type: select, options: ["|Any", late, shipped, delivered]}
+```
+
+- What people type can't change the query: `@{...}` in a predicate becomes a quoted SQL value.
+- Everyone gets the rows of their own run, also when two people run it at once. The rows are kept in the run's metadata,
+  so keep `max_rows` modest, and don't put a table here that people who can open Dagster shouldn't see.
+- Publish it with `static_site_publish` on a host that runs functions (Vercel). `vercel_env: {DAGSTER_API_TOKEN: DAGSTER_API_TOKEN}`
+  copies the token from the run's environment, so there is nothing to enter on the host. GitHub Pages can't do it: it
+  only serves files, and a token in a file is public.
+- More than one app? Put the host, the sign-in and the Dagster+ address in one `site_hosting_resource` and give both steps
+  `hosting_resource_key: site_hosting`; `graphql_url` and `location_name` can then go.
+- Without a sign-in, anyone with the link can start runs and see the result. `vercel_signin` limits it to your company, and
+  `daily_runs_total` caps how often it runs.
+
 **A tool page: upload something (or give a URL), get a result from a Dagster run (`site_type: tool`).** The page
 is not tied to any one job: a converter (QuickTime to MP4), an analyzer (a data-quality profile of a CSV), a downloader
 or translator, or a migration. It shows the job's own fields, then whatever report the run records: a title and
@@ -766,5 +822,6 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `template_url` | `str` | — | Fetch the template from this https URL every run (e.g. a raw GitHub link to your copy of template.html.j2). |
 | `template_token_env_var` | `str` | — | template_url in a private repo: env var with a token sent as a Bearer header. |
 | `timezone` | `str` | `"UTC"` | IANA timezone for the 'Updated' stamp. |
+| `hosting_resource_key` | `str` | — | site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win. |
 
 [//]: # (FIELDS:END)

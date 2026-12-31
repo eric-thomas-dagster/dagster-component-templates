@@ -80360,6 +80360,61 @@
       "summary": "Simplify geometries with Douglas-Peucker to reduce point count."
     },
     {
+      "id": "site_hosting_resource",
+      "component_type": "dagster_community_components.SiteHostingResourceComponent",
+      "name": "Site Hosting Connection",
+      "category": "resource",
+      "description": "Where pages go online: the host, its key and who may open them, set up once and shared by every site and app",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/site_hosting_resource",
+      "tags": [
+        "resource",
+        "website",
+        "hosting",
+        "vercel",
+        "app"
+      ],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/site_hosting_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/site_hosting_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/site_hosting_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/site_hosting_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/site_hosting_resource/requirements.txt",
+      "icon": "globe",
+      "x-dagster-provides": [
+        "site_hosting_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2026-12-31"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "The project has, or will have, more than one site or app (static_site + static_site_publish): set the host, its token, sign-in and the Dagster+ address once and point each at it with hosting_resource_key.",
+        "outputs": "A resource other steps use by its resource_key.",
+        "anti_uses": "One site only: the same settings can sit on static_site_publish itself."
+      },
+      "consumes": [
+        "resource:smtp"
+      ],
+      "keywords": [
+        "website",
+        "hosting",
+        "vercel",
+        "netlify",
+        "app",
+        "sign-in",
+        "publish"
+      ],
+      "first_added": "2026-12-31",
+      "summary": "Set up once where your sites and apps go online."
+    },
+    {
       "id": "smtp_resource",
       "component_type": "dagster_community_components.SMTPResourceComponent",
       "name": "Email Server Connection (SMTP)",

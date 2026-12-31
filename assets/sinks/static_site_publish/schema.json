@@ -769,10 +769,21 @@
       "description": "Asset description.",
       "required": false
     },
+    "hosting_resource_key": {
+      "type": "string",
+      "label": "Site hosting connection",
+      "required": false,
+      "description": "Site hosting connection (site_hosting_resource) with the host, its key and who may open the pages, shared by every site. This step's own settings win. Then only what is this site's own is needed here, e.g. vercel_project.",
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SiteHostingResource"
+      ]
+    },
     "target": {
       "type": "string",
       "label": "Target",
-      "required": true,
+      "required": false,
       "enum": [
         "s3",
         "gcs",
@@ -787,7 +798,8 @@
         "notion",
         "local"
       ],
-      "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one Lambda + function URL serves the site), azure_static_web_apps, cloud_run (one container serves the site), notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run."
+      "description": "Where to publish (needed unless hosting_resource_key is set): s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one Lambda + function URL serves the site), azure_static_web_apps, cloud_run (one container serves the site), notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run.",
+      "x-dagster-required-unless": ["hosting_resource_key"]
     },
     "vercel_project": {
       "type": "string",

@@ -501,6 +501,17 @@
       "required": false,
       "default": "UTC"
     },
+    "hosting_resource_key": {
+      "type": "string",
+      "label": "Site hosting connection",
+      "required": false,
+      "description": "site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win.",
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SiteHostingResource"
+      ]
+    },
     "group_name": {
       "type": "string",
       "label": "Group Name",
@@ -517,7 +528,7 @@
       "type": "object",
       "label": "Tool",
       "required": false,
-      "description": "site_type tool: {fields: [{name, label, type (file | url | text | textarea | select | secret | checkbox), required, options ('value|Label'), default, help, placeholder, accept, show_when ({field: [values]}: shown only while those select/checkbox fields hold one of the values; hidden fields are not sent), group (a collapsed section title, e.g. Options)}], graphql_url, location_name, asset_key (the asset each submit materializes, e.g. skill_run), route_field + asset_routes (a select's value picks the asset from a fixed map, e.g. one skill_run asset per skill), token_env_var (DAGSTER_API_TOKEN), repository_name, job_name, run_tags, run_url_base, submit_label, result_label, max_upload_mb (4; Vercel caps a request at 4.5 MB), blob_token_env_var (BLOB_READ_WRITE_TOKEN, a private store), blob_prefix (tool), secret_key_env_var (SKILL_RUN_SECRET_KEY: secret fields are encrypted before they reach run config), retention_hours (24), daily_runs_per_person, daily_runs_total, db_url_env_var (DATABASE_URL), usage_table, privacy_note, timeout_minutes}.",
+      "description": "site_type tool: {fields: [{name, label, type (file | url | text | textarea | select | secret | checkbox | date | number), required, options ('value|Label'), default, help, placeholder, accept, show_when ({field: [values]}: shown only while those select/checkbox fields hold one of the values; hidden fields are not sent), group (a collapsed section title, e.g. Options)}], graphql_url, location_name, asset_key (the asset each submit materializes, e.g. skill_run), fields_as (request, or run_config: each field is a run config value of the asset, e.g. a pandas_pipeline's parameters), rows_from + total_from (show the rows the run made as a table with a CSV download), result_columns (which columns, in this order), op_name, route_field + asset_routes (a select's value picks the asset from a fixed map, e.g. one skill_run asset per skill), token_env_var (DAGSTER_API_TOKEN), repository_name, job_name, run_tags, run_url_base, submit_label, result_label, max_upload_mb (4; Vercel caps a request at 4.5 MB), blob_token_env_var (BLOB_READ_WRITE_TOKEN, a private store), blob_prefix (tool), secret_key_env_var (SKILL_RUN_SECRET_KEY: secret fields are encrypted before they reach run config), retention_hours (24), daily_runs_per_person, daily_runs_total, db_url_env_var (DATABASE_URL), usage_table, privacy_note, timeout_minutes}.",
       "x-dagster-visible-when": {
         "field": "site_type",
         "values": [

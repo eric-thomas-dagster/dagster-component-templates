@@ -408,14 +408,14 @@ class ToolField(dg.Model):
     """One input on a site_type tool form."""
     name: str = Field(description="Field name (letters, digits, underscore). Reaches the run as fields.<name> (skill_run: env SKILL_FIELD_<NAME>).")
     label: Optional[str] = Field(default=None, description="Label shown on the form (defaults to the name).")
-    type: Literal["file", "url", "text", "textarea", "select", "secret", "checkbox"] = Field(default="text", description=
+    type: Literal["file", "url", "text", "textarea", "select", "secret", "checkbox", "date", "number"] = Field(default="text", description=
         "file (an upload: stored privately, handed to the run as its input), url (also the run's input: a GitHub repo URL is fetched "
         "by skill_run), text, textarea, select (options), secret (a credential: encrypted in the browser's request, never stored, "
-        "decrypted only inside the run), checkbox.")
+        "decrypted only inside the run), checkbox, date (reaches the run as YYYY-MM-DD), number.")
     required: bool = Field(default=False, description="The form refuses to submit without it. With both a file and a url field, "
                                                       "either one counts as the input.")
     options: Optional[List[str]] = Field(default=None, description="select: the choices, as values or 'value|Label'.")
-    default: Optional[str] = Field(default=None, description="Starting value.")
+    default: Optional[str] = Field(default=None, description="Starting value. A date can be today, today-30 or today+7: the day it is for the visitor.")
 
     @model_validator(mode="before")
     @classmethod
@@ -428,6 +428,8 @@ class ToolField(dg.Model):
                     v[k] = "true" if v[k] else "false"
                 elif isinstance(v.get(k), (int, float)):
                     v[k] = str(v[k])
+                elif hasattr(v.get(k), "isoformat"):      # YAML reads 2026-01-31 as a date
+                    v[k] = v[k].isoformat()[:10]
             if isinstance(v.get("options"), list):
                 v["options"] = [str(o).lower() if isinstance(o, bool) else str(o) for o in v["options"]]
             if isinstance(v.get("show_when"), dict):
@@ -448,10 +450,22 @@ class ToolField(dg.Model):
 class ToolConfig(dg.Model):
     """site_type tool: a form whose submit starts one Dagster run (e.g. the skill_run component) and shows its progress, report and result."""
     fields: List[ToolField] = Field(description="The form's inputs, in order.")
-    graphql_url: str = Field(description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql.")
-    location_name: str = Field(description="Code location that owns the asset.")
+    graphql_url: Optional[str] = Field(default=None, description="Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql. "
+                                                                 "Unset: from hosting_resource_key.")
+    location_name: Optional[str] = Field(default=None, description="Code location that owns the asset. Unset: from hosting_resource_key.")
     asset_key: str = Field(description="Asset each submit materializes (a skill_run asset, or any asset whose config takes input, fields, "
                                        "secrets and requested_by). With asset_routes, the one used when the route field's value has no route.")
+    fields_as: Literal["request", "run_config"] = Field(default="request", description="How the fields reach the run. request: as skill_run takes "
+        "them (input, fields, secrets and requested_by). run_config: each field is a run config value of asset_key under its own name, e.g. "
+        "the `parameters` of a pandas_pipeline or polars_pipeline, or the `input` of an agentic_pipeline. A field left empty isn't sent, so "
+        "the asset's own default counts. It takes no file or secret fields: run config is readable in Dagster.")
+    op_name: Optional[str] = Field(default=None, description="The op that takes the run config, when it isn't the asset key with __ between its parts.")
+    rows_from: Optional[str] = Field(default=None, description="Shows the rows this run made as a table, with a CSV download: the name of a JSON metadata "
+        "entry of asset_key that holds a list of rows, or of an entry in a pipeline's `outputs`. A pandas_pipeline or polars_pipeline gives "
+        "one with a last step {name: result, op: lookup, input: <step>, first_row_only: false} and outputs: "
+        "{rows: \"@activity('result').output.value\"}. Each visitor gets the rows of their own run, also when two run it at once.")
+    total_from: Optional[str] = Field(default=None, description="rows_from: the entry with how many rows there are in all, when rows_from holds only the first ones.")
+    result_columns: Optional[List[str]] = Field(default=None, description="rows_from: the columns to show, in this order. Unset: all of them, by name.")
     asset_keys: Optional[List[str]] = Field(default=None, description="More assets launched in the same run after asset_key, e.g. a chain "
                                                                       "(convert -> upload -> notify). The request's config goes to asset_key; the page's "
                                                                       "progress bar counts finished steps across the chain.")
@@ -1322,6 +1336,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None, description="template_url in a private repo: env var with a token sent as a Bearer header.",
         json_schema_extra={"ui:widget": "env_var"})
     timezone: str = Field(default="UTC", description="IANA timezone for the 'Updated' stamp.")
+    hosting_resource_key: Optional[str] = Field(default=None, description="site_type tool or chat: the shared site hosting connection (site_hosting_resource) with the "
+                                                                          "Dagster+ address and token name, so each page doesn't repeat them. The page's own settings win.")
     group_name: Optional[str] = Field(default=None, description="Asset group name.")
     description: Optional[str] = Field(default=None, description="Asset description.")
 
@@ -1390,15 +1406,17 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                             raise ValueError(f"chat.direct.mcp_servers {srv.name}: header {hk} looks secret; use ${{ENV_VAR}} "
                                              f"so the value stays out of the page's config")
             else:
-                if not (ch.graphql_url and ch.location_name and ch.asset_key):
+                if not (ch.asset_key and (self.hosting_resource_key or (ch.graphql_url and ch.location_name))):
                     raise ValueError("chat backend dagster needs graphql_url, location_name and asset_key")
-                if not re.match(r"^https?://", ch.graphql_url):
+                if ch.graphql_url and not re.match(r"^https?://", ch.graphql_url):
                     raise ValueError("chat.graphql_url must be an http(s) URL")
         elif self.site_type == "tool":
             tl = self.tool
             if not tl:
                 raise ValueError("site_type tool needs a tool block (fields, graphql_url, location_name, asset_key)")
-            if not re.match(r"^https?://", tl.graphql_url):
+            if not (tl.graphql_url and tl.location_name) and not self.hosting_resource_key:
+                raise ValueError("site_type tool needs tool.graphql_url and tool.location_name, or a shared hosting_resource_key")
+            if tl.graphql_url and not re.match(r"^https?://", tl.graphql_url):
                 raise ValueError("tool.graphql_url must be an http(s) URL")
             seen = set()
             for f in tl.fields:
@@ -1409,6 +1427,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 seen.add(f.name)
                 if f.type == "select" and not f.options:
                     raise ValueError(f"tool.fields: select {f.name!r} needs options")
+                if tl.fields_as == "run_config" and f.type in ("file", "secret"):
+                    raise ValueError(f"tool.fields: {f.name!r} is a {f.type} field, which fields_as run_config can't take: run config is readable in Dagster")
+                if f.type == "date" and f.default and not re.match(r"^(\d{4}-\d{2}-\d{2}|today\s*([+-]\s*\d+)?)$", f.default):
+                    raise ValueError(f"tool.fields: {f.name!r} starts on {f.default!r}; use YYYY-MM-DD, today, today-30 or today+7")
             by_name = {f.name: f for f in tl.fields}
             for f in tl.fields:
                 for other, values in (f.show_when or {}).items():
@@ -2014,12 +2036,14 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         parts = []
         if "file" in types:
             parts.append(f"Uploads go to a private store, are handed only to the run, and are deleted within {tl.retention_hours} hours.")
-        parts.append(f"Results are kept for {tl.retention_hours} hours, for you only.")
+        parts.append("Each use is a run in Dagster, which keeps what was asked and the result." if tl.fields_as == "run_config"
+                     else f"Results are kept for {tl.retention_hours} hours, for you only.")
         if "secret" in types:
             parts.append("Credentials are encrypted in the request, never stored, and decrypted only inside the run.")
         note = tl.privacy_note or " ".join(parts)
         return {"fields": fields, "items": items, "submit_label": tl.submit_label, "result_label": tl.result_label, "max_upload_mb": tl.max_upload_mb,
-                "timeout_minutes": tl.timeout_minutes, "privacy_note": note}
+                "timeout_minutes": tl.timeout_minutes, "privacy_note": note, "rows": bool(tl.rows_from), "columns": tl.result_columns or [],
+                "file_name": re.sub(r"[^\w.-]+", "_", self.site_title or tl.asset_key).strip("_").lower() + ".csv"}
 
     def tool_files(self) -> Dict[str, str]:
         """site_type tool: api/tool.js (+ _tool.js config, _limit.js when limited), package.json, vercel.json."""
@@ -2027,7 +2051,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         tags = {str(k): str(v) for k, v in (tl.run_tags or {}).items()}
         cfg = {"graphql_url": tl.graphql_url, "location_name": tl.location_name, "repository_name": tl.repository_name,
                "job_name": tl.job_name, "asset_key": dg.AssetKey.from_user_string(tl.asset_key).path,
-               "route_field": tl.route_field,
+               "route_field": tl.route_field, "fields_as": tl.fields_as, "op_name": tl.op_name, "rows_from": tl.rows_from, "total_from": tl.total_from,
                "extra_assets": [dg.AssetKey.from_user_string(k).path for k in (tl.asset_keys or [])],
                "asset_routes": {k: dg.AssetKey.from_user_string(v).path for k, v in (tl.asset_routes or {}).items()},
                "token_env_var": tl.token_env_var, "run_tags": tags, "run_url_base": tl.run_url_base,
@@ -2038,7 +2062,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                "blob_prefix": tl.blob_prefix, "secret_key_env_var": tl.secret_key_env_var, "db_url_env_var": tl.db_url_env_var,
                "limits": ({"per_person": tl.daily_runs_per_person, "total": tl.daily_runs_total, "table": tl.usage_table.split(".")}
                           if (tl.daily_runs_per_person or tl.daily_runs_total) else None)}
-        deps = {"@vercel/blob": "^2.0.0"}
+        deps = {} if tl.fields_as == "run_config" else {"@vercel/blob": "^2.0.0"}      # only for uploads and result files
         if cfg["limits"]:
             deps["pg"] = "^8.13.0"
         files = {"api/_tool.js": TOOL_CONFIG_JS.replace("__CONFIG__", json.dumps(cfg, indent=2)),
@@ -2596,8 +2620,21 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             cfg.update(dashboard_tile_schema())
         return cfg
 
+    def with_hosting(self, hosting: Any) -> "StaticSiteComponent":
+        """This page with the shared connection's Dagster+ address where its form or chat has none of its own."""
+        update = {}
+        for name in ("tool", "chat"):
+            block = getattr(self, name)
+            if not block:
+                continue
+            shared, fields = hosting.dagster_settings(), type(block).model_fields
+            block = block.model_copy(update={k: v for k, v in shared.items() if getattr(block, k) in (None, fields[k].default)})
+            if (name == "tool" or block.backend == "dagster") and not (block.graphql_url and block.location_name):
+                raise ValueError(f"The hosting connection {self.hosting_resource_key!r} has no graphql_url or location_name, and this page's {name} needs both")
+            update[name] = block
+        return self.model_copy(update=update)
+
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = self
         d = self.chat.direct if self.chat else None
         if d and d.skill_dir and not os.path.isabs(d.skill_dir):
             base = Path(getattr(context, "path", "") or ".")
@@ -2618,8 +2655,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
             ins[name] = dg.AssetIn(key=dg.AssetKey.from_user_string(key))
 
         @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={"html"},
+                  required_resource_keys={self.hosting_resource_key} if self.hosting_resource_key else set(),
                   description=self.description or f"Static {self.site_type} site rendered into {self.output_dir}.")
         def _site(context: dg.AssetExecutionContext, **kwargs):
+            component = self.with_hosting(getattr(context.resources, self.hosting_resource_key)) if self.hosting_resource_key else self
             result = component.write(kwargs.get("rows"), kwargs.get("content"),
                                      page_rows={key: kwargs[name] for name, key in page_ins.items()} or None)
             context.add_output_metadata({"index_path": dg.MetadataValue.path(result["index_path"]), "pages": result["pages"],
@@ -2868,7 +2907,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .count.tone-good b,.tone-good{color:#17803d}.count.tone-warn b,.tone-warn{color:#b45309}.count.tone-bad b,.tone-bad{color:#b42318}
 .checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.check{border:1px solid var(--border);border-radius:99px;padding:2px 10px;font-size:13px}.rsummary{margin:6px 0 10px}.rsummary p{margin:0 0 8px}
 .rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
-.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:var(--text)}
+.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:#fff}
 .runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
@@ -3076,6 +3115,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       <input type="file" id="f_{{ f.name }}" name="{{ f.name }}" data-kind="file"{% if f.accept %} accept="{{ f.accept }}"{% endif %} hidden>
       {%- elif f.type == "select" %}
       <select id="f_{{ f.name }}" name="{{ f.name }}">{% for o in f.options %}<option value="{{ o.value }}"{% if o.value == f.default %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      {%- elif f.type in ("date", "number") %}
+      <input type="{{ f.type }}" id="f_{{ f.name }}" name="{{ f.name }}" {% if f.type == "date" %}data-day="{{ f.default }}"{% else %}step="any" value="{{ f.default }}" placeholder="{{ f.placeholder }}"{% endif %}>
       {%- elif f.type == "textarea" %}
       <textarea id="f_{{ f.name }}" name="{{ f.name }}" placeholder="{{ f.placeholder }}">{{ f.default }}</textarea>
       {%- else %}
@@ -3096,7 +3137,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     <div class="pbar" id="pbar" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><div></div></div>
     <div id="report"></div>
     <div class="runactions" id="runactions" hidden><a class="btn" id="dl">{{ tool.result_label }}</a><button type="button" class="linkbtn" id="del">Delete the result now</button><span class="toolnote" id="delnote"></span></div>
-    <details id="logwrap" open><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
+    <details id="logwrap"{% if not tool.rows %} open{% endif %}><summary class="toolnote">Progress</summary><div class="runlog" id="runlog"></div></details>
   </section>
   <script type="application/json" id="toolcfg">{{ tool|json }}</script>
 </div>
@@ -3388,6 +3429,15 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
       g.hidden = !g.querySelector(".tf:not([hidden])");
     });
   }
+  // A date field starts on a fixed day, or on today / today-30 / today+7 where the visitor is.
+  form.querySelectorAll("[data-day]").forEach(function (el) {
+    var d = el.getAttribute("data-day"), m = /^today\s*([+-]\s*\d+)?$/.exec(d);
+    if (m) {
+      var t = new Date(); t.setDate(t.getDate() + (m[1] ? Number(m[1].replace(/\s/g, "")) : 0));
+      d = t.getFullYear() + "-" + ("0" + (t.getMonth() + 1)).slice(-2) + "-" + ("0" + t.getDate()).slice(-2);
+    }
+    el.value = d;
+  });
   form.addEventListener("change", applyShow); applyShow();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
   document.querySelectorAll("input[data-kind=file]").forEach(function (inp) {
@@ -3416,6 +3466,8 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
     var inputRequired = cfg.fields.some(function (f) { return (f.type === "file" || f.type === "url") && f.required; });
     if (inputRequired && !file && !url) missing.push(fileField && urlField ? "a file or a URL" : (fileField ? fileField.label : urlField.label));
     cfg.fields.forEach(function (f) { if (f.required && f.type !== "file" && f.type !== "url" && shown(f) && !values[f.name]) missing.push(f.label); });
+    var odd = cfg.fields.filter(function (f) { var el = form.elements[f.name]; return shown(f) && el && el.validity && el.validity.badInput; })[0];
+    if (odd) { err.textContent = odd.label + (odd.type === "date" ? " isn't a full date" : " isn't a number"); return; }
     if (missing.length) { err.textContent = "Needed: " + missing.join(", "); return; }
     submit.disabled = true; submit.textContent = file ? "Uploading…" : "Starting…";
     var up = file ? call(api + "?op=upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": file.name }, body: file }) : Promise.resolve({});
@@ -3463,10 +3515,12 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
           state.textContent = labels[s.status] || s.status;
           runtime.textContent = Math.round((Date.now() - t0) / 1000) + "s";
           if (s.report) drawReport(s.report, s.skill, s.skill_commit);
+          else if (cfg.rows && s.status === "SUCCESS") drawRows(s.rows, s.total);
           done = ["SUCCESS", "FAILURE", "CANCELED"].indexOf(s.status) >= 0;
           if (done) {
             state.className = "runstate " + (s.status === "SUCCESS" ? "ok" : "bad");
             if (s.result) actions.hidden = false;
+            if (cfg.rows && s.status !== "SUCCESS") document.getElementById("logwrap").open = true;
           } else if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 3000);
         })
         .catch(function (x) { state.textContent = x.message; if (Date.now() - t0 < cfg.timeout_minutes * 60000) timer = setTimeout(tick, 6000); });
@@ -3523,6 +3577,34 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
         report.querySelectorAll("tbody tr").forEach(function (tr) { tr.hidden = st && tr.getAttribute("data-st") !== st; });
       });
     });
+  }
+  // rows_from: the rows this run made, as a table and a CSV file. The file is made here, from the exact values.
+  function drawRows(rows, total) {
+    if (!Array.isArray(rows)) { report.innerHTML = '<p class="toolnote">It finished, but this run has no table to show.</p>'; return; }
+    if (!rows.length) { report.innerHTML = "<p>Nothing matched. Go back and change what you asked for.</p>"; return; }
+    var cols = cfg.columns.length ? cfg.columns : Object.keys(rows[0]), midnight = /^(\d{4}-\d{2}-\d{2})T00:00:00(\.0+)?$/;
+    // A column of plain dates arrives with a midnight on each.
+    var days = cols.filter(function (c) { return rows.some(function (r) { return r[c] != null; }) && rows.every(function (r) { return r[c] == null || midnight.test(r[c]); }); });
+    if (days.length) rows = rows.map(function (r) { r = Object.assign({}, r); days.forEach(function (c) { if (r[c] != null) r[c] = r[c].slice(0, 10); }); return r; });
+    var n = Math.max(total || 0, rows.length), fmt = function (x) { return x.toLocaleString(); };
+    var shownRows = rows.slice(0, 500);
+    drawReport({ columns: cols, rows: shownRows });
+    var note = document.createElement("p"); note.className = "toolnote"; note.id = "rowcount";
+    note.textContent = n > rows.length ? "The first " + fmt(rows.length) + " of " + fmt(n) + " rows. Narrow what you ask for to get them all."
+      : fmt(n) + (n === 1 ? " row" : " rows") + (shownRows.length < rows.length ? ", the first " + shownRows.length + " here and all of them in the download" : "");
+    report.insertBefore(note, report.firstChild);
+    report.querySelectorAll("th").forEach(function (th) { var t = th.textContent.replace(/_/g, " ").trim(); th.textContent = t.charAt(0).toUpperCase() + t.slice(1); });
+    var cell = function (v) {
+      if (v == null) return "";
+      var s = typeof v === "object" ? JSON.stringify(v) : String(v);
+      if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;      // text a spreadsheet would run as a formula
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    var csv = [cols].concat(rows.map(function (r) { return cols.map(function (c) { return r[c]; }); })).map(function (r) { return r.map(cell).join(","); }).join("\r\n");
+    var dl = document.getElementById("dl");
+    if (drawRows.url) URL.revokeObjectURL(drawRows.url);
+    dl.href = drawRows.url = URL.createObjectURL(new Blob(["\ufeff" + csv + "\r\n"], { type: "text/csv;charset=utf-8" }));
+    dl.download = cfg.file_name; document.getElementById("del").hidden = true; actions.hidden = false;
   }
   // The run gets a view of its own (?run=<id>, so it can be bookmarked or shared with yourself): the form hides while
   // it shows, and "New run" or the back button brings the form back.
@@ -7311,7 +7393,7 @@ module.exports = { CFG, db, ident, tableName, who, ownerSlug, encryptSecrets };
 TOOL_FUNCTION_JS = r"""// api/tool.js -- written by the static_site component (site_type: tool). A Vercel function (Node 18+).
 // POST ?op=upload   (raw file body, X-Filename header) -> stores it privately in the Blob store, returns {input}.
 // POST              {fields, input}  -> starts one Dagster run of the configured asset, returns {run_id}.
-// GET  ?run_id=...  [&after=cursor]  -> {status, logs, report, result, skill_commit, run_url} for a run you started.
+// GET  ?run_id=...  [&after=cursor]  -> {status, logs, report, result, rows, total, skill_commit, run_url} for a run you started.
 // GET  ?download=<run_id>            -> the run's result file.
 // POST ?op=delete   {run_id}         -> deletes the run's result now.
 // The function can only launch the one asset in _tool.js; it never sees a secret field's value after encrypting it.
@@ -7394,6 +7476,8 @@ async function launch(req, owner) {
       if (!/^https?:\/\/[^\s]+$/.test(v)) return [400, { error: `${f.name}: not an http(s) URL` }];
       input = input || v;
     }
+    if (f.type === "date" && v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v)))) return [400, { error: `${f.name}: not a date` }];
+    if (f.type === "number" && v && !Number.isFinite(Number(v))) return [400, { error: `${f.name}: not a number` }];
     if (f.type === "secret") { if (v) secrets[f.name] = v; }
     else if (f.type !== "url") fields[f.name] = v;
     else fields[f.name] = v;
@@ -7413,12 +7497,14 @@ async function launch(req, owner) {
     const over = await require("./_limit.js").charge(req);
     if (over) return [429, { error: over }];
   }
-  const config = { input, fields: JSON.stringify(fields), secrets: Object.keys(secrets).length ? encryptSecrets(secrets) : "",
-                   requested_by: owner };
+  const typed = (f) => (f.type === "number" ? Number(fields[f.name]) : f.type === "checkbox" ? fields[f.name] === "true" : fields[f.name]);
+  const config = CFG.fields_as === "run_config"
+    ? Object.fromEntries(CFG.fields.filter((f) => fields[f.name]).map((f) => [f.name, typed(f)]))
+    : { input, fields: JSON.stringify(fields), secrets: Object.keys(secrets).length ? encryptSecrets(secrets) : "", requested_by: owner };
   // route_field picks one of a fixed set of assets (e.g. one per skill); nothing the visitor sends names an asset.
   const assetKey = (CFG.route_field && CFG.asset_routes[fields[CFG.route_field]]) || CFG.asset_key;
   const tags = Object.assign({}, CFG.run_tags, { "tool/source": "web", "tool/owner": owner, "tool/asset": assetKey.join("/") });
-  const opName = assetKey.join("__");
+  const opName = CFG.op_name || assetKey.join("__");
   const p = {
     selector: { repositoryLocationName: CFG.location_name, repositoryName: CFG.repository_name, jobName: CFG.job_name,
                 assetSelection: [{ path: assetKey }, ...(CFG.extra_assets || []).map((path) => ({ path }))] },
@@ -7454,10 +7540,18 @@ function metadata(run) {
   return out;
 }
 
+// A metadata entry by its name, or an entry in a pipeline's `outputs` (pandas/outputs, polars/outputs).
+function named(md, name) {
+  if (md[name] !== undefined) return md[name];
+  for (const [label, v] of Object.entries(md)) if (/(^|\/)outputs$/.test(label) && v && typeof v === "object" && name in v) return v[name];
+  return null;
+}
+
 async function status(runId, owner, after) {
   const [run, err] = await loadRun(runId, owner, after);
   if (err) return err;
   const md = metadata(run);
+  const made = CFG.rows_from && run.status === "SUCCESS" ? { rows: named(md, CFG.rows_from), total: CFG.total_from ? named(md, CFG.total_from) : null } : {};
   const conn = run.eventConnection || { events: [], cursor: after || null };
   const logs = conn.events.filter((e) => e.message && (e.level !== "DEBUG"))
     .map((e) => ({ t: Number(e.timestamp), level: e.level, msg: String(e.message).slice(0, 1500), kind: e.__typename }));
@@ -7466,7 +7560,7 @@ async function status(runId, owner, after) {
   // `progress: N%` / `progress: done/total` log lines the asset writes (skill_run relays its commands' status.json).
   const steps = { done: (run.stepStats || []).filter((s) => s.status === "SUCCESS" || s.status === "SKIPPED").length,
                   total: 1 + (CFG.extra_assets || []).length };
-  return [200, { status: run.status, logs, cursor: conn.cursor, steps, report: md.report || null, skill_commit: md.skill_commit || null,
+  return [200, { status: run.status, ...made, logs, cursor: conn.cursor, steps, report: md.report || null, skill_commit: md.skill_commit || null,
                  skill: md.skill || null, result: md.result_pathname ? { bytes: md.result_bytes || null, name: md.result_pathname.split("/").pop() } : null,
                  run_url }];
 }

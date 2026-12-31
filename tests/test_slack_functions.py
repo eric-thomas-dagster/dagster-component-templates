@@ -115,6 +115,29 @@ def test_posting_replying_and_updating(slack, server):
     assert server.calls[0][2] == "Bearer xoxb-1"
 
 
+def test_a_channel_can_be_given_by_its_name(slack, server):
+    slack._known_channels.clear()
+    server.answers["users.conversations"] = [{"channels": [{"id": "C1", "name": "sales"}], "response_metadata": {"next_cursor": "x"}}, {"channels": [{"id": "G2", "name": "yes-or-no"}]}]
+    server.answers["reactions.get"] = [{"message": {"reactions": [{"name": "white_check_mark", "users": ["U1"]}]}}]
+    assert slack.reactions("#yes-or-no", "1.0") == {"white_check_mark": ["U1"]}
+    slack.read_channel("yes-or-no")
+    slack.read_channel("C1")
+    asked = [(m, s.get("channel")) for m, s, _ in server.calls]
+    assert asked == [("users.conversations", None)] * 2 + [("reactions.get", "G2"), ("conversations.history", "G2"), ("conversations.history", "C1")]
+    assert slack.same_channel("G2", "#Yes-Or-No") and not slack.same_channel("G2", "#sales") and not slack.same_channel(None, "#sales")
+
+
+def test_a_name_it_cannot_find_says_what_to_do(slack, server):
+    slack._known_channels.clear()
+    server.answers["users.conversations"] = [{"ok": False, "error": "missing_scope", "needed": "groups:read"}, {"channels": [{"id": "C1", "name": "sales"}]}]
+    with pytest.raises(Exception, match="isn't in a channel called #hidden.*groups:read"):
+        slack.read_channel("#hidden")
+    server.answers["users.conversations"] = [{"ok": False, "error": "missing_scope", "needed": "channels:read"}]
+    with pytest.raises(Exception, match="channels:read.*give the channel's id"):
+        slack.read_channel("#hidden")
+    assert slack.read_channel("#sales") == []
+
+
 def test_reading_a_channel_follows_pages_and_stops_at_the_limit(slack, server):
     def pages():
         return [{"messages": [{"ts": str(n)}], "response_metadata": {"next_cursor": f"c{n}"}} for n in (3, 2)] + [{"messages": [{"ts": "1"}]}]

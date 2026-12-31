@@ -573264,6 +573264,353 @@
       "tags": []
     }
   },
+  "SiteHostingResource": {
+    "deps_missing": false,
+    "doc": "The host, its key and who may open the pages, plus the Dagster+ address pages with a form or a chat call.\n    Holds the names of environment variables, never a key itself.",
+    "module": "dagster_community_components.resources.site_hosting_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "SiteHostingResourceComponent": {
+    "deps_missing": false,
+    "doc": "Where pages go online: the host, its key and who may open them, set up once. static_site_publish and static_site use it\n    through hosting_resource_key, so each new site or app only needs its own name.",
+    "module": "dagster_community_components.resources.site_hosting_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "azure_location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Azure Location"
+        },
+        "azure_resource_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Azure Resource Group"
+        },
+        "azure_sku": {
+          "anyOf": [
+            {
+              "enum": [
+                "Free",
+                "Standard"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Azure Sku"
+        },
+        "azure_subscription_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Azure Subscription Id"
+        },
+        "cloud_run_region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cloud Run Region"
+        },
+        "cloudflare_account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cloudflare Account Id"
+        },
+        "cloudflare_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cloudflare Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "gcp_project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gcp Project"
+        },
+        "graphql_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Graphql Url"
+        },
+        "host_env": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host Env"
+        },
+        "lambda_role_arn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lambda Role Arn"
+        },
+        "location_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Name"
+        },
+        "netlify_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Netlify Token Env Var",
+          "ui:widget": "env_var"
+        },
+        "protection": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protection"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "resource_key": {
+          "default": "site_hosting",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "enum": [
+                "vercel",
+                "netlify",
+                "cloudflare_pages",
+                "aws_lambda",
+                "azure_static_web_apps",
+                "cloud_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "vercel",
+          "title": "Target"
+        },
+        "token_env_var": {
+          "default": "DAGSTER_API_TOKEN",
+          "title": "Token Env Var",
+          "type": "string",
+          "ui:widget": "env_var"
+        },
+        "vercel_protection": {
+          "anyOf": [
+            {
+              "enum": [
+                "all",
+                "previews",
+                "off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vercel Protection"
+        },
+        "vercel_signin": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vercel Signin"
+        },
+        "vercel_team_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vercel Team Id"
+        },
+        "vercel_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vercel Token Env Var",
+          "ui:widget": "env_var"
+        }
+      },
+      "title": "Site Hosting Resource Component",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "target",
+        "vercel_token_env_var",
+        "vercel_team_id",
+        "vercel_protection",
+        "vercel_signin",
+        "protection",
+        "netlify_token_env_var",
+        "cloudflare_account_id",
+        "cloudflare_token_env_var",
+        "lambda_role_arn",
+        "region",
+        "azure_resource_group",
+        "azure_subscription_id",
+        "azure_location",
+        "azure_sku",
+        "gcp_project",
+        "cloud_run_region",
+        "graphql_url",
+        "location_name",
+        "token_env_var",
+        "host_env"
+      ]
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
   "SitemapCrawlerIngestionComponent": {
     "deps_missing": false,
     "doc": "Plain, free, no-paid-API HTTP/sitemap-based web crawler for RAG pipelines.\n\n    Set `sitemap_url` to follow a sitemap.xml (or sitemap index) exhaustively, or\n    `start_urls` to breadth-first crawl from one or more seed pages following\n    same-domain links up to `max_pages`/`max_depth`. Exactly one of the two is\n    required. Every fetched page becomes one row following the document source\n    contract (`doc_id`/`content`/`title`/`url`/`source_type`/`updated_at`/\n    `content_hash`) -- point `document_chunker`'s `source_column` at `content` and\n    `upstream_asset_key` at this asset for a RAG chunking -> embedding pipeline.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.SitemapCrawlerIngestionComponent\n        attributes:\n          asset_name: docs_pages\n          sitemap_url: \"https://docs.example.com/sitemap.xml\"\n        ```\n    ",
@@ -613094,10 +613441,28 @@
               "title": "Fields",
               "type": "array"
             },
-            "graphql_url": {
-              "description": "Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql.",
-              "title": "Graphql Url",
+            "fields_as": {
+              "default": "request",
+              "description": "How the fields reach the run. request: as skill_run takes them (input, fields, secrets and requested_by). run_config: each field is a run config value of asset_key under its own name, e.g. the `parameters` of a pandas_pipeline or polars_pipeline, or the `input` of an agentic_pipeline. A field left empty isn't sent, so the asset's own default counts. It takes no file or secret fields: run config is readable in Dagster.",
+              "enum": [
+                "request",
+                "run_config"
+              ],
+              "title": "Fields As",
               "type": "string"
+            },
+            "graphql_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Dagster GraphQL endpoint, e.g. https://<org>.dagster.cloud/<deployment>/graphql. Unset: from hosting_resource_key.",
+              "title": "Graphql Url"
             },
             "job_name": {
               "default": "__ASSET_JOB",
@@ -613106,15 +613471,36 @@
               "type": "string"
             },
             "location_name": {
-              "description": "Code location that owns the asset.",
-              "title": "Location Name",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Code location that owns the asset. Unset: from hosting_resource_key.",
+              "title": "Location Name"
             },
             "max_upload_mb": {
               "default": 4.0,
               "description": "Largest upload. Uploads pass through the host's function, which caps a request at about 4.5 MB on Vercel; offer a url field for bigger inputs.",
               "title": "Max Upload Mb",
               "type": "number"
+            },
+            "op_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The op that takes the run config, when it isn't the asset key with __ between its parts.",
+              "title": "Op Name"
             },
             "privacy_note": {
               "anyOf": [
@@ -613134,6 +613520,22 @@
               "description": "Repository name (components projects use __repository__).",
               "title": "Repository Name",
               "type": "string"
+            },
+            "result_columns": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "rows_from: the columns to show, in this order. Unset: all of them, by name.",
+              "title": "Result Columns"
             },
             "result_label": {
               "default": "Download the result",
@@ -613159,6 +613561,19 @@
               "default": null,
               "description": "A select field whose value picks the asset to launch from asset_routes, e.g. tool: one skill_run asset per skill (dbt, adf, ...), each its own run history.",
               "title": "Route Field"
+            },
+            "rows_from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shows the rows this run made as a table, with a CSV download: the name of a JSON metadata entry of asset_key that holds a list of rows, or of an entry in a pipeline's `outputs`. A pandas_pipeline or polars_pipeline gives one with a last step {name: result, op: lookup, input: <step>, first_row_only: false} and outputs: {rows: \"@activity('result').output.value\"}. Each visitor gets the rows of their own run, also when two run it at once.",
+              "title": "Rows From"
             },
             "run_tags": {
               "anyOf": [
@@ -613213,6 +613628,19 @@
               "type": "string",
               "ui:widget": "env_var"
             },
+            "total_from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "rows_from: the entry with how many rows there are in all, when rows_from holds only the first ones.",
+              "title": "Total From"
+            },
             "usage_table": {
               "default": "public.static_site_tool_usage",
               "description": "Table the daily counts go in (created on first use).",
@@ -613222,8 +613650,6 @@
           },
           "required": [
             "fields",
-            "graphql_url",
-            "location_name",
             "asset_key"
           ],
           "title": "ToolConfig",
@@ -613256,7 +613682,7 @@
                 }
               ],
               "default": null,
-              "description": "Starting value.",
+              "description": "Starting value. A date can be today, today-30 or today+7: the day it is for the visitor.",
               "title": "Default"
             },
             "group": {
@@ -613359,7 +613785,7 @@
             },
             "type": {
               "default": "text",
-              "description": "file (an upload: stored privately, handed to the run as its input), url (also the run's input: a GitHub repo URL is fetched by skill_run), text, textarea, select (options), secret (a credential: encrypted in the browser's request, never stored, decrypted only inside the run), checkbox.",
+              "description": "file (an upload: stored privately, handed to the run as its input), url (also the run's input: a GitHub repo URL is fetched by skill_run), text, textarea, select (options), secret (a credential: encrypted in the browser's request, never stored, decrypted only inside the run), checkbox, date (reaches the run as YYYY-MM-DD), number.",
               "enum": [
                 "file",
                 "url",
@@ -613367,7 +613793,9 @@
                 "textarea",
                 "select",
                 "secret",
-                "checkbox"
+                "checkbox",
+                "date",
+                "number"
               ],
               "title": "Type",
               "type": "string"
@@ -614617,6 +615045,18 @@
           "default": null,
           "title": "Hitl"
         },
+        "hosting_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hosting Resource Key"
+        },
         "intro": {
           "anyOf": [
             {
@@ -614972,6 +615412,7 @@
         "template_url",
         "template_token_env_var",
         "timezone",
+        "hosting_resource_key",
         "group_name",
         "description"
       ],
@@ -615500,6 +615941,18 @@
           "default": null,
           "title": "Group Name"
         },
+        "hosting_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hosting Resource Key"
+        },
         "lambda_function_name": {
           "anyOf": [
             {
@@ -615712,9 +616165,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "Where to publish: s3, gcs, azure_blob, github_pages, netlify, vercel, cloudflare_pages, aws_lambda (one Lambda + function URL serves the site), azure_static_web_apps, cloud_run (one container serves the site), notion (HTML converted to Notion pages), or local (copy to dest_dir). A site with functions (api/*.js) needs vercel, netlify, cloudflare_pages, aws_lambda, azure_static_web_apps or cloud_run.",
+          "default": null,
           "title": "Target"
         },
         "upstream_asset_key": {
@@ -615832,13 +616288,13 @@
         }
       },
       "required": [
-        "asset_name",
-        "target"
+        "asset_name"
       ],
       "title": "Static Site Publish",
       "type": "object",
       "ui:order": [
         "asset_name",
+        "hosting_resource_key",
         "target",
         "upstream_asset_key",
         "source_dir",

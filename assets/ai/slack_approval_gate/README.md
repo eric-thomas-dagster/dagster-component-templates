@@ -42,6 +42,7 @@ Two Dagster definitions from a single `SlackApprovalGateComponent` YAML block (t
 
 1. Create an app at <https://api.slack.com/apps> (from scratch)
 2. Add scopes under **OAuth & Permissions**:
+   - `channels:read` (`groups:read` for a private channel) — only when `slack_channel` is a name such as `#approvals`; with the channel's id it isn't needed
    - `chat:write` — post the approval message
    - `reactions:read` — poll for votes
    - `reactions:write` — seed the initial approve/reject emoji reactions

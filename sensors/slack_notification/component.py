@@ -52,6 +52,100 @@ def _for_any_job(request):
 # END run settings helper
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+class _ConnectionSettings(Model):
+    """What a Slack connection says. Its token stays in the variable it names."""
+
+    resource_key: Optional[str] = None
+    token_env_var: Optional[str] = None
+
+
+def _token_variable(connection: str, context) -> str:
+    """The variable the connection's bot token is in. It is read when the sensor ticks."""
+    found = _use_connection(_ConnectionSettings(resource_key=connection), context, {"token_env_var": "token_env_var"}).token_env_var
+    if not found:
+        raise ValueError(f"resource_key: the connection {connection!r} has no bot token. Reading a channel needs one, a webhook can only post.")
+    return found
+
+
 class SlackNotificationSensorComponent(Component, Model, Resolvable):
     """
     Monitor Slack channels for new messages and trigger jobs.
@@ -62,7 +156,12 @@ class SlackNotificationSensorComponent(Component, Model, Resolvable):
     """
 
     sensor_name: str = Field(description="Name of the sensor")
-    slack_token: str = Field(description="Slack Bot token (use ${SLACK_TOKEN} for env var)")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). Its bot token is used instead of slack_token.",
+        json_schema_extra={"ui:widget": "resource-picker"},
+    )
+    slack_token: Optional[str] = Field(default=None, description="Slack Bot token (use ${SLACK_TOKEN} for env var). Required without a connection.")
     channel_id: str = Field(description="Slack channel ID to monitor")
     job_name: str = Field(description="Name of the job to trigger")
     keyword_filter: Optional[str] = Field(
@@ -91,6 +190,9 @@ class SlackNotificationSensorComponent(Component, Model, Resolvable):
         """Build Dagster definitions for the Slack sensor."""
 
         # Capture fields for closure
+        token_env_var = _token_variable(self.resource_key, context) if self.resource_key else None
+        if not self.resource_key and self.slack_token is None:
+            raise ValueError("SlackNotificationSensorComponent: set slack_token, or resource_key to a Slack connection.")
         slack_token = os.getenv("SLACK_TOKEN", self.slack_token)
         channel_id = self.channel_id
         job_name = self.job_name
@@ -99,9 +201,12 @@ class SlackNotificationSensorComponent(Component, Model, Resolvable):
 
         def sensor_fn(sensor_context: SensorEvaluationContext):
             """Sensor evaluation function."""
+            token = os.environ.get(token_env_var) if token_env_var else slack_token
+            if token_env_var and not token:
+                raise RuntimeError(f"The connection {self.resource_key!r} reads its bot token from {token_env_var}, which isn't set.")
             try:
                 # Initialize Slack client
-                client = WebClient(token=slack_token)
+                client = WebClient(token=token)
 
                 # Get last processed timestamp from cursor
                 last_timestamp = float(sensor_context.cursor or "0")

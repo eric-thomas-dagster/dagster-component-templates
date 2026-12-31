@@ -17,11 +17,22 @@
       "description": "Name of the sensor",
       "required": true
     },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). Its bot token is used instead of slack_token.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SlackResource"
+      ]
+    },
     "slack_token": {
       "type": "string",
       "label": "Slack Token",
-      "description": "Slack Bot token (use ${SLACK_TOKEN} for env var)",
-      "required": true,
+      "description": "Slack Bot token (use ${SLACK_TOKEN} for env var). Required without a connection.",
+      "required": false,
       "ui:widget": "password"
     },
     "channel_id": {

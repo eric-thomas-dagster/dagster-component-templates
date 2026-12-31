@@ -20,7 +20,8 @@ Send a Slack message as a scheduled job — daily summaries, weekly reports, ad-
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `username` | `str` | — | — |
+| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env. A connection with a bot token and no webhook posts to channel. |
+| `username` | `str` | — | Name the message is posted under. With a bot token this needs the chat:write.customize scope. |
 
 ### Catalog metadata
 
@@ -39,12 +40,26 @@ Send a Slack message as a scheduled job — daily summaries, weekly reports, ad-
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
-| `resource_key` | `str` | — | Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env. |
 | `webhook_url_env` | `str` | `"SLACK_WEBHOOK_URL"` | Env var with Slack incoming-webhook URL |
-| `channel` | `str` | — | Override channel (e.g. '#data-platform') |
-| `icon_emoji` | `str` | `":robot_face:"` | — |
+| `channel` | `str` | — | Override channel (e.g. '#data-platform'). Required when the connection posts with a bot token. |
+| `icon_emoji` | `str` | `":robot_face:"` | Emoji shown as the sender's picture. With a bot token it is used only when set here, and needs the chat:write.customize scope. |
 
 [//]: # (FIELDS:END)
+
+## Using a Slack connection
+Set `resource_key` to a `slack_resource` connection in the project, instead of `webhook_url_env`:
+
+```yaml
+type: dagster_community_components.SlackNotificationJobComponent
+attributes:
+  job_name: daily_summary
+  resource_key: slack_resource
+  channel: "#data-platform"
+  message: "Daily ETL run complete"
+```
+
+A connection with a webhook posts through it. One with only a bot token posts to `channel`, which is then required: the bot
+needs the `chat:write` scope and has to be in the channel. The run fails when Slack refuses the message.
 
 ## What this is
 A **Dagster job** (no asset materialized) — the component installs a `dg.job`

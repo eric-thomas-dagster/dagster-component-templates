@@ -40,7 +40,7 @@
       "x-dagster-resource-type": ["SlackResource"],
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env.",
+      "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env. A connection with a bot token and no webhook posts to channel.",
       "required": false,
       "default": null,
       "ui:widget": "resource-picker"
@@ -61,19 +61,19 @@
     "channel": {
       "type": "string",
       "label": "Channel",
-      "description": "Override channel (e.g. '#data-platform')",
+      "description": "Override channel (e.g. '#data-platform'). Required when the connection posts with a bot token.",
       "required": false
     },
     "username": {
       "type": "string",
       "label": "Username",
-      "description": "Username",
+      "description": "Name the message is posted under. With a bot token this needs the chat:write.customize scope.",
       "required": false
     },
     "icon_emoji": {
       "type": "string",
       "label": "Icon Emoji",
-      "description": "Icon Emoji",
+      "description": "Emoji shown as the sender's picture. With a bot token it is used only when set here, and needs the chat:write.customize scope.",
       "required": false,
       "default": ":robot_face:"
     }

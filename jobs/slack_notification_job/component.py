@@ -141,6 +141,206 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
+class SlackError(RuntimeError):
+    """Slack refused a call. `error` is Slack's own word for why, such as "channel_not_found"."""
+
+    def __init__(self, method: str, error: str, detail: str = ""):
+        self.method, self.error = method, error
+        super().__init__(f"Slack {method} failed: {error}{detail}")
+
+
+class SlackRateLimited(SlackError):
+    """Slack asked for a longer pause than the caller is willing to wait. `retry_after` is in seconds."""
+
+    def __init__(self, method: str, retry_after: float):
+        self.retry_after = retry_after
+        super().__init__(method, "ratelimited", f" (retry after {retry_after:g}s)")
+
+
+class SlackFunctions:
+    """What a pipeline does with Slack, the same everywhere: the Slack connection offers these, and each Slack step uses them.
+
+    They raise SlackError when Slack says no. When Slack asks for a pause of up to `longest_wait` seconds they wait and
+    try once more; for a longer one they raise SlackRateLimited. Anything else Slack's API takes can be given by name."""
+
+    longest_wait = 30
+
+    def get_client(self):
+        raise NotImplementedError
+
+    def call(self, method: str, **arguments) -> dict:
+        """Any method of slack_sdk's WebClient, by name."""
+        import time
+
+        arguments = {k: v for k, v in arguments.items() if v is not None}
+        for k in ("oldest", "latest"):
+            if len(str(arguments.get(k, "")).partition(".")[2]) > 6:   # Slack finds nothing, and doesn't say why
+                arguments[k] = f"{float(arguments[k]):.6f}"
+        client = self.get_client()
+        for attempt in (1, 2):
+            headers, answer = {}, {}
+            try:
+                response = getattr(client, method)(**arguments)
+                data = getattr(response, "data", None)
+                answer = data if isinstance(data, dict) else (response or {})
+                if answer.get("ok", True) and not answer.get("error"):
+                    return answer
+                headers = getattr(response, "headers", None) or {}
+                error = answer.get("error") or "no reason given"
+            except Exception as e:  # noqa: BLE001 -- slack_sdk raises for any answer that isn't ok; the answer is on the exception
+                refused = getattr(e, "response", None)
+                if refused is None:
+                    raise
+                data = getattr(refused, "data", None)
+                answer = data if isinstance(data, dict) else refused if isinstance(refused, dict) else {}
+                headers = getattr(refused, "headers", None) or {}
+                error = "ratelimited" if getattr(refused, "status_code", None) == 429 else answer.get("error") or str(e)
+            if error != "ratelimited":
+                needed = answer.get("needed")
+                raise SlackError(method, error, f" (the app needs the {needed} scope)" if needed else "")
+            try:
+                pause = float(headers.get("Retry-After") or (answer.get("response_metadata") or {}).get("retry_after") or 1)
+            except (TypeError, ValueError):
+                pause = 1.0
+            if attempt == 2 or pause > self.longest_wait:
+                raise SlackRateLimited(method, pause)
+            time.sleep(pause)
+
+    def post_message(self, channel: str, text: str = None, **more) -> dict:
+        """Returns Slack's answer: `ts` identifies the message and `channel` is the channel's id."""
+        return self.call("chat_postMessage", channel=channel, text=text, **more)
+
+    def reply(self, channel: str, thread_ts: str, text: str = None, **more) -> dict:
+        """Post in a message's thread."""
+        return self.post_message(channel, text, thread_ts=thread_ts, **more)
+
+    def update_message(self, channel: str, ts: str, text: str = None, **more) -> dict:
+        return self.call("chat_update", channel=channel, ts=ts, text=text, **more)
+
+    def iter_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = None, **more):
+        """A channel's own messages (no thread replies), newest first, asking Slack for the next page only when it is needed.
+        `oldest` leaves out that message and any before it. `limit` is per page."""
+        page, cursor = 0, None
+        while max_pages is None or page < max(max_pages, 1):
+            answer = self.call("conversations_history", channel=channel, oldest=oldest, limit=min(max(limit, 1), 200), cursor=cursor, **more)
+            yield from answer.get("messages") or []
+            page, cursor = page + 1, (answer.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                return
+
+    def read_channel(self, channel: str, oldest: str = None, limit: int = 200, max_pages: int = 10, **more) -> list:
+        """The same as iter_channel, as a list of at most `max_pages` pages."""
+        return list(self.iter_channel(channel, oldest, limit, max_pages, **more))
+
+    def read_thread(self, channel: str, thread_ts: str, oldest: str = None, limit: int = 200, **more) -> list:
+        """One page of a thread, oldest first. Slack always includes the message the thread started from."""
+        return self.call("conversations_replies", channel=channel, ts=thread_ts, oldest=oldest, limit=min(max(limit, 1), 200), **more).get("messages") or []
+
+    def read_message(self, channel: str, ts: str, thread_ts: str = None):
+        """One message, or None when it is gone. A reply also needs the `thread_ts` it is in."""
+        if thread_ts and thread_ts != ts:
+            found = self.read_thread(channel, thread_ts, oldest=ts, limit=2, latest=ts, inclusive=True)
+        else:
+            found = self.read_channel(channel, oldest=ts, limit=1, max_pages=1, latest=ts, inclusive=True)
+        return next((m for m in found if m.get("ts") == ts), None)
+
+    def add_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot already reacted with it."""
+        try:
+            self.call("reactions_add", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "already_reacted":
+                raise
+
+    def remove_reaction(self, channel: str, ts: str, emoji: str) -> None:
+        """Nothing happens if this bot hadn't reacted with it."""
+        try:
+            self.call("reactions_remove", channel=channel, timestamp=ts, name=emoji.strip(":"))
+        except SlackError as e:
+            if e.error != "no_reaction":
+                raise
+
+    def reactions(self, channel: str, ts: str) -> dict:
+        """{emoji: [user id, ...]} on one message."""
+        message = self.call("reactions_get", channel=channel, timestamp=ts, full=True).get("message") or {}
+        return {r["name"]: r.get("users") or [] for r in message.get("reactions") or []}
+
+    def user(self, user_id: str) -> dict:
+        return self.call("users_info", user=user_id).get("user") or {}
+
+    def user_email(self, user_id: str):
+        """None when it can't be had, for instance without the users:read.email scope."""
+        try:
+            return (self.user(user_id).get("profile") or {}).get("email")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def user_name(self, user_id: str) -> str:
+        """The name people see in Slack, or the id when it can't be had."""
+        try:
+            profile = self.user(user_id).get("profile") or {}
+            return profile.get("display_name") or profile.get("real_name") or user_id
+        except Exception:  # noqa: BLE001
+            return user_id
+
+    def find_user(self, email: str):
+        """The id of the person with this email address, or None."""
+        try:
+            return (self.call("users_lookupByEmail", email=email).get("user") or {}).get("id")
+        except SlackError as e:
+            if e.error != "users_not_found":
+                raise
+            return None
+
+    def bot_user_id(self):
+        """This bot's own user id, or None when it can't be had."""
+        try:
+            return self.call("auth_test").get("user_id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def upload_file(self, channel: str, path: str, name: str = None, thread_ts: str = None, comment: str = None, **more) -> dict:
+        """`channel` has to be the channel's id: Slack doesn't take a name here."""
+        return self.call("files_upload_v2", channel=channel, file=path, filename=name, thread_ts=thread_ts, initial_comment=comment, **more)
+# END slack functions
+
+
+# BEGIN slack job post (inlined per component; keep copies identical, see tests/test_notification_connections.py)
+class _SlackConnection(dg.Model):
+    """What a Slack connection says. Its keys stay in the variables it names."""
+
+    resource_key: Optional[str] = None
+    slack_resource_key: Optional[str] = None
+    token_env_var: Optional[str] = None
+    webhook_url_env_var: Optional[str] = None
+
+
+def _slack_connection(key, chosen, context) -> _SlackConnection:
+    return _use_connection(_SlackConnection(**{key: chosen}), context,
+                           {"token_env_var": "token_env_var", "webhook_url_env_var": "webhook_url_env_var"}, key=key)
+
+
+def _post_as_bot(token_env_var: str, channel: str, text: str, **more) -> dict:
+    """Post with the connection's bot token. Raises when Slack says no, which it does with an HTTP 200. It's a plain request:
+    this job needs nothing else from slack_sdk."""
+    from types import SimpleNamespace
+
+    import requests
+
+    token = _require_env(token_env_var)
+
+    def post(**message):
+        r = requests.post("https://slack.com/api/chat.postMessage", json=message, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        r.raise_for_status()
+        return SimpleNamespace(data=r.json(), headers=r.headers)
+
+    slack = SlackFunctions()
+    slack.get_client = lambda: SimpleNamespace(chat_postMessage=post)
+    return slack.post_message(channel, text, **more)
+# END slack job post
+
+
 class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Send a Slack message as a scheduled job — daily summaries, weekly reports, ad-hoc alerts."""
 
@@ -151,14 +351,14 @@ class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env.",
+        description="Name (resource_key) of a Slack connection in this project (a slack_resource component). It fills in whichever of these are left empty: webhook_url_env. A connection with a bot token and no webhook posts to channel.",
         json_schema_extra={"ui:widget": "resource-picker"},
     )
     webhook_url_env: str = Field(default="SLACK_WEBHOOK_URL", description="Env var with Slack incoming-webhook URL")
     message: str = Field(description="Message text (supports Slack markdown)")
-    channel: Optional[str] = Field(default=None, description="Override channel (e.g. '#data-platform')")
-    username: Optional[str] = Field(default=None)
-    icon_emoji: Optional[str] = Field(default=":robot_face:")
+    channel: Optional[str] = Field(default=None, description="Override channel (e.g. '#data-platform'). Required when the connection posts with a bot token.")
+    username: Optional[str] = Field(default=None, description="Name the message is posted under. With a bot token this needs the chat:write.customize scope.")
+    icon_emoji: Optional[str] = Field(default=":robot_face:", description="Emoji shown as the sender's picture. With a bot token it is used only when set here, and needs the chat:write.customize scope.")
 
     @model_validator(mode="before")
     @classmethod
@@ -173,12 +373,23 @@ class SlackNotificationJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"webhook_url_env": "webhook_url_env_var"})
+        bot_token_env_var = None
+        if self.resource_key and not (self.webhook_url_env and "webhook_url_env" in self.model_fields_set):  # neither the step nor the connection names a webhook
+            bot_token_env_var = _slack_connection("resource_key", self.resource_key, context).token_env_var
+            if bot_token_env_var and not self.channel:
+                raise ValueError(f"resource_key: the connection {self.resource_key!r} posts with a bot token. Set channel, to say where.")
         _self = self
 
         @dg.op(name=f"{self.job_name}_op")
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
             import requests, os
+            if bot_token_env_var:
+                # The bot has its own name and picture, and changing them needs a scope of its own: only when asked to.
+                look = {name: getattr(self, name) or None for name in ("username", "icon_emoji") if name in self.model_fields_set}
+                _post_as_bot(bot_token_env_var, self.channel, self.message, **look)
+                context.log.info(f"sent {len(self.message)} chars to slack")
+                return
             url = _require_env(self.webhook_url_env)
             payload = {"text": self.message}
             if self.channel: payload["channel"] = self.channel

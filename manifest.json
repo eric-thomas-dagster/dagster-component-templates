@@ -87400,7 +87400,7 @@
       "component_type": "dagster_community_components.TeamsNotificationJobComponent",
       "name": "Send Teams Message as a Job",
       "category": "jobs",
-      "description": "Send a message to a Microsoft Teams channel via incoming webhook.",
+      "description": "Send a message to a Microsoft Teams channel, via an incoming webhook or a Teams connection.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "jobs/teams_notification_job",

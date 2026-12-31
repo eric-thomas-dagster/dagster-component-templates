@@ -1,6 +1,6 @@
 # TeamsNotificationJobComponent
 
-Send a message to a Microsoft Teams channel via incoming webhook.
+Send a message to a Microsoft Teams channel, via an incoming webhook or a Teams connection.
 
 ## Dependencies
 - `requests`
@@ -16,6 +16,12 @@ Send a message to a Microsoft Teams channel via incoming webhook.
 | `job_name` | `str` | Dagster job name |
 | `title` | `str` | Message title |
 | `text` | `str` | Message body (Markdown) |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Microsoft Teams connection in this project (a msteams_resource component). It is used when webhook_url_env is left empty: its webhook, or its app login to post to teams_channel_id as plain text. |
 
 ### Catalog metadata
 
@@ -34,10 +40,30 @@ Send a message to a Microsoft Teams channel via incoming webhook.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
+| `teams_team_id` | `str` | — | For a connection with an app login (required then): the Teams team id (Teams client -> team -> ... -> Get link). |
+| `teams_channel_id` | `str` | — | For a connection with an app login (required then): the Teams channel id inside the team (e.g. '19:xxx@thread.tacv2'). A webhook posts to its own channel. |
 | `webhook_url_env` | `str` | `"TEAMS_WEBHOOK_URL"` | Env var with Teams incoming-webhook URL |
 | `theme_color` | `str` | `"0076D7"` | Hex color for the card stripe |
 
 [//]: # (FIELDS:END)
+
+## Using a Teams connection
+Set `resource_key` to an `msteams_resource` connection in the project, instead of `webhook_url_env`:
+
+```yaml
+type: dagster_community_components.TeamsNotificationJobComponent
+attributes:
+  job_name: daily_summary
+  resource_key: msteams
+  teams_team_id: 00000000-0000-0000-0000-000000000000
+  teams_channel_id: "19:xxx@thread.tacv2"
+  title: "ETL Run Complete"
+  text: "Pipeline ran in 4.2 minutes"
+```
+
+A connection with a webhook posts to that webhook's channel, and needs no team or channel. One with an app login posts to
+`teams_team_id` and `teams_channel_id`, which are then required. That message is plain text: Markdown and `theme_color` only
+work with a webhook. For a connection with both, naming a channel uses the app login. The run fails when Teams refuses the message.
 
 ## What this is
 A **Dagster job** (no asset materialized) — the component installs a `dg.job`

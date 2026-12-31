@@ -87,4 +87,4 @@ def test_the_named_server_carries_the_agents(mod, defs_module_spec, monkeypatch)
     assert server["env"]["DAGSTER_WORKFLOW_TOOLS_ASKED"] == "{tag.dagster-community/asked-agents}"
     assert list(defs.resolve_all_asset_specs())[0].metadata["tool_names"].value == ["ask_agent"]
     plain = mod.DagsterWorkflowToolsComponent(definitions_module=defs_module_spec, mcp_server_resource_key="k").build_defs(None).resources["k"].model_dump()
-    assert plain["timeout_seconds"] == 300 and "DAGSTER_WORKFLOW_TOOLS_AGENTS" not in plain["env"]
+    assert "timeout_seconds" not in plain and "DAGSTER_WORKFLOW_TOOLS_AGENTS" not in plain["env"]

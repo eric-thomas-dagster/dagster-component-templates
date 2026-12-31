@@ -140620,6 +140620,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -141194,6 +141206,7 @@
         "model",
         "output_prefix",
         "include_reasoning",
+        "bucket_resource_key",
         "max_workers",
         "max_tokens",
         "max_characters_per_column",
@@ -157983,6 +157996,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -158561,6 +158586,7 @@
         "connection_url_env_var",
         "partition_filter_column",
         "file_path",
+        "bucket_resource_key",
         "delimiter",
         "header",
         "line_terminator",
@@ -161053,6 +161079,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -161590,6 +161628,7 @@
         "upstream_asset_key",
         "file_path",
         "output_bytes",
+        "bucket_resource_key",
         "sheet_name",
         "if_sheet_exists",
         "dry_run",
@@ -254620,6 +254659,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "cache_to_parquet": {
           "anyOf": [
             {
@@ -255331,6 +255382,7 @@
         "freshness_cron",
         "file_name_field",
         "file_name_format",
+        "bucket_resource_key",
         "delimiter",
         "encoding",
         "skip_rows",
@@ -255411,6 +255463,18 @@
           ],
           "default": null,
           "title": "Asset Tags"
+        },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
         },
         "column_lineage": {
           "anyOf": [
@@ -255840,6 +255904,7 @@
       "ui:order": [
         "asset_name",
         "path",
+        "bucket_resource_key",
         "download",
         "download_dir",
         "recursive",
@@ -281787,6 +281852,24 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
         "description": {
           "anyOf": [
             {
@@ -281947,6 +282030,7 @@
         "max_songs",
         "skip_existing",
         "timeout_seconds",
+        "deps",
         "group_name",
         "description"
       ]
@@ -437854,6 +437938,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "chunk_size_bytes": {
           "anyOf": [
             {
@@ -439341,6 +439437,7 @@
         "fail_if_directory_exists",
         "source_url",
         "dest_url",
+        "bucket_resource_key",
         "source_storage_options",
         "dest_storage_options",
         "source_storage_options_env_vars",
@@ -675446,6 +675543,24 @@
           "default": "gemini_api",
           "title": "Backend"
         },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
         "description": {
           "anyOf": [
             {
@@ -675797,6 +675912,7 @@
         "dry_run",
         "poll_interval_seconds",
         "timeout_seconds",
+        "deps",
         "group_name",
         "description"
       ],

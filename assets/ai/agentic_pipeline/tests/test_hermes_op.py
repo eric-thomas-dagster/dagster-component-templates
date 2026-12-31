@@ -15,7 +15,7 @@ plan = json.load(open(sys.argv[1], encoding="utf-8"))
 argv = sys.argv[2:]
 if argv[:2] == ["gateway", "stop"]:
     if "--yes" not in argv: sys.exit("1 live session(s) would be interrupted")  # as the real one does
-    open(sys.argv[1] + ".stopped", "w").write(os.environ.get("HERMES_HOME", "")); sys.exit()
+    open(sys.argv[1] + ".stopped", "w", encoding="utf-8").write(os.environ.get("HERMES_HOME", "")); sys.exit()
 home = os.environ.get("HERMES_HOME") or ""
 config = os.path.join(home, "config.yaml")
 json.dump({"argv": argv, "stdin": sys.stdin.buffer.read().decode("utf-8"), "cwd": os.path.realpath(os.getcwd()), "env": dict(os.environ),
@@ -99,7 +99,7 @@ def test_one_of_its_own_is_gone_afterwards(do):
     assert config["mcp_servers"]["shop"]["tools"]["include"] == ["orders"] and "include" not in config["mcp_servers"]["web2"]["tools"]
     assert env[config["mcp_servers"]["shop"]["env"]["SHOP_CODE"][2:-1]] == "s3cret" and env[config["mcp_servers"]["web2"]["headers"]["Authorization"][2:-1]] == "Bearer s3cret"
     assert env["HERMES_WRITE_SAFE_ROOT"] == seen["cwd"]
-    assert do.stopped.read_text() == env["HERMES_HOME"] and not os.path.exists(env["HERMES_HOME"])
+    assert do.stopped.read_text(encoding="utf-8") == env["HERMES_HOME"] and not os.path.exists(env["HERMES_HOME"])
 
 
 def test_a_model_server_of_your_own(do, monkeypatch):

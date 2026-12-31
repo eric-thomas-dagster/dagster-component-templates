@@ -556,7 +556,8 @@ def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set
         elif t == "ASSET_CHECK_EVALUATION":
             target = f"{data.asset_key.to_user_string()}:{data.check_name}"
             sev = getattr(getattr(data, "severity", None), "value", None) or "ERROR"
-            evaluated[target] = (bool(data.passed), sev)
+            said = getattr(data, "description", None)
+            evaluated[target] = (bool(data.passed), sev, f": {_short(said, 300)}" if said else "")
             if want_details:
                 meta = list((getattr(data, "metadata", None) or {}).items())[: max(0, details_max_metadata)]
                 check_details[target] = {"partition": getattr(data, "partition", None) or run_partition,
@@ -576,13 +577,13 @@ def outcomes_of_run(status: str, events: Iterable[Any], assets: set, checks: set
             out[a] = {"ok": False, "why": error or "the run failed before materializing it"}
     for c in checks:
         if c in evaluated:
-            passed, sev = evaluated[c]
+            passed, sev, said = evaluated[c]
             if passed:
                 out[c] = {"ok": True, "why": "passed"}
             elif sev == "WARN" and not include_warnings:
                 continue
             else:
-                out[c] = {"ok": False, "why": f"failed ({sev})"}
+                out[c] = {"ok": False, "why": f"failed ({sev}){said}"}
         elif c in planned_checks and status == "FAILURE":
             out[c] = {"ok": False, "why": error or "the run failed before the check ran (errored)"}
     if want_details:
@@ -625,7 +626,8 @@ def message(note: Dict[str, Any], ui_url: Optional[str], label: Optional[str]) -
     r, target = note["run"], note["target"]
     is_check = ":" in target
     what = (f"check {target.split(':', 1)[1]} on {target.split(':', 1)[0]}" if is_check else f"asset {target}")
-    name = label or what
+    # A label names what is watched. When a check fails, that thing itself may well have worked, so say which check it was.
+    name = f"{label}: check {target.split(':', 1)[1]}" if label and is_check else label or what
     if note["kind"] == "alert":
         title = f"🔴 {name} failed"
         body = f"{what[0].upper() + what[1:]} failed in run {r['run_id'][:8]}: {note['why']}"

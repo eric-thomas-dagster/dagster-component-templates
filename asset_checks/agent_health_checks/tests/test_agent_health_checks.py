@@ -71,7 +71,7 @@ def test_says_when_the_last_ratings_are_bad(mod, key):
         _rated(instance, [1.0] * 10 + [-1.0] * 4, key)
         instance.report_runless_asset_event(dg.AssetObservation(key, metadata={"other": 1}))
         got = _run(mod, instance, _agent(0))["good_ratings"]
-        assert not got.passed and got.description == "6 of its last 10 ratings are good."
+        assert not got.passed and got.description == "Good ratings: 6 of its last 10."
 
 
 def test_a_changed_rating_counts_once_and_one_taken_back_does_not(mod):

@@ -116,7 +116,7 @@ def judge_ratings(ratings: List[Dict[str, Any]], recent: int, share: float, min_
     if len(last) < min_ratings:
         return True, {"summary": f"Not enough ratings to judge yet: {len(last)} of {min_ratings}."}
     good = sum(r["value"] > 0 for r in last)
-    return good / len(last) >= share, {"summary": f"{good} of its last {len(last)} ratings are good.", "good": good, "rated": len(last), "wanted_share": share}
+    return good / len(last) >= share, {"summary": f"Good ratings: {good} of its last {len(last)}.", "good": good, "rated": len(last), "wanted_share": share}
 
 
 class AgentHealthChecksComponent(dg.Component, dg.Model, dg.Resolvable):

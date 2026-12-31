@@ -139,3 +139,16 @@ def test_missing_field_in_llm_response_filled_with_none(mod, fake_litellm, tmp_p
     df = result.output_for_node("extracted")
     assert df.loc[0, "product_name"] == "Widget"
     assert df.loc[0, "price"] is None
+
+
+def test_a_model_that_never_answers_stops_the_step(mod, fake_litellm, tmp_path, monkeypatch):
+    def refused(**_):
+        raise RuntimeError("402 your credits are used up")
+    monkeypatch.setattr(sys.modules["litellm"], "completion", refused)
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"not looked at")
+    component = mod.ImageLlmExtractorComponent(
+        asset_name="out", upstream_asset_key="images_in", image_column="image_path", extraction_fields={"name": "its name"},
+    )
+    with pytest.raises(RuntimeError, match="No image could be read.*credits are used up"):
+        _materialize_one_row(component, str(img))

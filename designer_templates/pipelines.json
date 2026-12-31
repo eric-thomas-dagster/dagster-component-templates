@@ -4249,9 +4249,9 @@
       "enrichment_fields": {
        "$each": "{{languages}}",
        "key": "{{item:id}}",
-       "make": "the text in {{item}}"
+       "make": "the text translated into {{item}}"
       },
-      "instructions": "You translate for native readers: natural, same meaning, same tone. Keep numbers and these words as they are: {{terms|none}}. Translate all of it and add nothing.",
+      "instructions": "You translate for native readers: natural, same meaning, same tone. The row is shown as the column's name, a colon and the text: translate only the text, and leave the column's name out. Keep numbers and these words as they are: {{terms|none}}. Translate all of it, also when it is short, and add nothing.",
       "context_columns": [
        "{{text_column}}"
       ],

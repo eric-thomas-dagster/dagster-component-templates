@@ -732,43 +732,47 @@ class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
                 "transport": MetadataValue.text("mcp"),
             })
 
-        resources: Dict[str, Any] = {resource_key: resource}
-
-        if self.mcp_server_resource_key:
-            mcp_env: Dict[str, str] = {
-                "OPENAPI_TOOL_SERVER_SERVER_NAME": server_name,
-                "OPENAPI_TOOL_SERVER_API_BASE_URL_ENV_VAR": self.api_base_url_env_var,
-                "OPENAPI_TOOL_SERVER_AUTH_HEADER": self.auth_header,
-                "OPENAPI_TOOL_SERVER_AUTH_PREFIX": self.auth_prefix,
-                "OPENAPI_TOOL_SERVER_VALIDATE_OUTPUT": "1" if self.validate_output else "0",
-            }
-            if self.spec_url:
-                mcp_env["OPENAPI_TOOL_SERVER_SPEC_URL"] = self.spec_url
-            if self.spec_path:
-                mcp_env["OPENAPI_TOOL_SERVER_SPEC_PATH"] = self.spec_path
-            if operation_ids:
-                mcp_env["OPENAPI_TOOL_SERVER_OPERATION_IDS"] = ",".join(operation_ids)
-            if self.api_key_env_var:
-                mcp_env["OPENAPI_TOOL_SERVER_API_KEY_ENV_VAR"] = self.api_key_env_var
-
-            # The actual secret value(s) these two fields NAME are read fresh from the
-            # environment every time a consumer resolves this resource (model_dump()),
-            # not baked in here at component load -- same run-time-not-build-time
-            # principle dagster_workflow_tools' own mcp_server_resource_key applies to
-            # DAGSTER_HOME.
-            live_env_passthrough = [self.api_base_url_env_var]
-            if self.api_key_env_var:
-                live_env_passthrough.append(self.api_key_env_var)
-
-            resources[self.mcp_server_resource_key] = _McpServerShapeResource(
-                name=self.mcp_server_resource_key,
-                type="stdio",
-                command=[sys.executable, "-m", _this_module_name()],
-                env=mcp_env,
-                live_env_passthrough=live_env_passthrough,
-            )
+        resources: Dict[str, Any] = {resource_key: resource, **self._stdio_server_resources()}
 
         return Definitions(assets=[_mcp_server_inspection_asset], resources=resources)
+
+    def _stdio_server_resources(self) -> Dict[str, Any]:
+        """The resource agents name, when mcp_server_resource_key is set. The server it starts fetches the spec itself,
+        so this needs no spec: it is there even when the spec couldn't be fetched while the project was loading."""
+        if not self.mcp_server_resource_key:
+            return {}
+        mcp_env: Dict[str, str] = {
+            "OPENAPI_TOOL_SERVER_SERVER_NAME": self.server_name,
+            "OPENAPI_TOOL_SERVER_API_BASE_URL_ENV_VAR": self.api_base_url_env_var,
+            "OPENAPI_TOOL_SERVER_AUTH_HEADER": self.auth_header,
+            "OPENAPI_TOOL_SERVER_AUTH_PREFIX": self.auth_prefix,
+            "OPENAPI_TOOL_SERVER_VALIDATE_OUTPUT": "1" if self.validate_output else "0",
+        }
+        if self.spec_url:
+            mcp_env["OPENAPI_TOOL_SERVER_SPEC_URL"] = self.spec_url
+        if self.spec_path:
+            mcp_env["OPENAPI_TOOL_SERVER_SPEC_PATH"] = self.spec_path
+        if self.operation_ids:
+            mcp_env["OPENAPI_TOOL_SERVER_OPERATION_IDS"] = ",".join(self.operation_ids)
+        if self.api_key_env_var:
+            mcp_env["OPENAPI_TOOL_SERVER_API_KEY_ENV_VAR"] = self.api_key_env_var
+
+        # The actual secret value(s) these two fields NAME are read fresh from the
+        # environment every time a consumer resolves this resource (model_dump()),
+        # not baked in here at component load -- same run-time-not-build-time
+        # principle dagster_workflow_tools' own mcp_server_resource_key applies to
+        # DAGSTER_HOME.
+        live_env_passthrough = [self.api_base_url_env_var]
+        if self.api_key_env_var:
+            live_env_passthrough.append(self.api_key_env_var)
+
+        return {self.mcp_server_resource_key: _McpServerShapeResource(
+            name=self.mcp_server_resource_key,
+            type="stdio",
+            command=[sys.executable, "-m", _this_module_name()],
+            env=mcp_env,
+            live_env_passthrough=live_env_passthrough,
+        )}
 
     # ------------------------------------------------------------------
     # mode="assets"
@@ -1080,7 +1084,7 @@ class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
         import json
 
         if state_path is None or not state_path.exists():
-            return Definitions()
+            return Definitions(resources=self._stdio_server_resources())
         spec = json.loads(state_path.read_text(encoding="utf-8"))
         if spec is None:
             if hasattr(context, "log"):
@@ -1090,7 +1094,7 @@ class OpenApiToolServerComponent(StateBackedComponent, Model, Resolvable):
                     "will be created for this component until the spec is reachable and the state "
                     "is refreshed (`dg utils refresh-defs-state` or a `dagster dev` reload)."
                 )
-            return Definitions()
+            return Definitions(resources=self._stdio_server_resources())
         return self._dispatch_build_defs(spec)
 
 
@@ -1128,7 +1132,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         api_base_url_env_var=os.environ.get("OPENAPI_TOOL_SERVER_API_BASE_URL_ENV_VAR") or "API_BASE_URL",
         api_key_env_var=os.environ.get("OPENAPI_TOOL_SERVER_API_KEY_ENV_VAR"),
         auth_header=os.environ.get("OPENAPI_TOOL_SERVER_AUTH_HEADER") or "Authorization",
-        auth_prefix=os.environ.get("OPENAPI_TOOL_SERVER_AUTH_PREFIX") or "Bearer",
+        # "" is a real choice (the key goes in the header as it is), so only an unset variable means the default.
+        auth_prefix=os.environ.get("OPENAPI_TOOL_SERVER_AUTH_PREFIX", "Bearer"),
         validate_output=os.environ.get("OPENAPI_TOOL_SERVER_VALIDATE_OUTPUT", "1") == "1",
     )
     resource.build_server().run(transport="stdio")

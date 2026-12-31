@@ -134,3 +134,20 @@ def test_main_builds_matching_resource_from_env(mod, monkeypatch):
     assert captured["resource"].server_name == "Petstore"
     assert captured["resource"].operation_ids == ["getPetById", "listPets"]
     assert captured["resource"].spec == SAMPLE_SPEC
+
+
+@pytest.mark.parametrize("prefix, sent", [("", ""), ("Token", "Token"), (None, "Bearer")])
+def test_the_started_server_keeps_an_empty_prefix(mod, monkeypatch, prefix, sent):
+    """auth_prefix="" puts the key in the header as it is, for services with a header like X-API-Key."""
+    component = _component(mod, mcp_server_resource_key="x", api_key_env_var="K", auth_header="X-API-Key", **({} if prefix is None else {"auth_prefix": prefix}))
+    for name, value in component._dispatch_build_defs(SAMPLE_SPEC).resources["x"].model_dump()["env"].items():
+        monkeypatch.setenv(name, value)
+    started = []
+
+    class _Server:
+        def run(self, **_):
+            pass
+
+    monkeypatch.setattr(mod.OpenApiMcpServerResource, "build_server", lambda self: started.append(self) or _Server())
+    mod.main()
+    assert started[0].auth_prefix == sent and started[0].auth_header == "X-API-Key"

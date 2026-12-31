@@ -69,3 +69,19 @@ def test_missing_state_path_returns_empty_defs(mod, tmp_path):
     defs = component.build_defs_from_state(None, tmp_path / "never-written.json")
     assert isinstance(defs, dg.Definitions)
     assert not defs.assets
+
+
+def test_the_resource_agents_name_is_there_without_the_spec(mod, monkeypatch, tmp_path):
+    """An agent that names mcp_server_resource_key can't load without that resource, and its server fetches the spec
+    itself: a service that is down while the project loads must not take the whole code location with it."""
+    def _raise(*a, **k):
+        raise ConnectionError("no route to host")
+
+    monkeypatch.setattr(mod, "_fetch_spec", _raise)
+    component = mod.OpenApiToolServerComponent(mode="mcp_server", spec_url="https://unreachable.example.com/openapi.json", mcp_server_resource_key="parcels")
+    state_path = tmp_path / "state.json"
+    component.write_state_to_path(state_path)
+    for path in (state_path, tmp_path / "never-written.json", None):
+        defs = component.build_defs_from_state(_FakeContext(), path)
+        assert set(defs.resources) == {"parcels"}
+        assert defs.resources["parcels"].model_dump()["env"]["OPENAPI_TOOL_SERVER_SPEC_URL"] == "https://unreachable.example.com/openapi.json"

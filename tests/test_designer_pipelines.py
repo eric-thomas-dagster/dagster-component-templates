@@ -335,3 +335,16 @@ def test_library_versions_are_of_components_that_are_used():
 
 def test_ids_are_unique():
     assert len({t["id"] for t in FILE["templates"]}) == len(FILE["templates"])
+
+
+def test_the_slack_layout_fits_the_step_and_the_words_are_there():
+    schema = json.loads((ROOT / "assets/sinks/slack_message_send/schema.json").read_text(encoding="utf-8"))["attributes"]
+    for key, part in FILE["parts"].items():
+        if any(s["component"] == "slack_message_send" for s in part["steps"]):
+            assert set(part["slack_layout"]["settings"]) <= set(schema), key
+    said = next(iter(FILE["parts"]["send"]["slack_layout"]["words"]))
+    for t in FILE["templates"]:
+        if any(u["part"] == "send" for u in t.get("use", [])):
+            for s in t["steps"]:
+                for step in s["settings"].get("steps", []) if s["component"] == "agentic_pipeline" else []:
+                    assert "without Markdown" not in step.get("system_prompt", "") or said in step["system_prompt"], t["id"]

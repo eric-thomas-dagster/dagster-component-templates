@@ -96,7 +96,7 @@ into the other).
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -110,6 +110,11 @@ into the other).
 |---|---|---|---|
 | `message_template` | `str` | — | Message text, with `{column}` placeholders. Supports Slack mrkdwn formatting. |
 | `summary_template` | `str` | — | For mode='summary', a template rendered against the whole DataFrame's row summary (use `{row_count}` / `{table_md}`, a markdown table of up to 50 rows). |
+| `title_template` | `str` | — | Heading above the message, with `{column}` placeholders. At most 150 characters are shown. |
+| `text_format` | `Literal['slack', 'markdown']` | `"slack"` | How the message is written. 'slack': Slack's own signs, such as *bold* and _italic_. 'markdown': ordinary Markdown, as an AI writes it, with **bold**, [links](https://example.com), lists, > quotes, code and tables. |
+| `footer_template` | `str` | — | Small grey line under the message, with `{column}` placeholders. For example 'From the morning report'. |
+| `include_run_link` | `bool` | `false` | Add a link to the Dagster run under the message. Works by itself on Dagster+; elsewhere it needs webserver_base_url. |
+| `webserver_base_url` | `str` | — | Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+. |
 | `thread_ts_column` | `str` | — | Optional upstream column holding a thread_ts to reply in an existing thread, per row. |
 | `dry_run` | `bool` | `false` | If True, render and log every message but don't post to Slack. Use for staging. |
 | `max_send` | `int` | — | Hard cap on messages sent per run. None = no limit. |

@@ -123,6 +123,7 @@ def test_it_says_what_does_not_go_together(do, settings, says):
 
 
 @pytest.mark.parametrize("program, says", [
+    ({"events": [START, {"type": "result", "session_id": "", "exit_code": 1, "error": "credentials or agent init failed", "text": ""}], "exit": 1}, "Run `hermes model`"),
     ({"events": [START, end("", 1, error="invalid_params")], "exit": 1}, "doesn't know one of the tools"),
     ({"events": [START, end("No reply: the maximum tool-iteration limit was reached", 1)], "exit": 1}, "max_turns"),
     ({"events": [START, end("", 1, error="Invalid API key")], "exit": 1}, "Invalid API key"),

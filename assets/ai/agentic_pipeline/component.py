@@ -11582,7 +11582,9 @@ def _hermes_event(event: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[
         seen.update(text=str(event.get("text") or ""), tokens_in=int(used.get("input") or 0), tokens_out=int(used.get("output") or 0), ended=True)
         if event.get("exit_code"):
             error = str(event.get("error") or "")
-            seen["problem"] = ("it doesn't know one of the tools in `allowed_tools`. `hermes tools list` shows what it has." if error == "invalid_params" else error
+            seen["problem"] = ("it doesn't know one of the tools in `allowed_tools`. `hermes tools list` shows what it has." if error == "invalid_params" else
+                               "it has no AI to work with, or can't sign in to it. Run `hermes model` on this machine once, or give this step a key: `api_key_env_var`, `provider` and `model`."
+                               if error == "credentials or agent init failed" else error
                                or ("it reached `max_turns`." if "iteration limit" in seen["text"] else f"it stopped before it was done. {seen['text'][:400]}".strip()))
     return None
 

@@ -72,7 +72,7 @@
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `output_column` | `Union[str, int]` | `"caption"` | Column to write generated caption text |
-| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model to use for captioning |
+| `model` | `str` | `"gpt-5.4-mini"` | Vision-capable model to use for captioning. claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key. |
 
 ### Other
 

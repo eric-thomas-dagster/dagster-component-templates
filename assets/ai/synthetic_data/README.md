@@ -75,7 +75,7 @@ Generate synthetic DataFrame rows using an LLM based on a declarative schema. Ro
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `model` | `str` | `"gpt-5.4-mini"` | LLM model identifier (passed to litellm) |
+| `model` | `str` | `"gpt-5.4-mini"` | LLM model identifier (passed to litellm). claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key. |
 
 ### Other
 

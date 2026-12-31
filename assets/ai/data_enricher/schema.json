@@ -210,7 +210,7 @@
     "model": {
       "type": "string",
       "label": "Model",
-      "description": "LLM model to use for enrichment",
+      "description": "LLM model to use for enrichment. claude-code/claude-opus-5-6 uses the Claude Code on this machine with its own sign-in, without a key.",
       "required": false,
       "default": "gpt-5.4-mini"
     },

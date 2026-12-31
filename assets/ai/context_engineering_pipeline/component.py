@@ -1126,7 +1126,9 @@ def _do_sensitivity(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     the optional presidio-analyzer/presidio-anonymizer/spacy packages. action: tag (default) adds
     `sensitivity` ('pii'|'none') and `pii_types`; redact also replaces matches with [EMAIL]/
     [PHONE]/[PERSON]/...; drop removes affected chunks. The `sensitivity` column is what a
-    gateway policy keys on to withhold chunks (receipt exclusion reason 'pii')."""
+    gateway policy keys on to withhold chunks (receipt exclusion reason 'pii').
+    Chunks made with a parent passage: a retrieval hands the model `parent_text` too, so it is checked
+    and redacted the same way, and a chunk whose parent holds PII is flagged (or dropped) itself."""
     col = _text_column(df, step)
     engine = step.get("engine", "regex")
     if engine not in ("regex", "presidio"):
@@ -1145,20 +1147,35 @@ def _do_sensitivity(df: pd.DataFrame, step: dict, context) -> pd.DataFrame:
     out_col = step.get("output_column", "sensitivity")
     types_col = step.get("types_column", "pii_types")
     out = df.copy()
-    flags, types, texts = [], [], []
-    for text in out[col].astype(str):
-        hits = _find_pii_presidio(text, detectors, score_threshold) if engine == "presidio" else _find_pii(text, detectors)
-        flags.append("pii" if hits else "none")
-        types.append(",".join(sorted({h[0] for h in hits})))
-        if action == "redact" and hits:
+    seen: Dict[str, Any] = {}  # every child of one parent carries the same passage: look at it once
+
+    def look(text: str):
+        if text not in seen:
+            hits = _find_pii_presidio(text, detectors, score_threshold) if engine == "presidio" else _find_pii(text, detectors)
+            clean = text
             for name, a, b in sorted(hits, key=lambda h: -h[1]):
-                text = text[:a] + f"[{name.upper()}]" + text[b:]
-        texts.append(text)
+                clean = clean[:a] + f"[{name.upper()}]" + clean[b:]
+            seen[text] = ({h[0] for h in hits}, clean)
+        return seen[text]
+
+    has_parent = "parent_text" in out.columns and col != "parent_text"
+    found = [set(look(text)[0]) for text in out[col].astype(str)]
+    if has_parent:
+        for names, parent in zip(found, out["parent_text"]):
+            if pd.notna(parent):
+                names |= look(str(parent))[0]
+    flags = ["pii" if names else "none" for names in found]
     out[out_col] = flags
-    out[types_col] = types
+    out[types_col] = [",".join(sorted(names)) for names in found]
     if action == "redact":
-        out[col] = texts
+        out[col] = [look(text)[1] for text in out[col].astype(str)]
         out = _rehash(out, col)
+        if has_parent:
+            out["parent_text"] = [look(str(p))[1] if pd.notna(p) else p for p in out["parent_text"]]
+            if "content_hash" in out.columns:  # as in _do_chunk: what a retrieval returns changes if either does
+                out["content_hash"] = [
+                    _sha256(f"{text}\x1f{p}") if pd.notna(p) else digest
+                    for text, p, digest in zip(out[col], out["parent_text"], out["content_hash"])]
     if action == "drop":
         out = out[out[out_col] == "none"].reset_index(drop=True)
     flagged = sum(f == "pii" for f in flags)

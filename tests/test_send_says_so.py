@@ -38,9 +38,12 @@ def _why(result):
 ])
 def test_chat(monkeypatch, name, cls, call, settings, got_through, ok):
     monkeypatch.setenv("T", "https://example.com/hook")
+    monkeypatch.setitem(sys.modules, "slack_sdk", None)
     monkeypatch.setitem(sys.modules, "dagster_msteams", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "dagster_msteams.client", SimpleNamespace(TeamsClient=lambda **k: None))
     module, defs = _step(name, cls, **settings)
+    if hasattr(module, "_slack"):  # slack_sdk isn't installed everywhere the tests run
+        monkeypatch.setattr(module, "_slack", lambda *a, **k: None)
     calls = []
 
     def post(*a, **k):

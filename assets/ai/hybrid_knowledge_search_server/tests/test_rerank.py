@@ -116,3 +116,27 @@ def test_a_malformed_chat_reply_raises_instead_of_keeping_the_old_order(mod, mon
         _fake_chat(monkeypatch, reply)
         with pytest.raises(ValueError, match="JSON array of 3 numbers"):
             mod._apply_rerank_model("q", ["a", "b", "c"], "llm/gpt-4o-mini", "OPENAI_API_KEY")
+
+
+def test_a_model_that_takes_no_temperature_is_asked_without_one(mod, monkeypatch):
+    calls = []
+
+    def completion(**call):
+        calls.append("temperature" in call)
+        if "temperature" in call:
+            raise ValueError("claude-haiku-5-5 does not support temperature=0. Only temperature=1 is supported.")
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="[0.1, 0.9]"))])
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=completion))
+    for _ in range(2):
+        assert mod._apply_rerank_model("q", ["a", "b"], "llm/anthropic/claude-haiku-5-5", "ANTHROPIC_API_KEY") == [0.1, 0.9]
+    assert calls == [True, False, False]
+
+
+def test_another_failure_is_not_hidden(mod, monkeypatch):
+    def completion(**call):
+        raise ValueError("invalid api key")
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=completion))
+    with pytest.raises(ValueError, match="invalid api key"):
+        mod._apply_rerank_model("q", ["a"], "llm/gpt-4o-mini", "OPENAI_API_KEY")

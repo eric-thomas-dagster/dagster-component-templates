@@ -663,6 +663,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                 raise ValueError(f"unknown mode={mode!r} (must be 'per_row' or 'summary')")
 
             sent, failed, why = 0, 0, None
+            errors: List[str] = []
             if dry:
                 for m in messages:
                     context.log.info(
@@ -692,6 +693,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                             sent += 1
                         except Exception as e:
                             failed, why = failed + 1, why or e
+                            errors.append(f"to={m['To']}: {e}")
                             context.log.warning(
                                 f"send failed To={m['To']} Subj={m['Subject']!r}: {e}"
                             )
@@ -715,6 +717,7 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                     "messages_failed": MetadataValue.int(failed),
                     "dry_run": MetadataValue.bool(dry),
                     "host": MetadataValue.text(f"{smtp_host or host}:{port}"),
+                    **({"first_errors": MetadataValue.json(errors[:5])} if errors else {}),
                 },
             )
 

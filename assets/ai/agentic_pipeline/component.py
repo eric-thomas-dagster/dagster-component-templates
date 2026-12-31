@@ -13390,6 +13390,16 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         description="How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines "
                     "(only generated when an approve step has `mode: park`).",
     )
+    retry_policy_max_retries: Optional[int] = Field(
+        default=None, ge=0,
+        description="How many times Dagster tries again when the agent fails, for example because a model provider is busy. A rejected approval "
+                    "and a run stopped by its `policy` are final and never tried again. Tool-using steps go on where they were cut off (see "
+                    "remember_finished_calls); every other step is done again, so leave this unset when such a step sends or changes something. "
+                    "`policy.budget` counts per try.",
+    )
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, ge=0, description="Seconds between retries (default 1).")
+    retry_policy_backoff: Literal["fixed", "linear", "exponential"] = Field(
+        default="fixed", description="How the wait grows: 'fixed' (the same every time), 'linear' or 'exponential'.")
     remember_finished_calls: bool = Field(
         default=True,
         description="Tool-using steps keep every finished model call and tool call until the run is done, so a retry or a re-execution from "
@@ -14071,6 +14081,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy,
             can_subset=True,
             required_resource_keys=_required_keys or None,
+            retry_policy=_retry_policy_of(self),
             config_schema=_pipeline_config_schema(run_input_tag),
         )
         def _pipeline(context: dg.AssetExecutionContext, **kwargs):
@@ -14082,7 +14093,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             # A failure logs a failure observation for every selected asset that was not yielded yet, then re-raises the original
             # exception. A park gate is NOT a failure: it ends the run successfully without raising.
             with _policy_scope(self.policy, usage):
-                yield from _fo_gen(context, _pipeline_impl(context, _fo_fs=_fs, **kwargs), counter=_FO_COUNTER,
+                yield from _fo_gen(context, _final_gen(context, _pipeline_impl(context, _fo_fs=_fs, **kwargs)), counter=_FO_COUNTER,
                                    asset_keys=lambda: context.selected_asset_keys, output_key=lambda n: dg.AssetKey([n]),
                                    failed_step=_fs)
 
@@ -14220,7 +14231,10 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                         _sign_in_to_buckets(context, _self.bucket_resource_key)
                         return fn(context, *a, **kw)
                     except Exception as exc:
-                        _fo_emit(context, exc, counter=_FO_COUNTER, asset_keys=lambda: context.selected_asset_keys, failed_step=step_label)
+                        final = _final_failure(context, exc)
+                        _fo_emit(context, final or exc, counter=_FO_COUNTER, asset_keys=lambda: context.selected_asset_keys, failed_step=step_label)
+                        if final:
+                            raise final from exc
                         raise
                 return wrapper
             return deco
@@ -14245,7 +14259,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             # Special-case: ingest op has an asset input (the upstream).
             upstream_key = source_config["upstream_asset_key"]
 
-            @dg.op(name=f"{prefix}_ingest", ins={"source": dg.In(dagster_type=Any)}, required_resource_keys=required_keys,
+            @dg.op(name=f"{prefix}_ingest", ins={"source": dg.In(dagster_type=Any)}, required_resource_keys=required_keys, retry_policy=_retry_policy_of(_self),
                    config_schema=_run_input_schema(self.run_input_tag))
             @_fo_op_guard(f"{prefix}_ingest")
             def _ingest_op(context: dg.OpExecutionContext, source):
@@ -14278,7 +14292,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
                     asset_key=receipt_asset, partition_key=partition_key)
                 return _st
         else:
-            @dg.op(name=f"{prefix}_ingest", required_resource_keys=required_keys, config_schema=_run_input_schema(self.run_input_tag))
+            @dg.op(name=f"{prefix}_ingest", required_resource_keys=required_keys, retry_policy=_retry_policy_of(_self), config_schema=_run_input_schema(self.run_input_tag))
             @_fo_op_guard(f"{prefix}_ingest")
             def _ingest_op(context: dg.OpExecutionContext):
                 _require_one_partition(context, partitions_def is not None)
@@ -14325,7 +14339,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
             step_id = step["id"]
             op_name = f"{prefix}_{step_id}"
 
-            @dg.op(name=op_name, required_resource_keys=required_keys)
+            @dg.op(name=op_name, required_resource_keys=required_keys, retry_policy=_retry_policy_of(_self))
             @_fo_op_guard(step_id)
             def _step_op(context: dg.OpExecutionContext, state: Dict[str, Any]) -> Dict[str, Any]:
                 # State comes in from the IO manager (a fresh dict each hop
@@ -14368,7 +14382,7 @@ class AgenticPipelineComponent(dg.Component, dg.Model, dg.Resolvable):
         # Yields one Output per declared asset, with full metadata.
         extract_outs = {f"{prefix}_{aid}": dg.Out(is_required=False) for aid in asset_ids}
 
-        @dg.op(name=f"{prefix}_extract", out=extract_outs, required_resource_keys=required_keys)
+        @dg.op(name=f"{prefix}_extract", out=extract_outs, required_resource_keys=required_keys, retry_policy=_retry_policy_of(_self))
         def _extract_op(context: dg.OpExecutionContext, state: Dict[str, Any]):
             _sign_in_to_buckets(context, _self.bucket_resource_key)
             yield from _fo_gen(context, _extract_body(context, state), counter=_FO_COUNTER,
@@ -14630,6 +14644,35 @@ def _fo_gen(context: Any, gen: Any, *, counter: Dict[str, Any], asset_keys: Any,
         _fo_emit(context, exc, counter=counter, asset_keys=asset_keys, failed_step=failed_step, skip=done)
         raise
 # END failure-observation contract
+
+
+def _retry_policy_of(comp: Any) -> Optional[dg.RetryPolicy]:
+    if not comp.retry_policy_max_retries:
+        return None
+    grows = None if comp.retry_policy_backoff == "fixed" else dg.Backoff[comp.retry_policy_backoff.upper()]
+    delay = comp.retry_policy_delay_seconds
+    return dg.RetryPolicy(max_retries=comp.retry_policy_max_retries, delay=1 if delay is None else delay, backoff=grows)
+
+
+def _final_failure(context: Any, exc: BaseException) -> Optional[dg.Failure]:
+    """The failure Dagster won't try again: a person said no, or the run reached a limit. None for any other, and without a retry policy."""
+    if isinstance(exc, dg.Failure) or getattr(context, "op_execution_context", context).op_def.retry_policy is None:
+        return None
+    reason = _fo_reason(exc)
+    if reason not in ("APPROVAL_REJECTED", "BUDGET_EXCEEDED", "POLICY_VIOLATION"):
+        return None
+    return dg.Failure(description=str(exc), metadata={"failure_reason": dg.MetadataValue.text(reason)}, allow_retries=False)
+
+
+def _final_gen(context: Any, gen: Any):
+    try:
+        yield from gen
+    except Exception as exc:
+        final = _final_failure(context, exc)
+        if final:
+            raise final from exc
+        raise
+
 
 # Insights counter for this component (a numeric MetadataValue, so Insights can chart failures).
 _FO_COUNTER = {"agentic_failures": dg.MetadataValue.int(1)}

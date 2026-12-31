@@ -803,6 +803,10 @@ fresh. A failed run re-executed from Python (`ReexecutionOptions`) always goes o
 - The files hold what the model was shown, so also what tools returned. They are removed when the run succeeds, and after 7 days otherwise
   (in a bucket, set an expiry rule). Turn it off with `remember_finished_calls: false`.
 - **Where the machine changes between attempts** (Kubernetes, a re-execution on Dagster+ Serverless), set `finished_calls_dir` to a bucket.
+- **Let Dagster try again by itself** with `retry_policy_max_retries` (and `retry_policy_delay_seconds`, `retry_policy_backoff`). A rejected
+  approval and a run stopped by its `policy` are final: they fail at once. Steps without tools are done again, so think twice when one of them
+  sends or changes something. `policy.budget` counts per try. With `per_step_ops: true` only the step that failed is tried again; a planned
+  step's tasks have a retry setting of their own (`task_retry_policy_max_retries`).
 - It covers `tool_use_loop`, `plan` tasks that use tools, and `route` specialists that use tools. `claude_code`, `codex`, `opencode` and `vibe` steps run
   their own loop and start over.
 
@@ -2188,6 +2192,9 @@ This is the "compose it all yourself in one YAML" alternative — the AI-side ma
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only. Must be unset or 1: a run with several partitions has no single partition_key. |
 | `park_warn_after_hours` | `float` | `0.0` | The `pending_approvals` WARN asset check (generated when an approve step has `mode: park`) fails once a parked run has waited this many hours. 0 (default) = any parked run warns. |
 | `park_sensor_interval_seconds` | `int` | `30` | How often the generated `<asset>_approval_resume_sensor` looks for approvals of parked pipelines (only generated when an approve step has `mode: park`). |
+| `retry_policy_max_retries` | `int` | — | Times Dagster tries again when the agent fails. Never after a rejection or a `policy` limit. |
+| `retry_policy_delay_seconds` | `int` | `1` | Seconds between retries. |
+| `retry_policy_backoff` | `str` | `fixed` | `fixed` \| `linear` \| `exponential`. |
 | `remember_finished_calls` | `bool` | `true` | Tool-using steps go on where they were cut off (see [Cut off midway](#cut-off-midway)). |
 | `bucket_resource_key` | `str` | — | Bucket connection for everything the pipeline keeps in a bucket (see [Keeping it in a bucket](#keeping-it-in-a-bucket)). |
 | `finished_calls_dir` | `str` | — | Folder or bucket for them. Default: Dagster's own storage folder. |

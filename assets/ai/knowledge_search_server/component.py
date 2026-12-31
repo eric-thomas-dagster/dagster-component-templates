@@ -535,6 +535,10 @@ _LLM_RERANK_PREFIX = "llm/"
 _LLM_RERANK_PASSAGE_CHARS = 1500
 
 
+# Models that refused a temperature, so each is only asked with one once.
+_NO_TEMPERATURE: set = set()
+
+
 def _llm_rerank_scores(query_text: str, texts: List[str], model: str, api_key_env_var: str) -> List[float]:
     """Scores each passage 0-1 for how well it answers the query, using a chat model through litellm --
     for accounts with an OpenAI/Anthropic key but no rerank API. One call scores every passage. The reply
@@ -552,10 +556,15 @@ def _llm_rerank_scores(query_text: str, texts: List[str], model: str, api_key_en
         f"Question: {query_text}\n\nPassages:\n{numbered}\n\n"
         f"Reply with only a JSON array of {len(texts)} numbers, one per passage, in order."
     )
-    resp = litellm.completion(
-        model=model, messages=[{"role": "user", "content": prompt}], temperature=0,
-        api_key=os.environ.get(api_key_env_var),
-    )
+    litellm.suppress_debug_info = True  # it prints to stdout on an error, which is where this server's answers go
+    call = {"model": model, "messages": [{"role": "user", "content": prompt}], "api_key": os.environ.get(api_key_env_var)}
+    try:
+        resp = litellm.completion(**call, **({} if model in _NO_TEMPERATURE else {"temperature": 0}))
+    except Exception as e:  # the newest Claude and GPT models take no temperature
+        if model in _NO_TEMPERATURE or "temperature" not in str(e).lower():
+            raise
+        _NO_TEMPERATURE.add(model)
+        resp = litellm.completion(**call)
     content = resp.choices[0].message.content or ""
     match = re.search(r"\[[^\[\]]*\]", content, re.S)
     try:

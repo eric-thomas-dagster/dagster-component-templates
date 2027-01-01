@@ -45645,6 +45645,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "description": {
           "anyOf": [
             {
@@ -45941,6 +45953,7 @@
         "site_title",
         "tagline",
         "accent",
+        "branding_key",
         "theme",
         "links",
         "new_check",
@@ -77255,6 +77268,309 @@
         "column_lineage"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "BrandingResource": {
+    "deps_missing": false,
+    "doc": "What the branding says, for your own assets too: context.resources.branding.accent_color.",
+    "module": "dagster_community_components.resources.branding_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "BrandingResourceComponent": {
+    "deps_missing": false,
+    "doc": "Your colors, logo, font and templates, set once and shared by every email, page, report, chart and slide deck in the project.\n    A step uses it through branding_key, and its own settings go first.",
+    "module": "dagster_community_components.resources.branding_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "accent_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accent Color"
+        },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
+        "docx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Template Path"
+        },
+        "docx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Templates"
+        },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
+        "letterhead_bottom": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Bottom"
+        },
+        "letterhead_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Path"
+        },
+        "letterhead_top": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Top"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
+        },
+        "pictures": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pictures"
+        },
+        "pptx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pptx Template Path"
+        },
+        "pptx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pptx Templates"
+        },
+        "resource_key": {
+          "default": "branding",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "xlsx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xlsx Templates"
+        }
+      },
+      "title": "Branding Resource Component",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "company_name",
+        "accent_color",
+        "chart_colors",
+        "logo_path",
+        "logo_url",
+        "font_family",
+        "font_files",
+        "footer",
+        "pptx_template_path",
+        "pptx_templates",
+        "pictures",
+        "docx_template_path",
+        "docx_templates",
+        "xlsx_templates",
+        "letterhead_path",
+        "letterhead_top",
+        "letterhead_bottom"
+      ]
     },
     "spec": {
       "description": null,
@@ -317788,6 +318104,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "card_min_width": {
           "anyOf": [
             {
@@ -318130,6 +318458,7 @@
         "alt_colors",
         "layout",
         "accent",
+        "branding_key",
         "colors",
         "font_family",
         "custom_css",
@@ -335471,6 +335800,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "description": {
           "anyOf": [
             {
@@ -335803,6 +336144,7 @@
         "site_title",
         "tagline",
         "accent",
+        "branding_key",
         "theme",
         "links",
         "subscriptions",
@@ -468843,6 +469185,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "colors": {
           "anyOf": [
             {
@@ -469039,6 +469393,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -469379,6 +469745,8 @@
         "font_family",
         "custom_css",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "timezone",
         "template_url",
         "template_token_env_var",
@@ -526606,6 +526974,11 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4136d1",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "allow": {
           "anyOf": [
             {
@@ -526624,6 +526997,78 @@
           "default": null,
           "title": "Allow"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
+        "docx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Template Path"
+        },
+        "docx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Templates"
+        },
         "file_retention_hours": {
           "anyOf": [
             {
@@ -526641,6 +527086,48 @@
           "title": "Files Dir",
           "type": "string"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
         "keep_template_slides": {
           "anyOf": [
             {
@@ -526652,6 +527139,54 @@
           ],
           "default": false,
           "title": "Keep Template Slides"
+        },
+        "letterhead_bottom": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.0,
+          "title": "Letterhead Bottom"
+        },
+        "letterhead_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Path"
+        },
+        "letterhead_top": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.6,
+          "title": "Letterhead Top"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "max_file_bytes": {
           "anyOf": [
@@ -526707,6 +527242,24 @@
           "default": null,
           "title": "Mcp Server Resource Key"
         },
+        "pictures": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pictures"
+        },
         "pptx_template_path": {
           "anyOf": [
             {
@@ -526753,6 +527306,24 @@
           ],
           "default": "{run_id}",
           "title": "Run Id Template"
+        },
+        "xlsx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xlsx Templates"
         }
       },
       "required": [
@@ -526769,8 +527340,23 @@
         "file_retention_hours",
         "run_id_template",
         "mcp_server_resource_key",
+        "accent_color",
+        "chart_colors",
+        "logo_path",
         "pptx_template_path",
         "pptx_templates",
+        "font_family",
+        "font_files",
+        "footer",
+        "company_name",
+        "pictures",
+        "docx_template_path",
+        "docx_templates",
+        "xlsx_templates",
+        "letterhead_path",
+        "letterhead_top",
+        "letterhead_bottom",
+        "branding_key",
         "keep_template_slides",
         "mcp_extra_env_vars"
       ],
@@ -582874,6 +583460,18 @@
           "title": "Body Template",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "cc_template": {
           "anyOf": [
             {
@@ -583063,6 +583661,18 @@
           ],
           "default": false,
           "title": "Include Run Link"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -583464,6 +584074,8 @@
         "text_format",
         "heading_template",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "accent_color",
         "footer_template",
         "include_run_link",
@@ -615733,6 +616345,18 @@
           "default": null,
           "title": "Base Url"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "chat": {
           "anyOf": [
             {
@@ -615969,6 +616593,18 @@
           ],
           "default": true,
           "title": "Keep Posts"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -616283,6 +616919,8 @@
         "nav",
         "footer",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "base_url",
         "noun",
         "filters",

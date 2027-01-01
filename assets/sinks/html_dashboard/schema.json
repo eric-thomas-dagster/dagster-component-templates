@@ -313,6 +313,17 @@
       "description": "Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), or stack (one full-width card per item, its sections in two columns).",
       "required": false,
       "default": "grid"
+    },
+    "branding_key": {
+      "type": "string",
+      "label": "Branding",
+      "required": false,
+      "default": null,
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, font_family, footer.",
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "BrandingResource"
+      ]
     }
   }
 }

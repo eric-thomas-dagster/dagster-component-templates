@@ -244,6 +244,7 @@ Autoescaping is on. The filters are `rich` (light markdown), `host` and `json`. 
 | `alt_colors` | `Dict[str, str]` | — | Color overrides for the OTHER mode (light when theme is dark/auto, dark when theme is light), used by theme: auto and theme_toggle. Same keys as colors. |
 | `layout` | `Literal['grid', 'columns', 'stack']` | `"grid"` | Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), or stack (one full-width card per item, its sections in two columns). |
 | `accent` | `str` | `"#7c5cff"` | Accent color (CSS hex, e.g. #7c5cff). |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, font_family, footer. |
 | `colors` | `Dict[str, str]` | — | Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg. |
 | `font_family` | `str` | — | CSS font-family, e.g. 'Georgia, serif'. |
 | `custom_css` | `str` | — | Extra CSS appended to the built-in styles (e.g. '.card{border-radius:4px}'). |

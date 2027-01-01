@@ -400,6 +400,23 @@
       "label": "Token for that address",
       "description": "For html_template_url in a private repository: environment variable with a token.",
       "required": false
+    },
+    "branding_key": {
+      "type": "string",
+      "label": "Branding",
+      "required": false,
+      "default": null,
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, footer_template.",
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "BrandingResource"
+      ]
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo file",
+      "required": false,
+      "description": "Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email, so it doesn't have to be online. logo_url goes first."
     }
   },
   "tags": [

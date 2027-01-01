@@ -72997,7 +72997,7 @@
       "version": "1.0.0",
       "author": "Eric Thomas",
       "agent_hints": {
-        "inputs": "files_dir (local directory root), allow (tool allow-list), max_file_bytes, max_files_per_run, file_retention_hours, run_id_template, mcp_server_resource_key, pptx_template_path / pptx_templates (company PowerPoint templates, .pptx or .potx), keep_template_slides.",
+        "inputs": "files_dir (local directory root), allow (tool allow-list), max_file_bytes, max_files_per_run, file_retention_hours, run_id_template, mcp_server_resource_key, pptx_template_path / pptx_templates (company PowerPoint templates, .pptx or .potx), docx_template_path / docx_templates (Word), xlsx_templates (Excel workbooks to fill in), letterhead_path (PDF), keep_template_slides, accent_color, chart_colors, logo_path, font_family, footer, or branding_key (a branding_resource with all of those).",
         "outputs": "PNG/PDF/DOCX/XLSX/PPTX files on disk under files_dir/<run_id>/, recorded in that run's manifest.json.",
         "side_effects": "Writes files to files_dir; no network calls, no credentials.",
         "anti_uses": "Does not fetch data itself, and does not post anywhere -- pair with slack_reply/teams_reply for delivery into a chat thread.",
@@ -73011,7 +73011,7 @@
           "openpyxl",
           "mcp"
         ],
-        "when_to_use": "An agent (chat bot or agentic_pipeline tool_use_loop) must produce files: charts (make_chart), PDF (make_pdf), Word (make_docx), Excel (make_xlsx) or a PowerPoint deck (make_pptx). For on-brand presentations set pptx_template_path to the company's PowerPoint template (.potx/.pptx exported from PowerPoint, Google Slides or Claude Design) -- decks are built on its masters and layouts; pptx_templates adds named templates the agent picks by name. Reference it from the agent via mcp_servers: [{server_resource_key: <mcp_server_resource_key>}]."
+        "when_to_use": "An agent (chat bot or agentic_pipeline tool_use_loop) must produce files: charts (make_chart), infographics (make_infographic: tiles, progress, funnel, waterfall, timeline), PDF (make_pdf), Word (make_docx), Excel (make_xlsx) or a PowerPoint deck (make_pptx). For on-brand presentations set pptx_template_path to the company's PowerPoint template (.potx/.pptx exported from PowerPoint, Google Slides or Claude Design) -- decks are built on its masters and layouts; the template's own slides can be picked and filled in (list_templates shows them); pptx_templates adds named templates the agent picks by name. Reference it from the agent via mcp_servers: [{server_resource_key: <mcp_server_resource_key>}]."
       },
       "produces": [
         "resource"
@@ -80747,6 +80747,60 @@
       "icon": "BarChart2",
       "first_added": "2026-05-02T23:19:03+00:00",
       "summary": "Simplify geometries with Douglas-Peucker to reduce point count."
+    },
+    {
+      "id": "branding_resource",
+      "component_type": "dagster_community_components.BrandingResourceComponent",
+      "name": "Branding",
+      "category": "resource",
+      "description": "Your colors, logo, font and templates, set once and shared by every email, page, report, chart and slide deck in the project.",
+      "summary": "Your colors, logo, font and templates, set once for every email, page and report.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "resources/branding_resource",
+      "tags": [
+        "resource",
+        "branding",
+        "logo",
+        "colors",
+        "template"
+      ],
+      "dependencies": {
+        "pip": []
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/branding_resource/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/branding_resource/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/branding_resource/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/branding_resource/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/resources/branding_resource/requirements.txt",
+      "icon": "palette",
+      "x-dagster-provides": [
+        "branding_resource"
+      ],
+      "validation": {
+        "level": "code",
+        "last_validated": "2027-01-01"
+      },
+      "produces": [
+        "resource"
+      ],
+      "agent_hints": {
+        "when_to_use": "The project sends emails, publishes pages or makes reports, charts or decks that should look like one company: set the color, logo, font and templates once and point each step at it with branding_key.",
+        "outputs": "A resource other steps use by its resource_key.",
+        "anti_uses": "One step only: the same settings can sit on that step itself."
+      },
+      "consumes": [],
+      "keywords": [
+        "branding",
+        "brand",
+        "logo",
+        "colors",
+        "font",
+        "template",
+        "letterhead",
+        "style"
+      ],
+      "first_added": "2027-01-01T12:00:00+00:00"
     },
     {
       "id": "site_hosting_resource",

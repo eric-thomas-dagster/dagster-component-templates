@@ -1270,6 +1270,128 @@ class SitePage(dg.Model):
         return coerce_upstream_input(data, component=cls.__name__, mode="single", optional=True)
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
+def _own_logo(own, branded, context):
+    """The component with its logo settled: its own, whichever way it is given, goes before the one from the branding."""
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif own.logo_url:
+        update["logo_path"] = None
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path: Optional[str]) -> Optional[str]:
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+
+
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Build a static website (blog, directory, landing page, changelog or map) from data with a fixed, styled template."""
 
@@ -1312,6 +1434,11 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     nav: Optional[List[NavLink]] = Field(default=None, description="Header links: [{label, href}].")
     footer: Optional[str] = Field(default=None, description="Footer text (markdown links allowed).")
     logo_url: Optional[str] = Field(default=None, description="Logo image URL shown next to the site title.")
+    logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page, so it doesn't have to be online. logo_url goes first.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer.",
+    )
     base_url: Optional[str] = Field(
         default=None, description="Public URL of the site, e.g. https://acme.github.io/news/ -- used for absolute links in feed.xml and sitemap.xml.")
     noun: Optional[str] = Field(default=None, description="directory: what the items are, e.g. 'camps' ('Search 42 camps…').")
@@ -1788,7 +1915,7 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def site(self, doc: Dict[str, Any]) -> Dict[str, Any]:
         return {"title": doc.get("site_title") or self.site_title, "tagline": doc.get("tagline") or self.tagline,
                 "nav": [n.model_dump() for n in (self.nav or [])], "footer": doc.get("footer") or self.footer,
-                "logo_url": _safe_url(self.logo_url), "base_url": self.base_url}
+                "logo_url": _safe_url(self.logo_url) or _logo_data_url(self.logo_path), "base_url": self.base_url}
 
     def build_pages(self, rows: Any = None, content: Any = None, posts_archive: Optional[List[Dict[str, Any]]] = None,
                     now: Optional[_dt.datetime] = None, extra_rows: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -2637,6 +2764,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return self.model_copy(update=update)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        branded = _use_connection(self, context, {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer"}, key="branding_key")
+        self = _own_logo(self, branded, context)
         d = self.chat.direct if self.chat else None
         if d and d.skill_dir and not os.path.isabs(d.skill_dir):
             base = Path(getattr(context, "path", "") or ".")

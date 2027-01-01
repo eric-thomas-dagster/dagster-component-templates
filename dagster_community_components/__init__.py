@@ -1536,6 +1536,8 @@ _CLASS_PATHS: dict[str, str] = {
     "SigmaResourceComponent": "resources/sigma_resource/component.py",
     "SigmaWorkbookIngestionComponent": "assets/ingestion/sigma_workbook_ingestion/component.py",
     "SimulationSamplingComponent": "assets/analytics/simulation_sampling/component.py",
+    "BrandingResource": "resources/branding_resource/component.py",
+    "BrandingResourceComponent": "resources/branding_resource/component.py",
     "SiteHostingResource": "resources/site_hosting_resource/component.py",
     "SiteHostingResourceComponent": "resources/site_hosting_resource/component.py",
     "SitemapCrawlerIngestionComponent": "assets/ingestion/sitemap_crawler_ingestion/component.py",

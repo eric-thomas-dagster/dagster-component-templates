@@ -74,6 +74,28 @@
       "description": "mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer resolves the resource) from this process into the spawned MCP server's env.",
       "required": false
     },
+    "accent_color": {
+      "type": "string",
+      "label": "Accent Color",
+      "description": "Your color, such as #4136d1: the first color in charts, and the lines, column names and title slide of PDF, Word, Excel and PowerPoint files. The other chart colors are picked to go with it.",
+      "required": false,
+      "default": "#4136d1"
+    },
+    "chart_colors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Chart Colors",
+      "description": "Your own chart colors in order, such as ['#4136d1', '#f2a600', '#00b894']. Left empty, they are picked to go with accent_color and to stay easy to tell apart, also for color-blind readers.",
+      "required": false
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo Path",
+      "description": "Path to a PNG or JPG of your logo on the machine that runs the tools. Shown at the top of PDF and Word files and on slides (a PowerPoint template brings its own).",
+      "required": false
+    },
     "pptx_template_path": {
       "type": "string",
       "label": "Pptx Template Path",
@@ -92,6 +114,88 @@
       "description": "make_pptx: keep the template's own slides at the start of each deck. Off by default: most templates ship sample slides that should not appear in generated decks.",
       "required": false,
       "default": false
+    },
+    "branding_key": {
+      "type": "string",
+      "label": "Branding",
+      "required": false,
+      "default": null,
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, font_files, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "BrandingResource"
+      ]
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font",
+      "description": "Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. Charts and PDF files take it from font_files.",
+      "required": false
+    },
+    "font_files": {
+      "type": "array",
+      "label": "Font files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font.",
+      "required": false,
+      "items": {
+        "type": "string"
+      }
+    },
+    "footer": {
+      "type": "string",
+      "label": "Footer",
+      "description": "Small line at the bottom of PDF and Word files that say nothing else there, such as your company's name.",
+      "required": false
+    },
+    "docx_template_path": {
+      "type": "string",
+      "label": "Word template",
+      "description": "make_docx: your company's Word template (.docx or .dotx). Reports get its styles, header and footer. Write {{title}}, {{content}} or your own {{names}} in it to say where things go; without any, its example text is left out.",
+      "required": false
+    },
+    "docx_templates": {
+      "type": "object",
+      "label": "More Word templates",
+      "description": "make_docx: more Word templates by name, {name: path}, such as {letter: branding/letter.docx}. The agent picks one by name.",
+      "required": false
+    },
+    "xlsx_templates": {
+      "type": "object",
+      "label": "Excel templates",
+      "description": "make_xlsx: Excel workbooks to fill in, {name: path}, such as {budget: branding/budget.xlsx}. Their formatting, formulas and charts stay; the agent fills in rows, cells and {{names}}.",
+      "required": false
+    },
+    "letterhead_path": {
+      "type": "string",
+      "label": "PDF letterhead",
+      "description": "make_pdf: your letterhead, as a PNG, a JPG or a PDF (a PDF needs the pypdf package). Its first page goes under the first page, its last one under all others.",
+      "required": false
+    },
+    "letterhead_top": {
+      "type": "number",
+      "label": "Letterhead: room at the top",
+      "description": "make_pdf: inches kept free at the top of a letterhead.",
+      "required": false,
+      "default": 1.6
+    },
+    "letterhead_bottom": {
+      "type": "number",
+      "label": "Letterhead: room at the bottom",
+      "description": "make_pdf: inches kept free at the bottom of a letterhead.",
+      "required": false,
+      "default": 1.0
+    },
+    "company_name": {
+      "type": "string",
+      "label": "Company name",
+      "description": "Your company's name, on the built-in slides where there is no logo.",
+      "required": false
+    },
+    "pictures": {
+      "type": "object",
+      "label": "Pictures",
+      "description": "make_pptx: pictures the agent can put behind or on a ready-made slide, {name: path}, such as {workshop: branding/workshop.jpg}.",
+      "required": false
     }
   },
   "tags": [

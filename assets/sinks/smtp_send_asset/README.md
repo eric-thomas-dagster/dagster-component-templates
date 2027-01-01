@@ -29,7 +29,8 @@ tables from the Markdown, and a small line at the bottom. A plain text version a
 ```yaml
   text_format: markdown
   body_template: "{body}"
-  logo_url: https://example.com/logo.png   # optional
+  logo_url: https://example.com/logo.png   # optional; or logo_path: a file that travels in the email
+  # branding_key: branding                 # or take the color, logo and footer from the project's Branding
   accent_color: "#4136d1"
   footer_template: From the morning report
   include_run_link: true
@@ -138,6 +139,8 @@ style on its own element. The built-in design is `EMAIL_TEMPLATE` in `component.
 | `text_format` | `Literal['text', 'markdown']` | `"text"` | How the body is written. 'text': sent as it is. 'markdown': sent as a designed email, with headings, **bold**, [links](https://example.com), lists, > quotes and tables, and as plain text for email programs that show no HTML. |
 | `heading_template` | `str` | — | Heading at the top of a designed email, with `{column}` placeholders. Left empty, it is the subject. |
 | `logo_url` | `str` | — | Web address of a picture for the top of a designed email. It has to be online: https://… |
+| `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email, so it doesn't have to be online. logo_url goes first. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, footer_template. |
 | `accent_color` | `str` | `"#4136d1"` | Color of the line at the top, links and quotes of a designed email, such as #4136d1. |
 | `footer_template` | `str` | — | Small line at the bottom of a designed email, with `{column}` placeholders. For example 'From the morning report'. |
 | `include_run_link` | `bool` | `false` | Add a link to the Dagster run at the bottom of a designed email. Works by itself on Dagster+; elsewhere it needs webserver_base_url. |

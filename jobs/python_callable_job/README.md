@@ -106,6 +106,7 @@ partitions is refused at load: use a sensor to choose the key.
 | `schedule` | `str` | — | Cron schedule (None = no schedule) |
 | `dynamic_partition_name` | `str` | — | With partition_type 'dynamic': the name of the dynamic partition set, e.g. 'regions'. |
 | `kwargs` | `dict` | — | Keyword arguments passed to the callable |
+| `resources` | `Dict[str, str]` | — | Shared connections to hand to the callable: {argument: resource key}, e.g. {redis: redis_resource}. The argument gets the resource object, such as the project's Redis, Kafka or Postgres connection, so the callable needs… _(full docs in schema.json + component README)_ |
 | `op_name` | `str` | — | Name of the job's single op (letters, digits and underscores, e.g. 'extract_orders'). Unset (default): '<job_name>_op', as before. |
 
 [//]: # (FIELDS:END)

@@ -856,6 +856,14 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.tasks:extract').")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
+    resources: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Shared connections to hand to the callable: {argument: resource key}, e.g. {redis: redis_resource}. The "
+            "argument gets the resource object, such as the project's Redis, Kafka or Postgres connection, so the "
+            "callable needs no address or password of its own."
+        ),
+    )
     inputs: Optional[Dict[str, str]] = Field(
         default=None,
         description=(
@@ -1000,6 +1008,15 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return coerce_field_shapes(_bare_tags_to_pairs(data), lists=("deps", "owners", "kinds"), csv=("partition_values",), tags=("asset_tags",))
 
     @model_validator(mode="after")
+    def _validate_resources(self):
+        for name, key in (self.resources or {}).items():
+            if not name.isidentifier() or not key.isidentifier():
+                raise ValueError(f"resources: {{{name!r}: {key!r}}} must be an argument name and a resource key")
+            if name in (self.kwargs or {}) or name in (self.inputs or {}):
+                raise ValueError(f"resources: {name!r} is given twice: here and in kwargs or inputs")
+        return self
+
+    @model_validator(mode="after")
     def _validate_inputs_and_jinja(self):
         for name, spec in (self.inputs or {}).items():
             if not name.isidentifier():
@@ -1094,6 +1111,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             backfill_policy=_backfill_policy_obj,
             retry_policy=_retry_policy,
             pool=component.pool,
+            required_resource_keys=set((component.resources or {}).values()) or None,
         )
         _spec_kwargs = dict(
             description=component.description,
@@ -1279,6 +1297,9 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             for name, val in upstream_kwargs.items():  # TaskFlow-style direct binding from `inputs`
                 if has_var_kw or name in sig_params:
                     call_kwargs.setdefault(name, val)
+
+            for name, key in (component.resources or {}).items():
+                call_kwargs[name] = getattr(context.resources, key)
 
             context.log.info(f"calling {component.callable_path}(args={call_args}, kwargs={list(call_kwargs)})")
             result = _run_with_timeout(fn, timeout_seconds, *call_args, **call_kwargs)

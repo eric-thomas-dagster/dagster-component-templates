@@ -46,6 +46,10 @@ attributes:
   ssl: false
 ```
 
+## Using it in your own code
+
+`get_client()` gives a connected `redis.Redis`. Code that opens its own client takes the same address, login and TLS settings from `client_settings()`: `redis.StrictRedis(**store.client_settings())`. They hold the password: don't log them.
+
 ## Auth
 
 Set `password_env_var` to the name of an environment variable containing the Redis password. Alternatively, set `url_env_var` to the name of an environment variable holding a full Redis URL (e.g. `redis://:password@host:6379/0`) — this overrides `host`, `port`, and `db`.

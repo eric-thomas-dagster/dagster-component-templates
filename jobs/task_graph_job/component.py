@@ -262,6 +262,7 @@ class _StepSpec(BaseModel):
     # python
     callable_path: Optional[str] = None
     kwargs: Optional[Dict[str, Any]] = None
+    resources: Optional[Dict[str, str]] = None
     branch: bool = False
     # both
     render_template: bool = False
@@ -312,6 +313,19 @@ class _StepSpec(BaseModel):
             else:
                 raise ValueError(f"expand: {k!r} must be a list or an upstream step id ('step_id' / 'step_id.key')")
         return out
+
+    @field_validator("resources")
+    @classmethod
+    def _check_resources(cls, v):
+        """{the callable's argument: the resource key of a connection in the project}."""
+        for name, key in (v or {}).items():
+            if not _IDENT.match(name):
+                raise ValueError(f"resources: {name!r} is not a valid argument name")
+            if not _IDENT.match(key):
+                raise ValueError(f"resources: {name!r} must name a resource key (letters, digits, underscores), got {key!r}")
+            if key == PARAMS_RESOURCE_KEY:
+                raise ValueError(f"resources: {key!r} holds the run's params here; give the connection another resource key")
+        return v or None
 
     @field_validator("id", mode="before")
     @classmethod
@@ -418,6 +432,8 @@ class _StepSpec(BaseModel):
                 raise ValueError(f"step {self.id!r}: `command_callable` must be a dotted path: 'module:function'")
             if has_py or self.kwargs is not None:
                 raise ValueError(f"step {self.id!r}: `callable_path`/`kwargs` belong to python steps, not command steps")
+            if self.resources:
+                raise ValueError(f"step {self.id!r}: `resources` is for python steps (a command step takes `env`)")
             if self.branch:
                 raise ValueError(f"step {self.id!r}: `branch` is for python steps (the callable returns the task id(s) to follow)")
             if self.skip_exit_code is None:
@@ -425,6 +441,9 @@ class _StepSpec(BaseModel):
         else:
             if not self.callable_path or ":" not in self.callable_path:
                 raise ValueError(f"step {self.id!r}: a python step needs `callable_path: 'module.path:function'`")
+            twice = sorted(set(self.resources or {}) & (set(self.kwargs or {}) | set(self.inputs or {}) | set(self.expand or {})))
+            if twice:
+                raise ValueError(f"step {self.id!r}: {twice} are given in `resources` and in `kwargs` / `inputs` / `expand`")
             bad = [k for k in ("command", "command_file", "command_callable", "env", "cwd", "skip_exit_code") if getattr(self, k) is not None]
             if self.airflow_context_env:
                 bad.append("airflow_context_env")
@@ -1187,6 +1206,8 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
         for name, v in actx().items():                    # like Airflow: context keys the callable names, all for **kwargs
             if var_kw or name in names:
                 call_kwargs.setdefault(name, v)
+    for name, key in (step.get("resources") or {}).items():   # connections, as the objects Dagster made
+        call_kwargs[name] = getattr(context.resources, key)
     if step.get("execution_timeout_seconds"):
         context.log.warning(
             f"[{step['id']}] execution_timeout_seconds is only enforced for command steps; not applied to a python step."
@@ -1540,7 +1561,7 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         retry_policy=retry_policy,
         tags=tags,
         description=step.get("description") or f"Airflow task {sid}",
-        required_resource_keys={PARAMS_RESOURCE_KEY},
+        required_resource_keys={PARAMS_RESOURCE_KEY, *(step.get("resources") or {}).values()},
     )
     def _step_op(context, **inputs):
         if not mixed:
@@ -2168,7 +2189,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "The tasks. Each: id (dots = task groups), type command|python, command or "
             "command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path "
-            "(+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, "
+            "(+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, "
             "trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, "
             "op_tags, on_execute/on_success/on_failure/on_retry_callback, description."
         ),
@@ -2428,7 +2449,9 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             for c in child_names:
                 leaf = next((i for i in members if child(i, g) == c and child_is_leaf(i, g)), None)
                 if leaf is not None:
-                    d = _make_op(steps[leaf], _flat_name(leaf), plan, mixed, base_dir, self.job_name)
+                    # Dagster wants one definition per name in the whole project, and two DAGs may both have a `start`.
+                    # The step keeps its own id: that is the alias below.
+                    d = _make_op(steps[leaf], f"{self.job_name}__{_flat_name(leaf)}", plan, mixed, base_dir, self.job_name)
                 else:
                     d = build_graph(g + (c,))
                 node_defs.append(d)
@@ -2478,7 +2501,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                             )
                         )
             return dg.GraphDefinition(
-                name="__".join(_safe(x) for x in g) if g else self.job_name,
+                name="__".join([self.job_name, *(_safe(x) for x in g)]),
                 node_defs=node_defs,
                 dependencies=dependencies,
                 input_mappings=input_mappings or None,
@@ -2507,6 +2530,19 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             executor = _mixed_executor(executor)
         if executor is not None:
             job_kwargs["executor_def"] = executor
+        if any(s.get("resources") for s in self.steps):
+            # `to_job` wants every connection in `resource_defs`, but these are the project's: Definitions adds them
+            # when it loads (and says which one is missing). The flag tells Dagster that this list isn't complete yet.
+            return dg.JobDefinition(
+                graph_def=build_graph(()),
+                name=self.job_name,
+                partitions_def=_job_partitions_def(self),
+                description=self.description,
+                tags=self.tags or None,
+                resource_defs={PARAMS_RESOURCE_KEY: params_resource},
+                _was_explicitly_provided_resources=False,
+                **job_kwargs,
+            )
         return build_graph(()).to_job(
             name=self.job_name,
             partitions_def=_job_partitions_def(self),

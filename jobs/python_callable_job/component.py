@@ -278,6 +278,14 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.cleanup:run')")
     kwargs: Optional[dict] = Field(default=None, description="Keyword arguments passed to the callable")
+    resources: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Shared connections to hand to the callable: {argument: resource key}, e.g. {redis: redis_resource}. The "
+            "argument gets the resource object, such as the project's Redis, Kafka or Postgres connection, so the "
+            "callable needs no address or password of its own."
+        ),
+    )
     op_name: Optional[str] = Field(
         default=None,
         description=(
@@ -347,6 +355,15 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
             )
         return v
 
+    @model_validator(mode="after")
+    def _validate_resources(self):
+        for name, key in (self.resources or {}).items():
+            if not name.isidentifier() or not key.isidentifier():
+                raise ValueError(f"resources: {{{name!r}: {key!r}}} must be an argument name and a resource key")
+            if name in (self.kwargs or {}):
+                raise ValueError(f"resources: {name!r} is given twice: here and in kwargs")
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
@@ -375,6 +392,7 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
             retry_policy=retry_policy,
             # Permissive: any params, set per run in the launchpad (Airflow `dag_run.conf`).
             config_schema={"params": dg.Field(dg.Permissive(), is_required=False)},
+            required_resource_keys=set((self.resources or {}).values()),
         )
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
@@ -410,7 +428,8 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.values())):
                 call_kwargs.setdefault("partition_key", partition_key)  # the run's partition key (None: unpartitioned)
             context.log.info(f"calling {self.callable_path}({call_kwargs})")
-            result = fn(**call_kwargs)
+            # After the log line: a connection's text can hold its password.
+            result = fn(**call_kwargs, **{name: getattr(context.resources, key) for name, key in (self.resources or {}).items()})
             context.log.info(f"returned: {result!r}"[:500])
 
         @dg.job(name=self.job_name, tags=self.tags or None, partitions_def=_job_partitions_def(self))

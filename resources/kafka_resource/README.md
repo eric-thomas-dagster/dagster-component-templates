@@ -32,6 +32,9 @@ pip install kafka-python>=2.0.2
 | `sasl_mechanism` | `str` | — | SASL mechanism: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 |
 | `sasl_username_env_var` | `str` | — | Environment variable holding the SASL username |
 | `sasl_password_env_var` | `str` | — | Environment variable holding the SASL password |
+| `ssl_ca_file` | `str` | — | File with the certificate authority that signed the brokers' certificate (PEM), for SSL and SASL_SSL with a private one. Unset: the system's own list. |
+| `ssl_cert_file` | `str` | — | File with this client's certificate (PEM), for brokers that identify clients by certificate |
+| `ssl_key_file` | `str` | — | File with the private key of ssl_cert_file (PEM) |
 
 [//]: # (FIELDS:END)
 
@@ -56,6 +59,21 @@ For SASL-authenticated clusters set the environment variables named in `sasl_use
 export KAFKA_USER=<username>
 export KAFKA_PASS=<password>
 ```
+
+For brokers whose certificate comes from a private authority, set `ssl_ca_file`; for brokers that identify clients by certificate, `ssl_cert_file` and `ssl_key_file`.
+
+## Using it in your own code
+
+`get_producer(**options)` and `get_consumer(*topics, **options)` connect with the address, login and TLS settings above. Code that opens its own client takes the same settings from `client_settings()`:
+
+```python
+def export_news(kafka):
+    producer = kafka.get_producer(value_serializer=encode)
+    # the same, when a library or a class of your own makes the client:
+    producer = KafkaProducer(**kafka.client_settings(), value_serializer=encode)
+```
+
+The settings hold the password: don't log them.
 
 ## Observing a topic (`external_kafka_asset`'s `resource_key` seam)
 

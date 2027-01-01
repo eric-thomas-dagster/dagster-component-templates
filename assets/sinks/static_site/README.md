@@ -808,6 +808,8 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `nav` | `List[NavLink]` | — | Header links: [{label, href}]. |
 | `footer` | `str` | — | Footer text (markdown links allowed). |
 | `logo_url` | `str` | — | Logo image URL shown next to the site title. |
+| `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page, so it doesn't have to be online. logo_url goes first. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer. |
 | `noun` | `str` | — | directory: what the items are, e.g. 'camps' ('Search 42 camps…'). |
 | `fields` | `Union[str, List[str]]` | — | directory/map: extra columns shown on each card as label/value. |
 | `rank_by` | `str` | — | directory: rank items by this column, highest first, and show #1, #2 ... (leaderboards). |

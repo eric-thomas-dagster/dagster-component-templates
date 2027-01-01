@@ -153,6 +153,128 @@ _StrList = Annotated[List[str], BeforeValidator(_str_list_item)]
 
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
+def _own_logo(own, branded, context):
+    """The component with its logo settled: its own, whichever way it is given, goes before the one from the branding."""
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif own.logo_url:
+        update["logo_path"] = None
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path: Optional[str]) -> Optional[str]:
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+
+
 class PdfReportComponent(Component, Model, Resolvable):
     """Render an upstream DataFrame to a PDF report file."""
 
@@ -192,6 +314,11 @@ class PdfReportComponent(Component, Model, Resolvable):
     font_family: Optional[str] = Field(default=None, description="template='report': CSS font-family, e.g. 'Georgia, serif'.")
     custom_css: Optional[str] = Field(default=None, description="template='report': extra CSS appended to the built-in styles.")
     logo_url: Optional[str] = Field(default=None, description="template='report': logo image URL (https or data:) shown above the title.")
+    logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the report, so it doesn't have to be online. logo_url goes first.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer.",
+    )
     timezone: str = Field(default="UTC", description="template='report': IANA timezone for the date under the title.")
     template_url: Optional[str] = Field(
         default=None, description="template='report' or 'template_html': fetch the template from this https URL every run "
@@ -332,7 +459,7 @@ class PdfReportComponent(Component, Model, Resolvable):
 
     def report_style(self) -> Dict[str, Any]:
         return {"accent": self.accent, "colors": self.colors or {}, "font_family": self.font_family,
-                "custom_css": self.custom_css, "logo_url": self.logo_url, "page_size": self.page_size}
+                "custom_css": self.custom_css, "logo_url": self.logo_url or _logo_data_url(self.logo_path), "page_size": self.page_size}
 
     def report_html(self, df: "pd.DataFrame", content: Any = None, now: Optional[_dt.datetime] = None) -> str:
         """The report's HTML (what WeasyPrint turns into the PDF). Usable without Dagster or WeasyPrint."""
@@ -365,6 +492,8 @@ class PdfReportComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Pdf Report', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
+        branded = _use_connection(self, context, {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer"}, key="branding_key")
+        self = _own_logo(self, branded, context)
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions
         ,

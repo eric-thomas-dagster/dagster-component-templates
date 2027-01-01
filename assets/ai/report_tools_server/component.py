@@ -35,6 +35,7 @@ import io
 import json
 import logging
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -162,7 +163,7 @@ def sweep_old_report_runs(files_dir: str, retention_hours: float) -> int:
 
 _AUDIT = logging.getLogger("report_tools.audit")
 
-ALL_TOOLS = ("make_chart", "make_infographic", "make_pdf", "make_docx", "make_xlsx", "make_pptx")
+ALL_TOOLS = ("make_chart", "make_infographic", "make_pdf", "make_docx", "make_xlsx", "make_pptx", "list_templates")
 
 _BUCKET_STEP = {"hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1)}
 _BUCKET_FMT = {"hour": "%Y-%m-%d %H:%M", "day": "%Y-%m-%d", "week": "%Y-%m-%d"}
@@ -493,21 +494,21 @@ def _short_times(cats: List[str]) -> List[str]:
 
 
 # ── the chart ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def _chart_fonts() -> List[str]:
+def _chart_fonts(font: Optional[str] = None) -> List[str]:
     from matplotlib import font_manager
     have = {f.name for f in font_manager.fontManager.ttflist}
-    wanted = ("Inter", "Helvetica Neue", "Helvetica", "Arial", "Liberation Sans", "Noto Sans", "DejaVu Sans")
+    wanted = (font, "Inter", "Helvetica Neue", "Helvetica", "Arial", "Liberation Sans", "Noto Sans", "DejaVu Sans")
     return [f for f in wanted if f in have] or ["sans-serif"]
 
 
 def _render_chart_png(kind: str, title: str, subtitle: Optional[str], x_label: Optional[str], y_label: Optional[str],
                       unit: Optional[str], series: List[Dict[str, Any]], is_time_x: bool,
-                      palette: Optional[List[str]] = None) -> bytes:
+                      palette: Optional[List[str]] = None, font=None) -> bytes:
     import matplotlib
     matplotlib.use("Agg")  # no display backend needed
     import matplotlib.pyplot as plt
 
-    with plt.rc_context({"font.family": _chart_fonts(), "font.size": 10, "text.color": _INK, "axes.unicode_minus": False,
+    with plt.rc_context({"font.family": _chart_fonts(font), "font.size": 10, "text.color": _INK, "axes.unicode_minus": False,
                          "text.parse_math": False}):
         fig = None
         try:
@@ -869,12 +870,12 @@ def _wall(v: Any) -> datetime:
     return _parse_ts(v).replace(tzinfo=None)
 
 
-def _render_infographic_png(kind, title, subtitle, items, unit, palette) -> bytes:
+def _render_infographic_png(kind, title, subtitle, items, unit, palette, font=None) -> bytes:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    with plt.rc_context({"font.family": _chart_fonts(), "font.size": 10, "text.color": _INK, "axes.unicode_minus": False,
+    with plt.rc_context({"font.family": _chart_fonts(font), "font.size": 10, "text.color": _INK, "axes.unicode_minus": False,
                          "text.parse_math": False}):
         try:
             fig = _draw_infographic(plt, kind, title, subtitle, items, unit, palette)
@@ -1109,7 +1110,8 @@ def _logo_size(path: str, max_w: float, max_h: float) -> tuple:
     return w * scale, h * scale
 
 
-def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, accent=DEFAULT_ACCENT, logo=None):
+def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, accent=DEFAULT_ACCENT, logo=None, letterhead=None,
+                      letterhead_top=1.6, letterhead_bottom=1.0):
     try:
         from reportlab.lib import colors
         from reportlab.lib.enums import TA_RIGHT
@@ -1134,8 +1136,10 @@ def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, acce
     cell_r = ParagraphStyle("cell_r", parent=cell, alignment=TA_RIGHT)
     col = ParagraphStyle("col", parent=cell, fontName="Helvetica-Bold", textColor=strong)
     col_r = ParagraphStyle("col_r", parent=col, alignment=TA_RIGHT)
+    size, scan, paper = _letterhead_pages(letterhead) if letterhead else (LETTER, None, None)
     margin = 0.8 * inch
-    width = LETTER[0] - 2 * margin
+    width = size[0] - 2 * margin
+    bottom = letterhead_bottom * inch if letterhead else 0.9 * inch
 
     def para(text, style):
         try:  # small markup such as <b> works; text that only looks like markup ("a < b") is shown as it is
@@ -1166,7 +1170,7 @@ def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, acce
         return tbl
 
     story = []
-    if logo:
+    if logo and not letterhead:  # a letterhead has the logo on it
         w, h = _logo_size(logo, 2.2 * inch, 0.55 * inch)
         story += [RLImage(logo, width=w, height=h, hAlign="LEFT"), Spacer(1, 14)]
     story.append(para(title or "Report", big))
@@ -1217,18 +1221,26 @@ def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, acce
                 self.setFont("Helvetica", 8)
                 self.setFillColor(muted)
                 if footer:
-                    self.drawString(margin, 0.5 * inch, str(footer)[:110])
+                    self.drawString(margin, foot, str(footer)[:110])
                 if counted["n"] > 1:
-                    self.drawRightString(LETTER[0] - margin, 0.5 * inch, f"{self._pageNumber} / {counted['n']}")
+                    self.drawRightString(size[0] - margin, foot, f"{self._pageNumber} / {counted['n']}")
                 super().showPage()
             super().save()
 
     counted = {"n": 0}
+    foot = bottom - 0.3 * inch if letterhead else 0.5 * inch
+
+    def under(canvas, _doc):
+        if scan:
+            canvas.drawImage(scan, 0, 0, width=size[0], height=size[1])
+
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=margin, rightMargin=margin, topMargin=0.75 * inch, bottomMargin=0.9 * inch,
+    doc = SimpleDocTemplate(buf, pagesize=size, leftMargin=margin, rightMargin=margin,
+                            topMargin=letterhead_top * inch if letterhead else 0.75 * inch, bottomMargin=bottom,
                             title=str(title or "Report"))
-    doc.build(story, canvasmaker=_NumberedCanvas)
-    return buf.getvalue(), max(counted["n"], 1)
+    doc.build(story, canvasmaker=_NumberedCanvas, onFirstPage=under, onLaterPages=under)
+    pdf = _put_on_letterhead(buf.getvalue(), paper) if paper else buf.getvalue()
+    return pdf, max(counted["n"], 1)
 
 
 def _docx_line_below(cell, *, below: str, size: int):
@@ -1243,7 +1255,8 @@ def _docx_line_below(cell, *, below: str, size: int):
     cell._tc.get_or_add_tcPr().append(borders)
 
 
-def _render_docx_bytes(title, subtitle, footer, sections, files_dir, run_id, accent=DEFAULT_ACCENT, logo=None):
+def _render_docx_bytes(title, subtitle, footer, sections, files_dir, run_id, accent=DEFAULT_ACCENT, logo=None, font=None, template_path=None,
+                       fields=None, warnings=None):
     try:
         from docx import Document
         from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -1257,47 +1270,69 @@ def _render_docx_bytes(title, subtitle, footer, sections, files_dir, run_id, acc
     def rgb(color):
         return RGBColor.from_string(color.lstrip("#").upper())
 
-    doc = Document()
-    page = doc.sections[0]
-    page.left_margin = page.right_margin = Inches(0.9)
-    page.top_margin = page.bottom_margin = Inches(0.9)
+    doc = Document(io.BytesIO(_office_file(template_path, "Word"))) if template_path else Document()
+    page = doc.sections[-1] if template_path else doc.sections[0]
+    markers = {_marker_key(m) for m in _docx_markers(template_path)} if template_path else set()
+    if template_path and not markers:
+        _docx_empty_body(doc)
+    before = set(doc.element.body)  # lxml gives the same object for an element as long as somebody holds it
+
+    def style(name):
+        """The template's own style of that name, or None where it has none."""
+        return doc.styles[name] if name in [s.name for s in doc.styles] else None
+
+    def heading(words, level):
+        name = "Title" if level == 0 else f"Heading {level}"
+        p = doc.add_paragraph(words, style=style(name))
+        if style(name) is None:
+            p.runs[0].bold, p.runs[0].font.size = True, Pt(22 if level == 0 else 14)
+    if not template_path:
+        page.left_margin = page.right_margin = Inches(0.9)
+        page.top_margin = page.bottom_margin = Inches(0.9)
+        for name, size, color, bold, above, below in (("Normal", 10.5, _INK, None, 0, 6), ("Title", 24, _INK, True, 0, 2),
+                                                       ("Heading 2", 14, _INK, True, 16, 5)):
+            look = doc.styles[name]
+            look.font.name, look.font.size, look.font.color.rgb = font or "Arial", Pt(size), rgb(color)
+            fonts = look.element.get_or_add_rPr().get_or_add_rFonts()
+            for attr in [a for a in fonts.attrib if a.endswith("Theme")]:
+                del fonts.attrib[attr]  # a theme font would win over the one named here
+            for attr in ("ascii", "hAnsi", "eastAsia", "cs"):
+                fonts.set(qn(f"w:{attr}"), font or "Arial")
+            if bold is not None:
+                look.font.bold = bold
+            look.paragraph_format.space_before, look.paragraph_format.space_after = Pt(above), Pt(below)
+            for old in look.element.findall(".//" + qn("w:pBdr")):
+                old.getparent().remove(old)
     width = page.page_width - page.left_margin - page.right_margin
-    for name, size, color, bold, before, after in (("Normal", 10.5, _INK, None, 0, 6), ("Title", 24, _INK, True, 0, 2),
-                                                   ("Heading 2", 14, _INK, True, 16, 5)):
-        style = doc.styles[name]
-        style.font.name, style.font.size, style.font.color.rgb = "Arial", Pt(size), rgb(color)
-        fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
-        for attr in [a for a in fonts.attrib if a.endswith("Theme")]:
-            del fonts.attrib[attr]  # a theme font would win over the one named here
-        for attr in ("ascii", "hAnsi", "eastAsia", "cs"):
-            fonts.set(qn(f"w:{attr}"), "Arial")
-        if bold is not None:
-            style.font.bold = bold
-        style.paragraph_format.space_before, style.paragraph_format.space_after = Pt(before), Pt(after)
-        for old in style.element.findall(".//" + qn("w:pBdr")):
-            old.getparent().remove(old)
-    if logo:
+    if logo and not template_path:
         w, _h = _logo_size(logo, 2.2, 0.55)
         doc.add_picture(logo, width=Inches(w))
-    doc.add_heading(title or "Report", level=0)
-    lead = doc.add_paragraph(subtitle or "")
-    for run in lead.runs:
-        run.font.size, run.font.color.rgb = Pt(12), rgb(_MUTED)
-    lead.paragraph_format.space_after = Pt(12)
-    line = OxmlElement("w:pBdr")
-    under = OxmlElement("w:bottom")
-    for key, value in (("val", "single"), ("sz", "18"), ("space", "8"), ("color", accent.lstrip("#"))):
-        under.set(qn(f"w:{key}"), value)
-    line.append(under)
-    lead._p.get_or_add_pPr().insert_element_before(line, "w:shd", "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:jc", "w:rPr")
+    if template_path:  # its own cover or heading, or the title in its own style
+        if "title" not in markers:
+            heading(title or "Report", 0)
+        if subtitle and "subtitle" not in markers:
+            doc.add_paragraph(subtitle, style=style("Subtitle"))
+    else:
+        doc.add_heading(title or "Report", level=0)
+        lead = doc.add_paragraph(subtitle or "")
+        for run in lead.runs:
+            run.font.size, run.font.color.rgb = Pt(12), rgb(_MUTED)
+        lead.paragraph_format.space_after = Pt(12)
+        line = OxmlElement("w:pBdr")
+        under = OxmlElement("w:bottom")
+        for key, value in (("val", "single"), ("sz", "18"), ("space", "8"), ("color", accent.lstrip("#"))):
+            under.set(qn(f"w:{key}"), value)
+        line.append(under)
+        lead._p.get_or_add_pPr().insert_element_before(line, "w:shd", "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:jc", "w:rPr")
     for sec in sections:
         if sec.get("heading"):
-            doc.add_heading(str(sec["heading"]), level=2)
+            heading(str(sec["heading"]), 1 if template_path else 2)
         if sec.get("text"):
             doc.add_paragraph(str(sec["text"]))
         if sec.get("bullets"):
             for b in sec["bullets"]:
-                doc.add_paragraph(str(b), style="List Bullet").paragraph_format.space_after = Pt(3)
+                bullet = style("List Bullet")
+                doc.add_paragraph(str(b) if bullet is not None else f"\u2022 {b}", style=bullet).paragraph_format.space_after = Pt(3)
         table = sec.get("table")
         if table:
             cols = table.get("columns") or []
@@ -1330,7 +1365,31 @@ def _render_docx_bytes(title, subtitle, footer, sections, files_dir, run_id, acc
         if sec.get("chart_file_id"):
             img_path = _resolve_chart_image_path(files_dir, run_id, sec["chart_file_id"])
             doc.add_picture(img_path, width=width)
-    if footer:
+    if template_path and markers:
+        body = doc.element.body
+        made = [el for el in body if el not in before and el.tag != qn("w:sectPr")]
+        spot = next((p for p in body.iter(qn("w:p")) if "content" in [_marker_key(m) for m in _MARKER.findall("".join(x.text or "" for x in p.iter(qn("w:t"))))]), None)
+        if spot is not None:
+            for el in made:
+                spot.addprevious(el)
+            if spot.getparent().tag == qn("w:tc"):  # a cell has to end with a paragraph
+                for x in spot.iter(qn("w:t")):
+                    x.text = ""
+            else:
+                spot.getparent().remove(spot)
+        now = datetime.now()
+        values = {"title": title, "subtitle": subtitle, "footer": footer, "date": f"{now:%B} {now.day}, {now.year}", "year": now.year,
+                  **{_marker_key(k): v for k, v in (fields or {}).items()}}
+        empty: set = set()
+        for story in _docx_stories(doc):
+            for p in story.iter(qn("w:p")):
+                _fill_markers(list(p.iter(qn("w:t"))), values, empty)
+        if empty and warnings is not None:
+            warnings.append(f"nothing was given for {', '.join(sorted(empty))}")
+    unknown = [k for k in fields or {} if _marker_key(k) not in markers]
+    if unknown:
+        raise ToolError(f"the template has no {', '.join('{{' + k + '}}' for k in unknown)}; it has {sorted(markers) or 'no markers'}")
+    if footer and not (template_path and "".join(p.text for p in page.footer.paragraphs).strip()):
         p = page.footer.paragraphs[0]
         run = p.add_run(str(footer))
         run.font.size, run.font.color.rgb = Pt(8.5), rgb(_MUTED)
@@ -1343,7 +1402,7 @@ def _render_docx_bytes(title, subtitle, footer, sections, files_dir, run_id, acc
 _NOT_AN_AMOUNT = ("id", "year", "code", "zip", "phone", "number", "no", "key", "sku", "postcode")
 
 
-def _render_xlsx_bytes(sheets, accent=DEFAULT_ACCENT):
+def _render_xlsx_bytes(sheets, accent=DEFAULT_ACCENT, font=None):
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
@@ -1367,13 +1426,13 @@ def _render_xlsx_bytes(sheets, accent=DEFAULT_ACCENT):
         right = _numeric_columns(len(cols), rows)
         for i, c in enumerate(cols, start=1):
             cell = ws.cell(row=1, column=i, value=c)
-            cell.font = Font(name="Arial", size=10, bold=True, color=on_fill)
+            cell.font = Font(name=font or "Arial", size=10, bold=True, color=on_fill)
             cell.fill = fill
             cell.alignment = Alignment(horizontal="right" if right[i - 1] else "left", vertical="center")
         for r_i, row in enumerate(rows, start=2):
             for c_i, v in enumerate(row, start=1):
                 cell = ws.cell(row=r_i, column=c_i, value=v)
-                cell.font = Font(name="Arial", size=10)
+                cell.font = Font(name=font or "Arial", size=10)
                 words = str(cols[c_i - 1]).lower().replace("_", " ").split() if c_i <= len(cols) else []
                 if _is_number(v) and abs(v) >= 1000 and not any(w in _NOT_AN_AMOUNT for w in words):
                     cell.number_format = "#,##0" if float(v).is_integer() else "#,##0.00"
@@ -1422,8 +1481,6 @@ def _validate_slides(slides: Optional[List[Dict[str, Any]]]) -> List[Dict[str, A
 
 def _open_pptx_template(template_path: Optional[str], keep_template_slides: bool = False):
     """A Presentation from the admin's template (.pptx or .potx), or python-pptx's plain default.
-    A .potx is a .pptx whose main part has the 'template' content type -- python-pptx only opens the
-    'presentation' one, so the content type is rewritten in memory (the file on disk is untouched).
     The template's own example slides are dropped unless keep_template_slides is set."""
     try:
         from pptx import Presentation
@@ -1431,24 +1488,7 @@ def _open_pptx_template(template_path: Optional[str], keep_template_slides: bool
         raise ImportError("python-pptx is required for make_pptx: pip install python-pptx") from exc
     if not template_path:
         return Presentation()
-    if not os.path.isfile(template_path):
-        raise ToolError(f"the configured PowerPoint template was not found on the server: {os.path.basename(template_path)}")
-    import zipfile
-    with open(template_path, "rb") as f:
-        raw = f.read()
-    src = zipfile.ZipFile(io.BytesIO(raw))
-    ct = src.read("[Content_Types].xml")
-    template_ct = b"application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"
-    if template_ct in ct:
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
-            for item in src.infolist():
-                data = src.read(item.filename)
-                if item.filename == "[Content_Types].xml":
-                    data = data.replace(template_ct, b"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml")
-                dst.writestr(item, data)
-        raw = out.getvalue()
-    prs = Presentation(io.BytesIO(raw))
+    prs = Presentation(io.BytesIO(_office_file(template_path, "PowerPoint")))
     if not keep_template_slides:
         sld_ids = prs.slides._sldIdLst
         for sld_id in list(sld_ids):
@@ -1567,11 +1607,9 @@ def _pptx_add_picture(slide, path: str, box, top_left: bool = False):
     pic.top = int(top if top_left else top + (height - pic.height) / 2)
 
 
-def _style_plain_pptx(prs, accent: str):
+def _style_plain_pptx(prs, accent: str, font: Optional[str] = None):
     """python-pptx's own template is a bare 4:3 page in Office blue. Without a company template: widescreen, left-aligned
     titles and the accent color in the theme, so tables, and anything a person adds later, match by themselves."""
-    import re
-
     from lxml import etree
     from pptx.enum.shapes import PP_PLACEHOLDER as PH
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -1585,7 +1623,7 @@ def _style_plain_pptx(prs, accent: str):
     for i in range(1, 7):
         xml = re.sub(rf"(<a:accent{i}>).*?(</a:accent{i}>)", rf'\g<1><a:srgbClr val="{palette[(i - 1) % len(palette)].lstrip("#").upper()}"/>\g<2>', xml, flags=re.S)
     xml = re.sub(r"(<a:dk2>).*?(</a:dk2>)", rf'\g<1><a:srgbClr val="{_INK.lstrip("#").upper()}"/>\g<2>', xml, flags=re.S)
-    xml = re.sub(r'(<a:(?:major|minor)Font>\s*<a:latin typeface=")[^"]*', r"\g<1>Arial", xml)  # a font every computer has
+    xml = re.sub(r'(<a:(?:major|minor)Font>\s*<a:latin typeface=")[^"]*', lambda m: m.group(1) + (font or "Arial"), xml)  # a font every computer has
     theme._blob = xml.encode("utf-8")
 
     side, full = Inches(0.75), Inches(13.333) - 2 * Inches(0.75)
@@ -1659,20 +1697,35 @@ def _style_plain_pptx(prs, accent: str):
 
 
 def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path=None, keep_template_slides=False,
-                       accent=DEFAULT_ACCENT, logo=None):
+                       accent=DEFAULT_ACCENT, logo=None, font=None, chart_colors=None, company=None, pictures=None):
     from pptx.dml.color import RGBColor
     from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER as PH
     from pptx.util import Emu, Inches, Pt
 
-    prs = _open_pptx_template(template_path, keep_template_slides)
-    open_page = None if template_path else _style_plain_pptx(prs, accent)  # a company template brings its own look and logo
-    logo = None if template_path else logo
+    built_in = not template_path and any(s.get("use") is not None for s in slides)
+    prs = _built_in_deck(accent, chart_colors, font, logo, company) if built_in else _open_pptx_template(template_path, True)
+    own = list(prs.slides._sldIdLst) if built_in or (template_path and not keep_template_slides) else []  # they leave at the end: some are copied first
+    ready = _pptx_ready_made(prs) if any(s.get("use") is not None for s in slides) else []
+    originals = list(prs.slides)
+    open_page = None if template_path or built_in else _style_plain_pptx(prs, accent, font)  # a company template brings its own look and logo
+    logo = None if template_path or built_in else logo
     sw, sh = prs.slide_width, prs.slide_height
     warnings: List[str] = []
 
     def remove(ph):
         el = ph._element
         el.getparent().remove(el)
+
+    def picture_of(name):
+        """One of the named pictures, or one made earlier in this run."""
+        if not name:
+            return None
+        path = (pictures or {}).get(str(name))
+        if path and not os.path.isfile(path):
+            raise ToolError(f"the picture {name!r} was not found on the server: {os.path.basename(path)}")
+        if not path and lookup_report_file(files_dir, run_id, str(name)) is None:
+            raise ToolError(f"no picture {name!r}; use the file_id of one made in this run, or one of {sorted(pictures or {}) or 'none'}")
+        return path or _resolve_chart_image_path(files_dir, run_id, str(name))
 
     if title:
         s = prs.slides.add_slide(_pptx_layout(prs, "title", "title"))
@@ -1696,6 +1749,17 @@ def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path
             s.shapes.add_picture(logo, Inches(0.93), Inches(0.75), Inches(w), Inches(h))
 
     for i, spec in enumerate(slides):
+        if spec.get("use") is not None:  # one of the template's ready-made slides, filled in
+            slide = _pptx_copy_slide(prs, originals[_pptx_find_slide(ready, spec["use"])])
+            picture = picture_of(spec.get("chart_file_id") or spec.get("picture"))
+            warnings += _pptx_fill_slide(slide, spec, f"slides[{i}]", picture)
+            if spec.get("background"):
+                _pptx_background(slide, picture_of(spec["background"]), (sw, sh))
+            if spec.get("notes"):
+                slide.notes_slide.notes_text_frame.text = str(spec["notes"])
+            continue
+        if spec.get("fill") or spec.get("chart"):
+            raise ToolError(f"slides[{i}]: 'fill' and 'chart' go with 'use', the ready-made slide to fill in")
         text, bullets = spec.get("text"), spec.get("bullets")
         table, chart_id = spec.get("table"), spec.get("chart_file_id")
         has_words, has_visual = bool(text or bullets), bool(table or chart_id)
@@ -1770,9 +1834,950 @@ def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path
         if n_lines > 10:
             warnings.append(f"slides[{i}] has {n_lines} lines of text; consider splitting it")
 
+    for sld_id in own:
+        prs.part.drop_rel(sld_id.rId)
+        prs.slides._sldIdLst.remove(sld_id)
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue(), len(prs.slides), warnings
+
+
+# ── templates: your own Word, PowerPoint and Excel files, filled in ───────────────────────────────────────────────
+_MARKER = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+def _first_font(css: Optional[str]) -> Optional[str]:
+    """'Georgia, serif' -> 'Georgia': files name one font, web pages a list."""
+    name = str(css or "").split(",")[0].strip().strip("'\"")
+    return name if name and name.lower() not in ("serif", "sans-serif", "monospace", "system-ui", "inherit") else None
+
+
+def _office_file(path: str, what: str) -> bytes:
+    """The template as an ordinary document. A .potx/.dotx/.xltx differs from a .pptx/.docx/.xlsx only in what its main part
+    says it is, and the Python libraries open the ordinary kind only. The file on disk stays as it is."""
+    import zipfile
+
+    if not os.path.isfile(path):
+        raise ToolError(f"the configured {what} template was not found on the server: {os.path.basename(path)}")
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        src = zipfile.ZipFile(io.BytesIO(raw))
+        kinds = src.read("[Content_Types].xml")
+    except (zipfile.BadZipFile, KeyError):
+        raise ToolError(f"{os.path.basename(path)} is not a {what} file") from None
+    plain = kinds
+    for a, b in ((b"presentationml.template.main+xml", b"presentationml.presentation.main+xml"),
+                 (b"wordprocessingml.template.main+xml", b"wordprocessingml.document.main+xml"),
+                 (b"spreadsheetml.template.main+xml", b"spreadsheetml.sheet.main+xml")):
+        plain = plain.replace(a, b)
+    if plain == kinds:
+        return raw
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            dst.writestr(item, plain if item.filename == "[Content_Types].xml" else src.read(item.filename))
+    return out.getvalue()
+
+
+def _marker_key(name: Any) -> str:
+    return re.sub(r"[\s_-]+", " ", str(name)).strip().lower()
+
+
+def _fill_markers(texts: List[Any], values: Dict[str, Any], empty: set) -> bool:
+    """Replaces every {{name}} in a paragraph, given its text nodes. Word and PowerPoint cut a marker into several pieces as
+    they please, so it is looked for in the whole paragraph; the new words take the look of the marker's first letter."""
+    whole = "".join(t.text or "" for t in texts)
+    found = list(_MARKER.finditer(whole))
+    for m in reversed(found):
+        value = values.get(_marker_key(m.group(1)))
+        if value is None:
+            empty.add(m.group(1))
+        new, at = "" if value is None else _cell_text(value), 0
+        for t in texts:
+            have = t.text or ""
+            a, b = max(m.start() - at, 0), min(m.end() - at, len(have))
+            at += len(have)
+            if a < b:
+                t.text, new = have[:a] + new + have[b:], ""
+                if t.text != t.text.strip():
+                    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve") if t.tag.endswith("}t") and "wordprocessingml" in t.tag else None
+    return bool(found)
+
+
+# Word
+def _docx_stories(doc) -> List[Any]:
+    """The body, and every header and footer the document has of its own."""
+    out, seen = [doc.element.body], set()
+    for rel in doc.part.rels.values():
+        if not rel.is_external and rel.reltype.rsplit("/", 1)[-1] in ("header", "footer") and id(rel.target_part) not in seen:
+            seen.add(id(rel.target_part))
+            out.append(rel.target_part.element)
+    return out
+
+
+def _docx_markers(path: str) -> List[str]:
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    out: List[str] = []
+    for story in _docx_stories(Document(io.BytesIO(_office_file(path, "Word")))):
+        for p in story.iter(qn("w:p")):
+            for name in _MARKER.findall("".join(t.text or "" for t in p.iter(qn("w:t")))):
+                if name not in out:
+                    out.append(name)
+    return out
+
+
+def _docx_empty_body(doc) -> None:
+    """Takes the example text out of a template, and keeps its page setup, headers and footers."""
+    import copy
+
+    from docx.oxml.ns import qn
+
+    body = doc.element.body
+    setups = list(body.iter(qn("w:sectPr")))
+    last = setups[-1] if setups else None
+    if last is None:
+        return
+    for name in ("w:footerReference", "w:headerReference"):  # a later section shows an earlier one's header by leaving it out
+        have = {r.get(qn("w:type")) for r in last.findall(qn(name))}
+        for earlier in reversed(setups[:-1]):
+            for ref in earlier.findall(qn(name)):
+                if ref.get(qn("w:type")) not in have:
+                    have.add(ref.get(qn("w:type")))
+                    last.insert(0, copy.deepcopy(ref))
+    for child in list(body):
+        if child is not last:
+            body.remove(child)
+
+
+# PowerPoint
+def _pptx_shapes(shapes) -> List[Any]:
+    out: List[Any] = []
+    for sh in shapes:
+        out += _pptx_shapes(sh.shapes) if sh.shape_type == 6 else [sh]  # 6: a group
+    return out
+
+
+_PPTX_FURNITURE = {13, 15, 16}  # slide number, footer, date
+
+
+def _pptx_fields(slide) -> List[Dict[str, Any]]:
+    """What can be filled in on a ready-made slide, in reading order: [{name, sample, shape, marker, placeholder}]."""
+    out: List[Dict[str, Any]] = []
+    names: set = set()
+
+    def add(name, **more):
+        base, n = name, 2
+        while _marker_key(name) in names:
+            name, n = f"{base} {n}", n + 1
+        names.add(_marker_key(name))
+        out.append({"name": name, **more})
+
+    for sh in sorted(_pptx_shapes(slide.shapes), key=lambda s: ((s.top or 0) // 300000, s.left or 0)):
+        kind = int(sh.placeholder_format.type) if sh.is_placeholder and sh.placeholder_format.type is not None else None
+        if not sh.has_text_frame or kind in _PPTX_FURNITURE:
+            continue
+        text = sh.text_frame.text.strip()
+        markers = _MARKER.findall(text)
+        if markers:
+            for m in dict.fromkeys(markers):
+                if _marker_key(m) not in names:
+                    add(m, sample="", shape=sh, marker=True, placeholder=False)
+        elif kind in (1, 3):
+            add("title", sample=text, shape=sh, marker=False, placeholder=True)
+        elif kind is not None or text:
+            add(sh.name, sample=text, shape=sh, marker=False, placeholder=kind is not None)
+    return out
+
+
+def _pptx_visuals(slide) -> tuple:
+    shapes = _pptx_shapes(slide.shapes)
+    return [s for s in shapes if getattr(s, "has_chart", False) and s.has_chart], [s for s in shapes if getattr(s, "has_table", False) and s.has_table]
+
+
+def _pptx_ready_made(prs) -> List[Dict[str, Any]]:
+    """The template's own slides, as something to pick from."""
+    out = []
+    for n, slide in enumerate(prs.slides, 1):
+        fields = _pptx_fields(slide)
+        name = slide.name or next((f["sample"] for f in fields if f["name"] == "title" and f["sample"]), "") or slide.slide_layout.name
+        item: Dict[str, Any] = {"slide": n, "name": " ".join(name.split())[:80], "layout": slide.slide_layout.name,
+                                "fields": {f["name"]: " ".join(f["sample"].split())[:80] for f in fields}}
+        charts, tables = _pptx_visuals(slide)
+        if charts:
+            item["charts"] = [str(c.chart.chart_type).split(" ")[0].split(".")[-1].lower() for c in charts]
+        if tables:
+            item["tables"] = [[c.text for c in t.table.rows[0].cells] for t in tables]
+        about = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+        if about is not None and about.text.strip():
+            item["about"] = " ".join(about.text.split())[:300]
+        out.append(item)
+    return out
+
+
+def _pptx_find_slide(ready: List[Dict[str, Any]], want: Any) -> int:
+    """Index of the ready-made slide named by its number or its name."""
+    if isinstance(want, int) or str(want).strip().isdigit():
+        if 1 <= int(want) <= len(ready):
+            return int(want) - 1
+    hits = [i for i, r in enumerate(ready) if _marker_key(want) in (_marker_key(r["name"]), _marker_key(r["layout"]))]
+    if len(hits) == 1:
+        return hits[0]
+    listed = ", ".join(f"{r['slide']}: {r['name']}" for r in ready) or "none"
+    raise ToolError(f"{'several ready-made slides are' if hits else 'no ready-made slide is'} called {want!r}; use its number. The template has {listed}")
+
+
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _pptx_copy_slide(prs, src):
+    """A second copy of a slide, with its pictures, links and charts. Each copy's chart has its own numbers."""
+    import copy
+
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.parts.chart import ChartPart
+    from pptx.parts.embeddedpackage import EmbeddedXlsxPart
+
+    new = prs.slides.add_slide(src.slide_layout)
+    tree = new.shapes._spTree
+    for el in list(tree)[2:]:
+        tree.remove(el)
+    added = [copy.deepcopy(el) for el in list(src.shapes._spTree)[2:]]
+    for el in added:
+        tree.append(el)
+    c_sld, bg = new._element.cSld, src._element.cSld.find("{http://schemas.openxmlformats.org/presentationml/2006/main}bg")
+    if bg is not None:
+        added.append(copy.deepcopy(bg))
+        c_sld.insert(0, added[-1])
+
+    def relink(elements, old_part, new_part, chart_numbers=False):
+        now: Dict[str, str] = {}
+        for top in elements:
+            for el in top.iter():
+                for key, rid in list(el.attrib.items()):
+                    if not key.startswith(_R) or rid not in old_part.rels:
+                        continue
+                    if rid not in now:
+                        rel = old_part.rels[rid]
+                        if rel.is_external:
+                            now[rid] = new_part.relate_to(rel.target_ref, rel.reltype, is_external=True)
+                        elif rel.reltype == RT.CHART:
+                            was, package = rel.target_part, new_part.package
+                            part = ChartPart.load(package.next_partname(ChartPart.partname_template), was.content_type, package, was.blob)
+                            now[rid] = new_part.relate_to(part, rel.reltype)  # before its workbook, so the next free name is right
+                            relink([part._element], was, part, True)
+                        elif chart_numbers and rel.reltype == RT.PACKAGE:
+                            now[rid] = new_part.relate_to(EmbeddedXlsxPart.new(rel.target_part.blob, new_part.package), rel.reltype)
+                        else:
+                            now[rid] = new_part.relate_to(rel.target_part, rel.reltype)
+                    el.set(key, now[rid])
+
+    relink(added, src.part, new.part)
+    return new
+
+
+def _pptx_retext(text_frame, value: Any) -> None:
+    """New words in the template's own look: each line takes the font, color and bullet of the line it replaces."""
+    import copy
+
+    from pptx.oxml.ns import qn
+
+    lines = [str(v.get("text", "")) if isinstance(v, dict) else _cell_text(v) for v in value] if isinstance(value, (list, tuple)) else _cell_text(value).split("\n")
+    body = text_frame._txBody
+    was = body.findall(qn("a:p"))
+    made = []
+    for i, line in enumerate(lines or [""]):
+        p = copy.deepcopy(was[min(i, len(was) - 1)])
+        run, end = p.find(qn("a:r")), p.find(qn("a:endParaRPr"))
+        look = run.find(qn("a:rPr")) if run is not None else None
+        if look is None and end is not None:
+            look = copy.deepcopy(end)
+            look.tag = qn("a:rPr")
+        for el in list(p):
+            if el.tag != qn("a:pPr"):
+                p.remove(el)
+        run = p.makeelement(qn("a:r"), {})
+        if look is not None:
+            run.append(look)
+        text = run.makeelement(qn("a:t"), {})
+        text.text = line
+        run.append(text)
+        p.append(run)
+        made.append(p)
+    for p in was:
+        body.remove(p)
+    for p in made:
+        body.append(p)
+
+
+def _pptx_fill_chart(shape, data: Any, where: str) -> None:
+    from pptx.chart.data import CategoryChartData
+
+    labels, series = (data or {}).get("labels") or [], (data or {}).get("series") or []
+    if isinstance(data, dict) and not series and data.get("values"):
+        series = [{"name": data.get("name") or "", "values": data["values"]}]
+    if not labels or not series:
+        raise ToolError(f"{where}: this slide has a chart of its own; give it chart: {{labels: [...], series: [{{name, values}}]}}, or pick another slide")
+    filled = CategoryChartData()
+    filled.categories = [_cell_text(x) for x in labels]
+    for s in series:
+        values = [v if _is_number(v) else None for v in s.get("values") or []]
+        if len(values) != len(labels):
+            raise ToolError(f"{where}: the series {s.get('name')!r} has {len(values)} values for {len(labels)} labels")
+        filled.add_series(str(s.get("name") or ""), values)
+    chart = shape.chart
+    try:
+        chart.replace_data(filled)
+    except (ValueError, AttributeError, NotImplementedError, KeyError) as e:
+        raise ToolError(f"{where}: this kind of chart can't be filled in ({type(e).__name__}); pick another slide") from None
+    try:
+        if not chart.value_axis.visible:  # bars without an axis use the room they have
+            top = max([v for s in series for v in s.get("values") or [] if _is_number(v)] or [0])
+            low = min([v for s in series for v in s.get("values") or [] if _is_number(v)] or [0])
+            if top > 0 and low >= 0:
+                chart.value_axis.minimum_scale, chart.value_axis.maximum_scale = 0, top * 1.12
+    except ValueError:  # a pie has no axis
+        pass
+    _pptx_slice_colors(chart, len(labels))
+    if data.get("title") and chart.has_title:
+        _pptx_retext(chart.chart_title.text_frame, data["title"])
+
+
+def _pptx_slice_colors(chart, count: int) -> None:
+    """A pie or ring with more slices than the template's example: the new ones get the theme's next colors. Slices the
+    template colored itself stay as they are."""
+    from pptx.enum.chart import XL_CHART_TYPE as X
+    from pptx.enum.dml import MSO_THEME_COLOR as C
+
+    if chart.chart_type not in (X.DOUGHNUT, X.DOUGHNUT_EXPLODED, X.PIE, X.PIE_EXPLODED):
+        return
+    for s in chart.plots[0].series:
+        own = {p.find(p.tag.replace("dPt", "idx")).get("val") for p in s._element if p.tag.endswith("}dPt")}
+        for i in range(count):
+            if str(i) not in own:
+                point = s.points[i].format
+                point.fill.solid()
+                point.fill.fore_color.theme_color = getattr(C, f"ACCENT_{i % 6 + 1}")
+                point.line.color.theme_color = C.BACKGROUND_1
+
+
+def _pptx_fill_table(shape, data: Any, where: str, bottom: int = 0) -> None:
+    """The template's table with other rows and columns. New rows look like the last one, so stripes and borders go on."""
+    import copy
+
+    from pptx.oxml.ns import qn
+
+    cols, rows = list((data or {}).get("columns") or []), [list(r) for r in (data or {}).get("rows") or []]
+    table = shape.table
+    header = bool(table.first_row)
+    if not rows:
+        raise ToolError(f"{where}: this slide has a table of its own; give it table: {{columns, rows}}, or pick another slide")
+    tbl, width = table._tbl, sum(c.width for c in table.columns)
+    lines = ([cols] if header and cols else []) + rows
+    n = max(len(r) for r in lines)
+    grid = tbl.tblGrid
+    while len(grid.findall(qn("a:gridCol"))) < n:
+        grid.append(copy.deepcopy(grid.findall(qn("a:gridCol"))[-1]))
+        for tr in tbl.tr_lst:
+            tr.insert(list(tr).index(tr.tc_lst[-1]) + 1, copy.deepcopy(tr.tc_lst[-1]))
+    for el in grid.findall(qn("a:gridCol"))[n:]:
+        grid.remove(el)
+    for tr in tbl.tr_lst:
+        for tc in tr.tc_lst[n:]:
+            tr.remove(tc)
+    had = len(tbl.tr_lst)
+    fixed = 1 if header and not cols else 0  # the template's own column names stay
+    while len(tbl.tr_lst) < len(lines) + fixed:
+        like = tbl.tr_lst[-2] if len(tbl.tr_lst) > 2 else tbl.tr_lst[-1]  # every other row, for templates striped by hand
+        tbl.tr_lst[-1].addnext(copy.deepcopy(like))
+    for tr in tbl.tr_lst[len(lines) + fixed:]:
+        tbl.remove(tr)
+    if len(tbl.tr_lst) > had:  # more rows get the room down to the foot of the slide, and get lower when that isn't enough
+        height = int(max(shape.height, bottom - (shape.top or 0)) / len(tbl.tr_lst))
+        for row in table.rows:
+            row.height = min(row.height, height)
+    if {c.width for c in table.columns} and sum(c.width for c in table.columns) != width:
+        for c in table.columns:
+            c.width = int(width / n)
+    for r, line in enumerate(lines):
+        for c in range(n):
+            _pptx_retext(table.cell(r + fixed, c).text_frame, line[c] if c < len(line) else "")
+
+
+def _pptx_background(slide, path: str, size: tuple) -> None:
+    """A picture over the whole slide, behind everything on it, cut to the slide's shape and never stretched."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    _part, rid = slide.part.get_or_add_image_part(path)
+    w, h = _logo_size(path, 1e6, 1e6)
+    want, have = size[0] / size[1], w / h
+    cut = int((1 - (want / have if have > want else have / want)) * 50000)
+    sides = {"l": str(cut), "r": str(cut)} if have > want else {"t": str(cut), "b": str(cut)}
+    c_sld = slide._element.cSld
+    for old in c_sld.findall(qn("p:bg")):
+        c_sld.remove(old)
+    bg = etree.Element(qn("p:bg"))
+    pr = etree.SubElement(bg, qn("p:bgPr"))
+    fill = etree.SubElement(pr, qn("a:blipFill"))
+    etree.SubElement(fill, qn("a:blip")).set(qn("r:embed"), rid)
+    etree.SubElement(fill, qn("a:srcRect"), sides if cut else {})
+    etree.SubElement(etree.SubElement(fill, qn("a:stretch")), qn("a:fillRect"))
+    etree.SubElement(pr, qn("a:effectLst"))
+    c_sld.insert(0, bg)
+
+
+def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Optional[str]) -> List[str]:
+    """Fills in one copied slide and returns what a person should know."""
+    from pptx.oxml.ns import qn
+
+    notes: List[str] = []
+    fields = _pptx_fields(slide)
+    values = {_marker_key(k): v for k, v in (spec.get("fill") or {}).items()}
+    known = {_marker_key(f["name"]) for f in fields}
+    wrong = [k for k in spec.get("fill") or {} if _marker_key(k) not in known]
+    if wrong:
+        raise ToolError(f"{where}: this slide has no field {', '.join(map(repr, wrong))}; it has {[f['name'] for f in fields]}")
+    if spec.get("title"):
+        values.setdefault("title", spec["title"])
+    words = ([str(spec["text"])] if spec.get("text") else []) + list(spec.get("bullets") or [])
+    if words:
+        free = [f for f in fields if f["placeholder"] and f["name"] != "title" and _marker_key(f["name"]) not in values and f["shape"].placeholder_format.type not in (18,)]
+        room = max(free, key=lambda f: (f["shape"].width or 0) * (f["shape"].height or 0), default=None)
+        if room is None:
+            room = next((f for f in fields if f["marker"] and _marker_key(f["name"]) in ("points", "bullets", "text", "takeaway") and _marker_key(f["name"]) not in values), None)
+        if room is None:
+            raise ToolError(f"{where}: this slide has no free box for text or bullets; use fill with {[f['name'] for f in fields]}")
+        values[_marker_key(room["name"])] = words
+
+    charts, tables = _pptx_visuals(slide)
+    for kind, shapes, fill in (("chart", charts, _pptx_fill_chart), ("table", tables, _pptx_fill_table)):
+        given = spec.get(kind)
+        given = list(given) if isinstance(given, list) else [given] if given else []
+        if kind == "chart" and chart_path and shapes and not given:
+            continue
+        if len(given) > len(shapes):
+            raise ToolError(f"{where}: this slide has {len(shapes)} {kind}{'' if len(shapes) == 1 else 's'} to fill in, not {len(given)}")
+        for i, shape in enumerate(shapes):
+            more = {"bottom": int(slide.part.package.presentation_part.presentation.slide_height * 0.9)} if kind == "table" else {}
+            fill(shape, given[i] if i < len(given) else None, where, **more)
+    if chart_path:
+        spot = next((s for s in _pptx_shapes(slide.shapes) if s.is_placeholder and s.placeholder_format.type == 18), None) \
+            or next((f["shape"] for f in fields if f["marker"] and _marker_key(f["name"]) in ("chart", "picture", "image")), None) \
+            or (charts[0] if charts and not spec.get("chart") else None) \
+            or next((f["shape"] for f in fields if f["placeholder"] and f["name"] != "title" and _marker_key(f["name"]) not in values), None)
+        if spot is None:
+            raise ToolError(f"{where}: this slide has no place for a picture; pick another slide")
+        box = (spot.left, spot.top, spot.width, spot.height)
+        fields = [f for f in fields if f["shape"]._element is not spot._element]
+        spot._element.getparent().remove(spot._element)
+        _pptx_add_picture(slide, chart_path, box)
+
+    empty: set = set()
+    done: set = set()
+    for group in [s for s in slide.shapes if s.shape_type == 6]:  # a card nobody filled in goes as a whole
+        inside = {id(s._element) for s in _pptx_shapes(group.shapes)}
+        names = [_marker_key(f["name"]) for f in fields if f["marker"] and id(f["shape"]._element) in inside]
+        if names and not any(values.get(n) not in (None, "", []) for n in names):
+            fields = [f for f in fields if id(f["shape"]._element) not in inside]
+            group._element.getparent().remove(group._element)
+    for f in fields:
+        key, shape = _marker_key(f["name"]), f["shape"]
+        if f["marker"]:
+            if isinstance(values.get(key), (list, tuple)) and _MARKER.fullmatch(shape.text_frame.text.strip()):
+                _pptx_retext(shape.text_frame, values[key])
+            elif id(shape._element) not in done:
+                done.add(id(shape._element))
+                for p in shape.text_frame._txBody.findall(qn("a:p")):
+                    _fill_markers(list(p.iter(qn("a:t"))), values, empty)
+        elif key in values:
+            _pptx_retext(shape.text_frame, values[key])
+        elif f["placeholder"]:  # example text nobody replaced must not reach an audience
+            if f["sample"]:
+                notes.append(f"{where}: {f['name']!r} was left out, nothing was given for it (the template says {f['sample'][:40]!r})")
+            shape._element.getparent().remove(shape._element)
+    told = sorted(e for e in empty if _marker_key(e) not in ("source", "kicker", "date", "contact"))  # small print nobody misses
+    if told:
+        notes.append(f"{where}: nothing was given for {', '.join(told)}")
+    if empty:
+        for f in fields:
+            if f["marker"] and not f["shape"].text_frame.text.strip() and f["shape"]._element.getparent() is not None:
+                f["shape"]._element.getparent().remove(f["shape"]._element)
+    return notes
+
+
+# Excel
+def _xlsx_markers(wb) -> List[str]:
+    out: List[str] = []
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    out += [m for m in _MARKER.findall(cell.value) if m not in out]
+    return out
+
+
+def _xlsx_header_row(ws, cols: List[Any]) -> Optional[tuple]:
+    """(row, {position in cols: column number}) of the sheet's own line of column names that has all of `cols`."""
+    want = [_marker_key(c) for c in cols]
+    for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row, 60)):
+        have = {_marker_key(c.value): c.column for c in row if c.value is not None}
+        if want and all(w in have for w in want):
+            return row[0].row, {i: have[w] for i, w in enumerate(want)}
+    return None
+
+
+def _xlsx_fill_rows(wb, ws, cols: List[Any], rows: List[List[Any]], where: str) -> None:
+    import copy
+
+    from openpyxl.formula.translate import Translator
+    from openpyxl.utils import get_column_letter, range_boundaries
+
+    found = _xlsx_header_row(ws, cols)
+    if found is None:
+        raise ToolError(f"{where}: the template's sheet has no line with the column names {cols}; use its own names")
+    head, at = found
+    table = next((t for t in ws.tables.values() for b in [range_boundaries(t.ref)] if b[1] == head and b[0] <= min(at.values()) <= b[2]), None)
+    first = head + 1
+    if table is not None:
+        left, _top, right, end = range_boundaries(table.ref)
+        end -= int(table.totalsRowCount or 0)
+        below_free = not table.totalsRowCount
+    else:
+        used = [c.column for c in ws[head] if c.value is not None]
+        left, right = min(at.values()), max(at.values())
+        while left - 1 in used:
+            left -= 1
+        while right + 1 in used:
+            right += 1
+        end = head
+        while any(ws.cell(end + 1, c).value is not None for c in range(left, right + 1)):
+            end += 1
+        below_free = True
+    last = head + max(len(rows), 1)
+    for r in range(max(end, head) + 1, last + 1):
+        if not below_free or any(ws.cell(r, c).value is not None for c in range(left, right + 1)):
+            raise ToolError(f"{where}: {len(rows)} rows don't fit: the template has something in row {r if below_free else end + 1}, below its {end - head} example rows")
+    formulas = {c: ws.cell(first, c).value for c in range(left, right + 1)
+                if c not in at.values() and isinstance(ws.cell(first, c).value, str) and ws.cell(first, c).value.startswith("=")}
+    looks = {c: [copy.copy(ws.cell(r, c)._style) for r in range(first, min(first + 2, max(end, first) + 1))] for c in range(left, right + 1)}
+    for r in range(first, max(end, last) + 1):
+        for c in range(left, right + 1):
+            cell = ws.cell(r, c)
+            if r > last:
+                cell.value = None
+                continue
+            line, pos = rows[r - first] if r - first < len(rows) else [], next((i for i, x in at.items() if x == c), None)
+            if pos is not None:
+                cell.value = line[pos] if pos < len(line) else None
+            elif c in formulas:
+                cell.value = Translator(formulas[c], origin=f"{get_column_letter(c)}{first}").translate_formula(f"{get_column_letter(c)}{r}")
+            else:
+                cell.value = None
+            if r > end:
+                cell._style = copy.copy(looks[c][(r - first) % len(looks[c])])
+    if table is not None and last != end:
+        table.ref = f"{get_column_letter(left)}{head}:{get_column_letter(right)}{last}"
+        if table.autoFilter is not None:
+            table.autoFilter.ref = table.ref
+    was = re.compile(r"^('?" + re.escape(ws.title.replace("'", "''")) + rf"'?!\$?[A-Z]+\$?{first}:\$?[A-Z]+\$?){end}$")
+    for other in wb.worksheets:  # a chart of the example rows shows the new ones
+        for chart in other._charts:
+            for series in getattr(chart, "ser", None) or []:
+                for data in (getattr(series, "val", None), getattr(series, "cat", None), getattr(series, "xVal", None), getattr(series, "yVal", None)):
+                    for ref in (getattr(data, "numRef", None), getattr(data, "strRef", None)):
+                        if ref is not None and ref.f and was.match(ref.f):
+                            ref.f = was.sub(rf"\g<1>{last}", ref.f)
+                            for cache in ("numCache", "strCache"):
+                                if hasattr(ref, cache):
+                                    setattr(ref, cache, None)
+
+
+def _fill_xlsx_template(path: str, sheets: List[Dict[str, Any]], fields: Optional[Dict[str, Any]]) -> tuple:
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(_office_file(path, "Excel")))
+    warnings: List[str] = []
+    for i, spec in enumerate(sheets or []):
+        where = f"sheets[{i}]"
+        if not isinstance(spec, dict):
+            raise ToolError(f"{where} must be a dict")
+        name = spec.get("name")
+        ws = wb.worksheets[0] if name is None and len(wb.worksheets) == 1 else next((w for w in wb.worksheets if _marker_key(w.title) == _marker_key(name)), None)
+        if ws is None:
+            raise ToolError(f"{where}: the template has no sheet {name!r}; it has {wb.sheetnames}")
+        for cell, value in (spec.get("cells") or {}).items():
+            target = ws
+            if cell in wb.defined_names:  # a cell the template gave a name
+                title, cell = next(iter(wb.defined_names[cell].destinations))
+                target = wb[title]
+            try:
+                target[str(cell).replace("$", "")].value = value
+            except (ValueError, AttributeError, KeyError):
+                raise ToolError(f"{where}: {cell!r} is not one cell, such as B2") from None
+        if spec.get("rows"):
+            _xlsx_fill_rows(wb, ws, spec.get("columns") or [], spec["rows"], where)
+    values, empty = {_marker_key(k): v for k, v in (fields or {}).items()}, set()
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "{{" in cell.value:
+                    alone = _MARKER.fullmatch(cell.value.strip())
+                    if alone:  # a number stays a number
+                        cell.value = values.get(_marker_key(alone.group(1)))
+                        if cell.value is None:
+                            empty.add(alone.group(1))
+                    else:
+                        for m in _MARKER.findall(cell.value):
+                            if values.get(_marker_key(m)) is None:
+                                empty.add(m)
+                        cell.value = _MARKER.sub(lambda m: _cell_text(values.get(_marker_key(m.group(1)))) if values.get(_marker_key(m.group(1))) is not None else "", cell.value)
+    if empty:
+        warnings.append(f"nothing was given for {', '.join(sorted(empty))}")
+    wb.calculation.fullCalcOnLoad = True  # Excel works the formulas out again when it opens the file
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue(), warnings
+
+
+# PDF
+def _letterhead_pages(path: str) -> tuple:
+    """(page size in points, a picture's path or None, pypdf pages or None) of a letterhead."""
+    if not os.path.isfile(path):
+        raise ToolError(f"the configured letterhead was not found on the server: {os.path.basename(path)}")
+    if not path.lower().endswith(".pdf"):
+        w, h = _logo_size(path, 1, 1)
+        return ((595.28, 841.89) if h / w > 1.35 else (612.0, 792.0)), path, None  # a scan has no size of its own: A4 or Letter by shape
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise ImportError("a PDF letterhead needs pypdf: pip install pypdf (a PNG or JPG letterhead needs nothing extra)") from exc
+    pages = PdfReader(path).pages
+    return (float(pages[0].mediabox.width), float(pages[0].mediabox.height)), None, pages
+
+
+def _put_on_letterhead(pdf: bytes, pages: Any) -> bytes:
+    """Lays a finished report on the letterhead: its first page under the first, its last under all others."""
+    import copy
+
+    from pypdf import PdfReader, PdfWriter
+
+    out = PdfWriter()
+    for i, page in enumerate(PdfReader(io.BytesIO(pdf)).pages):
+        under = out.add_page(copy.copy(pages[min(i, len(pages) - 1)]))
+        under.merge_page(page)
+    buf = io.BytesIO()
+    out.write(buf)
+    return buf.getvalue()
+
+
+# ── the built-in deck ─────────────────────────────────────────────────────────────────────────────────────────────
+def _built_in_deck(accent: str = DEFAULT_ACCENT, chart_colors: Optional[List[str]] = None, font: Optional[str] = None, logo: Optional[str] = None,
+                   company: Optional[str] = None):
+    """Ready-made slides in the brand's colors, for when there is no company template: an ordinary PowerPoint file with
+    {{names}} to fill in, so it can also be saved, changed in PowerPoint and used as a template. All colors and fonts come from
+    the file's theme: changing that in PowerPoint changes every slide."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.dml import MSO_THEME_COLOR as C
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    _style_plain_pptx(prs, accent, font)
+    theme = prs.slide_master.part.part_related_by(RT.THEME)
+    deep, palette = _mix(accent, "#14121f", 0.3), _chart_palette(accent, chart_colors)
+    while _contrast(deep, "#ffffff") < 9:  # white words on it stay easy to read
+        deep = _mix(deep, "#000000", 0.85)
+    xml = theme.blob.decode("utf-8")
+    colors = {"dk1": _INK, "dk2": deep, "lt2": _mix(accent, "#ffffff", 0.08), **{f"accent{i + 1}": palette[i % len(palette)] for i in range(6)}}
+    for name, color in colors.items():
+        xml = re.sub(rf"(<a:{name}>).*?(</a:{name}>)", rf'\g<1><a:srgbClr val="{color.lstrip("#").upper()}"/>\g<2>', xml, flags=re.S)
+    xml = re.sub(r'(<a:majorFont>\s*<a:latin typeface=")[^"]*', lambda m: m.group(1) + (font or "Georgia"), xml)
+    theme._blob = xml.encode("utf-8")
+    INK, PAPER, DEEP, TINT, MAIN = C.TEXT_1, C.BACKGROUND_1, C.TEXT_2, C.BACKGROUND_2, C.ACCENT_1
+    on_main = PAPER if _text_on(accent) == "#ffffff" else INK
+    strong = MAIN if _contrast(accent, "#ffffff") >= 3 else DEEP  # large words in the brand color, where that can be read on white
+    glow = palette[1] if chart_colors and len(chart_colors) > 1 else _mix(accent, "#ffffff", 0.55)  # a color nobody chose stays out of the artwork
+    while _contrast(glow, deep) < 4:
+        glow = _mix(glow, "#ffffff", 0.85)
+
+    def paint(fill, color, bright=0.0):
+        fill.solid()
+        if isinstance(color, str):
+            fill.fore_color.rgb = RGBColor.from_string(color.lstrip("#").upper())
+        else:
+            fill.fore_color.theme_color = color
+            if bright:
+                fill.fore_color.brightness = bright
+
+    def shape(s, kind, x, y, w, h, color, bright=0.0, see=None, into=None):
+        el = (into or s).shapes.add_shape(kind, Inches(x), Inches(y), Inches(w), Inches(h))
+        paint(el.fill, color, bright)
+        el.line.fill.background()
+        el.shadow.inherit = False
+        if see is not None:
+            clr = el.fill._xPr.find(qn("a:solidFill"))[0]
+            etree.SubElement(clr, qn("a:alpha")).set("val", str(int(see * 1000)))
+        return el
+
+    def words(s, x, y, w, h, text, size, color=INK, head=False, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, title=False, into=None, lines=1.0):
+        box = s.shapes.title if title else (into or s).shapes.add_textbox(0, 0, 1, 1)
+        box.left, box.top, box.width, box.height = Inches(x), Inches(y), Inches(w), Inches(h)
+        tf = box.text_frame
+        tf.word_wrap, tf.vertical_anchor = True, anchor
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        p = tf.paragraphs[0]
+        p.alignment, p.line_spacing = align, lines
+        run = p.add_run()
+        run.text = text
+        run.font.size, run.font.bold, run.font.name = Pt(size), bold, "+mj-lt" if head else "+mn-lt"
+        if isinstance(color, str):
+            run.font.color.rgb = RGBColor.from_string(color.lstrip("#").upper())
+        else:
+            run.font.color.theme_color = color
+        if title:
+            s.shapes._spTree.append(box._element)  # in front of what was drawn before it
+        else:
+            box.name = " ".join(_MARKER.findall(text)) or "Text"
+        return box
+
+    def page(name, about, background=None):
+        s = prs.slides.add_slide(next(lo for lo in prs.slide_layouts if lo.name == "Title Only"))
+        for ph in list(s.placeholders):
+            if ph.placeholder_format.type not in (1, 3):
+                ph._element.getparent().remove(ph._element)
+        if background is not None:
+            paint(s.background.fill, background)
+        s._element.cSld.set("name", name)
+        s.notes_slide.notes_text_frame.text = about
+        return s
+
+    def mark(s, x, y, tall=0.55, wide=2.6, right=False):
+        """The logo, or the company's name where there is none."""
+        if logo:
+            w, h = _logo_size(logo, wide, tall)
+            s.shapes.add_picture(logo, Inches(x - w if right else x), Inches(y), Inches(w), Inches(h))
+        elif company:
+            words(s, x - 4 if right else x, y, 4, 0.35, company, 13, DEEP, bold=True, align=PP_ALIGN.RIGHT if right else PP_ALIGN.LEFT)
+
+    def heading(s, width=11.83):
+        words(s, 0.75, 0.55, width, 0.3, "{{kicker}}", 12, strong, bold=True)
+        words(s, 0.75, 0.87, width, 1.05, "{{title}}", 30, INK, head=True, bold=True, title=True, lines=0.95)
+
+    def foot(s):
+        words(s, 0.75, 6.98, 9.5, 0.25, "{{source}}", 10, _MUTED)
+        mark(s, 12.58, 6.9, 0.32, 1.4, right=True)
+
+    def chart_on(s, kind, x, y, w, h, series=1, labels=("A", "B", "C", "D"), values=((3, 5, 4, 7), (2, 3, 5, 4)), ring=False):
+        data = CategoryChartData()
+        data.categories = labels
+        for i in range(series):
+            data.add_series(f"Series {i + 1}", values[i])
+        ch = s.shapes.add_chart(kind, Inches(x), Inches(y), Inches(w), Inches(h), data).chart
+        ch.font.size, ch.font.name = Pt(13), "+mn-lt"
+        ch.font.color.rgb = RGBColor.from_string(_MUTED.lstrip("#").upper())
+        ch.has_title = False
+        ch.has_legend = series > 1 or ring
+        if ch.has_legend:
+            ch.legend.position, ch.legend.include_in_layout = XL_LEGEND_POSITION.RIGHT if ring else XL_LEGEND_POSITION.TOP, False
+            ch.legend.font.size = Pt(14)
+            ch.legend._element.find(qn("c:legendPos")).set("val", "r" if ring else "t")  # said out loud: some viewers show nothing without it
+        plot = ch.plots[0]
+        if ring:
+            plot.has_data_labels = True
+            plot.data_labels.show_percentage, plot.data_labels.show_value = True, False
+            plot.data_labels.number_format, plot.data_labels.number_format_is_linked = "0%", False
+            plot.data_labels.font.size, plot.data_labels.font.bold = Pt(13), True
+            plot.data_labels.font.color.theme_color = PAPER
+            return ch
+        up, across = ch.value_axis, ch.category_axis
+        across.format.line.color.rgb = RGBColor.from_string(_HAIRLINE.lstrip("#").upper())
+        across.major_tick_mark = up.major_tick_mark = -4142  # none
+        up.format.line.fill.background()
+        up.has_major_gridlines = True
+        up.major_gridlines.format.line.color.rgb = RGBColor.from_string(_HAIRLINE.lstrip("#").upper())
+        up.major_gridlines.format.line.width = Pt(0.75)
+        up.tick_labels.number_format, up.tick_labels.number_format_is_linked = "#,##0", False
+        if kind in (XL_CHART_TYPE.COLUMN_CLUSTERED, XL_CHART_TYPE.BAR_CLUSTERED):
+            plot.gap_width, plot.overlap = 55, -6
+            plot.has_data_labels = True
+            plot.data_labels.number_format, plot.data_labels.number_format_is_linked = "#,##0", False
+            plot.data_labels.font.size, plot.data_labels.font.bold = Pt(13), True
+            plot.data_labels.font.color.theme_color = INK
+            up.visible = up.has_major_gridlines = False
+            if kind == XL_CHART_TYPE.BAR_CLUSTERED:
+                across.reverse_order = True  # the first one on top
+                across.format.line.fill.background()
+        elif kind == XL_CHART_TYPE.LINE:
+            for line in plot.series:
+                line.smooth = False
+                line.format.line.width = Pt(3.25)
+        return ch
+
+    # 1, 2: opening
+    s = page("Opening, dark", "The first slide of a deck.", DEEP)
+    shape(s, MSO_SHAPE.OVAL, 8.55, -1.75, 7.6, 7.6, MAIN)
+    shape(s, MSO_SHAPE.OVAL, 10.35, 3.55, 5.4, 5.4, glow, see=88)
+    shape(s, MSO_SHAPE.OVAL, 8.0, 4.35, 1.5, 1.5, PAPER, see=14)
+    words(s, 0.85, 1.05, 7, 0.35, "{{kicker}}", 14, glow, bold=True)
+    words(s, 0.85, 1.9, 7.3, 2.9, "{{title}}", 52, PAPER, head=True, bold=True, title=True, anchor=MSO_ANCHOR.MIDDLE, lines=0.95)
+    words(s, 0.85, 5.0, 6.6, 0.95, "{{subtitle}}", 20, PAPER)
+    words(s, 0.85, 6.6, 6, 0.35, "{{date}}", 13, PAPER)
+    s = page("Opening, light", "The first slide of a deck, on white with the logo.")
+    shape(s, MSO_SHAPE.RECTANGLE, 8.9, 0, 4.433, 7.5, MAIN)
+    shape(s, MSO_SHAPE.RECTANGLE, 8.9, 5.0, 2.2165, 2.5, DEEP)
+    shape(s, MSO_SHAPE.RECTANGLE, 11.1165, 2.5, 2.2165, 2.5, glow)
+    shape(s, MSO_SHAPE.OVAL, 8.9, 0.14, 2.2165, 2.2165, PAPER, see=22)
+    shape(s, MSO_SHAPE.PIE, 9.0, 2.6, 2.2, 2.3, PAPER, see=16)
+    mark(s, 0.85, 0.75)
+    words(s, 0.85, 2.0, 7.4, 0.35, "{{kicker}}", 14, strong, bold=True)
+    words(s, 0.85, 2.4, 7.4, 2.3, "{{title}}", 46, INK, head=True, bold=True, title=True, lines=0.95)
+    words(s, 0.85, 4.95, 7.0, 0.95, "{{subtitle}}", 20, _MUTED)
+    words(s, 0.85, 6.6, 6, 0.35, "{{date}}", 13, _MUTED)
+    # 3: section
+    s = page("Section", "Starts a new part of the deck.", MAIN)
+    shape(s, MSO_SHAPE.OVAL, 9.3, 3.0, 7.2, 7.2, on_main, see=12)
+    words(s, 0.85, 1.35, 4, 1.7, "{{number}}", 96, on_main, head=True, bold=True)
+    words(s, 0.85, 3.3, 10.2, 1.6, "{{title}}", 44, on_main, head=True, bold=True, title=True, lines=0.95)
+    words(s, 0.85, 5.1, 8.5, 1.0, "{{subtitle}}", 20, on_main)
+    # 4: numbers
+    for count, name in ((3, "Three numbers"), (4, "Four numbers")):
+        s = page(name, "The most important numbers at a glance. A card without a number is left out.")
+        heading(s)
+        gap, left = 0.3, 0.75
+        w = (11.83 - gap * (count - 1)) / count
+        for i in range(count):
+            g, x, first = s.shapes.add_group_shape(), left + i * (w + gap), i == 0
+            g.name = f"Card {i + 1}"
+            holder = type("G", (), {"shapes": g.shapes})
+            shape(s, MSO_SHAPE.RECTANGLE, x, 2.4, w, 3.7, MAIN if first else TINT, into=holder)
+            ink = on_main if first else INK
+            words(s, x + 0.35, 2.8, w - 0.6, 0.6, f"{{{{label {i + 1}}}}}", 15, ink, bold=True, into=holder)
+            words(s, x + 0.35, 3.45, w - 0.5, 1.1, f"{{{{number {i + 1}}}}}", 54 if count == 3 else 42, ink if first else strong, bold=True, anchor=MSO_ANCHOR.MIDDLE, into=holder)
+            words(s, x + 0.35, 4.75, w - 0.6, 1.1, f"{{{{note {i + 1}}}}}", 14, ink, into=holder)
+        foot(s)
+    # 6..9: charts
+    for name, about, kind, many in (("Bars with a takeaway", "Compare a few things, with what it means next to it.", XL_CHART_TYPE.COLUMN_CLUSTERED, 1),
+                                    ("Line with a takeaway", "How one or a few things changed over time, with what it means next to it.", XL_CHART_TYPE.LINE, 2)):
+        s = page(name, about)
+        heading(s)
+        chart_on(s, kind, 0.6, 2.15, 7.9, 4.6, many, labels=("Jan", "Feb", "Mar", "Apr"))
+        g = s.shapes.add_group_shape()
+        holder = type("G", (), {"shapes": g.shapes})
+        shape(s, MSO_SHAPE.RECTANGLE, 8.95, 2.3, 3.63, 4.3, DEEP, into=holder)
+        shape(s, MSO_SHAPE.RECTANGLE, 8.95, 2.3, 3.63, 0.09, glow, into=holder)
+        words(s, 9.3, 2.75, 2.95, 1.0, "{{number}}", 44, PAPER, bold=True, into=holder)
+        words(s, 9.3, 3.85, 2.95, 2.5, "{{takeaway}}", 17, PAPER, into=holder, lines=1.1)
+        foot(s)
+    s = page("Ranking", "Who or what is ahead: horizontal bars across the page, longest first. Up to 8.")
+    heading(s)
+    chart_on(s, XL_CHART_TYPE.BAR_CLUSTERED, 0.6, 2.05, 12.0, 4.75)
+    foot(s)
+    s = page("Shares", "How a whole divides up, in 3 to 6 parts.")
+    heading(s)
+    ring = chart_on(s, XL_CHART_TYPE.DOUGHNUT, 0.5, 2.1, 7.6, 4.7, ring=True)
+    hole = ring._chartSpace.find(".//" + qn("c:holeSize"))
+    if hole is not None:
+        hole.set("val", "58")
+    words(s, 8.6, 2.9, 3.98, 1.1, "{{number}}", 54, strong, bold=True)
+    words(s, 8.6, 4.1, 3.98, 2.4, "{{takeaway}}", 18, INK, lines=1.15)
+    foot(s)
+    # 10: table
+    s = page("Table", "Up to 8 rows with a few columns. The first column is words, the others numbers.")
+    heading(s)
+    table = s.shapes.add_table(4, 3, Inches(0.75), Inches(2.25), Inches(11.83), Inches(2.3)).table
+    table._tbl.tblPr.find(qn("a:tableStyleId")).text = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"  # no lines of its own
+    table.horz_banding = False
+    for r in range(4):
+        for c in range(3):
+            cell = table.cell(r, c)
+            cell.margin_left = cell.margin_right = Inches(0.12)
+            cell.margin_top = cell.margin_bottom = Inches(0.1)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = cell.text_frame.paragraphs[0]
+            p.alignment = PP_ALIGN.RIGHT if c else PP_ALIGN.LEFT
+            run = p.add_run()
+            run.text = "Column" if r == 0 else "Words" if c == 0 else "0"
+            run.font.size, run.font.bold, run.font.name = Pt(14 if r == 0 else 16), r == 0 or c == 0, "+mn-lt"
+            run.font.color.theme_color = PAPER if r == 0 else INK
+            if r == 0:
+                paint(cell.fill, DEEP)
+            else:
+                line = etree.SubElement(cell._tc.get_or_add_tcPr(), qn("a:lnB"), w="9525")
+                etree.SubElement(etree.SubElement(line, qn("a:solidFill")), qn("a:srgbClr")).set("val", _HAIRLINE.lstrip("#").upper())
+    foot(s)
+    # 11: points
+    s = page("Points", "Two to five short points, one line or two each.")
+    shape(s, MSO_SHAPE.RECTANGLE, 0, 0, 4.6, 7.5, DEEP)
+    shape(s, MSO_SHAPE.OVAL, -1.6, 4.5, 4.4, 4.4, MAIN)
+    words(s, 0.75, 0.95, 3.4, 0.35, "{{kicker}}", 12, glow, bold=True)
+    words(s, 0.75, 1.35, 3.4, 3.0, "{{title}}", 32, PAPER, head=True, bold=True, title=True, lines=0.95)
+    box = words(s, 5.35, 0.9, 7.2, 5.8, "{{points}}", 21, INK, anchor=MSO_ANCHOR.MIDDLE, lines=1.05)
+    p_pr = box.text_frame.paragraphs[0]._p.get_or_add_pPr()
+    p_pr.set("marL", "342900")
+    p_pr.set("indent", "-342900")
+    box.text_frame.paragraphs[0].space_after = Pt(20)
+    clr = etree.SubElement(p_pr, qn("a:buClr"))
+    etree.SubElement(clr, qn("a:schemeClr")).set("val", "accent1")
+    etree.SubElement(p_pr, qn("a:buFont")).set("typeface", "Arial")
+    etree.SubElement(p_pr, qn("a:buChar")).set("char", "\u2022")
+    # 12: steps
+    s = page("Steps", "What happens next, or how something works, in up to four steps.")
+    heading(s)
+    for i in range(4):
+        x = 0.75 + i * 3.03
+        g = s.shapes.add_group_shape()
+        holder = type("G", (), {"shapes": g.shapes})
+        shape(s, MSO_SHAPE.RECTANGLE, x, 2.95, 2.74, 0.06, MAIN, into=holder)
+        dot = shape(s, MSO_SHAPE.OVAL, x, 2.6, 0.76, 0.76, MAIN, into=holder)
+        dot.text_frame.text = str(i + 1)
+        dot.text_frame.margin_left = dot.text_frame.margin_right = 0
+        dot.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        dot.name = f"Number {i + 1}"
+        dot.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+        run = dot.text_frame.paragraphs[0].runs[0]
+        run.font.size, run.font.bold, run.font.color.theme_color = Pt(20), True, on_main
+        words(s, x, 3.65, 2.6, 0.8, f"{{{{step {i + 1}}}}}", 20, INK, head=True, bold=True, into=holder, lines=0.95)
+        words(s, x, 4.5, 2.6, 1.9, f"{{{{about {i + 1}}}}}", 15, _MUTED, into=holder, lines=1.1)
+    foot(s)
+    # 13: quote
+    s = page("Quote", "What a customer or colleague said, in one or two sentences.", TINT)
+    shape(s, MSO_SHAPE.RECTANGLE, 0, 0, 0.32, 7.5, MAIN)
+    words(s, 1.3, 0.55, 2, 1.6, "\u201c", 130, strong, head=True, bold=True)
+    words(s, 1.35, 2.2, 10.4, 2.9, "{{title}}", 34, INK, head=True, title=True, anchor=MSO_ANCHOR.MIDDLE, lines=1.1)
+    words(s, 1.35, 5.45, 10, 0.4, "{{name}}", 18, INK, bold=True)
+    words(s, 1.35, 5.87, 10, 0.4, "{{role}}", 15, _MUTED)
+    # 14: two sides
+    s = page("Two sides", "Compare two things: before and after, for and against, plan and result.")
+    heading(s)
+    for i, (x, color, ink) in enumerate(((0.75, TINT, INK), (6.815, DEEP, PAPER))):
+        shape(s, MSO_SHAPE.RECTANGLE, x, 2.3, 5.765, 4.35, color)
+        words(s, x + 0.45, 2.7, 4.9, 0.55, f"{{{{side {i + 1}}}}}", 24, strong if i == 0 else glow, head=True, bold=True)
+        words(s, x + 0.45, 3.45, 4.9, 2.95, f"{{{{words {i + 1}}}}}", 17, ink, lines=1.15).text_frame.paragraphs[0].space_after = Pt(9)
+    foot(s)
+    # 15: a picture
+    s = page("Picture", "A strong moment on a full-page picture. Give it `background`: the name of one of the pictures in list_templates.", DEEP)
+    shape(s, MSO_SHAPE.RECTANGLE, 0.6, 0.9, 7.2, 5.7, DEEP, see=84).name = "Panel"  # keeps the words readable on any picture
+    words(s, 1.1, 1.4, 6.2, 0.35, "{{kicker}}", 14, glow, bold=True)
+    words(s, 1.1, 1.85, 6.2, 2.5, "{{title}}", 42, PAPER, head=True, bold=True, title=True, lines=0.95)
+    words(s, 1.1, 4.55, 6.0, 1.7, "{{subtitle}}", 20, PAPER, lines=1.1)
+    # 16: closing
+    s = page("Closing", "The last slide: what you ask for, or thanks.", DEEP)
+    shape(s, MSO_SHAPE.OVAL, 9.6, 2.6, 8.0, 8.0, MAIN)
+    shape(s, MSO_SHAPE.OVAL, 8.6, 5.55, 2.6, 2.6, glow, see=88)
+    words(s, 0.85, 2.1, 9.0, 1.9, "{{title}}", 48, PAPER, head=True, bold=True, title=True, anchor=MSO_ANCHOR.BOTTOM, lines=0.95)
+    words(s, 0.85, 4.25, 7.3, 1.2, "{{subtitle}}", 20, PAPER)
+    words(s, 0.85, 6.6, 6, 0.35, "{{contact}}", 14, PAPER)
+    return prs
 
 
 # ── the toolset ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1795,6 +2800,15 @@ class ReportTools:
         accent_color: str = DEFAULT_ACCENT,
         chart_colors: Optional[List[str]] = None,
         logo_path: Optional[str] = None,
+        font_family: Optional[str] = None,
+        footer: Optional[str] = None,
+        company_name: Optional[str] = None,
+        pictures: Optional[Dict[str, str]] = None,
+        docx_templates: Optional[Dict[str, str]] = None,
+        xlsx_templates: Optional[Dict[str, str]] = None,
+        letterhead_path: Optional[str] = None,
+        letterhead_top: float = 1.6,
+        letterhead_bottom: float = 1.0,
     ):
         self.files_dir = files_dir
         self.run_id = run_id
@@ -1813,6 +2827,12 @@ class ReportTools:
         self.accent_color = _hex_color(accent_color or DEFAULT_ACCENT)
         self.chart_colors = [_hex_color(x, "chart_colors") for x in chart_colors or []]
         self.logo_path = os.path.expanduser(logo_path) if logo_path else None
+        self.font = _first_font(font_family)
+        self.footer, self.company_name = footer, company_name
+        self.pictures = {str(k): str(v) for k, v in (pictures or {}).items() if v}
+        self.docx_templates = {str(k): str(v) for k, v in (docx_templates or {}).items() if v}
+        self.xlsx_templates = {str(k): str(v) for k, v in (xlsx_templates or {}).items() if v}
+        self.letterhead = {"letterhead": letterhead_path or None, "letterhead_top": float(letterhead_top), "letterhead_bottom": float(letterhead_bottom)}
         try:
             sweep_old_report_runs(self.files_dir, self.file_retention_hours)
         except OSError:  # a sweep failure must never block a tool call
@@ -1853,6 +2873,43 @@ class ReportTools:
         except Exception as e:  # noqa: BLE001
             _AUDIT.warning(f"report_tools: the logo {os.path.basename(self.logo_path)!r} was left out: {type(e).__name__}")
             return None
+
+    @staticmethod
+    def _template(templates: Dict[str, str], wanted: Optional[str]) -> tuple:
+        """(name, path) of the template asked for, or of the standard one; (None, None) where there is none."""
+        if wanted is not None and wanted not in templates:
+            raise ToolError(f"unknown template {wanted!r}; configured: {sorted(templates) or 'none'}")
+        name = wanted or ("default" if "default" in templates else next(iter(templates), None))
+        return name, templates.get(name) if name else None
+
+    def t_list_templates(self) -> Dict[str, Any]:
+        """Every template with what can be filled in. One that can't be read says so and doesn't hide the others."""
+        from pptx import Presentation
+
+        def powerpoint(path):
+            prs = Presentation(io.BytesIO(_office_file(path, "PowerPoint")))
+            return {"slides": _pptx_ready_made(prs), "layouts": [lo.name for lo in prs.slide_layouts]}
+
+        def excel(path):
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(_office_file(path, "Excel")))
+            return {"sheets": wb.sheetnames, "fields": _xlsx_markers(wb), "named_cells": list(wb.defined_names),
+                    "tables": {f"{ws.title}: {name}": tab.column_names for ws in wb.worksheets for name, tab in ws.tables.items()}}
+
+        out: Dict[str, Any] = {}
+        for kind, templates, look in (("pptx", self.pptx_templates, powerpoint),
+                                      ("docx", self.docx_templates, lambda path: {"fields": _docx_markers(path)}), ("xlsx", self.xlsx_templates, excel)):
+            out[kind] = []
+            for name, path in templates.items():
+                try:
+                    out[kind].append({"template": name, **look(path)})
+                except Exception as e:  # noqa: BLE001
+                    out[kind].append({"template": name, "error": str(e) if isinstance(e, ToolError) else f"{type(e).__name__}: {e}"})
+        if self.pictures:
+            out["pictures"] = sorted(self.pictures)
+        if not out["pptx"]:
+            out["pptx"] = [{"template": None, "note": "built in, in the company's colors: leave template out", "slides": _pptx_ready_made(_built_in_deck())}]
+        return out
 
     # -- shared bookkeeping -------------------------------------------------------------------------------------
     def _write_file(self, tool: str, name: str, media_type: str, data: bytes) -> Dict[str, Any]:
@@ -1898,7 +2955,7 @@ class ReportTools:
                 palette = _chart_palette(self.accent_color, [colors] if isinstance(colors, str) else list(colors))
             except ValueError as e:
                 raise ToolError(str(e).replace("chart_colors", "colors")) from None
-        png = _render_chart_png(resolved_kind, title, subtitle, x_label, y_label, unit, resolved_series, is_time_x, palette)
+        png = _render_chart_png(resolved_kind, title, subtitle, x_label, y_label, unit, resolved_series, is_time_x, palette, font=self.font)
         entry = self._write_file("make_chart", "chart.png", "image/png", png)
         result = {
             "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
@@ -1913,7 +2970,7 @@ class ReportTools:
         subtitle: Optional[str] = None, unit: Optional[str] = None,
     ) -> Dict[str, Any]:
         items = _check_items(kind, items)
-        png = _render_infographic_png(kind, title, subtitle, items, unit, _chart_palette(self.accent_color, self.chart_colors))
+        png = _render_infographic_png(kind, title, subtitle, items, unit, _chart_palette(self.accent_color, self.chart_colors), font=self.font)
         entry = self._write_file("make_infographic", f"{kind}.png", "image/png", png)
         return {"file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"], "bytes": entry["size_bytes"], "kind_used": kind}
 
@@ -1922,8 +2979,8 @@ class ReportTools:
         sections: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         sections = _validate_sections(sections)
-        pdf_bytes, pages = _render_pdf_bytes(title, subtitle, footer, sections, self.files_dir, self.run_id,
-                                               accent=self.accent_color, logo=self._logo())
+        pdf_bytes, pages = _render_pdf_bytes(title, subtitle, footer or self.footer, sections, self.files_dir, self.run_id,
+                                             accent=self.accent_color, logo=self._logo(), **self.letterhead)
         entry = self._write_file("make_pdf", "report.pdf", "application/pdf", pdf_bytes)
         return {
             "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
@@ -1932,30 +2989,39 @@ class ReportTools:
 
     def t_make_docx(
         self, title: str = "Report", subtitle: Optional[str] = None, footer: Optional[str] = None,
-        sections: Optional[List[Dict[str, Any]]] = None,
+        sections: Optional[List[Dict[str, Any]]] = None, template: Optional[str] = None,
+        fields: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         sections = _validate_sections(sections)
-        docx_bytes = _render_docx_bytes(title, subtitle, footer, sections, self.files_dir, self.run_id,
-                                               accent=self.accent_color, logo=self._logo())
+        name, path = self._template(self.docx_templates, template)
+        warnings: List[str] = []
+        docx_bytes = _render_docx_bytes(title, subtitle, footer or self.footer, sections, self.files_dir, self.run_id, accent=self.accent_color,
+                                        logo=self._logo(), font=self.font, template_path=path, fields=fields, warnings=warnings)
         entry = self._write_file(
             "make_docx", "report.docx",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx_bytes,
         )
         return {
             "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
-            "bytes": entry["size_bytes"],
+            "bytes": entry["size_bytes"], **({"template": name} if name else {}), **({"warnings": warnings} if warnings else {}),
         }
 
-    def t_make_xlsx(self, sheets: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-        sheets = _validate_sheets(sheets)
-        xlsx_bytes = _render_xlsx_bytes(sheets, accent=self.accent_color)
+    def t_make_xlsx(self, sheets: Optional[List[Dict[str, Any]]] = None, template: Optional[str] = None,
+                    fields: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        warnings: List[str] = []
+        if template is not None:  # only when asked for: a workbook is made for one kind of report, not for every table
+            xlsx_bytes, warnings = _fill_xlsx_template(self._template(self.xlsx_templates, template)[1], sheets or [], fields)
+        elif fields:
+            raise ToolError(f"'fields' go with a template; configured: {sorted(self.xlsx_templates) or 'none'}")
+        else:
+            xlsx_bytes = _render_xlsx_bytes(_validate_sheets(sheets), accent=self.accent_color, font=self.font)
         entry = self._write_file(
             "make_xlsx", "report.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx_bytes,
         )
         return {
             "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
-            "bytes": entry["size_bytes"],
+            "bytes": entry["size_bytes"], **({"template": template} if template else {}), **({"warnings": warnings} if warnings else {}),
         }
 
 
@@ -1964,13 +3030,11 @@ class ReportTools:
         slides: Optional[List[Dict[str, Any]]] = None, template: Optional[str] = None,
     ) -> Dict[str, Any]:
         slides = _validate_slides(slides)
-        if template is not None and template not in self.pptx_templates:
-            raise ToolError(f"unknown template {template!r}; configured: {sorted(self.pptx_templates) or 'none'}")
-        name = template or ("default" if "default" in self.pptx_templates else next(iter(self.pptx_templates), None))
-        path = self.pptx_templates.get(name) if name else None
+        name, path = self._template(self.pptx_templates, template)
         pptx_bytes, n, warnings = _render_pptx_bytes(title, subtitle, slides, self.files_dir, self.run_id,
                                                       template_path=path, keep_template_slides=self.keep_template_slides,
-                                                      accent=self.accent_color, logo=self._logo())
+                                                      accent=self.accent_color, logo=self._logo(), font=self.font,
+                                                      chart_colors=self.chart_colors, company=self.company_name, pictures=self.pictures)
         entry = self._write_file(
             "make_pptx", "presentation.pptx",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", pptx_bytes,
@@ -2029,6 +3093,102 @@ class _McpServerShapeResource(dg.ConfigurableResource):
 
 
 # ── Dagster component: registers the toolset as a resource ──────────────────────────────────────────────────────
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
 class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
     """Registers deterministic chart/PDF/Word/Excel file builders as a resource (default key `report_tools`) and,
     when mcp_server_resource_key is set, ALSO as a stdio MCP server any mcp_servers-aware agent can call.
@@ -2091,7 +3251,8 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
     pptx_template_path: Optional[str] = Field(
         default=None,
         description="make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs "
-                    "the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo. "
+                    "the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo, and "
+                    "its own slides can be picked and filled in. "
                     "Unset: python-pptx's plain default template.",
     )
     pptx_templates: Optional[Dict[str, str]] = Field(
@@ -2099,6 +3260,20 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         description="make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` "
                     "argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, "
                     "if set, is the 'default' entry.",
+    )
+    font_family: Optional[str] = Field(default=None, description="Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. PDF files keep their own.")
+    footer: Optional[str] = Field(default=None, description="Small line at the bottom of PDF and Word files that say nothing else there, such as your company's name.")
+    company_name: Optional[str] = Field(default=None, description="Your company's name, on the built-in slides where there is no logo.")
+    pictures: Optional[Dict[str, str]] = Field(default=None, description="make_pptx: pictures the agent can put behind or on a ready-made slide, {name: path}, such as {workshop: branding/workshop.jpg}.")
+    docx_template_path: Optional[str] = Field(default=None, description="make_docx: your company's Word template (.docx or .dotx). Reports get its styles, header and footer. Write {{title}}, {{content}} or your own {{names}} in it to say where things go; without any, its example text is left out.")
+    docx_templates: Optional[Dict[str, str]] = Field(default=None, description="make_docx: more Word templates by name, {name: path}, such as {letter: branding/letter.docx}. The agent picks one by name.")
+    xlsx_templates: Optional[Dict[str, str]] = Field(default=None, description="make_xlsx: Excel workbooks to fill in, {name: path}, such as {budget: branding/budget.xlsx}. Their formatting, formulas and charts stay; the agent fills in rows, cells and {{names}}.")
+    letterhead_path: Optional[str] = Field(default=None, description="make_pdf: your letterhead, as a PNG, a JPG or a PDF (a PDF needs the pypdf package). Its first page goes under the first page, its last one under all others.")
+    letterhead_top: float = Field(default=1.6, description="make_pdf: inches kept free at the top of a letterhead.")
+    letterhead_bottom: float = Field(default=1.0, description="make_pdf: inches kept free at the bottom of a letterhead.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
     )
     keep_template_slides: bool = Field(
         default=False,
@@ -2122,6 +3297,7 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Report Tools Server', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        self = _use_connection(self, context, {"accent_color": "accent_color", "chart_colors": "chart_colors", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer", "company_name": "company_name", "pictures": "pictures", "pptx_template_path": "pptx_template_path", "pptx_templates": "pptx_templates", "docx_template_path": "docx_template_path", "docx_templates": "docx_templates", "xlsx_templates": "xlsx_templates", "letterhead_path": "letterhead_path", "letterhead_top": "letterhead_top", "letterhead_bottom": "letterhead_bottom"}, key="branding_key")
         allow = list(self.allow) if self.allow else None
         if allow is not None:
             bad = sorted(set(allow) - set(ALL_TOOLS))
@@ -2130,13 +3306,18 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         files_dir = self.files_dir
         max_bytes, max_files = int(self.max_file_bytes), int(self.max_files_per_run)
         retention = float(self.file_retention_hours)
-        templates: Dict[str, str] = dict(self.pptx_templates or {})
-        if self.pptx_template_path:
-            templates["default"] = self.pptx_template_path
+
+        def files(named, standard=None):
+            return {name: _project_file(path, context) for name, path in {**(named or {}), **({"default": standard} if standard else {})}.items()}
+
+        templates = files(self.pptx_templates, self.pptx_template_path)
+        style = {"font_family": self.font_family, "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
+                 "xlsx_templates": files(self.xlsx_templates), "letterhead_path": _project_file(self.letterhead_path, context),
+                 "letterhead_top": self.letterhead_top, "letterhead_bottom": self.letterhead_bottom}
         keep_slides = bool(self.keep_template_slides)
         accent = _hex_color(self.accent_color or DEFAULT_ACCENT)  # a typo shows when the project loads, not in a run
         chart_colors = [_hex_color(x, "chart_colors") for x in self.chart_colors or []]
-        logo = self.logo_path
+        logo = _project_file(self.logo_path, context)
 
         def _init(init_context):
             # Always run_id=None in-process -- there is no live Dagster run context this server-facing resource
@@ -2145,7 +3326,7 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
             # below, via REPORT_TOOLS_RUN_ID resolved by the calling agent.
             return ReportTools(files_dir, run_id=None, allow=allow, max_file_bytes=max_bytes, max_files_per_run=max_files, file_retention_hours=retention,
                                pptx_templates=templates, keep_template_slides=keep_slides,
-                               accent_color=accent, chart_colors=chart_colors, logo_path=logo)
+                               accent_color=accent, chart_colors=chart_colors, logo_path=logo, **style)
 
         res = dg.ResourceDefinition(resource_fn=_init, description="Deterministic chart/PDF/Word/Excel/PowerPoint file builders for agents.")
         resources: Dict[str, Any] = {self.resource_key: res}
@@ -2168,6 +3349,8 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
                 mcp_env["REPORT_TOOLS_CHART_COLORS"] = ",".join(chart_colors)
             if logo:
                 mcp_env["REPORT_TOOLS_LOGO_PATH"] = logo
+            if any(v for k, v in style.items() if k not in ("letterhead_top", "letterhead_bottom")):
+                mcp_env["REPORT_TOOLS_STYLE"] = json.dumps(style)
             if self.run_id_template:
                 mcp_env["REPORT_TOOLS_RUN_ID"] = self.run_id_template
             resources[self.mcp_server_resource_key] = _McpServerShapeResource(
@@ -2273,16 +3456,21 @@ def build_mcp_server(tools: ReportTools):
         return _mcp_call("make_pdf", dict(title=title, subtitle=subtitle, footer=footer, sections=sections))
 
     @_tool
-    def make_docx(title: str = "Report", subtitle: Optional[str] = None, footer: Optional[str] = None, sections: Optional[list] = None) -> dict:
-        """Use this when the person asks for a Word document. Same `sections` shape as make_pdf. Returns
-        {file_id, name, media_type, bytes}."""
-        return _mcp_call("make_docx", dict(title=title, subtitle=subtitle, footer=footer, sections=sections))
+    def make_docx(title: str = "Report", subtitle: Optional[str] = None, footer: Optional[str] = None, sections: Optional[list] = None,
+                  template: Optional[str] = None, fields: Optional[dict] = None) -> dict:
+        """Use this when the person asks for a Word document. Same `sections` shape as make_pdf. The company's
+        standard Word template is used by itself; `template` picks another one by name, and `fields` fills its own
+        {{names}} (see list_templates), e.g. {"client": "Acme"}. Returns {file_id, name, media_type, bytes}."""
+        return _mcp_call("make_docx", dict(title=title, subtitle=subtitle, footer=footer, sections=sections, template=template, fields=fields))
 
     @_tool
-    def make_xlsx(sheets: Optional[list] = None) -> dict:
+    def make_xlsx(sheets: Optional[list] = None, template: Optional[str] = None, fields: Optional[dict] = None) -> dict:
         """Use this when the person asks for a spreadsheet or Excel file. `sheets` is a list of {name, columns,
-        rows}. Returns {file_id, name, media_type, bytes}."""
-        return _mcp_call("make_xlsx", dict(sheets=sheets))
+        rows}. With `template`, the name of a company workbook from list_templates, that workbook is filled in and
+        keeps its formulas and charts: `name` and `columns` are then its own sheet and column names, a sheet may
+        also have `cells` such as {"B2": 1200}, and `fields` fills its {{names}}. Returns {file_id, name,
+        media_type, bytes}."""
+        return _mcp_call("make_xlsx", dict(sheets=sheets, template=template, fields=fields))
 
     @_tool
     def make_pptx(title: Optional[str] = None, subtitle: Optional[str] = None, slides: Optional[list] = None,
@@ -2294,16 +3482,29 @@ def build_mcp_server(tools: ReportTools):
         place that chart; `notes` become speaker notes. `layout` is optional: title, content, two_content,
         section, title_only, blank, or a layout name from the company template (it is picked automatically from
         what the slide holds). Keep to about 6 bullets per slide and one table or chart per slide. `template`
-        picks one of the configured company templates by name; omit it for the default. Returns {file_id, name,
-        media_type, bytes, slides, template}."""
+        picks one of the configured company templates by name; omit it for the default. For a deck that looks
+        designed, use ready-made slides (the company's, or the built-in ones in its colors): call list_templates
+        first, vary them, give every chart a takeaway, and give a slide {use: its number or name, title, fill: {field:
+        text or [lines]}, table, chart: {labels, series: [{name, values}]}, chart_file_id,
+        background: a picture's name from list_templates or a file_id, notes}. `chart` and
+        `table` put your numbers in the slide's own chart and table. The same one may be used several times; leave
+        out the top-level title if you use a ready-made title slide. Returns {file_id, name, media_type, bytes,
+        slides, template}, and warnings worth acting on."""
         return _mcp_call("make_pptx", dict(title=title, subtitle=subtitle, slides=slides, template=template))
+
+    @_tool
+    def list_templates() -> dict:
+        """Look here before make_pptx, make_docx or make_xlsx when the person wants the company's format. Lists each
+        PowerPoint, Word and Excel template, its ready-made slides, and what can be filled in on each."""
+        return _mcp_call("list_templates", {})
 
     return mcp
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Env: REPORT_TOOLS_FILES_DIR (required), REPORT_TOOLS_ALLOW (csv), _MAX_FILE_BYTES, _MAX_FILES_PER_RUN,
-    _RETENTION_HOURS, _PPTX_TEMPLATES (JSON {name: path}), _KEEP_TEMPLATE_SLIDES, _ACCENT_COLOR, _CHART_COLORS (csv), _LOGO_PATH, _RUN_ID (stamped per run by the calling agent's {run_id} substitution)."""
+    _RETENTION_HOURS, _PPTX_TEMPLATES (JSON {name: path}), _KEEP_TEMPLATE_SLIDES, _ACCENT_COLOR, _CHART_COLORS (csv), _LOGO_PATH, _STYLE (JSON: font, footer,
+    Word and Excel templates, letterhead), _RUN_ID (stamped per run by the calling agent's {run_id} substitution)."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")  # stdout is the MCP channel
     files_dir = os.environ.get("REPORT_TOOLS_FILES_DIR")
     if not files_dir:
@@ -2323,6 +3524,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         accent_color=os.environ.get("REPORT_TOOLS_ACCENT_COLOR") or DEFAULT_ACCENT,
         chart_colors=[x for x in (os.environ.get("REPORT_TOOLS_CHART_COLORS") or "").split(",") if x.strip()],
         logo_path=os.environ.get("REPORT_TOOLS_LOGO_PATH"),
+        **json.loads(os.environ.get("REPORT_TOOLS_STYLE") or "{}"),
     )
     build_mcp_server(tools).run(transport="stdio")
 

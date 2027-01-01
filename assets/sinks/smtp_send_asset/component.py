@@ -17,6 +17,7 @@ admin opt-in for basic auth. Self-hosted Postfix usually just works.
 Not a replacement for Dagster+ notifications — for run-level alerts use
 Dagster+'s built-in alerting. This is for data-row-driven outbound mail.
 """
+import mimetypes
 import re
 import smtplib
 import ssl
@@ -366,6 +367,33 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
+def _own_logo(own, branded, context):
+    """The component with its logo settled: its own, whichever way it is given, goes before the one from the branding."""
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif own.logo_url:
+        update["logo_path"] = None
+    return branded.model_copy(update=update)
+
+
 class SmtpSendAssetComponent(Component, Model, Resolvable):
     """Send emails via SMTP, one per upstream DataFrame row (or one summary)."""
 
@@ -465,6 +493,11 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
     logo_url: Optional[str] = Field(
         default=None,
         description="Web address of a picture for the top of a designed email. It has to be online: https://…",
+    )
+    logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email, so it doesn't have to be online. logo_url goes first.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, footer_template.",
     )
     accent_color: str = Field(
         default="#4136d1",
@@ -635,6 +668,8 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         self = _use_connection(self, context, {"host": "host", "port": "port", "username": "username", "password_env_var": "password_env_var"})
+        branded = _use_connection(self, context, {"accent_color": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "footer_template": "footer"}, key="branding_key")
+        self = _own_logo(self, branded, context)
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column
@@ -723,7 +758,8 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
         cap = self.max_send
         markdown = self.text_format == "markdown"
         heading_t, footer_t = self.heading_template, self.footer_template or ""
-        logo_url, accent = self.logo_url, self.accent_color
+        logo_file, accent = self.logo_path if not self.logo_url else None, self.accent_color
+        logo_url = "cid:logo" if logo_file else self.logo_url  # a picture inside the email itself: nothing has to be online
         run_link, own_url = self.include_run_link, self.webserver_base_url
         own_design, design_url, design_token = self.html_template, self.html_template_url, self.html_template_token_env_var
 
@@ -813,6 +849,10 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
                 m.set_content(body_text or "")
                 if body_html:
                     m.add_alternative(body_html, subtype="html")
+                    if logo_file and "cid:logo" in body_html:
+                        kind = mimetypes.guess_type(logo_file)[0] or "image/png"
+                        m.get_payload()[-1].add_related(Path(logo_file).read_bytes(), maintype="image", subtype=kind.split("/")[-1], cid="<logo>",
+                                                        disposition="inline", filename=Path(logo_file).name)
                 for path in extra_attachments:
                     if not path:
                         continue

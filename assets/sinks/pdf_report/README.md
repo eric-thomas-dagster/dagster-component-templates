@@ -69,7 +69,7 @@ The template uses syntax that both Jinja2 and Nunjucks render, which is what let
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset key providing a DataFrame |
-| `file_path` | `str` | Output PDF path (local or fsspec URL: s3://, gs://, abfs://, etc.) |
+| `file_path` | `str` | Output PDF path (local or fsspec URL: s3://, gs://, abfs://, etc.). ~ and ${ENV_VAR} / %VAR% are expanded. template='html_rows': a per-row path template, {column} placeholders filled from each row (e.g. ${OUT_DIR}/invoic… _(full docs in schema.json + component README)_ |
 
 ### Execution
 
@@ -110,6 +110,7 @@ The template uses syntax that both Jinja2 and Nunjucks render, which is what let
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `table_title` | `str` | — | template='report': heading over the upstream DataFrame's table. Empty = no heading. |
+| `output_path_column` | `str` | — | template='html_rows': column holding each row's output path (env vars and ~ expanded); a value without a directory is written next to file_path. Default unset: file_path is the per-row template. |
 
 ### Other
 
@@ -128,16 +129,17 @@ The template uses syntax that both Jinja2 and Nunjucks render, which is what let
 | `font_family` | `str` | — | template='report': CSS font-family, e.g. 'Georgia, serif'. |
 | `custom_css` | `str` | — | template='report': extra CSS appended to the built-in styles. |
 | `logo_url` | `str` | — | template='report': logo image URL (https or data:) shown above the title. |
+| `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the report, so it doesn't have to be online. logo_url goes first. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer. |
 | `timezone` | `str` | `"UTC"` | template='report': IANA timezone for the date under the title. |
 | `template_url` | `str` | — | template='report' or 'template_html': fetch the template from this https URL every run (e.g. a raw.githubusercontent.com link to your copy of template.html.j2). |
 | `template_token_env_var` | `str` | — | template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN). |
 | `html_template` | `str` | — | Jinja2 HTML template (file path OR inline string). Required when template='template_html'. |
+| `html_column` | `str` | — | template='html_rows': column holding each row's HTML document. Required for that mode. |
 | `rows_per_page` | `int` | `40` | For template='table': max rows per page (chunked into multiple Table flowables). |
 | `columns` | `_StrList` | — | Subset of columns to include. None = all columns. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
-| `html_column` | `string` | `null` | template='html_rows': column holding each row's HTML document. Required for that mode. |
-| `output_path_column` | `string` | `null` | template='html_rows': column holding each row's output path (env vars and ~ expanded); a value without a directory is written next to file_path. Default unset: file_path is the per-row template. |
 
 [//]: # (FIELDS:END)
 

@@ -1,0 +1,7 @@
+type: dagster_community_components.BrandingResourceComponent
+attributes:
+  resource_key: branding
+  company_name: Copper & Clay
+  accent_color: "#b4532a"
+  font_family: Georgia, serif
+  footer: Copper & Clay, handmade since 2012

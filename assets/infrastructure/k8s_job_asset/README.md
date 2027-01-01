@@ -135,6 +135,7 @@ dedicated kwargs for them (unlike `execute_k8s_job`), so this component folds th
 | `service_account_name` | `str` | — | Kubernetes service account under which to run the Job. Defaults to the cluster's 'default' service account. |
 | `volumes` | `List[Dict[str, Any]]` | — | Raw Kubernetes Volume specs for the Job's Pod (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volume-v1-core). Pass straight through -- not simplified, since volume types vary too much (hostPath, co… _(full docs in schema.json + component README)_ |
 | `volume_mounts` | `List[Dict[str, Any]]` | — | Raw Kubernetes VolumeMount specs for the Job's container (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volumemount-v1-core). Pass straight through. |
+| `return_last_log_line` | `bool` | `false` | Keep the last line the container prints, as JSON when it is JSON, as `return_value` in the asset's metadata. In a task_graph_job step it is the step's value, for the steps after it (Airflow's do_xcom_push: print the JSON… _(full docs in schema.json + component README)_ |
 | `args` | `List[str]` | — | Container args, appended after the resolved command (not a replacement for it) -- Kubernetes' args field. |
 | `labels` | `Dict[str, str]` | — | Kubernetes labels applied to the Job's Pod metadata. |
 | `node_selector` | `Dict[str, str]` | — | Kubernetes nodeSelector for the Pod (e.g. {'disktype': 'ssd'}) -- constrains scheduling to nodes with matching labels. |

@@ -1,6 +1,6 @@
 # Message Queue
 
-Work with one message queue (Azure Storage, Amazon SQS or RabbitMQ): save its messages into a table, start a job or agent for each message, or send rows to it.
+Work with one message queue (Azure Storage, Azure Service Bus, Amazon SQS or RabbitMQ): save its messages into a table, start a job or agent for each message, or send rows to it.
 
 | To do this | `action` | Fill in |
 |---|---|---|
@@ -26,15 +26,15 @@ To do two of these, add the component twice. A message goes to one place, so don
 
 | Field | Type | Description |
 |---|---|---|
-| `service` | `Literal['azure_queue', 'sqs', 'rabbitmq']` | Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'. |
-| `queue_name` | `str` | Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. |
+| `service` | `Literal['azure_queue', 'servicebus', 'sqs', 'rabbitmq']` | Where the queue is: 'azure_queue' (Azure Storage), 'servicebus' (Azure Service Bus), 'sqs' (Amazon SQS) or 'rabbitmq'. |
+| `queue_name` | `str` | Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. For a Service Bus topic: 'topic/subscription' to read, 'topic/' to send. |
 | `action` | `Literal['save_to_table', 'start_runs', 'send_rows']` | What to do with the queue: 'save_to_table' saves its messages as they arrive, 'start_runs' starts a job or agent for each message, 'send_rows' puts a step's rows in it. |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a connection in this project: an Azure storage, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here. |
+| `resource_key` | `str` | — | Name (resource_key) of a connection in this project: an Azure storage, Service Bus, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here. |
 | `database_url_env_var` | `str` | — | Environment variable holding the database address. Set this or database_resource_key. |
 
 ### Execution
@@ -97,11 +97,11 @@ To do two of these, add the component twice. A message goes to one place, so don
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `connection_env_var` | `str` | — | Environment variable holding the storage account's connection string (azure_queue) or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login. |
+| `connection_env_var` | `str` | — | Environment variable holding the connection string of the storage account (azure_queue) or of the Service Bus namespace (servicebus), or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS u… _(full docs in schema.json + component README)_ |
 | `region_name` | `str` | — | Amazon SQS only: the AWS region. |
 | `database_resource_key` | `str` | — | Name (resource_key) of a database connection in this project, instead of database_url_env_var. |
 | `schema_name` | `str` | — | Schema of the table. |
-| `hide_seconds` | `int` | `300` | Seconds other readers don't see the messages while a run saves them (not for rabbitmq). |
+| `hide_seconds` | `int` | `300` | Seconds other readers don't see the messages while a run saves them (azure_queue and sqs: the others keep them until the run is done). |
 | `asset_keys` | `List[str]` | — | Run these assets, such as an agent, once per message. The message is in the run's tag agentic/input, which agentic_pipeline reads as {input}. |
 | `event_payload_tag` | `str` | — | Another name for the run tag that holds the message as text. |
 | `max_payload_tag_chars` | `int` | `4000` | Longest message text in the run tag. A longer one is cut, with a note saying so. |

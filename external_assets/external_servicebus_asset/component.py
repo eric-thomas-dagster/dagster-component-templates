@@ -282,8 +282,8 @@ class ExternalServiceBusAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Service Bus Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if not (self.resource_key or self.namespace):
-            raise ValueError("external_servicebus_asset: choose a connection (resource_key) or fill in namespace.")
+        if not (self.resource_key or self.namespace or self.connection_string_env_var):
+            raise ValueError("external_servicebus_asset: choose a connection (resource_key) or fill in namespace or connection_string_env_var.")
         source = self.queue_name or self.topic_name or "unknown"
         partitions_def = _build_partitions_def(
             self.partition_type,

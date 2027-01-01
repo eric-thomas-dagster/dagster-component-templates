@@ -325,9 +325,21 @@ def _fetch_triggers(
 _TERMINAL_RUN_STATUSES = ("Succeeded", "Failed", "Cancelled")
 
 
+def _all_runs(query, resource_group_name: str, factory_name: str, filter_params) -> list:
+    """Every run a `query_by_factory` call finds: Data Factory answers in pages."""
+    runs: list = []
+    while True:
+        response = query(resource_group_name, factory_name, filter_params)
+        runs.extend(response.value or [])
+        token = getattr(response, "continuation_token", None)
+        if not isinstance(token, str) or not token:
+            return runs
+        filter_params.continuation_token = token
+
+
 def _find_active_pipeline_run(
     client, resource_group_name: str, factory_name: str, pipeline_name: str,
-    lookback_hours: int = 24,
+    lookback_hours: int = 24, parameters: Optional[Dict[str, Any]] = None,
 ):
     """Best-effort duplicate-run guard for the direct `pipelines.create_run` path.
 
@@ -335,6 +347,8 @@ def _find_active_pipeline_run(
     component's own observation sensor already uses) filtered to this one
     pipeline, over a lookback window, and returns the first run found whose
     status ISN'T in `_TERMINAL_RUN_STATUSES` -- i.e. still active -- or None.
+    A run with other values for `parameters` (another partition, say) is other
+    work, not a duplicate, and is passed over.
 
     Confirmed against the real, installed `azure-mgmt-datafactory` package
     (RunQueryFilter's documented operand/operator values), not guessed. This
@@ -362,11 +376,11 @@ def _find_active_pipeline_run(
             )
         ],
     )
-    response = client.pipeline_runs.query_by_factory(
-        resource_group_name, factory_name, filter_params,
-    )
-    for run in (response.value or []):
-        if run.status not in _TERMINAL_RUN_STATUSES:
+    for run in _all_runs(client.pipeline_runs.query_by_factory, resource_group_name, factory_name, filter_params):
+        if run.status in _TERMINAL_RUN_STATUSES:
+            continue
+        theirs = getattr(run, "parameters", None) or {}
+        if all(str(theirs.get(name)) == str(value) for name, value in (parameters or {}).items()):
             return run
     return None
 
@@ -478,6 +492,196 @@ def _apply_pipeline_overrides(
 
 # ── Core definition builder (no network calls) ────────────────────────────────
 
+# BEGIN partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port.py)
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions-def builder
+
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _partition_env(tokens):
+    """DAGSTER_PARTITION_* environment variables for a partitioned run (empty when unpartitioned)."""
+    if not tokens:
+        return {}
+    env = {"DAGSTER_PARTITION_KEY": tokens["partition_key"]}
+    for token, name in (("partition_date", "DAGSTER_PARTITION_DATE"), ("partition_start", "DAGSTER_PARTITION_START"),
+                        ("partition_end", "DAGSTER_PARTITION_END")):
+        if token in tokens:
+            env[name] = tokens[token]
+    return env
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_partition(v, tokens) for v in value)
+    return value
+# END partition-vars helper
+
+
+def _already_recorded(context, key: dg.AssetKey, run_id: str) -> bool:
+    """True when a Dagster run started this Data Factory run and wrote it down itself."""
+    try:
+        records = context.instance.fetch_materializations(key, limit=100).records
+    except Exception:
+        return False
+    for record in records:
+        found = record.asset_materialization.metadata.get("run_id") if record.asset_materialization else None
+        if found is not None and found.value == run_id:
+            return True
+    return False
+
+
 def _build_adf_defs(
     pipelines: List[Dict[str, Any]],
     trigger_names: List[str],
@@ -517,6 +721,7 @@ def _build_adf_defs(
     get_client_fn: Optional[Callable[..., Any]] = None,
     translation_fn: Optional[Callable[[AssetSpec, "AzureDataFactoryObjectProps"], AssetSpec]] = None,
     asset_key_prefix: Optional[List[str]] = None,
+    partitions_def: Optional[dg.PartitionsDefinition] = None,
 ) -> dg.Definitions:
     """Build Dagster Definitions from pre-fetched ADF metadata (no network calls).
 
@@ -538,8 +743,10 @@ def _build_adf_defs(
     pipeline_name_to_keys: Dict[str, List[dg.AssetKey]] = {}
 
     # Build the PartitionsDefinition once (shared across all pipeline assets)
-    _partitions_def = None
-    if partition_type == "daily":
+    _partitions_def = partitions_def
+    if _partitions_def is not None:
+        pass
+    elif partition_type == "daily":
         _partitions_def = dg.DailyPartitionsDefinition(start_date=partition_start or "2024-01-01")
     elif partition_type == "weekly":
         _partitions_def = dg.WeeklyPartitionsDefinition(start_date=partition_start or "2024-01-01")
@@ -703,7 +910,8 @@ def _build_adf_defs(
                     # auto-injected partition_key (when partitioned)
                     adf_params: Dict[str, Any] = dict(_pipeline_parameters or {})
                     if context.has_partition_key:
-                        pkey = context.partition_key
+                        adf_params = _substitute_partition(adf_params, _partition_vars(context))
+                        pkey = str(context.partition_key)
                         pname = _partition_parameter_name or "partition_key"
                         adf_params.setdefault(pname, pkey)
                         context.log.info(
@@ -711,47 +919,32 @@ def _build_adf_defs(
                         )
 
                     for p_name, key_paths in pipelines_to_run.items():
-                        # Duplicate-run guard: the Data-Factory-native trigger path (below,
-                        # `trigger_asset`) already no-ops when its trigger is already running;
-                        # this direct create_run path previously had no such check at all, so
-                        # it was the one place this component's own "neither path guarantees
-                        # against duplicate executions" limitation was fully true. Best-effort,
-                        # not a lock -- see _find_active_pipeline_run's own docstring.
+                        # A run of this pipeline with these very parameters may still be going (an
+                        # earlier try, or a trigger in Data Factory): wait for that one instead of
+                        # starting a second. Best-effort, not a lock -- see _find_active_pipeline_run.
                         active_run = _find_active_pipeline_run(
-                            adf_client, _resource_group_name, _factory_name, p_name,
+                            adf_client, _resource_group_name, _factory_name, p_name, parameters=adf_params,
                         )
+                        joined: Dict[str, Any] = {}
                         if active_run is not None:
-                            active_monitor_url = _monitor_url(active_run.run_id)
+                            run_id = active_run.run_id
+                            joined = {"outcome": dg.MetadataValue.text("joined_active_run")}
                             context.log.info(
-                                f"ADF pipeline '{p_name}' already has an active run "
-                                f"(run_id={active_run.run_id}, status={active_run.status}) -- "
-                                "skipping create_run for this materialization."
+                                f"ADF pipeline '{p_name}' already has an active run with these parameters "
+                                f"(run_id={run_id}, status={active_run.status}) -- using it instead of starting another."
                             )
-                            for key_path in key_paths:
-                                yield dg.MaterializeResult(
-                                    asset_key=dg.AssetKey(list(key_path)),
-                                    metadata={
-                                        "run_id": dg.MetadataValue.text(active_run.run_id or ""),
-                                        "status": dg.MetadataValue.text(active_run.status or "Unknown"),
-                                        "pipeline_name": dg.MetadataValue.text(p_name),
-                                        "monitor_url": dg.MetadataValue.url(active_monitor_url),
-                                        "outcome": dg.MetadataValue.text("skipped_already_active"),
-                                    },
-                                )
-                            continue
-
-                        create_kwargs: Dict[str, Any] = {}
-                        if adf_params:
-                            create_kwargs["parameters"] = adf_params
-                        run_response = adf_client.pipelines.create_run(
-                            _resource_group_name,
-                            _factory_name,
-                            p_name,
-                            **create_kwargs,
-                        )
-                        run_id = run_response.run_id
+                        else:
+                            create_kwargs: Dict[str, Any] = {}
+                            if adf_params:
+                                create_kwargs["parameters"] = adf_params
+                            run_id = adf_client.pipelines.create_run(
+                                _resource_group_name,
+                                _factory_name,
+                                p_name,
+                                **create_kwargs,
+                            ).run_id
+                            context.log.info(f"ADF pipeline run started. Run ID: {run_id}")
                         monitor_url = _monitor_url(run_id)
-                        context.log.info(f"ADF pipeline run started. Run ID: {run_id}")
                         context.log.info(f"Monitor: {monitor_url}")
 
                         if not _wait_for_completion:
@@ -765,6 +958,7 @@ def _build_adf_defs(
                                         "pipeline_name": dg.MetadataValue.text(p_name),
                                         "monitor_url": dg.MetadataValue.url(monitor_url),
                                         "parameters": dg.MetadataValue.json(adf_params),
+                                        **joined,
                                     },
                                 )
                             continue
@@ -794,6 +988,7 @@ def _build_adf_defs(
                                     "duration_seconds": dg.MetadataValue.float(duration_seconds),
                                     "monitor_url": dg.MetadataValue.url(monitor_url),
                                     "parameters": dg.MetadataValue.json(adf_params),
+                                    **joined,
                                 }
 
                                 # Per-activity metadata: each activity's status, duration, and any error
@@ -836,10 +1031,11 @@ def _build_adf_defs(
                                 if status == "Failed":
                                     error_msg = getattr(pipeline_run, "message", None) or "Pipeline failed"
                                     run_metadata["error"] = dg.MetadataValue.text(error_msg)
-                                    # Yield the materialization with status before raising — so the
-                                    # failure metadata is recorded in the catalog, not lost.
+                                    # Recorded as an observation: the details stay in the catalog, and
+                                    # nothing downstream takes the failed run for new data.
                                     for key_path in key_paths:
-                                        yield dg.MaterializeResult(
+                                        yield dg.AssetObservation(
+                                            partition=str(context.partition_key) if context.has_partition_key else None,
                                             asset_key=dg.AssetKey(list(key_path)),
                                             metadata={**run_metadata, "outcome": dg.MetadataValue.text("failed")},
                                         )
@@ -858,7 +1054,8 @@ def _build_adf_defs(
                                         f"ADF pipeline run was cancelled (run_id={run_id})"
                                     )
                                     for key_path in key_paths:
-                                        yield dg.MaterializeResult(
+                                        yield dg.AssetObservation(
+                                            partition=str(context.partition_key) if context.has_partition_key else None,
                                             asset_key=dg.AssetKey(list(key_path)),
                                             metadata={**run_metadata, "outcome": dg.MetadataValue.text("cancelled")},
                                         )
@@ -889,7 +1086,8 @@ def _build_adf_defs(
                                 f"ADF pipeline run timed out after {_max_wait_seconds}s"
                             )
                             for key_path in key_paths:
-                                yield dg.MaterializeResult(
+                                yield dg.AssetObservation(
+                                            partition=str(context.partition_key) if context.has_partition_key else None,
                                     asset_key=dg.AssetKey(list(key_path)),
                                     metadata={
                                         "run_id": dg.MetadataValue.text(run_id),
@@ -941,60 +1139,55 @@ def _build_adf_defs(
                 object_kind="trigger", object_name=trigger_name,
             )
 
-            @dg.asset(
-                retry_policy=_retry_policy,
-                key=_trigger_spec.key,
-                group_name=_trigger_spec.group_name,
-                description=_trigger_spec.description,
-                metadata=dict(_trigger_spec.metadata or {}),
-                tags=dict(_trigger_spec.tags or {}),
-                kinds=set(_trigger_spec.kinds or set()),
-                owners=list(_trigger_spec.owners) if _trigger_spec.owners else None,
-            )
-            def trigger_asset(
-                context: dg.AssetExecutionContext,
-                _trigger_name: str = trigger_name,
-                _subscription_id: str = subscription_id,
-                _resource_group_name: str = resource_group_name,
-                _factory_name: str = factory_name,
-                _tenant_id: Optional[str] = tenant_id,
-                _client_id: Optional[str] = client_id,
-                _client_secret: Optional[str] = client_secret,
-            ):
-                """Start an Azure Data Factory trigger (no-op if already running)."""
-                adf_client = _get_client(
-                    _subscription_id, _tenant_id, _client_id, _client_secret
+            # A function of its own: an @asset takes every extra parameter for an upstream asset.
+            def _make_trigger_asset(_trigger_name, _trigger_spec):
+                @dg.asset(
+                    retry_policy=_retry_policy,
+                    key=_trigger_spec.key,
+                    group_name=_trigger_spec.group_name,
+                    description=_trigger_spec.description,
+                    metadata=dict(_trigger_spec.metadata or {}),
+                    tags=dict(_trigger_spec.tags or {}),
+                    kinds=set(_trigger_spec.kinds or set()),
+                    owners=list(_trigger_spec.owners) if _trigger_spec.owners else None,
                 )
+                def trigger_asset(context: dg.AssetExecutionContext):
+                    """Start an Azure Data Factory trigger (no-op if already running)."""
+                    adf_client = _get_client(
+                        subscription_id, tenant_id, client_id, client_secret
+                    )
 
-                trigger = adf_client.triggers.get(
-                    _resource_group_name,
-                    _factory_name,
-                    _trigger_name,
-                )
-                runtime_state = getattr(trigger, "runtime_state", "Unknown")
-                context.log.info(f"Trigger runtime state: {runtime_state}")
-
-                if runtime_state != "Started":
-                    adf_client.triggers.begin_start(
-                        _resource_group_name,
-                        _factory_name,
+                    trigger = adf_client.triggers.get(
+                        resource_group_name,
+                        factory_name,
                         _trigger_name,
-                    ).result()
-                    context.log.info(f"Trigger {_trigger_name} started")
-                else:
-                    context.log.info(f"Trigger {_trigger_name} already running")
+                    )
+                    runtime_state = getattr(trigger, "runtime_state", "Unknown")
+                    context.log.info(f"Trigger runtime state: {runtime_state}")
 
-                return dg.MaterializeResult(
-                    metadata={
-                        "trigger_name": dg.MetadataValue.text(_trigger_name),
-                        "runtime_state": dg.MetadataValue.text("Started"),
-                        "trigger_type": dg.MetadataValue.text(
-                            getattr(trigger, "type", "Unknown") or "Unknown"
-                        ),
-                    }
-                )
+                    if runtime_state != "Started":
+                        adf_client.triggers.begin_start(
+                            resource_group_name,
+                            factory_name,
+                            _trigger_name,
+                        ).result()
+                        context.log.info(f"Trigger {_trigger_name} started")
+                    else:
+                        context.log.info(f"Trigger {_trigger_name} already running")
 
-            assets.append(trigger_asset)
+                    return dg.MaterializeResult(
+                        metadata={
+                            "trigger_name": dg.MetadataValue.text(_trigger_name),
+                            "runtime_state": dg.MetadataValue.text("Started"),
+                            "trigger_type": dg.MetadataValue.text(
+                                getattr(trigger, "type", "Unknown") or "Unknown"
+                            ),
+                        }
+                    )
+
+                return trigger_asset
+
+            assets.append(_make_trigger_asset(trigger_name, _trigger_spec))
 
     # ── Observation sensor ─────────────────────────────────────────────────────
     if generate_sensor and (import_pipelines or import_triggers):
@@ -1027,12 +1220,8 @@ def _build_adf_defs(
                 last_updated_before=now,
             )
 
-            pipeline_runs = adf_client.pipeline_runs.query_by_factory(
-                resource_group_name, factory_name, filter_params
-            )
-
-            asset_events: List[dg.AssetMaterialization] = []
-            for run in pipeline_runs.value:
+            asset_events: List[Any] = []
+            for run in _all_runs(adf_client.pipeline_runs.query_by_factory, resource_group_name, factory_name, filter_params):
                 if run.status not in ("Succeeded", "Failed", "Cancelled"):
                     continue
                 run_pipeline_name = run.pipeline_name or ""
@@ -1071,17 +1260,16 @@ def _build_adf_defs(
                         "filtered out) -- skipping observation."
                     )
                     continue
+                partition = (getattr(run, "parameters", None) or {}).get(partition_parameter_name or "partition_key") if _partitions_def else None
                 for key in resolved_keys:
-                    asset_events.append(dg.AssetMaterialization(
-                        asset_key=key,
-                        metadata=meta,
-                    ))
+                    if run.status != "Succeeded":  # no new data, only news
+                        asset_events.append(dg.AssetObservation(asset_key=key, partition=partition, metadata=meta))
+                    elif not _already_recorded(context, key, run.run_id):
+                        asset_events.append(dg.AssetMaterialization(asset_key=key, partition=partition, metadata=meta))
 
             # Log trigger run activity (not asset-shaped, just log)
-            trigger_runs = adf_client.trigger_runs.query_by_factory(
-                resource_group_name, factory_name, filter_params
-            )
-            for run in trigger_runs.value:
+            filter_params = RunFilterParameters(last_updated_after=last_check, last_updated_before=now)
+            for run in _all_runs(adf_client.trigger_runs.query_by_factory, resource_group_name, factory_name, filter_params):
                 if run.status in ("Succeeded", "Failed"):
                     context.log.info(
                         f"Trigger run: {run.trigger_name} — Status: {run.status} — "
@@ -1403,9 +1591,18 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
     capture_activity_metadata: bool = Field(default=True)
 
     # ── Partitions ──────────────────────────────────────────────────────
-    partition_type: Optional[str] = Field(default=None)
-    partition_start: Optional[str] = Field(default=None)
-    partition_values: Optional[List[str]] = Field(default=None)
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in pipeline_parameters.",
+    )
+    partition_start: Optional[str] = Field(default=None, description="First partition date, e.g. '2026-01-01'. Needed for time-based partitions.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Values for static or multi partitions, e.g. 'north,south'.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name of the dynamic partition set (partition_type='dynamic').")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="Format of the partition keys when partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="0 offers only finished periods (yesterday and before). 1 also offers the current one.")
+    partition_timezone: Optional[str] = Field(default=None, description="Timezone of the partitions, e.g. 'America/New_York' (default UTC).")
 
     # ── Freshness / retry ───────────────────────────────────────────────
     freshness_max_lag_minutes: Optional[int] = Field(default=None)
@@ -1427,7 +1624,7 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners',), csv=(), tags=('asset_tags',))
+        return coerce_field_shapes(data, lists=('owners',), csv=('partition_values',), tags=('asset_tags',))
 
     @model_validator(mode="before")
     @classmethod
@@ -1633,6 +1830,7 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
         _cid = os.environ.get(self.workspace.client_id_env_var) if self.workspace.client_id_env_var else None
         _sec = os.environ.get(self.workspace.client_secret_env_var) if self.workspace.client_secret_env_var else None
 
+        _first_day = {"hourly": "2024-01-01-00:00"}.get(self.partition_type or "", "2024-01-01") if self.partition_type in ("daily", "weekly", "monthly", "hourly") else None
         base_defs = _build_adf_defs(
             pipelines=pipelines,
             trigger_names=trigger_names,
@@ -1669,6 +1867,11 @@ class AzureDataFactoryComponent(StateBackedComponent, Model, Resolvable):
             get_client_fn=self.get_adf_client,
             translation_fn=self.translation,
             asset_key_prefix=self.asset_key_prefix,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start or _first_day, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
         )
 
         # Extend with UNTESTED external-asset kinds.

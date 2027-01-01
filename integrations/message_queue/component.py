@@ -161,15 +161,41 @@ def _table_write_options(engine, df, rows=1000):
 
     Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
     rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
-    page lacks into '?', so text goes into NVARCHAR columns."""
+    page lacks into '?', so text goes into NVARCHAR columns. ClickHouse makes no table without a table engine, and its
+    columns take no empty values unless told to: a table that isn't there yet becomes a MergeTree of nullable columns."""
     mssql = engine.dialect.name == "mssql"
+    if engine.dialect.name.startswith("clickhouse"):
+        from sqlalchemy import DDL, event
+
+        kinds = {"big_integer": "Int64", "integer": "Int32", "small_integer": "Int16", "float": "Float64", "boolean": "Bool",
+                 "date": "Date32", "datetime": "DateTime64(6)", "TIMESTAMP": "DateTime64(6)"}
+
+        def _clickhouse_table(conn, clause, many, one, *_):
+            if getattr(clause, "__visit_name__", "") == "create_table" and getattr(clause.element, "engine", None) is None:
+                names = conn.dialect.identifier_preparer
+                columns = ", ".join(f"{names.quote_identifier(c.name)} Nullable({kinds.get(c.type.__visit_name__, 'String')})" for c in clause.element.columns)
+                clause = DDL(f"CREATE TABLE {names.format_table(clause.element)} ({columns}) ENGINE = MergeTree ORDER BY tuple()".replace("%", "%%"))
+            return clause, many, one
+
+        event.listen(engine, "before_execute", _clickhouse_table, retval=True)
     rows = min(rows or 1000, 1000) if mssql else rows or 1000
     options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
     if mssql:
-        from sqlalchemy import NVARCHAR
+        from urllib.parse import unquote
 
+        from sqlalchemy import NVARCHAR, VARCHAR
+        from sqlalchemy.dialects.mssql import DATETIME2
+
+        server = unquote(str(getattr(getattr(engine, "engine", engine), "url", ""))).lower()
+        fabric = "datawarehouse.fabric.microsoft.com" in server or "datawarehouse.pbidedicated.windows.net" in server
+        synapse = "sql.azuresynapse.net" in server
         text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
-        options["dtype"] = {c: NVARCHAR(None) for c in text}
+        # A Fabric warehouse has no NVARCHAR and no DATETIME; its VARCHAR holds every letter.
+        options["dtype"] = {c: VARCHAR(None) if fabric else NVARCHAR(4000 if synapse else None) for c in text}
+        if fabric:
+            options["dtype"].update({c: DATETIME2(6) for i, c in enumerate(df.columns) if str(df.dtypes.iloc[i]).startswith("datetime64")})
+        if synapse:  # takes one row per INSERT
+            options["method"] = None
     return options
 # END table-write options
 
@@ -566,7 +592,85 @@ class _RabbitQueue:
             self.connection.close()
 
 
-_SERVICES = {"azure_queue": _AzureQueue, "sqs": _SqsQueue, "rabbitmq": _RabbitQueue}
+class _ServiceBusQueue:
+    """Azure Service Bus. `queue_name` is a queue, or 'topic/subscription' to read and 'topic/' to send to a topic."""
+
+    def __init__(self, component, connection):
+        from azure.servicebus import AutoLockRenewer, ServiceBusClient
+
+        self.connection, self.component = connection, component
+        self.client = connection.get_client() if connection is not None else ServiceBusClient.from_connection_string(_require_env(component.connection_env_var))
+        self.topic, _, self.subscription = component.queue_name.rpartition("/") if "/" in component.queue_name else ("", "", component.queue_name)
+        self.renewer, self.receiver = AutoLockRenewer(max_lock_renewal_duration=6 * 3600), None
+
+    def _receiver(self, **kwargs):
+        if self.topic:
+            return self.client.get_subscription_receiver(self.topic, self.subscription, **kwargs)
+        return self.client.get_queue_receiver(self.subscription, **kwargs)
+
+    def _admin(self):
+        from azure.servicebus.management import ServiceBusAdministrationClient
+
+        if self.connection is not None:
+            return self.connection.get_admin_client()
+        return ServiceBusAdministrationClient.from_connection_string(_require_env(self.component.connection_env_var))
+
+    def waiting(self):
+        with self._receiver() as receiver:  # counting them needs the Manage right, looking only Listen
+            return len(receiver.peek_messages(max_message_count=100))
+
+    def receive(self, most, hide_seconds):
+        self.receiver = self._receiver(auto_lock_renewer=self.renewer)
+        count = 0
+        while count < most:
+            found = self.receiver.receive_messages(max_message_count=min(100, most - count), max_wait_time=3)
+            if not found:
+                return
+            for m in found:
+                count += 1
+                sent_at = m.enqueued_time_utc.isoformat() if m.enqueued_time_utc else ""
+                yield _Message(f"{m.sequence_number}-{sent_at}", str(m), m, sent_at=sent_at, times_read=(m.delivery_count or 0) + 1)
+
+    def remove(self, messages):
+        for m in messages:
+            self.receiver.complete_message(m.handle)
+
+    def give_back(self, messages):
+        for m in messages:
+            self.receiver.abandon_message(m.handle)
+
+    def create(self):
+        if self.topic:
+            return
+        try:
+            self._admin().create_queue(self.subscription)
+        except Exception:  # it is there, or the login may not make queues: sending says so if it is missing
+            pass
+
+    def send(self, texts):
+        from azure.servicebus import ServiceBusMessage
+
+        with (self.client.get_topic_sender(self.topic) if self.topic else self.client.get_queue_sender(self.subscription)) as sender:
+            batch = sender.create_message_batch()
+            for text in texts:
+                try:
+                    batch.add_message(ServiceBusMessage(text))
+                except ValueError:  # the batch is full, or this one message is larger than the queue takes
+                    if len(batch):
+                        sender.send_messages(batch)
+                    batch = sender.create_message_batch()
+                    batch.add_message(ServiceBusMessage(text))
+            if len(batch):
+                sender.send_messages(batch)
+
+    def close(self):
+        self.renewer.close()
+        if self.receiver is not None:
+            self.receiver.close()
+        self.client.close()
+
+
+_SERVICES = {"azure_queue": _AzureQueue, "servicebus": _ServiceBusQueue, "sqs": _SqsQueue, "rabbitmq": _RabbitQueue}
 
 
 def _rows_of(text):
@@ -595,15 +699,15 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
         ```
     """
 
-    service: Literal["azure_queue", "sqs", "rabbitmq"] = Field(description="Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.")
-    queue_name: str = Field(description="Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.")
+    service: Literal["azure_queue", "servicebus", "sqs", "rabbitmq"] = Field(description="Where the queue is: 'azure_queue' (Azure Storage), 'servicebus' (Azure Service Bus), 'sqs' (Amazon SQS) or 'rabbitmq'.")
+    queue_name: str = Field(description="Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. For a Service Bus topic: 'topic/subscription' to read, 'topic/' to send.")
     resource_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of a connection in this project: an Azure storage, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here.",
+        description="Name (resource_key) of a connection in this project: an Azure storage, Service Bus, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here.",
     )
     connection_env_var: Optional[str] = Field(
         default=None,
-        description="Environment variable holding the storage account's connection string (azure_queue) or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login.",
+        description="Environment variable holding the connection string of the storage account (azure_queue) or of the Service Bus namespace (servicebus), or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login.",
         json_schema_extra={"ui:widget": "env_var"},
     )
     region_name: Optional[str] = Field(default=None, description="Amazon SQS only: the AWS region.")
@@ -618,7 +722,7 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
     schema_name: Optional[str] = Field(default=None, description="Schema of the table.")
     if_exists: Literal["append", "replace", "fail"] = Field(default="append", description="When the table is already there: 'append' adds the rows, 'replace' starts it over, 'fail' stops.")
     max_messages: int = Field(default=10000, ge=1, description="Most messages to save in one run.")
-    hide_seconds: int = Field(default=300, ge=1, description="Seconds other readers don't see the messages while a run saves them (not for rabbitmq).")
+    hide_seconds: int = Field(default=300, ge=1, description="Seconds other readers don't see the messages while a run saves them (azure_queue and sqs: the others keep them until the run is done).")
 
     job_name: Optional[str] = Field(default=None, description="Start this job once per message. The message is in the run's tag sensor/event.")
     asset_keys: Optional[List[str]] = Field(default=None, description="Run these assets, such as an agent, once per message. The message is in the run's tag agentic/input, which agentic_pipeline reads as {input}.")

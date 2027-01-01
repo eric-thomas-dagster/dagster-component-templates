@@ -2,5 +2,6 @@ pandas>=1.3.0
 sqlalchemy>=2.0.0
 tabulate
 azure-storage-queue
+azure-servicebus
 boto3>=1.26.0
 pika>=1.3.0

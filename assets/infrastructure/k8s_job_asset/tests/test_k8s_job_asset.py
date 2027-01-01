@@ -604,3 +604,31 @@ def test_without_template_vars_only_the_partition_key_is_filled_in(mod, monkeypa
     component = mod.K8sJobAssetComponent(asset_name="a", image="i", args=["{partition_key}", "{ds}"], partition_type="daily", partition_start="2026-01-01")
     assert dg.materialize(component.build_defs(None).assets, partition_key="2026-01-05").success
     assert captured["args"] == ["2026-01-05", "{ds}"]
+
+
+def test_last_log_line_is_the_return_value_and_the_cluster_stops_a_late_pod(mod, monkeypatch):
+    import types
+
+    import kubernetes
+
+    calls = _patch_execute(monkeypatch, mod)
+    asked = {}
+
+    class Api:
+        def list_namespaced_pod(self, namespace, label_selector):
+            asked["job"] = label_selector
+            meta = types.SimpleNamespace(name="p", creation_timestamp=1)
+            return types.SimpleNamespace(items=[types.SimpleNamespace(metadata=meta, spec=types.SimpleNamespace(containers=[types.SimpleNamespace(name="c")]))])
+
+        def read_namespaced_pod_log(self, *a, **k):
+            return "working\n[1, 2]\n\n"
+
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", Api)
+    made = mod.K8sJobAssetComponent(asset_name="a", image="i", return_last_log_line=True, timeout_seconds=60)
+    import dagster as dg
+
+    result = dg.materialize([made.build_defs(None).assets[0]])
+    assert result.asset_materializations_for_node("a")[0].metadata["return_value"].value == [1, 2]
+    call = calls[-1] if isinstance(calls, list) else calls
+    assert asked["job"] == f"job-name={call['k8s_job_name']}"
+    assert call["job_spec_config"]["active_deadline_seconds"] == 60

@@ -155,15 +155,41 @@ def _table_write_options(engine, df, rows=1000):
 
     Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
     rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
-    page lacks into '?', so text goes into NVARCHAR columns."""
+    page lacks into '?', so text goes into NVARCHAR columns. ClickHouse makes no table without a table engine, and its
+    columns take no empty values unless told to: a table that isn't there yet becomes a MergeTree of nullable columns."""
     mssql = engine.dialect.name == "mssql"
+    if engine.dialect.name.startswith("clickhouse"):
+        from sqlalchemy import DDL, event
+
+        kinds = {"big_integer": "Int64", "integer": "Int32", "small_integer": "Int16", "float": "Float64", "boolean": "Bool",
+                 "date": "Date32", "datetime": "DateTime64(6)", "TIMESTAMP": "DateTime64(6)"}
+
+        def _clickhouse_table(conn, clause, many, one, *_):
+            if getattr(clause, "__visit_name__", "") == "create_table" and getattr(clause.element, "engine", None) is None:
+                names = conn.dialect.identifier_preparer
+                columns = ", ".join(f"{names.quote_identifier(c.name)} Nullable({kinds.get(c.type.__visit_name__, 'String')})" for c in clause.element.columns)
+                clause = DDL(f"CREATE TABLE {names.format_table(clause.element)} ({columns}) ENGINE = MergeTree ORDER BY tuple()".replace("%", "%%"))
+            return clause, many, one
+
+        event.listen(engine, "before_execute", _clickhouse_table, retval=True)
     rows = min(rows or 1000, 1000) if mssql else rows or 1000
     options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
     if mssql:
-        from sqlalchemy import NVARCHAR
+        from urllib.parse import unquote
 
+        from sqlalchemy import NVARCHAR, VARCHAR
+        from sqlalchemy.dialects.mssql import DATETIME2
+
+        server = unquote(str(getattr(getattr(engine, "engine", engine), "url", ""))).lower()
+        fabric = "datawarehouse.fabric.microsoft.com" in server or "datawarehouse.pbidedicated.windows.net" in server
+        synapse = "sql.azuresynapse.net" in server
         text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
-        options["dtype"] = {c: NVARCHAR(None) for c in text}
+        # A Fabric warehouse has no NVARCHAR and no DATETIME; its VARCHAR holds every letter.
+        options["dtype"] = {c: VARCHAR(None) if fabric else NVARCHAR(4000 if synapse else None) for c in text}
+        if fabric:
+            options["dtype"].update({c: DATETIME2(6) for i, c in enumerate(df.columns) if str(df.dtypes.iloc[i]).startswith("datetime64")})
+        if synapse:  # takes one row per INSERT
+            options["method"] = None
     return options
 # END table-write options
 
@@ -497,7 +523,7 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.add_output_metadata(_column_lineage_md)
             import os, json
             import pandas as pd
-            from azure.servicebus import ServiceBusClient
+            from azure.servicebus import AutoLockRenewer, ServiceBusClient
 
             connection = getattr(context.resources, _self.servicebus_resource_key) if _self.servicebus_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
@@ -510,13 +536,15 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 sb_client = connection.get_client()
             else:
                 sb_client = ServiceBusClient.from_connection_string(_require_env(_self.connection_string_env_var))
-            with sb_client:
+            # messages stay ours until they are saved, however long that takes
+            with sb_client, AutoLockRenewer(max_lock_renewal_duration=6 * 3600) as renewer:
                 if _self.queue_name:
-                    receiver = sb_client.get_queue_receiver(queue_name=_self.queue_name)
+                    receiver = sb_client.get_queue_receiver(queue_name=_self.queue_name, auto_lock_renewer=renewer)
                 else:
                     receiver = sb_client.get_subscription_receiver(
                         topic_name=_self.topic_name,
                         subscription_name=_self.subscription_name,
+                        auto_lock_renewer=renewer,
                     )
 
                 context.log.info(f"Draining up to {max_msgs} messages from {source_desc}")
@@ -536,6 +564,8 @@ class ServiceBusToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                     records.append(body)
                                 elif isinstance(body, list):
                                     records.extend(body)
+                                else:
+                                    raise ValueError("not a JSON object")
                                 received_msgs.append(msg)
                             except Exception as e:
                                 context.log.warning(f"Skipping unparseable message: {e}")

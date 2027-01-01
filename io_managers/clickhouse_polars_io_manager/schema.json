@@ -20,10 +20,11 @@
       "required": true
     },
     "port": {
-      "description": "ClickHouse port.",
+      "description": "ClickHouse's native port: 9440 with encryption (ClickHouse Cloud), 9000 without. Not the web port (8443 / 8123).",
       "type": "integer",
       "label": "Port",
-      "required": false
+      "required": false,
+      "default": 9440
     },
     "username_env_var": {
       "description": "Env var with username.",
@@ -46,7 +47,7 @@
       "required": false
     },
     "secure": {
-      "description": "Use HTTPS.",
+      "description": "Encrypt the connection. Turn it off for port 9000.",
       "type": "boolean",
       "label": "Secure",
       "required": false

@@ -328,6 +328,34 @@ def _run_per_partition(context, compute, partitions_def, loop, args, kwargs):
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+# BEGIN partition date rows (inlined per component; keep copies identical, see tests/test_partition_date_rows.py)
+def _in_partition_dates(context, values, date_key):
+    """True for each date that falls inside the partition `date_key`: a day, hour, week or month (or a cron period).
+
+    A date without a time zone counts as the partitions' own time zone."""
+    import pandas as pd
+
+    dates = pd.to_datetime(values, errors="coerce")
+    missed = dates.isna() & values.notna()
+    if missed.any() or dates.dtype == object:  # dates written in different ways in one column
+        dates = pd.to_datetime(values, errors="coerce", format="mixed", utc=dates.dtype == object)
+    try:
+        partitions = context.assets_def.partitions_def
+        for dimension in getattr(partitions, "partitions_defs", None) or ():
+            if dimension.name == "date":
+                partitions = dimension.partitions_def
+        window = partitions.time_window_for_partition_key(str(date_key))
+    except Exception:  # not a time partition: the key may still be a day, otherwise dates say nothing about it
+        if pd.isna(pd.to_datetime(str(date_key), errors="coerce")):
+            return dates.isna() | dates.notna()
+        return dates.dt.strftime("%Y-%m-%d") == str(date_key)
+    start, end = pd.Timestamp(window.start), pd.Timestamp(window.end)
+    if dates.dt.tz is None:
+        start, end = start.tz_localize(None), end.tz_localize(None)
+    return (dates >= start) & (dates < end)
+# END partition date rows
+
+
 class RFMSegmentationComponent(Component, Model, Resolvable):
     """Component for RFM (Recency, Frequency, Monetary) customer segmentation.
 
@@ -741,8 +769,8 @@ group_name=group_name,
                     # Compare at day granularity -- partition_date_column may hold a
                     # full timestamp (e.g. "2026-09-15 02:44:56"), which never
                     # string-equals the bare "YYYY-MM-DD" partition key.
-                    _col_dates = pd.to_datetime(df[partition_date_column], errors="coerce").dt.strftime("%Y-%m-%d")
-                    df = df[_col_dates == _date_key]
+                    _in_dates = _in_partition_dates(context, df[partition_date_column], _date_key)
+                    df = df[_in_dates]
                 if partition_static_column and partition_static_column in df.columns and _static_key:
                     df = df[df[partition_static_column].astype(str) == _static_key]
                 elif partition_static_column and partition_static_column in df.columns and not _is_multi:

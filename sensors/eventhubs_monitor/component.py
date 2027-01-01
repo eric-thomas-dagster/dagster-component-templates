@@ -213,12 +213,13 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
 
             run_requests = []
             new_cursor_data = dict(cursor_data)
+            problems = []
 
             try:
                 partition_ids = client.get_partition_ids()
 
                 for partition_id in partition_ids:
-                    starting_position = cursor_data.get(partition_id, "@earliest")
+                    starting_position = cursor_data.get(partition_id, "-1")  # "-1": from the first event
 
                     events_collected = []
                     failures = []
@@ -248,6 +249,7 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
                     finally:
                         reader.close()
                     if failures:
+                        problems.append(f"partition {partition_id}: {failures[0]}")
                         context.log.error(f"Error reading partition {partition_id}: {failures[0]}")
 
                     for partition_ctx, event in events_collected:
@@ -291,7 +293,7 @@ class EventHubsMonitorSensorComponent(Component, Model, Resolvable):
                 )
 
             return SensorResult(
-                skip_reason=f"No new events in Event Hub '{eventhub_name}'",
+                skip_reason=f"Could not read Event Hub '{eventhub_name}': {'; '.join(problems)}" if problems else f"No new events in Event Hub '{eventhub_name}'",
                 cursor=json.dumps(new_cursor_data),
             )
 

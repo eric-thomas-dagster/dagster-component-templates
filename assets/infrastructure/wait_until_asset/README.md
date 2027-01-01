@@ -26,6 +26,8 @@ attributes:
 | `file_exists` | a glob pattern matches at least one path | `file_pattern` |
 | `time_of_day` | today's wall-clock time (in `timezone`) has passed `time_of_day` | `time_of_day` |
 | `delay` | `delay_seconds` have passed since the run's reference time | `delay_seconds` |
+| `asset_updated` | `wait_for_asset` was made, for `wait_partition` and / or since `wait_since`. Works for assets of other code locations and for reported ones | `wait_for_asset`, + `wait_partition` or `wait_since` |
+| `job_succeeded` | the same for a successful run of `wait_for_job` (with `asset_updated`: Airflow's `ExternalTaskSensor`; `execution_delta` is a negative `wait_since_offset_seconds`) | `wait_for_job`, + `wait_partition` or `wait_since` |
 | `sftp_file_exists` | `sftp_path` exists on an SFTP server (checked via `stat`, not a glob) | `sftp_host_env_var`, `sftp_username_env_var`, `sftp_path`, + `sftp_password_env_var` or `sftp_private_key_env_var` |
 | `s3_key_exists` | `s3_key` exists in `s3_bucket` (checked via `head_object`) | `s3_bucket`, `s3_key` |
 | `gcs_object_exists` | `gcs_blob_name` exists in `gcs_bucket` | `gcs_bucket`, `gcs_blob_name` |
@@ -256,6 +258,12 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | `time_of_day` | `str` | — | condition='time_of_day' only (required then): 'HH:MM' (24h) in `timezone`. Met once today's wall-clock time has passed it. |
 | `delay_seconds` | `float` | — | condition='delay' only (required then): seconds after the run's reference time that must have passed. |
 | `timezone` | `str` | — | IANA timezone for condition='time_of_day' (default UTC). |
+| `wait_for_asset` | `str` | — | condition='asset_updated' only (required then): the asset's key, e.g. finance/orders. |
+| `wait_for_job` | `str` | — | condition='job_succeeded' only (required then): the job's name. Any code location of this Dagster deployment. |
+| `wait_partition` | `str` | — | condition='asset_updated' / 'job_succeeded': the partition that has to be there, e.g. '{partition_key}' with template_vars on. Set this, wait_since or both. |
+| `wait_since` | `str` | — | condition='asset_updated' / 'job_succeeded': only what was made at or after this date or time counts (ISO format, UTC unless it says otherwise), e.g. '{data_interval_end}' with template_vars on. Older results don't. |
+| `wait_since_offset_seconds` | `float` | `0` | Added to wait_since: -3600 is an hour earlier (Airflow's execution_delta). |
+| `wait_fail_if_failed` | `bool` | `false` | condition='job_succeeded': fail at once when the newest matching run failed or was canceled (Airflow's failed_states), instead of waiting for another. |
 | `sftp_resource_key` | `str` | — | condition='sftp_file_exists' only: name (resource_key) of an SFTP connection in this project (an sftp_resource component). Set this OR the host, username and password settings. |
 | `sftp_host_env_var` | `str` | — | condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var. |
 | `sftp_username_env_var` | `str` | — | condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP username. |

@@ -13,11 +13,11 @@ class ClickhouseIOManagerComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="io_manager", description="Dagster resource key.")
     host: str = Field(description="ClickHouse host (no protocol).")
-    port: int = Field(default=8443, description="ClickHouse port (8443 HTTPS, 8123 HTTP).")
+    port: int = Field(default=9440, description="ClickHouse's native port: 9440 with encryption (ClickHouse Cloud), 9000 without. Not the web port (8443 / 8123).")
     username_env_var: str = Field(default="CLICKHOUSE_USER", description="Env var with username.", json_schema_extra={"ui:widget": "env_var"})
     password_env_var: str = Field(default="CLICKHOUSE_PASSWORD", description="Env var with password.", json_schema_extra={"ui:widget": "env_var"})
     database: str = Field(default="default", description="ClickHouse database.")
-    secure: bool = Field(default=True, description="Use HTTPS.")
+    secure: bool = Field(default=True, description="Encrypt the connection. Turn it off for port 9000.")
 
     @classmethod
     def get_form_config(cls):

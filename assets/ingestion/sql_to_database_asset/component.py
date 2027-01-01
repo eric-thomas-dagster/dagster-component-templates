@@ -150,10 +150,272 @@ def _apply_column_mapping(df, column_mapping, mode):
 _DESTINATION_OPTION_KEYS = ("keep_identity", "keep_nulls", "batch_size", "table_lock", "check_constraints")
 
 
-def resolve_source_parameters(source_parameters, run_config_values=None):
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context, partition_key=None):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      logical_date             ISO logical datetime, same as ts [{{ logical_date }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+      retry_number / try_number  0-based retry of this step / 1-based attempt [{{ ti.try_number }}]
+    Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`), and/or an offset
+    of days, hours or weeks: `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` (Airflow's `macros.ds_add`).
+    `{ts@America/New_York:%Y-%m-%d}` reads the moment in that time zone first (daylight saving included).
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses, in order: the `template_vars/logical_date` run tag (ISO date or datetime,
+    to pin the business date of a manual rerun), its schedule tick (the dagster/scheduled_execution_time
+    tag), else the current UTC time, with data_interval_start == data_interval_end; it has no
+    partition_* names. With the run tag `template_vars/interval_cron` (and optionally
+    `template_vars/interval_timezone`, default UTC) an unpartitioned run reproduces Airflow 2's data
+    interval: data_interval_end = that time, data_interval_start = the cron's previous tick, and
+    ds / ts / logical_date = data_interval_start. Set it with cron_schedule's `tags`.
+
+    `partition_key` renders the values of ONE key of a backfill range (backfill_policy single_run)."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    try:
+        retry = int(getattr(context, "retry_number", 0) or 0)
+    except Exception:
+        retry = 0
+    tokens["retry_number"] = str(retry)
+    tokens["try_number"] = str(retry + 1)
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partition_key is not None:
+        keys = [partition_key]
+    elif partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            if partition_key is not None:
+                window = context.assets_def.partitions_def.time_window_for_partition_key(partition_key)
+            else:
+                window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        for tag in ("template_vars/logical_date", "dagster/scheduled_execution_time"):
+            raw = tags.get(tag)
+            if not raw:
+                continue
+            try:
+                start = _dt.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+            except ValueError:
+                if tag == "template_vars/logical_date":
+                    raise ValueError(f"template_vars: run tag {tag}={raw!r} is not an ISO date or datetime.") from None
+                start = None
+                continue
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=_tz.utc)
+            break
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+        cron = tags.get("template_vars/interval_cron")
+        if cron:
+            zone = tags.get("template_vars/interval_timezone") or "UTC"
+            try:
+                from dagster._utils.schedules import reverse_cron_string_iterator as _rev
+            except ImportError as exc:  # pragma: no cover - older/newer Dagster without the helper
+                raise ValueError("template_vars/interval_cron needs dagster._utils.schedules.reverse_cron_string_iterator") from exc
+            previous = next(_rev(end.timestamp() - 1, str(cron), str(zone)))
+            start = previous.astimezone(end.tzinfo) if end.tzinfo else previous
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "logical_date": start.isoformat(),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it.
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`;
+    `{name:+Nd}` / `{name:-Nh}` / `{name:+Nw}` shifts it by days, hours or weeks first, keeping the
+    name's own layout (`{ds_nodash:-3d}` is YYYYMMDD) unless a format follows: `{ds:-3d:%Y%m%d}`.
+    Using either on a name whose value isn't a date/time (run_id, a non-date partition key) raises.
+    `{name@Area/City}` converts the moment to that time zone before the offset and format:
+    `{ts@America/New_York:-1d:%Y%m%d}`. It needs a name with a time and a zone (ts, logical_date,
+    data_interval_start/_end); on others, and for an unknown zone, it raises."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td
+
+    def _parse(name, raw):
+        text = str(raw).replace("Z", "+00:00")
+        for layout in ("%Y%m%dT%H%M%S", "%Y%m%d"):
+            try:
+                return _dt.strptime(text, layout)
+            except ValueError:
+                pass
+        try:
+            return _dt.fromisoformat(text)
+        except ValueError:
+            return None
+
+    def _layout(name, raw):
+        text = str(raw)
+        if _re.fullmatch(r"\d{8}T\d{6}", text):
+            return "%Y%m%dT%H%M%S"
+        if _re.fullmatch(r"\d{8}", text):
+            return "%Y%m%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return "%Y-%m-%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", text):
+            return "%Y-%m-%dT%H:%M:%S"
+        return None
+
+    if isinstance(value, str):
+        def _one(match):
+            name, zone, fmt = match.group(1), match.group(2), match.group(3)
+            if name in tokens:
+                if zone is not None:
+                    from zoneinfo import ZoneInfo as _Zone
+                    when = _parse(name, tokens[name])
+                    if when is None or when.tzinfo is None:
+                        raise ValueError(
+                            f"template_vars: {{{name}@{zone}}} -- {name} ({tokens[name]!r}) has no time zone to convert "
+                            "from; use ts, logical_date, data_interval_start or data_interval_end."
+                        )
+                    try:
+                        moved = when.astimezone(_Zone(zone)).isoformat()
+                    except Exception as exc:
+                        raise ValueError(f"template_vars: {{{name}@{zone}}} -- unknown time zone {zone!r}.") from exc
+                    if fmt is None:
+                        return moved
+                    return _render_run_template("{" + name + ":" + fmt + "}", {**tokens, name: moved})
+                if fmt is None:
+                    return tokens[name]
+                offset = _re.fullmatch(r"([+-]\d+)([dhw])(?::(.+))?", fmt)
+                when = _parse(name, tokens[name])
+                if when is None:
+                    raise ValueError(
+                        f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
+                        f"({tokens[name]!r}); a :format or :offset applies to ds, ts, logical_date, "
+                        "data_interval_start/_end, prev_ds/next_ds (+ _nodash) and a time-based partition's "
+                        "partition_date/_start/_end."
+                    )
+                if offset is None:
+                    return when.strftime(fmt)
+                amount, unit, out = int(offset.group(1)), offset.group(2), offset.group(3)
+                when = when + {"d": _td(days=amount), "h": _td(hours=amount), "w": _td(weeks=amount)}[unit]
+                if out:
+                    return when.strftime(out)
+                layout = _layout(name, tokens[name])
+                return when.strftime(layout) if layout else when.isoformat()
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?:@([A-Za-z][A-Za-z0-9_+/-]*))?(?::([^{}\n]+))?\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
+def _with_installed_driver(url):
+    """SQLAlchemy 2.1 takes psycopg 3 for a bare `postgresql://`. Where only psycopg2 is installed, say so in the URL."""
+    from importlib.util import find_spec
+
+    text = str(url)
+    for bare in ("postgresql://", "postgres://"):
+        if text.startswith(bare) and find_spec("psycopg2"):
+            if bare == "postgres://" or not find_spec("psycopg"):
+                return "postgresql+psycopg2://" + text[len(bare):]
+    return url
+
+
+def _upstream_value(loaded, name, spec, partition_key=None, several=False):
+    """One value out of what an upstream asset returned: the value itself, or a field of its (first) row."""
+    if several and isinstance(loaded, dict) and partition_key in loaded:   # a range of partitions loads as {key: value}
+        loaded = loaded[partition_key]
+    field = spec.get("field")
+    if field is not None:
+        if hasattr(loaded, "to_dict") and hasattr(loaded, "iloc"):         # a DataFrame
+            loaded = loaded.to_dict("records")
+        if isinstance(loaded, (list, tuple)):
+            loaded = loaded[0] if loaded else {}
+        if not isinstance(loaded, dict) or field not in loaded:
+            raise ValueError(
+                f"sql_to_database_asset: source parameter {name!r} reads {field!r} from {spec['upstream']!r}, "
+                f"which gave {sorted(map(str, loaded)) if isinstance(loaded, dict) else type(loaded).__name__}."
+            )
+        loaded = loaded[field]
+    return loaded.item() if hasattr(loaded, "item") and callable(loaded.item) else loaded
+
+
+def resolve_source_parameters(source_parameters, run_config_values=None, upstream=None):
     """Values bound to source_query's :name markers. Each value is a literal, {env: NAME}
-    (read from that env var at run time), or {run_config: KEY} (read from the run config's
-    source_parameters[KEY] at launch; add `default:` to make it optional)."""
+    (read from that env var at run time), {run_config: KEY} (read from the run config's
+    source_parameters[KEY] at launch; add `default:` to make it optional), or {upstream: ASSET,
+    field: NAME}, whose values the caller passes in `upstream` by parameter name."""
     run_config_values = run_config_values or {}
     out = {}
     for name, value in (source_parameters or {}).items():
@@ -171,6 +433,8 @@ def resolve_source_parameters(source_parameters, run_config_values=None):
                     f"which this run's config does not set (set source_parameters.{key} in the "
                     f"asset's run config)."
                 )
+        elif isinstance(value, dict) and "upstream" in value:
+            out[name] = (upstream or {})[name]
         else:
             out[name] = value
     return out
@@ -595,9 +859,10 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description=(
             "Named values bound to :name markers in source_query (SQLAlchemy text() binds, "
             "e.g. `EXEC Integration.GetCityUpdates :last_cutoff, :new_cutoff`). Each value is a "
-            "literal, {env: NAME} (read from that env var at run time), or {run_config: KEY} "
+            "literal, {env: NAME} (read from that env var at run time), {run_config: KEY} "
             "(read at launch from the run config's source_parameters[KEY]; add default: to make "
-            "it optional). Requires source_query. Positional ? markers are not rewritten: name them."
+            "it optional), or {upstream: ASSET_KEY, field: NAME} (what an earlier asset returned, "
+            "or one field of its first row: an audit id or a high-water mark). Requires source_query. Positional ? markers are not rewritten: name them."
         ),
     )
     destination_options: Optional[Dict[str, Any]] = Field(
@@ -666,7 +931,22 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "distinct destination table this asset run touches (e.g. 'TRUNCATE TABLE raw_contacts') -- "
                     "matches Azure Data Factory Copy activity's Sink 'Pre-copy script', which likewise assumes "
                     "an already-provisioned sink table. Runs once per distinct table, not once per partition key "
-                    "processed. Skipped entirely when dry_run is true.",
+                    "processed. With template_vars it can name the run's own day, e.g. \"DELETE FROM staging.orders "
+                    "WHERE day = '{ds}'\", and then runs once per day. Skipped entirely when dry_run is true.",
+    )
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Opt-in: substitute run-time values written as `{name}` into source_query, pre_copy_script and the text "
+            "values of source_parameters when the run starts: {ds}, {next_ds}, {prev_ds}, {ts}, {data_interval_start}, "
+            "{data_interval_end}, {partition_key}, {partition_start}, {partition_end}, {run_id} and the other names "
+            "sql_asset takes, with formats and offsets ({ds:-3d}, {ts:%H}). Single braces: `{{ ds }}` is filled in when "
+            "the project loads, not when it runs."
+        ),
+    )
+    add_partition_key_column: bool = Field(
+        default=True,
+        description="Add a _partition_key column holding the run's partition to the rows. Turn it off to load a table that already exists without that column.",
     )
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
     description: Optional[str] = Field(default=None)
@@ -828,6 +1108,13 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",
     )
+    pool: Optional[str] = Field(
+        default=None,
+        description=(
+            "Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the "
+            "same pool name, e.g. a limit on connections to one database). The number of slots is set on the deployment."
+        ),
+    )
     dry_run: bool = Field(
         default=False,
         description=(
@@ -874,6 +1161,11 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         if _self.source_parameters and not _self.source_query:
             raise ValueError("sql_to_database_asset: source_parameters needs source_query (they bind its :name markers).")
 
+        # Parameters that come from an earlier asset: loaded by Dagster, one input each.
+        _from_upstream = {n: v for n, v in (_self.source_parameters or {}).items() if isinstance(v, dict) and "upstream" in v}
+        _inputs = {n: f"parameter_{i}" for i, n in enumerate(_from_upstream)}
+        _input_keys = {dg.AssetKey.from_user_string(v["upstream"]) for v in _from_upstream.values()}
+
         class SQLRunConfig(Config):
             watermark_value: Optional[str] = None  # override watermark at runtime
             source_parameters: Optional[Dict[str, str]] = None  # values for {run_config: KEY} source parameters
@@ -911,14 +1203,16 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(_self.kinds or ["sql"]),
             owners=_self.owners or None,
             tags=(_self.asset_tags if isinstance(_self.asset_tags, dict) else {t: "" for t in _self.asset_tags or []}) or None,
-            deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
+            ins={_inputs[n]: dg.AssetIn(key=dg.AssetKey.from_user_string(v["upstream"])) for n, v in _from_upstream.items()},
+            deps=[k for k in (dg.AssetKey.from_user_string(d) for d in (_self.deps or [])) if k not in _input_keys],
+            pool=_self.pool,
             partitions_def=partitions_def,
             backfill_policy=_backfill_policy_obj,
             required_resource_keys={
                 k for k in (_self.source_resource_key, _self.destination_resource_key) if k
             },
         )
-        def sql_to_database_asset(context: AssetExecutionContext, config: SQLRunConfig):
+        def sql_to_database_asset(context: AssetExecutionContext, config: SQLRunConfig, **loaded):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             if _self.dry_run:
@@ -961,12 +1255,19 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             src_url = _resolve_db_url(_self.source_resource_key, _self.source_url_env_var, "source")
             dst_url = _resolve_db_url(_self.destination_resource_key, _self.destination_url_env_var, "destination")
 
-            src_engine = create_engine(src_url)
-            dst_engine = _raise_late_errors(create_engine(dst_url))
+            src_engine = create_engine(_with_installed_driver(src_url))
+            dst_engine = _raise_late_errors(create_engine(_with_installed_driver(dst_url)))
 
-            _source_params = resolve_source_parameters(_self.source_parameters, config.source_parameters)
-            if _source_params:
-                context.log.info(f"Binding source parameters: {sorted(_source_params)}")
+            def _params_for(pk, several):
+                given = {n: _upstream_value(loaded[_inputs[n]], n, v, pk, several) for n, v in _from_upstream.items()}
+                params = resolve_source_parameters(_self.source_parameters, config.source_parameters, given)
+                return _fill(params, pk)
+
+            def _fill(value, pk):
+                return _render_run_template(value, _run_template_vars(context, pk)) if _self.template_vars and value else value
+
+            if _self.source_parameters:
+                context.log.info(f"Binding source parameters: {sorted(_self.source_parameters)}")
 
             # Build source query
             if _self.source_query:
@@ -980,14 +1281,24 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # per-table semantics and Azure Data Factory Copy activity's "once per sink".
             _pre_copy_done = set()
 
-            def _process_one(pk: Optional[str]):
+            def _pre_copy(dest_table, pks):
+                for script in dict.fromkeys(_fill(_self.pre_copy_script, k) for k in pks) if _self.pre_copy_script else ():
+                    if (dest_table, script) in _pre_copy_done:
+                        continue
+                    with dst_engine.begin() as conn:
+                        conn.execute(text(script))
+                    _pre_copy_done.add((dest_table, script))
+                    context.log.info(f"Ran pre_copy_script against {dest_table}")
+
+            def _process_one(pk: Optional[str], several: bool = False):
                 """Read + write one partition key's batch (or the whole table
                 when pk is None). Time-based partitions get a real bounded
                 [start, end) window instead of an open-ended watermark --
                 otherwise every partition after the first would re-pull an
                 ever-growing superset instead of just its own slice. Matches
                 the original (pre-range) single-tick behavior exactly."""
-                query = base_query
+                query = _fill(base_query, pk)
+                _source_params = _params_for(pk, several)
                 watermark = config.watermark_value
                 if not watermark and _self.watermark_env_var:
                     watermark = os.environ.get(_self.watermark_env_var)
@@ -1030,19 +1341,14 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 df = _apply_column_mapping(df, _self.column_mapping, _self.column_mapping_mode)
 
-                if pk is not None:
+                if pk is not None and _self.add_partition_key_column:
                     df["_partition_key"] = pk
 
                 dest_table = _self.destination_table
                 if pk is not None and "{partition_key}" in dest_table:
                     dest_table = dest_table.replace("{partition_key}", pk)
 
-                pre_copy_key = (_self.destination_schema, dest_table)
-                if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
-                    with dst_engine.begin() as conn:
-                        conn.execute(text(_self.pre_copy_script))
-                    _pre_copy_done.add(pre_copy_key)
-                    context.log.info(f"Ran pre_copy_script against {dest_table}")
+                _pre_copy(dest_table, [pk])
 
                 write_or_upsert(
                     df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
@@ -1113,12 +1419,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     context.log.info(f"Read {len(df)} rows, {len(df.columns)} columns from source")
                     df = _apply_column_mapping(df, _self.column_mapping, _self.column_mapping_mode)
                     dest_table = _self.destination_table
-                    pre_copy_key = (_self.destination_schema, dest_table)
-                    if _self.pre_copy_script and pre_copy_key not in _pre_copy_done:
-                        with dst_engine.begin() as conn:
-                            conn.execute(text(_self.pre_copy_script))
-                        _pre_copy_done.add(pre_copy_key)
-                        context.log.info(f"Ran pre_copy_script against {dest_table}")
+                    _pre_copy(dest_table, partition_keys)
                     write_or_upsert(
                         df, dest_table, dst_engine, _self.destination_schema, _self.if_exists,
                         _self.upsert_key_columns, _self.chunksize, context.run.run_id,
@@ -1141,7 +1442,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     dfs = []
                     tables_written: List[str] = []
                     for pk in partition_keys:
-                        df_pk, qualified_pk, _ = _process_one(pk)
+                        df_pk, qualified_pk, _ = _process_one(pk, several=True)
                         dfs.append(df_pk)
                         if qualified_pk not in tables_written:
                             tables_written.append(qualified_pk)

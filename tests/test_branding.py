@@ -130,7 +130,7 @@ def test_the_branding_itself(project):
     assert defs.resources["branding"].accent_color == "#b4532a" and defs.resources["branding"].logo_path is None
     with pytest.raises(ValueError, match="isn't a color"):
         mod.BrandingResourceComponent(accent_color="brown")
-    assert {k for k in mod.BrandingResourceComponent.model_fields if k != "resource_key" and not k.startswith("git_")} == set(mod.BrandingResource.model_fields)
+    assert {k for k in mod.BrandingResourceComponent.model_fields if k not in ("resource_key", "file_links", "notion_token_env_var") and not k.startswith("git_")} == set(mod.BrandingResource.model_fields)
 
 
 NORTH = """type: dagster_community_components.BrandingResourceComponent
@@ -341,7 +341,7 @@ def _fetch(project, url, **settings):
     mod = load("resources/branding_resource")
     here = project.path.parent / "branding"
     own = {"accent_color": "#b4532a", "logo_path": "branding/logo.png", **settings}
-    branding = mod.BrandingResourceComponent(git_url=str(url), **own)
+    branding = mod.BrandingResourceComponent(git_url=str(url) if url else None, **own)
     branding._here = here
     state = project.path.parent.parent / ".local_defs_state" / branding.defs_state_config.key / "state"
     state.parent.mkdir(parents=True, exist_ok=True)
@@ -445,6 +445,124 @@ def test_dagster_fetches_it(tmp_path):
     assert _step(SimpleNamespace(path=defs / "step")).accent == "#226688"
     asyncio.run(mod.BrandingResourceComponent().refresh_state(root))  # one that follows nothing has nothing to fetch
     assert _step(SimpleNamespace(path=defs / "step")).accent != "#226688"
+
+
+BLOCK, ROW = "a" * 32, "b" * 32
+LINKS = {
+    "branding/logo.png": f"https://www.notion.so/{BLOCK}",
+    "branding/deck.pptx": f"https://www.notion.so/Assets-{ROW}?property=Files&name=Deck.pptx",
+    "branding/sea.jpg": "https://drive.google.com/file/d/FFFFFFFFFFFFFFFFFFFF/view",
+}
+
+
+def _office(folder):
+    import io
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(f"{folder}/x.xml", "x")
+    return out.getvalue()
+
+
+@pytest.fixture
+def web(project, monkeypatch):
+    """A pretend Notion, Google and web. `web` is {start of an address: what it answers}."""
+    import requests
+
+    for name in ("deck.pptx", "sea.jpg"):
+        (project.path.parent / "branding" / name).write_bytes(b"old")
+    monkeypatch.setenv("NOTION_TOKEN", "k")
+    answers, asked = {}, []
+
+    class Answer:
+        def __init__(self, status=200, data=b"", headers=None):
+            self.status_code, self.data, self.headers, self.is_redirect = status, data, headers or {}, status in (301, 302)
+
+        def json(self):
+            return self.data
+
+        def iter_content(self, _size):
+            return [self.data]
+
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *_: None
+
+    def get(url, headers=None, **_):
+        asked.append((url, headers or {}))
+        found = next((a for start, a in answers.items() if url.startswith(start)), None)
+        found = (found,) if isinstance(found, (bytes, dict)) else found or (b"", 404)
+        data, status, more = (*found, 200, {})[:3] if len(found) == 1 else (*found, {})[:3]
+        if headers.get("If-None-Match") and headers["If-None-Match"] == more.get("etag"):
+            return Answer(304)
+        return Answer(status, data, more)
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr("socket.getaddrinfo", lambda host, *_a, **_k: [(0, 0, 0, "", ("10.0.0.1" if host.startswith("inside") else "93.184.216.34", 443))])
+    answers.update({
+        f"https://api.notion.com/v1/blocks/{BLOCK}": {"type": "image", "image": {"type": "file", "file": {"url": "https://s3.example/Logo.png?sig=SECRET"}}},
+        f"https://api.notion.com/v1/pages/{ROW}": {"properties": {"Files": {"type": "files", "files": [
+            {"name": "Other.pptx", "type": "external", "external": {"url": "https://s3.example/other"}},
+            {"name": "Deck.pptx", "type": "external", "external": {"url": "https://docs.google.com/presentation/d/GGGGGGGGGGGGGGGGGGGG/edit"}}]}}},
+        "https://s3.example/Logo.png": (PNG + b"new", 200, {"etag": '"1"'}),
+        "https://docs.google.com/presentation/d/GGGGGGGGGGGGGGGGGGGG/export/pptx": (b"", 302, {"location": "https://files.example/deck"}),
+        "https://files.example/deck": _office("ppt"),
+        "https://drive.usercontent.google.com/download?id=FFFFFFFFFFFFFFFFFFFF": b"\xff\xd8\xffsea",
+    })
+    return answers, asked
+
+
+def _linked(project, links=LINKS, **more):
+    return _fetch(project, None, file_links=links, logo_path="branding/logo.png", pptx_template_path="branding/deck.pptx", pictures={"sea": "branding/sea.jpg"}, **more)
+
+
+def _has(state):
+    """{file name: what is in it} of the copy that is used."""
+    at = state.parent / "copies" / state.read_text() / "defs" / "branding"
+    return {f.name: f.read_bytes() for f in at.iterdir() if f.name != "defs.yaml"}
+
+
+def test_files_come_from_where_their_links_go(project, web):
+    answers, asked = web
+    before = _step(project)
+    _branding, state = _linked(project)
+    assert _has(state) == {"logo.png": PNG + b"new", "deck.pptx": _office("ppt"), "sea.jpg": b"\xff\xd8\xffsea"}
+    now = _step(project)
+    assert Path(before.logo_path).read_bytes() == PNG and Path(now.logo_path).read_bytes() == PNG + b"new" and now.accent == before.accent
+    assert [u for u, h in asked if "Authorization" in h] == [u for u, _h in asked if u.startswith("https://api.notion.com/")]  # the key goes nowhere else
+    first = state.read_text()
+    _linked(project)
+    assert state.read_text() == first and ("https://s3.example/Logo.png?sig=SECRET", '"1"') in [(u, h.get("If-None-Match")) for u, h in asked]
+
+
+def test_a_file_that_cannot_be_fetched_stays_as_it_was(project, web, caplog):
+    answers, _asked = web
+    del answers["https://files.example/deck"]
+    _branding, state = _linked(project)
+    assert _has(state)["deck.pptx"] == b"old" and _has(state)["logo.png"] == PNG + b"new"  # never had it: the project's own
+    answers["https://files.example/deck"] = _office("word")
+    answers["https://s3.example/Logo.png"] = (b"", 403)
+    answers["https://drive.usercontent.google.com/download"] = b"<html>sign in"
+    answers["https://drive.usercontent.google.com/download?id=FFFFFFFFFFFFFFFFFFFF"] = b"<html>sign in"
+    _branding, state = _linked(project)
+    assert _has(state) == {"logo.png": PNG + b"new", "deck.pptx": b"old", "sea.jpg": b"\xff\xd8\xffsea"}
+    assert "Using the last one" in caplog.text and "SECRET" not in caplog.text
+
+
+def test_a_logo_may_become_a_jpg_and_nothing_inside_the_network_is_asked(project, web):
+    answers, asked = web
+    answers["https://s3.example/Logo.png"] = b"\xff\xd8\xffjpg"
+    _branding, state = _linked(project, {**LINKS, "branding/sea.jpg": "https://inside.example/sea.jpg"})
+    assert _has(state)["logo.jpg"] == b"\xff\xd8\xffjpg" and _has(state)["sea.jpg"] == b"old"
+    assert Path(_step(project).logo_path).name == "logo.jpg" and not any("inside" in u for u, _h in asked)
+
+
+def test_what_a_notion_link_stands_for():
+    mod = load("resources/branding_resource")
+    assert mod._notion_place(f"https://app.notion.com/p/team/Logo-{BLOCK}") == (BLOCK, "", "")
+    assert mod._notion_place(f"https://notion.so.example.com/{BLOCK}") is None
+    with pytest.raises(ValueError, match="https"):
+        mod.BrandingResourceComponent(file_links={"branding/logo.png": "file:///etc/passwd"})
 
 
 def test_copies_are_identical():

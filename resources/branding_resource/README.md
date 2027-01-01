@@ -68,6 +68,26 @@ attributes:
   read it in `git_token_env_var`.
 - Settings there can't read this project's environment variables, and only files inside the repository are taken.
 
+## Files from Notion, Google Drive or the web
+
+`file_links` says where the newest version of a file is, so a logo that changes there reaches the project by itself:
+
+```yaml
+attributes:
+  logo_path: branding/logo.png
+  file_links:
+    branding/logo.png: https://www.notion.so/0123456789abcdef0123456789abcdef
+```
+
+They are fetched at the same moments as a repository. Each file stands by itself: one that can't be fetched, or that turned into something
+else, stays as it was, and the log says so.
+
+- **In Notion**, link to the block with the file or the link (its menu has "Copy link to block"). For a row of a database, use the row's
+  own link and add `?property=Files`, and with more than one file there, `&name=Logo.png`. The key comes from `NOTION_TOKEN`, or the
+  variable in `notion_token_env_var`, and the page has to be shared with that connection.
+- **Google files** have to be open to anybody with the link. Slides, Docs and Sheets come as PowerPoint, Word and Excel files.
+- **On the web**, any https address of a file up to 40 MB.
+
 It is an ordinary Dagster resource, so your own assets can read it too: `context.resources.branding.accent_color`.
 
 ## Fields
@@ -96,3 +116,5 @@ It is an ordinary Dagster resource, so your own assets can read it too: `context
 | `git_branch` | The repository's branch. Its main one when empty. |
 | `git_folder` | The folder in the repository that has the branding. Found by itself when empty. |
 | `git_token_env_var` | Environment variable with a token that may read the repository, for a private one. |
+| `file_links` | Where the newest version of a file is, {file: link}. |
+| `notion_token_env_var` | Environment variable with the key of your Notion connection. `NOTION_TOKEN` when empty. |

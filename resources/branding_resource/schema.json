@@ -147,6 +147,18 @@
       "label": "Token variable",
       "required": false,
       "description": "Environment variable with a token that may read the repository, for a private one. Your computer's own Git sign-in is used when empty."
+    },
+    "file_links": {
+      "type": "object",
+      "label": "Files kept up to date",
+      "required": false,
+      "description": "Where the newest version of a file is, {file: link}: a file in Notion, a Google file anybody with the link can open, or a file on the web. Fetched when the project loads on your computer and when it is deployed. What can't be fetched stays as it was."
+    },
+    "notion_token_env_var": {
+      "type": "string",
+      "label": "Notion key variable",
+      "required": false,
+      "description": "Environment variable with the key of your Notion connection, for links to Notion. NOTION_TOKEN when empty."
     }
   }
 }

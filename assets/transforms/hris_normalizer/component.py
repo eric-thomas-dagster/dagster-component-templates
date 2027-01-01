@@ -564,7 +564,7 @@ class HrisNormalizerComponent(Component, Model, Resolvable):
             df = upstream.copy()
             if df.empty:
                 empty = pd.DataFrame(columns=_CANONICAL_FIELDS)
-                return Output(value=empty, metadata={"row_count": MetadataValue.int(0)})
+                return Output(value=empty, metadata={"dagster/row_count": MetadataValue.int(0), "row_count": MetadataValue.int(0)})
 
             # Build the canonical-output DataFrame.
             out: Dict[str, Any] = {}

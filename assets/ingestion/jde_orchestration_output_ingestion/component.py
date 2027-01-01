@@ -131,6 +131,7 @@ class JDEOrchestrationOutputIngestionComponent(dg.Component, dg.Model, dg.Resolv
                 )
 
             context.add_output_metadata({**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "orchestration": _self.orchestration,
                 "output_field_used": _self.output_field or "(autodetected)",

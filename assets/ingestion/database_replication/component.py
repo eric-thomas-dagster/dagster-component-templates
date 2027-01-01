@@ -518,7 +518,7 @@ class DatabaseReplicationComponent(dg.Component, dg.Model, dg.Resolvable):
                 except (TypeError, ValueError):
                     yield ev
                     continue
-                new_metadata = {**ev.metadata, "row_count": row_count_int}
+                new_metadata = {**ev.metadata, "dagster/row_count": row_count_int, "row_count": row_count_int}
                 if isinstance(ev, dg.MaterializeResult):
                     yield dg.MaterializeResult(asset_key=ev.asset_key, metadata=new_metadata)
                 else:

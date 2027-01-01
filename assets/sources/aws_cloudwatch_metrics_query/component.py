@@ -293,6 +293,7 @@ class AwsCloudwatchMetricsQueryComponent(Component, Model, Resolvable):
             return MaterializeResult(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "namespace": MetadataValue.text(cfg.namespace),
                     "metric_name": MetadataValue.text(cfg.metric_name),

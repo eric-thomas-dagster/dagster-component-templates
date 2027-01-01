@@ -534,6 +534,7 @@ class BigQueryQueryAssetComponent(Component, Model, Resolvable):
 
             preview_md = df.head(10).to_markdown(index=False) if not df.empty else "(empty result)"
             md = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count":       MetadataValue.int(len(df)),
                 "column_count":    MetadataValue.int(len(df.columns)),
                 "bytes_processed": MetadataValue.int(int(job.total_bytes_processed or 0)),

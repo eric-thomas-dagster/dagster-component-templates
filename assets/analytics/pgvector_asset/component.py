@@ -796,6 +796,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.warning("[pgvector] Upstream DataFrame is empty — nothing to embed.")
                 return dg.MaterializeResult(
                     metadata={
+                        "dagster/row_count": 0,
                         "num_rows": 0,
                         "dimensions": component.dimensions,
                         "model": (
@@ -943,6 +944,7 @@ class PgvectorAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             )
             return dg.MaterializeResult(
                 metadata={
+                    "dagster/row_count": len(all_embeddings),
                     "num_rows": len(all_embeddings),
                     "dimensions": dim,
                     "model": (

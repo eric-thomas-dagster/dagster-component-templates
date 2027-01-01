@@ -526,6 +526,7 @@ class SigmaWorkbookIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "workbook_count": MetadataValue.int(len(workbooks)),
                     },
@@ -534,6 +535,7 @@ class SigmaWorkbookIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(rows)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "workbook_count": MetadataValue.int(len(workbooks)),
                 "elements_fetched": MetadataValue.int(elements_fetched),

@@ -237,6 +237,7 @@ def _observe_via_client(client, database: str, table: str) -> dict:
     )
     return {
         "data_version": f"{int(row_count or 0)}-{last_modified or ''}",
+        "dagster/row_count": dg.MetadataValue.int(int(row_count or 0)),
         "row_count": dg.MetadataValue.int(int(row_count or 0)),
         "size_bytes": dg.MetadataValue.int(int(size_bytes or 0)),
         "active_parts": dg.MetadataValue.int(int(parts_count or 0)),

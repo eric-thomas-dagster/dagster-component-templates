@@ -495,6 +495,7 @@ class SqlServerChangeTrackingAssetComponent(dg.Component, dg.Model, dg.Resolvabl
             context.add_output_metadata({
                 "ct_version": dg.MetadataValue.int(new_version),
                 "previous_ct_version": dg.MetadataValue.int(last_version) if last_version is not None else dg.MetadataValue.text("none (first run)"),
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "row_count": dg.MetadataValue.int(len(df)),
                 "operation_counts": dg.MetadataValue.json({str(k): int(v) for k, v in op_counts.items()}),
             })

@@ -347,6 +347,7 @@ class NewRelicNrqlQueryComponent(Component, Model, Resolvable):
             return MaterializeResult(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
                     "region": MetadataValue.text(cfg.region),

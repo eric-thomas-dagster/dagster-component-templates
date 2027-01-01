@@ -449,6 +449,7 @@ class VitallyAccountsIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=pd.DataFrame(),
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "status": MetadataValue.text(status),
                     },
@@ -457,6 +458,7 @@ class VitallyAccountsIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(accounts)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "status": MetadataValue.text(status),
                 "sort_by": MetadataValue.text(sort_by),

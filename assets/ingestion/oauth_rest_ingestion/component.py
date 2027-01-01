@@ -529,6 +529,7 @@ class OAuthRestIngestionComponent(Component, Model, Resolvable):
             )
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "column_count": MetadataValue.int(len(df.columns)),
                 "pages_fetched": MetadataValue.int(total_pages),

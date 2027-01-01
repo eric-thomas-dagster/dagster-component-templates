@@ -454,6 +454,7 @@ class VertexAITextEmbeddingsAssetComponent(Component, Model, Resolvable):
             return Output(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count":      MetadataValue.int(len(df)),
                     "embeddings_ok":  MetadataValue.int(success_count),
                     "model":          MetadataValue.text(model_name),

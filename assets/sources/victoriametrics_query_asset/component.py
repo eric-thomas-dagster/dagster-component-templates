@@ -365,6 +365,7 @@ class VictoriaMetricsQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                      "value": float(val)})
             df = pd.DataFrame(rows)
             metadata = {
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "row_count": dg.MetadataValue.int(len(df)),
                 "column_count": dg.MetadataValue.int(len(df.columns)),
                 "vm/series_count": dg.MetadataValue.int(len(result)),

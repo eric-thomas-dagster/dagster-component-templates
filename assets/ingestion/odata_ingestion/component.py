@@ -698,6 +698,7 @@ class ODataIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"OData ingestion: {len(df)} rows × {len(df.columns)} cols in {total_pages} pages")
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "column_count": MetadataValue.int(len(df.columns)),
                 "columns": MetadataValue.json(list(df.columns)),

@@ -1160,6 +1160,7 @@ class SQLToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
             return dg.MaterializeResult(metadata={**_preview_metadata,
+                "dagster/row_count": len(df),
                 "num_rows": len(df),
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),

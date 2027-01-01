@@ -246,7 +246,7 @@ class DataVaultHubLinkSatelliteComponent(dg.Component, dg.Model, dg.Resolvable):
             hub["hash_key"] = _hash_col(hub, _self.business_keys)
             hub[_self.load_date_column] = pd.Timestamp.utcnow()
             hub["record_source"] = _self.record_source
-            context.add_output_metadata({"row_count": len(hub), "entity": _self.entity})
+            context.add_output_metadata({"dagster/row_count": len(hub), "row_count": len(hub), "entity": _self.entity})
             return hub
 
         @dg.asset(key=sat_key, group_name=self.group_name, compute_kind="data_vault",
@@ -264,7 +264,7 @@ class DataVaultHubLinkSatelliteComponent(dg.Component, dg.Model, dg.Resolvable):
             sat["hash_diff"] = _hash_col(df, [c for c in _self.satellite_columns if c in df.columns])
             sat[_self.load_date_column] = pd.Timestamp.utcnow()
             sat["record_source"] = _self.record_source
-            context.add_output_metadata({"row_count": len(sat), "entity": _self.entity})
+            context.add_output_metadata({"dagster/row_count": len(sat), "row_count": len(sat), "entity": _self.entity})
             return sat
 
         assets = [_hub, _sat]
@@ -286,7 +286,7 @@ class DataVaultHubLinkSatelliteComponent(dg.Component, dg.Model, dg.Resolvable):
                     link[f"{bk}_hash_key"] = _hash_col(link, [bk])
                 link[_self.load_date_column] = pd.Timestamp.utcnow()
                 link["record_source"] = _self.record_source
-                context.add_output_metadata({"row_count": len(link), "entity": _self.entity})
+                context.add_output_metadata({"dagster/row_count": len(link), "row_count": len(link), "entity": _self.entity})
                 return link
 
             assets.append(_link)

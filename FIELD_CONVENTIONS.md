@@ -280,7 +280,10 @@ To attach metadata, use `context.add_output_metadata({...})` before the `return 
 @asset(name=asset_name)
 def my_asset(context) -> pd.DataFrame:
     df = ...
-    context.add_output_metadata({"row_count": MetadataValue.int(len(df))})
+    context.add_output_metadata({
+        "dagster/row_count": MetadataValue.int(len(df)),  # Dagster's own key: its pages and tools read this one
+        "row_count": MetadataValue.int(len(df)),
+    })
     return df
 ```
 

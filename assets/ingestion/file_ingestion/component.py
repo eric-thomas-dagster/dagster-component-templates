@@ -1615,6 +1615,7 @@ group_name=group_name,
             # Add row count metadata. Cast numpy scalars to native Python
             # types so Dagster's event log serializer can handle them.
             context.add_output_metadata({
+                "dagster/row_count": int(len(df)),
                 "num_rows": int(len(df)),
                 "num_columns": int(len(df.columns)),
                 "columns": list(df.columns),
@@ -1625,6 +1626,7 @@ group_name=group_name,
                 return Output(
                     value=df,
                     metadata={
+                        "dagster/row_count": len(df),
                         "row_count": len(df),
                         "columns": df.columns.tolist(),
                         "preview": MetadataValue.md(_safe_preview_markdown(df, preview_rows))

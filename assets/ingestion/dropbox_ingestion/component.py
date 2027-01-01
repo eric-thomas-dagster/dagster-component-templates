@@ -1076,6 +1076,7 @@ class DropboxIngestionComponent(Component, Model, Resolvable):
                 )
             metadata = {
                 **base_metadata,
+                "dagster/row_count": MetadataValue.int(len(combined_df)),
                 "row_count": MetadataValue.int(len(combined_df)),
                 "rows_returned": MetadataValue.int(len(combined_df)),
                 "duplicate_rows_removed": MetadataValue.int(duplicate_rows_removed),

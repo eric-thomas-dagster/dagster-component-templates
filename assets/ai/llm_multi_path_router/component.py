@@ -1654,6 +1654,7 @@ class LlmMultiPathRouterComponent(dg.Component, dg.Model, dg.Resolvable):
                 df = pd.DataFrame(rows) if rows else pd.DataFrame(columns=(["case_id","summary"] + (list(bschema) if bschema else ["payload_json"])))
                 context.add_output_metadata({
                     "branch": dg.MetadataValue.text(bname),
+                    "dagster/row_count": dg.MetadataValue.int(len(df)),
                     "row_count": dg.MetadataValue.int(len(df)),
                     "case_ids": dg.MetadataValue.text(", ".join(str(r.get("case_id")) for r in results if (r.get("emit_payloads") or {}).get(bname) is not None)),
                 })

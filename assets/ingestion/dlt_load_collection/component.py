@@ -1809,6 +1809,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
                 metadata = {
                     **base_metadata,
                     **_table_schema_metadata(combined_df),
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1913,6 +1914,7 @@ class DltYamlSourceComponent(Component, Model, Resolvable):
                         "dataset_name": MetadataValue.text(dataset_name),
                         "source_type": MetadataValue.text(source_type),
                         "table_name": MetadataValue.text(dest_table_names[name]),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "column_count": MetadataValue.int(len(df.columns)),
                         **_table_schema_metadata(df),

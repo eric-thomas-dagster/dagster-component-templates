@@ -486,6 +486,7 @@ class BigQueryCreateTableFromQueryAssetComponent(Component, Model, Resolvable):
                 metadata={
                     "destination_table_id":  MetadataValue.text(destination_table_id),
                     "materialization":       MetadataValue.text(materialization),
+                    "dagster/row_count": MetadataValue.int(int(rows_out.get("row_count", 0))),
                     "row_count":             MetadataValue.int(int(rows_out.get("row_count", 0))),
                     "table_size_bytes":      MetadataValue.int(int(rows_out.get("table_size_bytes", 0))),
                     "bytes_billed":          MetadataValue.int(rows_out["bytes_billed"]),

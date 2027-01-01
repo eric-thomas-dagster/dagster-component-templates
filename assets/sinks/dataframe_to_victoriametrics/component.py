@@ -473,6 +473,7 @@ class DataframeToVictoriaMetricsComponent(dg.Component, dg.Model, dg.Resolvable)
             resp.raise_for_status()
 
             return dg.MaterializeResult(metadata={
+                "dagster/row_count": dg.MetadataValue.int(len(upstream)),
                 "row_count": dg.MetadataValue.int(len(upstream)),
                 "samples_written": dg.MetadataValue.int(len(lines)),
                 "vm/metric_name": _self.metric_name,

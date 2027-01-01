@@ -104,6 +104,7 @@ class AzureBlobParquetIOManager(dg.ConfigurableIOManager):
             context.add_output_metadata({
                 "blobs": dg.MetadataValue.json(blobs),
                 "partition_key": dg.MetadataValue.text(_range_label(context)),
+                "dagster/row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                 "row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
             })
             return
@@ -112,7 +113,7 @@ class AzureBlobParquetIOManager(dg.ConfigurableIOManager):
         client = self._client()
         key = self._blob_key(context)
         self._upload(client, key, obj)
-        context.add_output_metadata({"blob": dg.MetadataValue.text(f"{self.container}/{key}"), "row_count": dg.MetadataValue.int(len(obj))})
+        context.add_output_metadata({"blob": dg.MetadataValue.text(f"{self.container}/{key}"), "dagster/row_count": dg.MetadataValue.int(len(obj)), "row_count": dg.MetadataValue.int(len(obj))})
 
     def load_input(self, context):
         client = self._client()

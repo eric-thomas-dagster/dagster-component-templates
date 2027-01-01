@@ -218,6 +218,7 @@ class TM1CubeDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
             context.add_output_metadata({**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "cube": _self.cube,
                 "mdx_preview": dg.MetadataValue.md(f"```sql\n{mdx[:800]}\n```"),

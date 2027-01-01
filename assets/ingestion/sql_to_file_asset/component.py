@@ -1139,6 +1139,7 @@ class SqlToFileAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             context.log.info(f"Wrote {len(df)} rows to {sink_path} ({component.sink_format})")
             return dg.MaterializeResult(metadata={
                 "sink_path": dg.MetadataValue.text(sink_path),
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "num_rows": dg.MetadataValue.int(len(df)),
                 "num_columns": dg.MetadataValue.int(len(df.columns)),
                 "dry_run": dg.MetadataValue.bool(False),

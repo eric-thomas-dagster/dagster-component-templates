@@ -306,6 +306,7 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
             return MaterializeResult(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
                     "table": MetadataValue.text(f"{account}/{cfg.table_name}"),

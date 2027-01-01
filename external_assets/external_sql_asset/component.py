@@ -553,7 +553,7 @@ class ExternalSqlAsset(dg.Component, dg.Model, dg.Resolvable):
                             context.log.error(f"Query for table {table_name!r} failed: {ex}")
                             continue
 
-                        metadata: dict[str, Any] = {"row_count": row_count, "table_name": table_name}
+                        metadata: dict[str, Any] = {"dagster/row_count": row_count, "row_count": row_count, "table_name": table_name}
                         if latest_watermark is not None:
                             metadata["latest_watermark"] = str(latest_watermark)
                         data_version = str(latest_watermark) if latest_watermark is not None else str(row_count if row_count is not None else 0)

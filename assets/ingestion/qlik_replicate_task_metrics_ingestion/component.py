@@ -181,6 +181,7 @@ class QlikReplicateTaskMetricsIngestionComponent(dg.Component, dg.Model, dg.Reso
                 )
 
             context.add_output_metadata({**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "servers_polled": len(_self.servers),
                 "wanted_tasks_filter": len(wanted_tasks) if wanted_tasks else 0,

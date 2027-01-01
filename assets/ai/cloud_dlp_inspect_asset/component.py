@@ -455,6 +455,7 @@ class CloudDlpInspectAssetComponent(Component, Model, Resolvable):
             return Output(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count":         MetadataValue.int(len(df)),
                     "rows_with_pii":     MetadataValue.int(rows_with_pii),
                     "total_findings":    MetadataValue.int(total_findings),

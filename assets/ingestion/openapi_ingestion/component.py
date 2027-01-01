@@ -277,7 +277,7 @@ def _build_openapi_defs(
 
                 if not all_records:
                     context.log.info(f"No records for tag {_t}")
-                    return dg.MaterializeResult(metadata={"num_rows": 0, "tag": _t})
+                    return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "tag": _t})
 
                 df = pd.json_normalize(all_records)
                 context.log.info(f"Fetched {len(df)} rows from {len(_ep)} endpoints")
@@ -307,6 +307,7 @@ def _build_openapi_defs(
                 if len(df) > 0:
                     df.to_sql(_st, con=engine, schema=schema_name, if_exists=if_exists, index=False, method="multi", chunksize=1000)
                 return dg.MaterializeResult(metadata={
+                    "dagster/row_count": len(df),
                     "num_rows": len(df),
                     "num_columns": len(df.columns),
                     "endpoints": len(_ep),

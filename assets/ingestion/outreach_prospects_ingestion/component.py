@@ -471,6 +471,7 @@ class OutreachProspectsIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "updated_after": MetadataValue.text(_updated_after or ""),
                         "updated_before": MetadataValue.text(_updated_before or ""),
@@ -480,6 +481,7 @@ class OutreachProspectsIngestionComponent(Component, Model, Resolvable):
             df = _flatten_json_api(prospects)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "updated_after": MetadataValue.text(_updated_after or ""),
                 "updated_before": MetadataValue.text(_updated_before or ""),

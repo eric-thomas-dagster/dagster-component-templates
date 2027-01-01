@@ -291,6 +291,7 @@ class SpannerQueryAssetComponent(Component, Model, Resolvable):
                 metadata={
                     "instance":  MetadataValue.text(instance_id),
                     "database":  MetadataValue.text(database_id),
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "columns":   MetadataValue.json(columns),
                     "preview":   MetadataValue.md(preview or ""),

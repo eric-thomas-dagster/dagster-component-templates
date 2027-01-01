@@ -350,6 +350,7 @@ class SqlObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return SensorResult(skip_reason=f"Query failed: {e}")
 
             metadata: dict[str, Any] = {
+                "dagster/row_count": row_count,
                 "row_count": row_count,
                 "table_name": _self.table_name,
             }

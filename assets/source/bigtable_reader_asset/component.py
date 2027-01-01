@@ -308,6 +308,7 @@ class BigtableReaderAssetComponent(Component, Model, Resolvable):
                 metadata={
                     "instance":  MetadataValue.text(instance_id),
                     "table":     MetadataValue.text(table_id),
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "columns":   MetadataValue.json(list(df.columns) if not df.empty else []),
                     "preview":   MetadataValue.md(preview or ""),

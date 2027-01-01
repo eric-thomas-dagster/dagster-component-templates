@@ -386,6 +386,7 @@ class ExternalBigQueryTableAsset(dg.Component, dg.Model, dg.Resolvable):
             modified_iso = table_ref.modified.isoformat() if table_ref.modified else ""
             data_version = f"{table_ref.num_rows}-{modified_iso}"
             obs_metadata: dict[str, Any] = {
+                "dagster/row_count": table_ref.num_rows,
                 "row_count": table_ref.num_rows,
                 "size_bytes": table_ref.num_bytes,
                 "modified_time_iso": modified_iso,

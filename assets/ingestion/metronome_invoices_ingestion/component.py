@@ -366,6 +366,7 @@ class MetronomeInvoicesIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "customer_count": MetadataValue.int(len(resolved_customer_ids)),
                     },
@@ -374,6 +375,7 @@ class MetronomeInvoicesIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(invoices)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "customer_count": MetadataValue.int(len(resolved_customer_ids)),
             }

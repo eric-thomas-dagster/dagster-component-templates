@@ -1705,6 +1705,7 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "source_path": dg.MetadataValue.text(source_path),
                     "wildcard": dg.MetadataValue.text(wildcard),
                     "files_copied": dg.MetadataValue.int(len(outputs)),
+                    "dagster/row_count": dg.MetadataValue.int(outcome["rows"]),
                     "num_rows": dg.MetadataValue.int(outcome["rows"]),
                     "outputs": dg.MetadataValue.json(outputs[:500]),
                     "copy_mode": dg.MetadataValue.text("dataframe"),
@@ -1789,6 +1790,7 @@ class CloudStorageCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             df = _read_dataframe(source_path, component.source_format, component=component, storage_options=_storage_options(component, source_path) or None)
             metadata: Dict[str, Any] = {
                 "source_path": dg.MetadataValue.text(source_path),
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "num_rows": dg.MetadataValue.int(len(df)),
                 "num_columns": dg.MetadataValue.int(len(df.columns)),
                 "copy_mode": dg.MetadataValue.text("dataframe"),

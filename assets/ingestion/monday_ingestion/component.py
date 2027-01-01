@@ -1119,6 +1119,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                 combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "rows_returned": MetadataValue.int(len(combined_df)),
                     "duplicate_rows_removed": MetadataValue.int(duplicate_rows_removed_total),
@@ -1349,6 +1350,7 @@ class MondayIngestionComponent(Component, Model, Resolvable):
                         "resource": MetadataValue.text(r),
                         "write_disposition": MetadataValue.text(write_disposition),
                         "load_id": MetadataValue.text(load_id) if load_id else MetadataValue.null(),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "rows_returned": MetadataValue.int(len(df)),
                         "duplicate_rows_removed": MetadataValue.int(duplicate_rows_removed),

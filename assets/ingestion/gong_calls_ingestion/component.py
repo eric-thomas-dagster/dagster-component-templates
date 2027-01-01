@@ -445,6 +445,7 @@ class GongCallsIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "from_date_time": MetadataValue.text(_from_dt),
                         "to_date_time": MetadataValue.text(_to_dt),
@@ -492,6 +493,7 @@ class GongCallsIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Merged transcripts for {len(transcripts_by_id)} calls")
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "from_date_time": MetadataValue.text(_from_dt),
                 "to_date_time": MetadataValue.text(_to_dt),

@@ -1645,6 +1645,7 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1775,6 +1776,7 @@ class GithubDocumentsComponent(Component, Model, Resolvable):
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
                         "destination_table_name": MetadataValue.text(dest_table_names[r]),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "write_disposition": MetadataValue.text(write_disposition),
                         "load_id": MetadataValue.text(load_id) if load_id else MetadataValue.null(),

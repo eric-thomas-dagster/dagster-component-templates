@@ -850,6 +850,7 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             result_df = pd.concat([df.reset_index(drop=True), pd.DataFrame(rows)], axis=1)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": dg.MetadataValue.int(len(result_df)),
                 "row_count": dg.MetadataValue.int(len(result_df)),
                 "failures": dg.MetadataValue.int(failures),
                 "model_id": component.model_id,
@@ -963,6 +964,7 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "prompts_hash": dg.MetadataValue.text(prompts_hash),
                     "status": dg.MetadataValue.text(status),
                     "record_count": dg.MetadataValue.int(len(pairs)),
+                    "dagster/row_count": dg.MetadataValue.int(len(merged)),
                     "row_count": dg.MetadataValue.int(len(merged)),
                 })
                 return merged
@@ -1033,6 +1035,7 @@ class BedrockConverseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             results_df = _parse_completed_batch_job(s3_client, output_bucket, output_prefix)
             merged = _merge_batch_results(df, component.id_column, results_df, component.output_schema)
             context.add_output_metadata({
+                "dagster/row_count": dg.MetadataValue.int(len(merged)),
                 "row_count": dg.MetadataValue.int(len(merged)),
                 "error_count": dg.MetadataValue.int(int(merged["error"].notna().sum())),
             })

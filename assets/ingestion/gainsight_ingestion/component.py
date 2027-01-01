@@ -485,6 +485,7 @@ class GainsightCompanyIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=pd.DataFrame(),
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "object_name": MetadataValue.text(object_name),
                     },
@@ -493,6 +494,7 @@ class GainsightCompanyIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(records)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "object_name": MetadataValue.text(object_name),
                 "select_fields": MetadataValue.text(", ".join(select_fields)),

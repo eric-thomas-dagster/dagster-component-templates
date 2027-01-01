@@ -492,6 +492,7 @@ class MondayBoardItemsIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "board_id": MetadataValue.text(str(board_id)),
                     },
@@ -501,6 +502,7 @@ class MondayBoardItemsIngestionComponent(Component, Model, Resolvable):
             df = _filter_df_to_partition(df, context, self.partition_date_column, self.partition_static_column)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "board_id": MetadataValue.text(str(board_id)),
             }

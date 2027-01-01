@@ -470,6 +470,7 @@ class GoogleBigQueryComponent(Component, Model, Resolvable):
                             metadata = {
                                 "view_name": mv_name,
                                 "dataset": dataset,
+                                "dagster/row_count": table.num_rows,
                                 "num_rows": table.num_rows,
                                 "num_bytes": table.num_bytes,
                                 "last_modified": str(table.modified) if table.modified else None,

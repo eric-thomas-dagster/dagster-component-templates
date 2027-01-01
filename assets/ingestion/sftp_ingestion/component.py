@@ -1256,6 +1256,7 @@ class SftpIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                     files_loaded.append(remote_path)
 
                 metadata = {
+                    "dagster/row_count": total_rows,
                     "num_rows": total_rows,
                     "num_columns": total_cols,
                     "files_loaded": MetadataValue.json(files_loaded),

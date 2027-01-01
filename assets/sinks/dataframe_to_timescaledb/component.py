@@ -210,6 +210,7 @@ class DataframeToTimescaleDBComponent(dg.Component, dg.Model, dg.Resolvable):
             resource.create_hypertable(_self.table, _self.time_column)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": dg.MetadataValue.int(len(upstream)),
                 "row_count": dg.MetadataValue.int(len(upstream)),
                 "column_count": dg.MetadataValue.int(len(upstream.columns)),
                 "timescaledb_table": _self.table,

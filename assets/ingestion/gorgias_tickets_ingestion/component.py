@@ -478,7 +478,7 @@ class GorgiasTicketsIngestionComponent(Component, Model, Resolvable):
 
             if not tickets:
                 empty_df = pd.DataFrame()
-                metadata: Dict[str, Any] = {"row_count": MetadataValue.int(0)}
+                metadata: Dict[str, Any] = {"dagster/row_count": MetadataValue.int(0), "row_count": MetadataValue.int(0)}
                 if _from_dt:
                     metadata["from_date_time"] = MetadataValue.text(_from_dt)
                 if _to_dt:
@@ -488,6 +488,7 @@ class GorgiasTicketsIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(tickets)
 
             metadata = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "order_by": MetadataValue.text(order_by),
             }

@@ -224,6 +224,7 @@ class TrinoIOManager(dg.ConfigurableIOManager):
         context.add_output_metadata(
             {
                 "table": dg.MetadataValue.text(qualified),
+                "dagster/row_count": dg.MetadataValue.int(len(obj)),
                 "row_count": dg.MetadataValue.int(len(obj)),
                 "partition_key": dg.MetadataValue.text(
                     _partition_label(partition_keys) if partition_keys is not None else "(unpartitioned)"

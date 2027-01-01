@@ -496,6 +496,7 @@ class DataframeToFabricLakehouseComponent(Component, Model, Resolvable):
 
             return MaterializeResult(
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(upstream)),
                     "row_count": MetadataValue.int(len(upstream)),
                     "onelake_path": MetadataValue.text(onelake_path),
                     "lakehouse": MetadataValue.text(lh),

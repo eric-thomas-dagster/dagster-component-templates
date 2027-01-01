@@ -105,6 +105,7 @@ class MySQLIOManager(dg.ConfigurableIOManager):
             engine.dispose()
         metadata = {
             "table": dg.MetadataValue.text(", ".join(t for t, _ in frames)),
+            "dagster/row_count": dg.MetadataValue.int(sum(len(f) for _, f in frames)),
             "row_count": dg.MetadataValue.int(sum(len(f) for _, f in frames)),
         }
         if context.has_asset_partitions:

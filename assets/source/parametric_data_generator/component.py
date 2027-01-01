@@ -717,6 +717,7 @@ class ParametricDataGeneratorComponent(Component, Model, Resolvable):
             return Output(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count":    MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
                     "columns":      MetadataValue.json({c: str(df.dtypes[c]) for c in df.columns}),

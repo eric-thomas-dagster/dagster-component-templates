@@ -993,6 +993,7 @@ class GreenhouseHarvestIngestionComponent(Component, Model, Resolvable):
                 combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1132,6 +1133,7 @@ class GreenhouseHarvestIngestionComponent(Component, Model, Resolvable):
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
                         "destination_table_name": MetadataValue.text(dest_table_names[r]),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                     }
                     if include_preview and len(df) > 0:

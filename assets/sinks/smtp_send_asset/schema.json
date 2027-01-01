@@ -386,7 +386,7 @@
       "type": "string",
       "label": "Your own design (HTML)",
       "multiline": true,
-      "description": "Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`.",
+      "description": "Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, company, accent, accent_text and font, and the filter `markdown`.",
       "required": false
     },
     "html_template_url": {
@@ -406,7 +406,7 @@
       "label": "Branding",
       "required": false,
       "default": null,
-      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, footer_template.",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, company_name, font_family, footer_template.",
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
         "BrandingResource"
@@ -417,6 +417,18 @@
       "label": "Logo file",
       "required": false,
       "description": "Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email, so it doesn't have to be online. logo_url goes first."
+    },
+    "company_name": {
+      "type": "string",
+      "label": "Company Name",
+      "description": "Your company's name, at the top of a designed email that has no logo.",
+      "required": false
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font Family",
+      "description": "Font of a designed email, such as 'Georgia, serif'. Readers who don't have it see one of the same kind.",
+      "required": false
     }
   },
   "tags": [

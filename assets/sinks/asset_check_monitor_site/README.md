@@ -86,7 +86,11 @@ still show their history and full metadata.
 | `site_title` | `str` | `"Data quality"` | Page title. |
 | `tagline` | `str` | — | Line under the title, e.g. the deployment name. |
 | `accent` | `str` | `"#0e9384"` | Accent color. |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent. |
+| `logo_url` | `str` | — | Web address of a logo, shown before the title. |
+| `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first. |
+| `font_family` | `str` | — | Font for the page, such as 'Georgia, serif'. |
+| `font_files` | `List[str]` | — | The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files. |
 | `theme` | `Literal['auto', 'light', 'dark']` | `"auto"` | Color theme (auto follows the system; the page has a toggle). |
 | `links` | `List[NavLink]` | — | Extra header links, e.g. to the ingestion monitor site. |
 | `new_check` | `NewCheckConfig` | — | Turn on the New check wizard (opens pull requests). |

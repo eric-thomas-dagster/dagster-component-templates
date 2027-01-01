@@ -28,11 +28,19 @@ attributes:
 
 | Step | What it takes |
 |---|---|
-| `smtp_send_asset` | color, logo, footer |
-| `static_site`, `pdf_report` | color, logo, font, footer |
-| `html_dashboard` | color, font, footer |
-| `asset_check_monitor_site`, `ingestion_monitor_site` | color |
+| `smtp_send_asset`, `scheduled_report_delivery` | color, logo, font, footer; `smtp_send_asset` shows the company name where there is no logo |
+| `static_site`, `html_dashboard` | color, chart colors, logo, font, footer |
+| `pdf_report` | color, logo, font, footer |
+| `asset_check_monitor_site`, `ingestion_monitor_site` | color, logo, font |
+| `static_site_publish` (its sign-in pages) | color, logo, font |
 | `report_tools_server` (charts and files an agent makes) | color, chart colors, logo, font, footer, and the PowerPoint, Word, Excel and PDF templates |
+
+- **Light colors stay readable**: words on a button turn black, and links get a darker tone of the color.
+- **Chart colors** you choose go first; a chart with more series gets lighter and darker ones of them. With only a main color, the
+  others are made from it.
+- **Fonts**: pages and PDF files carry `font_files` with them. An email can only name the font; readers who don't have it see one of
+  the same kind.
+- **A logo file that isn't there** is left out with a warning in the log. One you name on the step itself is still an error.
 
 Keep the files next to this component in the project's `defs` folder (`defs/branding/logo.png` is `branding/logo.png`), so
 they go along when the project is deployed. What each template can hold is in the

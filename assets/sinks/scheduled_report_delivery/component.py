@@ -480,12 +480,13 @@ def render_page(url: str, out_path: str, fmt: str = "png", *, width: int = 1280,
 
 # ---------------------------------------------------------------------------- messages
 
-def _md_inline(text: str) -> str:
+def _md_inline(text: str, link_color: Optional[str] = None) -> str:
     """Escape, then **bold**, *italic* and [links](https://...) for the email body."""
     s = html.escape(text or "")
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
-    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', s)
+    style = f' style="color:{html.escape(link_color)}"' if link_color else ""
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", rf'<a href="\2"{style}>\1</a>', s)
 
 
 def filters_label(filters=None, search=None, ranges=None, date_from=None, date_to=None) -> str:
@@ -503,7 +504,9 @@ _TONE = {"good": "#15803d", "bad": "#b91c1c", "flat": "#6b7280"}
 
 
 def email_html(title: str, intro: Optional[str], headlines: List[Dict[str, Any]], link: Optional[str], link_label: str,
-               image_cid: Optional[str], subtitle: str, accent: str = "#4f43dd") -> str:
+               image_cid: Optional[str], subtitle: str, accent: str = "#4f43dd", logo: Optional[str] = None,
+               font: Optional[str] = None, footer: Optional[str] = None) -> str:
+    font = html.escape(font or "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif").replace("&#x27;", "'")
     cards = "".join(
         f'<td style="padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;vertical-align:top">'
         f'<div style="font-size:12px;color:#6b7280">{html.escape(h["label"])}</div>'
@@ -511,21 +514,24 @@ def email_html(title: str, intro: Optional[str], headlines: List[Dict[str, Any]]
         + (f'<div style="font-size:12px;color:{_TONE[h["tone"]]}">{html.escape(h["change"])} vs previous {html.escape(h.get("period") or "period")}</div>' if h.get("change") else "")
         + "</td><td style='width:8px'></td>" for h in headlines)
     parts = [
-        '<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">',
+        '<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:' + font + '">',
         '<div style="max-width:760px;margin:0 auto;padding:24px">',
+        f'<img src="{html.escape(logo)}" alt="" style="display:block;max-height:32px;max-width:100%;margin:0 0 16px;border:0">' if logo else "",
         f'<h1 style="font-size:20px;margin:0 0 4px;color:#111827">{html.escape(title)}</h1>',
         f'<div style="font-size:13px;color:#6b7280;margin-bottom:14px">{html.escape(subtitle)}</div>',
     ]
     if intro:
-        parts.append(f'<p style="font-size:14px;color:#374151">{_md_inline(intro)}</p>')
+        parts.append(f'<p style="font-size:14px;color:#374151">{_md_inline(intro, _accent_words(accent) if accent != "#4f43dd" else None)}</p>')
     if cards:
         parts.append(f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 16px"><tr>{cards}</tr></table>')
     if image_cid:
         img = f'<img src="cid:{image_cid}" alt="{html.escape(title)}" style="max-width:100%;border:1px solid #e5e7eb;border-radius:8px">'
         parts.append(f'<a href="{html.escape(link)}">{img}</a>' if link else img)
     if link:
-        parts.append(f'<p style="margin:18px 0"><a href="{html.escape(link)}" style="background:{accent};color:#fff;text-decoration:none;'
+        parts.append(f'<p style="margin:18px 0"><a href="{html.escape(link)}" style="background:{html.escape(accent)};color:{_on_accent(accent)};text-decoration:none;'
                      f'padding:10px 16px;border-radius:6px;font-size:14px">{html.escape(link_label)}</a></p>')
+    if footer:
+        parts.append(f'<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280">{html.escape(footer)}</p>')
     parts.append("</div></body></html>")
     return "".join(parts)
 
@@ -677,6 +683,190 @@ def _use_connection(component, context, settings, required=(), service=None, key
         raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
     return component
 # END connection helper
+
+
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif branded.logo_url:
+        update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path):
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+    import os
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
 
 
 # BEGIN slack functions (inlined per component; keep copies identical, see tests/test_slack_functions.py)
@@ -1060,6 +1250,15 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
                                                                        "Slack webhooks and Teams cards show the image from <snapshot_base_url>/<file>.")
     email: Optional[EmailTarget] = Field(default=None, description="Send by email.")
     slack: Optional[SlackTarget] = Field(default=None, description="Post to Slack.")
+    accent_color: str = Field(default="#4f43dd", description="email: color of the button and the links.")
+    logo_url: Optional[str] = Field(default=None, description="email: web address of a logo, at the top.")
+    logo_path: Optional[str] = Field(default=None, description="email: picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email. logo_url goes first.")
+    font_family: Optional[str] = Field(default=None, description="email: font, such as 'Georgia, serif'. Readers who don't have it see one of the same kind.")
+    footer: Optional[str] = Field(default=None, description="email: small line at the bottom.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, font_family, footer.",
+    )
     slack_resource_key: Optional[str] = Field(
         default=None,
         description="Name (resource_key) of a Slack connection in this project (a slack_resource component). `slack` signs in with it unless it has a login of its own, so it only needs a channel.",
@@ -1218,7 +1417,12 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
     def _send_email(self, subject, headlines, link, subtitle, snapshot, snap_bytes, run_dir, payload_files):
         e = self.email
         cid = make_msgid(domain="report.local")[1:-1] if (snap_bytes and self.render == "png" and e.inline_image) else None
-        body_html = email_html(subject, self.intro, headlines, link, self.link_label, cid, subtitle)
+        logo = None
+        if self.logo_path and not self.logo_url:  # inside the email itself: nothing has to be online
+            kind, data = _logo_data_url(self.logo_path)[5:].split(";base64,")
+            logo = {"cid": make_msgid(domain="report.local")[1:-1], "type": kind, "data": data, "name": os.path.basename(self.logo_path)}
+        body_html = email_html(subject, self.intro, headlines, link, self.link_label, cid, subtitle, self.accent_color,
+                               f"cid:{logo['cid']}" if logo else self.logo_url, _font_stack(self.font_family), self.footer)
         body_text = email_text(subject, self.intro, headlines, link, subtitle)
         fname = os.path.basename(snapshot) if snapshot else None
         ctype = (mimetypes.guess_type(fname)[0] or "application/octet-stream") if fname else None
@@ -1233,6 +1437,10 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
                 maintype, subtype = ctype.split("/")
                 msg.get_payload()[1].add_related(snap_bytes, maintype=maintype, subtype=subtype, cid=f"<{cid}>", filename=fname,
                                                  disposition="inline")
+            if logo:
+                maintype, subtype = logo["type"].split("/")
+                msg.get_payload()[1].add_related(base64.b64decode(logo["data"]), maintype=maintype, subtype=subtype, cid=f"<{logo['cid']}>",
+                                                 filename=logo["name"], disposition="inline")
             if snap_bytes and e.attach_snapshot and not cid:
                 maintype, subtype = ctype.split("/")
                 msg.add_attachment(snap_bytes, maintype=maintype, subtype=subtype, filename=fname)
@@ -1260,6 +1468,8 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
             atts = []
             if cid:
                 atts.append({"filename": fname, "content": b64, "content_type": ctype, "content_id": cid})
+            if logo:
+                atts.append({"filename": logo["name"], "content": logo["data"], "content_type": logo["type"], "content_id": logo["cid"]})
             if b64 and e.attach_snapshot and not cid:
                 atts.append({"filename": fname, "content": b64, "content_type": ctype})
             if atts:
@@ -1276,6 +1486,8 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
             atts = []
             if cid:
                 atts.append({"content": b64, "type": ctype, "filename": fname, "disposition": "inline", "content_id": cid})
+            if logo:
+                atts.append({"content": logo["data"], "type": logo["type"], "filename": logo["name"], "disposition": "inline", "content_id": logo["cid"]})
             if b64 and e.attach_snapshot and not cid:
                 atts.append({"content": b64, "type": ctype, "filename": fname, "disposition": "attachment"})
             if atts:
@@ -1333,6 +1545,8 @@ class ScheduledReportDeliveryComponent(dg.Component, dg.Model, dg.Resolvable):
     # ---------------------------------------------------------------- definitions
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        branded = _use_connection(self, context, {"accent_color": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer"}, key="branding_key")
+        self = _settle_brand(self, branded, context)
         if self.slack or self.slack_resource_key:
             self = self.model_copy(update={"slack": _slack_target(self.slack or SlackTarget(), self.slack_resource_key, context)})
         if self.teams or self.teams_resource_key:

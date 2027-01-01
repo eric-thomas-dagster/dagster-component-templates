@@ -161,6 +161,269 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
 # END upstream-asset-key normalization
 
 
+# BEGIN connection helper (inlined per component; keep copies identical, see tests/test_connection_helper.py)
+def _use_connection(component, context, settings, required=(), service=None, key="resource_key"):
+    """Fill the settings a step leaves empty from the connection its `resource_key` (or the setting in `key`) names.
+
+    A connection is a resource component in this project's defs. Only its settings are copied: a key stays in the
+    environment variable the connection names. `settings` maps this component's field to the connection's; a "$" in
+    front means the connection has the variable's name and this field wants its value. `service` is what a service login
+    has to be for. A step that practises until told otherwise (demo_mode) stops doing so."""
+    import importlib
+    import json
+    import os
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    chosen = getattr(component, key)
+
+    def _env(match):
+        value = os.environ.get(match.group(1))
+        if value is None:
+            raise ValueError(f"The connection {chosen!r} reads {match.group(1)}, which isn't set.")
+        return value
+
+    if chosen:
+        here = Path(context.path)
+        root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
+        found, others = None, []
+        for path in sorted(root.rglob("*.yaml")):
+            if path.name not in ("defs.yaml", "component.yaml"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if "ResourceComponent" not in text:
+                continue
+            for doc in yaml.safe_load_all(text):
+                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+                    continue
+                attributes = doc.get("attributes") or {}
+                name = attributes.get("resource_key")
+                if not name:  # left out: the connection goes by its component's default name
+                    module, _, cls = doc["type"].rpartition(".")
+                    try:
+                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                    except (ImportError, AttributeError, KeyError, ValueError):
+                        continue
+                others.append(str(name))
+                if name == chosen:
+                    found = attributes
+        if found is None:
+            raise ValueError(
+                f"{key}={chosen!r} doesn't name a connection in this project. "
+                f"Connections here: {', '.join(sorted(others)) or 'none'}."
+            )
+        if service and found.get("service") != service:
+            raise ValueError(f"The connection {chosen!r} is for {found.get('service') or 'something else'}. This step needs one for {service}.")
+        updates = {}
+        if "demo_mode" in type(component).model_fields and "demo_mode" not in component.model_fields_set:
+            updates["demo_mode"] = False
+        for mine, theirs in settings.items():
+            now, field = getattr(component, mine), type(component).model_fields[mine]
+            value = found.get(theirs.lstrip("$"))
+            if value in (None, "") or not (now in (None, "") or now == field.default):
+                continue
+            if theirs.startswith("$"):
+                value = os.environ.get(value)
+                if value and "Dict" in str(field.annotation):
+                    value = json.loads(value)
+            elif isinstance(value, str):
+                value = re.sub(r"\{\{\s*env(?:\.|\(['\"])(\w+)(?:['\"]\))?\s*\}\}", _env, value)
+            if value is not None:
+                updates[mine] = value
+        component = component.model_copy(update=updates)
+    missing = [name for name in required if getattr(component, name) in (None, "")]
+    if missing:
+        raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
+    return component
+# END connection helper
+
+
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    here = Path(context.path)
+    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+# END brand files
+
+
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif branded.logo_url:
+        update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path):
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+    import os
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
+
+
 class _Node:
     __slots__ = ("tag", "attrs", "children")
 
@@ -463,15 +726,15 @@ SIGNIN_FILES = ("middleware.js", "api/auth/_lib.js", "api/auth/login.js", "api/a
                 "api/auth/privacy.js")
 
 
-def signin_files(cfg: Dict[str, Any]) -> Dict[str, str]:
+def signin_files(cfg: Dict[str, Any], look: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     """The files vercel_signin adds to a deployment: a routing middleware that gates every path, and three functions."""
     blob = json.dumps(cfg)
-    return {"middleware.js": SIGNIN_MIDDLEWARE_JS.replace("__CFG__", blob), "api/auth/_lib.js": SIGNIN_LIB_JS.replace("__CFG__", blob),
+    return {"middleware.js": SIGNIN_MIDDLEWARE_JS.replace("__CFG__", blob), "api/auth/_lib.js": SIGNIN_LIB_JS.replace("__CFG__", blob).replace("__LOOK__", json.dumps(look or {})),
             "api/auth/login.js": SIGNIN_LOGIN_JS, "api/auth/callback.js": SIGNIN_CALLBACK_JS, "api/auth/logout.js": SIGNIN_LOGOUT_JS,
             "api/auth/privacy.js": SIGNIN_PRIVACY_JS}
 
 
-def signin_host_files(cfg: Dict[str, Any]) -> Dict[str, bytes]:
+def signin_host_files(cfg: Dict[str, Any], look: Optional[Dict[str, Any]] = None) -> Dict[str, bytes]:
     """protection mode signin: the same auth functions as vercel_signin (run through the host shim); the gate that
     vercel_signin's middleware.js does is done by the host's own gate (Netlify Edge Function, Lambda / Cloud Run server)."""
     return {k: v.encode("utf-8") for k, v in signin_files(cfg).items() if k != "middleware.js"}
@@ -540,6 +803,7 @@ SIGNIN_LIB_JS = r"""// api/auth/_lib.js -- added by static_site_publish (vercel_
 const crypto = require("crypto");
 
 const CFG = __CFG__;
+const LOOK = Object.assign({ accent: "#4f46e5", words: "#fff", font: "system-ui,sans-serif", logo: "" }, __LOOK__);
 const COOKIE = "__Host-signin";
 const STATE = "__Host-signin-state";
 let discovery = null;
@@ -604,10 +868,10 @@ function page(res, status, title, text, link) {
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7fb;color:#15172e}
+<title>${esc(title)}</title><style>body{font:16px/1.5 ${LOOK.font};margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7fb;color:#15172e}
 main{max-width:440px;padding:32px;background:#fff;border:1px solid #dcddeb;border-radius:14px}h1{font-size:22px;margin:0 0 8px}
-a{display:inline-block;margin-top:16px;padding:10px 16px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none}</style></head>
-<body><main><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<a href="${esc(link[1])}">${esc(link[0])}</a>` : ""}</main></body></html>`);
+a{display:inline-block;margin-top:16px;padding:10px 16px;background:${LOOK.accent};color:${LOOK.words};border-radius:8px;text-decoration:none}img{display:block;max-height:32px;max-width:100%;margin:0 0 18px}</style></head>
+<body><main>${LOOK.logo ? `<img src="${esc(LOOK.logo)}" alt="">` : ""}<h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<a href="${esc(link[1])}">${esc(link[0])}</a>` : ""}</main></body></html>`);
 }
 
 function who() {
@@ -800,7 +1064,7 @@ def _read_json(folder: str, rel: str, files: List[str]) -> Dict[str, Any]:
 
 def host_layout(folder: str, files: List[str], host: str, *, protection: Optional[str] = None, project: str = "site",
                 compatibility_date: str = "2025-09-01", azure_tenant_id: Optional[str] = None,
-                signin: Optional[Dict[str, Any]] = None) -> Dict[str, bytes]:
+                signin: Optional[Dict[str, Any]] = None, signin_look: Optional[Dict[str, Any]] = None) -> Dict[str, bytes]:
     """The deployment folder for `host` as {relative path: bytes}. Static files go under public/, every file under api/
     (functions, their shared modules and JSON) under _src/api/ where no host serves it as a static file, and each
     function gets an adapter in the host's own place. protection is "password" (adds the password gate), "signin" (adds
@@ -813,7 +1077,7 @@ def host_layout(folder: str, files: List[str], host: str, *, protection: Optiona
         clash = [f for f in files if f.startswith("api/auth/")]
         if clash:
             raise ValueError(f"protection signin adds api/auth/*; the site already has {', '.join(clash)}")
-        extra = signin_host_files(signin or {})
+        extra = signin_host_files(signin or {}, signin_look)
         files = files + sorted(extra)
     if "middleware.js" in files:
         raise ValueError("middleware.js is Vercel Routing Middleware and only runs on vercel")
@@ -1396,6 +1660,14 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
     netlify, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run; protection puts a login in front of them."""
 
     asset_name: str = Field(description="Name of the asset this component creates (one row per published file).")
+    accent_color: str = Field(default="#4f46e5", description="Sign-in pages: color of the button.")
+    logo_url: Optional[str] = Field(default=None, description="Sign-in pages: web address of a logo that anyone can open.")
+    logo_path: Optional[str] = Field(default=None, description="Sign-in pages: picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first.")
+    font_family: Optional[str] = Field(default=None, description="Sign-in pages: font, such as 'Georgia, serif'.")
+    branding_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of the Branding in this project (a branding_resource component), for the sign-in pages. It fills in whichever of these are left empty: accent_color, logo_url, logo_path, font_family. The site itself gets its look from the step that makes it.",
+    )
     hosting_resource_key: Optional[str] = Field(default=None, description="Site hosting connection (site_hosting_resource) with the host, its key and who may open the pages, shared by every site. This step's own settings win. Then only what is this site's own is "
         "needed here, e.g. vercel_project.")
     target: Optional[Literal["s3", "gcs", "azure_blob", "github_pages", "netlify", "vercel", "cloudflare_pages", "aws_lambda",
@@ -1804,12 +2076,18 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
             time.sleep(poll)
         return state or "UNKNOWN"
 
+    def signin_look(self) -> Dict[str, Any]:
+        """What the sign-in's own pages (not allowed, expired, and so on) look like."""
+        look = {"accent": _hex6(self.accent_color), "words": _on_accent(self.accent_color), "font": _font_stack(self.font_family),
+                "logo": self.logo_url or _logo_data_url(self.logo_path)}
+        return {k: v for k, v in look.items() if v}
+
     def _signin_payload(self, folder: str, files: List[str]) -> Dict[str, bytes]:
         """vercel_signin: the files to add or replace in the deployment (middleware, auth functions, package.json, vercel.json)."""
         clash = [f for f in files if f in SIGNIN_FILES or f.startswith("api/auth/")]
         if clash:
             raise ValueError(f"vercel_signin adds {', '.join(SIGNIN_FILES)}; the site already has {', '.join(clash)}")
-        extra = {k: v.encode("utf-8") for k, v in signin_files(self.vercel_signin.site_config()).items()}
+        extra = {k: v.encode("utf-8") for k, v in signin_files(self.vercel_signin.site_config(), self.signin_look()).items()}
 
         def read_json(rel):
             if rel not in files:
@@ -1913,7 +2191,7 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
         pr = self.protection
         return host_layout(folder, files, self.target, protection=pr.mode if pr else None, project=self.cloudflare_project or "site",
                            azure_tenant_id=pr.azure_tenant_id if pr else None,
-                           signin=pr.signin.site_config() if pr and pr.signin else None)
+                           signin=pr.signin.site_config() if pr and pr.signin else None, signin_look=self.signin_look())
 
     def _build_host_dir(self, folder: str, files: List[str]) -> str:
         """Write the host layout to a temp folder and install the functions' npm dependencies (needs npm on PATH)."""
@@ -2345,6 +2623,8 @@ class StaticSitePublishComponent(dg.Component, dg.Model, dg.Resolvable):
                 **{k: v for k, v in info.items() if k != "url"}}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
+        branded = _use_connection(self, context, {"accent_color": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family"}, key="branding_key")
+        self = _settle_brand(self, branded, context)
         ins = {"upstream": dg.AssetIn(key=dg.AssetKey.from_user_string(self.upstream_asset_key))} if self.upstream_asset_key else {}
 
         @dg.asset(name=self.asset_name, ins=ins, group_name=self.group_name, kinds={{"cloudflare_pages": "cloudflare", "aws_lambda": "aws", "azure_static_web_apps": "azure", "cloud_run": "googlecloud"}.get(self.target, (self.target or "html").replace("_", ""))},

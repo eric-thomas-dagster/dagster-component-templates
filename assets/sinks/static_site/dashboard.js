@@ -6,7 +6,10 @@
   var D = JSON.parse(document.getElementById("dashdata").textContent);
   var root = document.getElementById("dash");
   var CLICK = C.cross_filter !== false || !!C.drill;  // chart clicks do something: cross-filter, or open the drill menu
-  var PALETTE = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
+  var PALETTE = window.SITE_COLORS || ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
+  var RAMP = window.SITE_RAMP || ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"];  // light to dark, for heat maps
+  // black or white words, whichever can be read on that color
+  function wordsOn(c) { return [1, 3, 5].reduce(function (sum, at, n) { return sum + Math.pow(parseInt(c.substr(at, 2), 16) / 255, 2.2) * [0.2126, 0.7152, 0.0722][n]; }, 0) > 0.3 ? "#0b0b0b" : "#fff"; }
   var col, T, N, times, dataEpoch = 0;
   function setData(d) {  // the rows embedded in the page, or (live mode) the rows api/dash just returned
     D = d; col = {}; D.columns.forEach(function (c, i) { col[c] = i; });
@@ -655,7 +658,7 @@
   function family(kind) { return CHARTJS[kind] ? "chartjs" : ECH[kind] ? "ec" : kind === "map" ? "map" : "html"; }
   function pathOf(s) { var p = listOf(s.path); return p.length ? p : s.source && s.target ? [s.source, s.target] : []; }
   // a color between the surface and the accent, for heat shading (t in 0..1)
-  function shade(t) { return "rgba(79,67,221," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
+  function shade(t) { return "rgba(" + [1, 3, 5].map(function (at) { return parseInt(PALETTE[0].substr(at, 2), 16); }).join(",") + "," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
 
   function makeTile(i) {
     var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : isText(C.tiles[i].kind) ? "auto" : "m")));
@@ -1083,7 +1086,7 @@
           var a = cells[r + "\u0002" + c], v = a ? result(a, agg) : null;
           var t = hi > lo ? (v - lo) / (hi - lo) : 1;
           var dim = !parts.every(function (p, l) { return picked(R[l], p); }) || !(c === "" ? [] : c.split(SEP)).every(function (p, l) { return picked(K[l], p); });
-          out.push('<td class="pc' + (dim ? " dim" : "") + '" data-r="' + rn + '" data-k="' + cn + '"' + (v != null ? ' style="background:' + shade(t) + (t > 0.6 ? ";color:#fff" : "") + '"' : "") + ">" + esc(v == null ? "" : fmtNum(v, s.format)) + "</td>");
+          out.push('<td class="pc' + (dim ? " dim" : "") + '" data-r="' + rn + '" data-k="' + cn + '"' + (v != null ? ' style="background:' + shade(t) + (t > 0.6 ? ";color:" + wordsOn(PALETTE[0]) : "") + '"' : "") + ">" + esc(v == null ? "" : fmtNum(v, s.format)) + "</td>");
         });
         if (totals && K.length) out.push('<td class="ptot">' + esc(fmtNum(result(rowT[r], agg), s.format)) + "</td>");
         return out.join("") + "</tr>";
@@ -1293,7 +1296,7 @@
         xAxis: {type: "category", data: xs, splitArea: {show: true}, axisLabel: {hideOverlap: true}},
         yAxis: {type: "category", data: ys, splitArea: {show: true}},
         visualMap: {min: lo === Infinity ? 0 : lo, max: hi === -Infinity ? 1 : hi, calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
-                    inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 11}},
+                    inRange: {color: RAMP}, formatter: tipFmt(s), textStyle: {fontSize: 11}},
         series: [{type: "heatmap", data: data.map(function (d) {
           var off = (fx.length && fx.indexOf(xs[d[0]]) < 0) || (fy.length && fy.indexOf(ys[d[1]]) < 0);
           return off ? {value: d, itemStyle: {opacity: 0.25}} : d;
@@ -1527,7 +1530,7 @@
           axisLabel: {formatter: function (v) { return ticks[Math.round(v / (360 / ticks.length)) % ticks.length]; }, fontSize: 10}, splitLine: {show: true, lineStyle: {opacity: 0.3}}},
         radiusAxis: {type: "value", min: 0, axisLabel: {show: false}, splitLine: {lineStyle: {opacity: 0.2}}},
         visualMap: {show: true, dimension: 2, min: lo, max: hi, orient: "horizontal", left: "center", bottom: 0, itemHeight: 110, itemWidth: 10, calculable: true,
-          inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 10}},
+          inRange: {color: RAMP}, formatter: tipFmt(s), textStyle: {fontSize: 10}},
         series: [{type: "line", coordinateSystem: "polar", showSymbol: false, lineStyle: {width: 1, opacity: 0.35, color: "#888"}, data: pts, silent: true},
                  {type: "scatter", coordinateSystem: "polar", symbolSize: Math.max(3, Math.min(10, 1400 / pts.length)), data: pts}]});
     }
@@ -1818,7 +1821,7 @@
             var a = api.coord([api.value(0), api.value(3)]), b = api.coord([api.value(1), api.value(2)]), j = api.value(5), w = b[0] - a[0], h = b[1] - a[1];
             var lab = w > 40 && h > 14 ? (api.value(2) === 0 || h > 26 ? r.labels[j] + "" : "") : "";
             return {type: "rect", shape: {x: a[0] + 1, y: a[1] + 1, width: Math.max(0, w - 2), height: Math.max(0, h - 2)},
-                    style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: "#fff", fontSize: 10}};
+                    style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: wordsOn(PALETTE[n % PALETTE.length]), fontSize: 10}};
           }}; })},
         function (q) { var j = q.value && q.value[5]; if (j != null && T[s.x] !== "time" && CLICK) toggleValue(s.x, String(r.keys[j])); });
     }

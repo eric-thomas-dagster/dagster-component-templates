@@ -178,12 +178,6 @@ class ToolError(Exception):
 DEFAULT_ACCENT = "#4136d1"  # the same default as smtp_send_asset's accent_color, so an email and its attachment match
 _INK, _MUTED, _HAIRLINE, _BASELINE = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 _SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-# Machado et al. 2009, severity 1: how red-blind and green-blind readers see a (linear) color.
-_COLOR_BLIND = (
-    ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
-    ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
-)
-
 
 def _hex_color(value: Any, setting: str = "accent_color") -> str:
     """'#d43' / 'd44333' -> '#dd4433'-style six digits; anything else is a clear error."""
@@ -195,34 +189,64 @@ def _hex_color(value: Any, setting: str = "accent_color") -> str:
     return "#" + text.lower()
 
 
-def _linear(color: str) -> List[float]:
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
     parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
 
 
-def _contrast(a: str, b: str) -> float:
+def _contrast(a, b):
     lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
     return (lums[1] + 0.05) / (lums[0] + 0.05)
 
 
-def _mix(a: str, b: str, share: float) -> str:
+def _mix(a, b, share):
     """`share` of color a over color b."""
     return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
 
 
-def _text_on(fill: str) -> str:
+def _text_on(fill):
     return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
 
 
-def _readable(color: str) -> str:
-    """The color as text on white: darkened until it is easy to read (a yellow brand color would vanish)."""
-    share = 1.0
-    while _contrast(_mix(color, "#000000", share), "#ffffff") < 4.5 and share > 0:
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
         share -= 0.05
-    return _mix(color, "#000000", share)
+    return _mix(color, toward, max(share, 0))
 
 
-def _apart(a: str, b: str) -> float:
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand palette (inlined per component; keep copies identical, see tests/test_branding.py)
+# Machado et al. 2009, severity 1: how red-blind and green-blind readers see a (linear) color.
+_COLOR_BLIND = (
+    ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+)
+
+
+def _apart(a, b):
     """How different two colors look (OKLab distance x100), for the reader who sees the least difference."""
     def lab(rgb):
         r, g, b_ = (max(0.0, v) for v in rgb)
@@ -244,9 +268,39 @@ def _apart(a: str, b: str) -> float:
     return min(seen)
 
 
-def _chart_palette(accent: str, chosen: Optional[List[str]] = None) -> List[str]:
+def _brand_palette(accent, chosen=None, count=8):
+    """The brand's chart colors, in order. The chosen ones first, then lighter and darker ones of those. With only a main color, calm
+    companions are made from it: the opposite on the color wheel, its neighbors and so on, each easy to tell from all before it,
+    also for color-blind readers."""
+    import colorsys
+
+    palette = [c for c in map(_hex6, chosen or []) if c] or [_hex6(accent)]
+    h, light, s = colorsys.rgb_to_hls(*(int(palette[0][i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    s = min(max(s * 0.8, 0.25), 0.5)
+    companions = ["#" + "".join(f"{round(v * 255):02x}" for v in colorsys.hls_to_rgb((h + turn / 360) % 1, level, s))
+                  for turn in (180, 40, -40, 140, -140, 90, -90, 0) for level in (0.36, 0.66, 0.5)]
+    tones = [_mix(c, toward, share) for toward, share in (("#ffffff", 0.55), ("#000000", 0.6), ("#ffffff", 0.3)) for c in palette] if len(palette) > 1 else []
+    for candidates, steps in ((tones, (8, 6)), (companions, (9, 8, 7, 6, 5, 4, 0))):
+        while len(palette) < count:
+            found = next((c for need in steps for c in candidates if c not in palette and min(_apart(c, p) for p in palette) >= need), None)
+            if not found:
+                break
+            palette.append(found)
+    return palette
+
+
+def _brand_ramp(color):
+    """Light to dark in one color, for heat maps."""
+    return [_mix(color, "#ffffff", 0.12), _mix(color, "#ffffff", 0.5), color, _mix(color, "#000000", 0.5)]
+# END brand palette
+
+
+def _chart_palette(accent: str, chosen: Optional[List[str]] = None, branded: bool = False) -> List[str]:
     """Colors for the series, in order: the chosen ones, else the accent color followed by the built-in colors, each
-    next one picked to look as different as possible from the one before, also to color-blind readers."""
+    next one picked to look as different as possible from the one before, also to color-blind readers. With a branding
+    every color comes from the brand's own."""
+    if branded:
+        return _brand_palette(accent, [_hex_color(c, "chart_colors") for c in chosen or []])
     palette = [_hex_color(c, "chart_colors") for c in chosen or []] or [accent]
     rest = [c for c in _SERIES if c not in palette and all(_apart(c, p) >= 6 for p in palette)]
     while rest:
@@ -495,34 +549,112 @@ def _short_times(cats: List[str]) -> List[str]:
 
 
 # ── fonts that come with the project ──
-def _plain(name: Any) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
 
 
-def _pdf_fonts(font: Optional[str], font_files: Optional[List[str]]) -> tuple:
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
+
+
+# BEGIN brand pdf fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _pdf_fonts(font, font_files):
     """(regular, bold) names for a PDF: the company's own font when its files came along, otherwise the one every reader has."""
+    import logging
+    import os
+
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
-    mine = [p for p in font_files or [] if "italic" not in p.lower() and "oblique" not in p.lower() and os.path.isfile(p)
-            and (not font or _plain(os.path.basename(p)).startswith(_plain(font)))]
-    weight = lambda p: next((w for name, w in (("semibold", 600), ("demibold", 600), ("extrabold", 800), ("black", 900), ("bold", 700), ("medium", 500),  # noqa: E731
-                                               ("extralight", 200), ("thin", 100), ("light", 300)) if name in _plain(os.path.basename(p))), 400)
+    log = logging.getLogger(__name__)
+    mine = [(path, weight) for path, weight, italic, _ in _brand_fonts(font, font_files) if not italic]
     names = []
     for want in (400, 700):
-        path = min(mine, key=lambda p: abs(weight(p) - want), default=None)
-        name = f"brand-{_plain(os.path.basename(path))}" if path else None
+        path, weight = min(mine, key=lambda f: abs(f[1] - want), default=(None, 0))
+        if not path:
+            return "Helvetica", "Helvetica-Bold"
+        name = "brand-" + "".join(c for c in os.path.basename(path).lower() if c.isalnum())
         try:
-            if name and name not in pdfmetrics.getRegisteredFontNames():
+            if name not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(name, path))
         except TTFError as e:  # reportlab reads TrueType outlines only
-            logger.warning("%s can't be used in PDF files (%s); they keep the standard font", os.path.basename(path), e)
+            log.warning("%s can't be used in PDF files (%s); they keep the standard font", os.path.basename(path), e)
             return "Helvetica", "Helvetica-Bold"
         names.append(name)
-    if not all(names):
-        return "Helvetica", "Helvetica-Bold"
+    if names[0] == names[1]:
+        log.warning("%s came without a bold file, so headings in PDF files aren't bold; add one to font_files.", font or "The font")
     pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1], italic=names[0], boldItalic=names[1])
     return names[0], names[1]
+# END brand pdf fonts
 
 
 def _load_chart_fonts(font_files: List[str]) -> None:
@@ -1652,7 +1784,7 @@ def _pptx_add_picture(slide, path: str, box, top_left: bool = False):
     pic.top = int(top if top_left else top + (height - pic.height) / 2)
 
 
-def _style_plain_pptx(prs, accent: str, font: Optional[str] = None):
+def _style_plain_pptx(prs, accent: str, font: Optional[str] = None, branded: bool = False):
     """python-pptx's own template is a bare 4:3 page in Office blue. Without a company template: widescreen, left-aligned
     titles and the accent color in the theme, so tables, and anything a person adds later, match by themselves."""
     from lxml import etree
@@ -1662,7 +1794,7 @@ def _style_plain_pptx(prs, accent: str, font: Optional[str] = None):
     from pptx.util import Inches, Pt
 
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
-    palette = _chart_palette(accent)
+    palette = _chart_palette(accent, branded=branded)
     theme = prs.slide_master.part.part_related_by(RT.THEME)
     xml = theme.blob.decode("utf-8")
     for i in range(1, 7):
@@ -1742,17 +1874,17 @@ def _style_plain_pptx(prs, accent: str, font: Optional[str] = None):
 
 
 def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path=None, keep_template_slides=False,
-                       accent=DEFAULT_ACCENT, logo=None, font=None, chart_colors=None, company=None, pictures=None):
+                       accent=DEFAULT_ACCENT, logo=None, font=None, chart_colors=None, company=None, pictures=None, branded=False):
     from pptx.dml.color import RGBColor
     from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER as PH
     from pptx.util import Emu, Inches, Pt
 
     built_in = not template_path and any(s.get("use") is not None for s in slides)
-    prs = _built_in_deck(accent, chart_colors, font, logo, company) if built_in else _open_pptx_template(template_path, True)
+    prs = _built_in_deck(accent, chart_colors, font, logo, company, branded) if built_in else _open_pptx_template(template_path, True)
     own = list(prs.slides._sldIdLst) if built_in or (template_path and not keep_template_slides) else []  # they leave at the end: some are copied first
     ready = _pptx_ready_made(prs) if any(s.get("use") is not None for s in slides) else []
     originals = list(prs.slides)
-    open_page = None if template_path or built_in else _style_plain_pptx(prs, accent, font)  # a company template brings its own look and logo
+    open_page = None if template_path or built_in else _style_plain_pptx(prs, accent, font, branded)  # a company template brings its own look and logo
     logo = None if template_path or built_in else logo
     sw, sh = prs.slide_width, prs.slide_height
     warnings: List[str] = []
@@ -2612,7 +2744,7 @@ def _put_on_letterhead(pdf: bytes, pages: Any) -> bytes:
 
 # ── the built-in deck ─────────────────────────────────────────────────────────────────────────────────────────────
 def _built_in_deck(accent: str = DEFAULT_ACCENT, chart_colors: Optional[List[str]] = None, font: Optional[str] = None, logo: Optional[str] = None,
-                   company: Optional[str] = None):
+                   company: Optional[str] = None, branded: bool = False):
     """Ready-made slides in the brand's colors, for when there is no company template: an ordinary PowerPoint file with
     {{names}} to fill in, so it can also be saved, changed in PowerPoint and used as a template. All colors and fonts come from
     the file's theme: changing that in PowerPoint changes every slide."""
@@ -2629,9 +2761,10 @@ def _built_in_deck(accent: str = DEFAULT_ACCENT, chart_colors: Optional[List[str
     from pptx.util import Inches, Pt
 
     prs = Presentation()
-    _style_plain_pptx(prs, accent, font)
+    _style_plain_pptx(prs, accent, font, branded)
     theme = prs.slide_master.part.part_related_by(RT.THEME)
-    deep, palette = _mix(accent, "#14121f", 0.3), _chart_palette(accent, chart_colors)
+    deep, palette = _mix(accent, "#14121f", 0.3), _chart_palette(accent, chart_colors, branded)
+    palette = [accent, *(c for c in palette if c != accent)]  # the artwork and the words on it go by the main color, whichever chart color is first
     while _contrast(deep, "#ffffff") < 9:  # white words on it stay easy to read
         deep = _mix(deep, "#000000", 0.85)
     xml = theme.blob.decode("utf-8")
@@ -2947,6 +3080,7 @@ class ReportTools:
         letterhead_path: Optional[str] = None,
         letterhead_top: float = 1.6,
         letterhead_bottom: float = 1.0,
+        branded: bool = False,
     ):
         self.files_dir = files_dir
         self.run_id = run_id
@@ -2964,6 +3098,7 @@ class ReportTools:
         self.keep_template_slides = bool(keep_template_slides)
         self.accent_color = _hex_color(accent_color or DEFAULT_ACCENT)
         self.chart_colors = [_hex_color(x, "chart_colors") for x in chart_colors or []]
+        self.branded = bool(branded)  # the colors come from a branding: none of the built-in ones next to them
         self.logo_path = os.path.expanduser(logo_path) if logo_path else None
         self.font = _first_font(font_family)
         self.font_files = [str(p) for p in font_files or []]
@@ -3085,13 +3220,13 @@ class ReportTools:
             kind, series, labels, values, timestamps, bucket, group_by,
             records=records, time_field=time_field, group_field=group_field,
         )
-        palette = _chart_palette(self.accent_color, self.chart_colors)
+        palette = _chart_palette(self.accent_color, self.chart_colors, self.branded)
         if not colors and not self.chart_colors and resolved_kind in ("bar", "bar_grouped", "line", "area"):
             outcome = _status_colors([s.get("name") for s in resolved_series])
             palette = outcome or palette
         if colors:
             try:
-                palette = _chart_palette(self.accent_color, [colors] if isinstance(colors, str) else list(colors))
+                palette = _chart_palette(self.accent_color, [colors] if isinstance(colors, str) else list(colors), self.branded)
             except ValueError as e:
                 raise ToolError(str(e).replace("chart_colors", "colors")) from None
         _load_chart_fonts(self.font_files)
@@ -3111,7 +3246,7 @@ class ReportTools:
     ) -> Dict[str, Any]:
         items = _check_items(kind, items)
         _load_chart_fonts(self.font_files)
-        png = _render_infographic_png(kind, title, subtitle, items, unit, _chart_palette(self.accent_color, self.chart_colors), font=self.font)
+        png = _render_infographic_png(kind, title, subtitle, items, unit, _chart_palette(self.accent_color, self.chart_colors, self.branded), font=self.font)
         entry = self._write_file("make_infographic", f"{kind}.png", "image/png", png)
         return {"file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"], "bytes": entry["size_bytes"], "kind_used": kind}
 
@@ -3175,7 +3310,8 @@ class ReportTools:
         pptx_bytes, n, warnings = _render_pptx_bytes(title, subtitle, slides, self.files_dir, self.run_id,
                                                       template_path=path, keep_template_slides=self.keep_template_slides,
                                                       accent=self.accent_color, logo=self._logo(), font=self.font,
-                                                      chart_colors=self.chart_colors, company=self.company_name, pictures=self.pictures)
+                                                      chart_colors=self.chart_colors, company=self.company_name, pictures=self.pictures,
+                                                      branded=self.branded)
         entry = self._write_file(
             "make_pptx", "presentation.pptx",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", pptx_bytes,
@@ -3456,6 +3592,8 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         style = {"font_family": self.font_family, "font_files": [_project_file(p, context) for p in self.font_files or []], "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
                  "xlsx_templates": files(self.xlsx_templates), "letterhead_path": _project_file(self.letterhead_path, context),
                  "letterhead_top": self.letterhead_top, "letterhead_bottom": self.letterhead_bottom}
+        if self.branding_key and (self.chart_colors or self.accent_color):
+            style["branded"] = True
         keep_slides = bool(self.keep_template_slides)
         accent = _hex_color(self.accent_color or DEFAULT_ACCENT)  # a typo shows when the project loads, not in a run
         chart_colors = [_hex_color(x, "chart_colors") for x in self.chart_colors or []]

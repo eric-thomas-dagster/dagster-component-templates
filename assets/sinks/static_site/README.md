@@ -809,7 +809,8 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `footer` | `str` | — | Footer text (markdown links allowed). |
 | `logo_url` | `str` | — | Logo image URL shown next to the site title. |
 | `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page, so it doesn't have to be online. logo_url goes first. |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer. |
+| `company_name` | `str` | — | Your company's name. Where the site title says the same, the logo stands alone at the top. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, chart_colors, logo_url, logo_path, font_family, font_files, company_name, footer. |
 | `noun` | `str` | — | directory: what the items are, e.g. 'camps' ('Search 42 camps…'). |
 | `fields` | `Union[str, List[str]]` | — | directory/map: extra columns shown on each card as label/value. |
 | `rank_by` | `str` | — | directory: rank items by this column, highest first, and show #1, #2 ... (leaderboards). |
@@ -819,8 +820,10 @@ Copy [`template.html.j2`](template.html.j2), change it, commit it, and set `temp
 | `theme` | `Literal['light', 'dark', 'auto']` | `"light"` | Color theme; auto follows each visitor's system setting. |
 | `theme_toggle` | `bool` | `false` | Add a light/dark switch to the header (choice saved per browser). |
 | `accent` | `str` | `"#4f46e5"` | Accent color (CSS hex). |
+| `chart_colors` | `List[str]` | — | Colors for charts, in order, such as ['#4136d1', '#f2a600']. Empty: the built-in ones, or the branding's. |
 | `colors` | `Dict[str, str]` | — | Override colors: accent, bg, surface, card, border, text, muted. |
 | `font_family` | `str` | — | CSS font-family, e.g. 'Georgia, serif'. |
+| `font_files` | `List[str]` | — | The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it. |
 | `custom_css` | `str` | — | Extra CSS appended to the built-in styles. |
 | `template_url` | `str` | — | Fetch the template from this https URL every run (e.g. a raw GitHub link to your copy of template.html.j2). |
 | `template_token_env_var` | `str` | — | template_url in a private repo: env var with a token sent as a Bearer header. |

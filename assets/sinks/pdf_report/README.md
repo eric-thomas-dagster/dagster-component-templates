@@ -35,6 +35,7 @@ The document has this shape:
 ```
 
 To change the look, set `accent`, `colors` (any of text, muted, border, panel, accent, positive, negative, warning, neutral), `font_family`, `custom_css`, `logo_url` and `page_size`.
+With `branding_key` the color, logo, font and footer come from the project's Branding, also for `template: table`.
 
 ```yaml
 type: dagster_community_components.PdfReportComponent
@@ -127,10 +128,11 @@ The template uses syntax that both Jinja2 and Nunjucks render, which is what let
 | `accent` | `str` | `"#4f46e5"` | template='report': accent color (CSS hex). |
 | `colors` | `Dict[str, str]` | — | template='report': override colors: text, muted, border, panel, accent, positive, negative, warning, neutral. |
 | `font_family` | `str` | — | template='report': CSS font-family, e.g. 'Georgia, serif'. |
+| `font_files` | `List[str]` | — | The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so the report shows it wherever it is made. |
 | `custom_css` | `str` | — | template='report': extra CSS appended to the built-in styles. |
 | `logo_url` | `str` | — | template='report': logo image URL (https or data:) shown above the title. |
 | `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the report, so it doesn't have to be online. logo_url goes first. |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files, footer. template='table' gets thes… _(full docs in schema.json + component README)_ |
 | `timezone` | `str` | `"UTC"` | template='report': IANA timezone for the date under the title. |
 | `template_url` | `str` | — | template='report' or 'template_html': fetch the template from this https URL every run (e.g. a raw.githubusercontent.com link to your copy of template.html.j2). |
 | `template_token_env_var` | `str` | — | template_url in a private repo: env var with a token sent as a Bearer header (e.g. GITHUB_TOKEN). |

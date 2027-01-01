@@ -249,20 +249,34 @@ def _project_file(path, context):
 # END brand files
 
 
-def _own_logo(own, branded, context):
-    """The component with its logo settled: its own, whichever way it is given, goes before the one from the branding."""
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
     update = {"logo_path": _project_file(branded.logo_path, context)}
     if own.logo_path and not own.logo_url:
         update["logo_url"] = None
-    elif own.logo_url:
+    elif branded.logo_url:
         update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
     return branded.model_copy(update=update)
 
 
-def _logo_data_url(path: Optional[str]) -> Optional[str]:
+def _logo_data_url(path):
     """A picture file as an address that travels inside the page, so nothing has to be online."""
     import base64
     import mimetypes
+    import os
 
     if not path:
         return None
@@ -273,6 +287,164 @@ def _logo_data_url(path: Optional[str]) -> Optional[str]:
         raise ValueError(f"The logo {path!r} isn't a picture.")
     with open(path, "rb") as f:
         return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
+
+
+# BEGIN brand pdf fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _pdf_fonts(font, font_files):
+    """(regular, bold) names for a PDF: the company's own font when its files came along, otherwise the one every reader has."""
+    import logging
+    import os
+
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFError, TTFont
+
+    log = logging.getLogger(__name__)
+    mine = [(path, weight) for path, weight, italic, _ in _brand_fonts(font, font_files) if not italic]
+    names = []
+    for want in (400, 700):
+        path, weight = min(mine, key=lambda f: abs(f[1] - want), default=(None, 0))
+        if not path:
+            return "Helvetica", "Helvetica-Bold"
+        name = "brand-" + "".join(c for c in os.path.basename(path).lower() if c.isalnum())
+        try:
+            if name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(name, path))
+        except TTFError as e:  # reportlab reads TrueType outlines only
+            log.warning("%s can't be used in PDF files (%s); they keep the standard font", os.path.basename(path), e)
+            return "Helvetica", "Helvetica-Bold"
+        names.append(name)
+    if names[0] == names[1]:
+        log.warning("%s came without a bold file, so headings in PDF files aren't bold; add one to font_files.", font or "The font")
+    pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1], italic=names[0], boldItalic=names[1])
+    return names[0], names[1]
+# END brand pdf fonts
 
 
 class PdfReportComponent(Component, Model, Resolvable):
@@ -312,12 +484,13 @@ class PdfReportComponent(Component, Model, Resolvable):
     colors: Optional[Dict[str, str]] = Field(
         default=None, description="template='report': override colors: text, muted, border, panel, accent, positive, negative, warning, neutral.")
     font_family: Optional[str] = Field(default=None, description="template='report': CSS font-family, e.g. 'Georgia, serif'.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so the report shows it wherever it is made.")
     custom_css: Optional[str] = Field(default=None, description="template='report': extra CSS appended to the built-in styles.")
     logo_url: Optional[str] = Field(default=None, description="template='report': logo image URL (https or data:) shown above the title.")
     logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the report, so it doesn't have to be online. logo_url goes first.")
     branding_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer.",
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files, footer. template='table' gets these only from a branding.",
     )
     timezone: str = Field(default="UTC", description="template='report': IANA timezone for the date under the title.")
     template_url: Optional[str] = Field(
@@ -458,7 +631,8 @@ class PdfReportComponent(Component, Model, Resolvable):
         return self
 
     def report_style(self) -> Dict[str, Any]:
-        return {"accent": self.accent, "colors": self.colors or {}, "font_family": self.font_family,
+        return {"accent": self.accent, "colors": self.colors or {}, "font_family": _font_stack(self.font_family),
+                "accent_text": _accent_words((self.colors or {}).get("accent") or self.accent), "font_css": _font_face(self.font_family, self.font_files),
                 "custom_css": self.custom_css, "logo_url": self.logo_url or _logo_data_url(self.logo_path), "page_size": self.page_size}
 
     def report_html(self, df: "pd.DataFrame", content: Any = None, now: Optional[_dt.datetime] = None) -> str:
@@ -492,8 +666,8 @@ class PdfReportComponent(Component, Model, Resolvable):
         return ComponentFormConfig(label='Pdf Report', editable=True)
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
-        branded = _use_connection(self, context, {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer"}, key="branding_key")
-        self = _own_logo(self, branded, context)
+        branded = _use_connection(self, context, {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "footer": "footer"}, key="branding_key")
+        self = _settle_brand(self, branded, context)
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions
         ,
@@ -555,7 +729,7 @@ class PdfReportComponent(Component, Model, Resolvable):
                           else _self.html_template)
                 _write_html_pdf(df, file_path, _self.title, source, _self.page_size)
             else:
-                _write_table_pdf(df, file_path, _self.title, _self.rows_per_page, _self.page_size)
+                _write_table_pdf(df, file_path, _self.title, _self.rows_per_page, _self.page_size, brand=_self if _self.branding_key else None)
             context.log.info(f"pdf_report: wrote {len(df)} rows × {len(df.columns)} cols to {file_path}")
             context.add_output_metadata({
                 "dagster/row_count": MetadataValue.int(len(df)),
@@ -636,7 +810,7 @@ class PdfReportComponent(Component, Model, Resolvable):
         return cls.__doc__ or ""
 
 
-def _write_table_pdf(df: "pd.DataFrame", file_path: str, title: str, rows_per_page: int, page_size: str) -> None:
+def _write_table_pdf(df: "pd.DataFrame", file_path: str, title: str, rows_per_page: int, page_size: str, brand=None) -> None:
     try:
         from reportlab.lib.pagesizes import LETTER, A4, LEGAL, TABLOID
         from reportlab.lib.styles import getSampleStyleSheet
@@ -658,27 +832,54 @@ def _write_table_pdf(df: "pd.DataFrame", file_path: str, title: str, rows_per_pa
         import fsspec
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=page)
-        _build_table_story(doc, df, title, rows_per_page)
+        _build_table_story(doc, df, title, rows_per_page, brand)
         with fsspec.open(file_path, "wb") as f:
             f.write(buf.getvalue())
     else:
         os.makedirs(os.path.dirname(os.path.abspath(file_path)) or ".", exist_ok=True)
         doc = SimpleDocTemplate(file_path, pagesize=page)
-        _build_table_story(doc, df, title, rows_per_page)
+        _build_table_story(doc, df, title, rows_per_page, brand)
 
 
-def _build_table_story(doc, df: "pd.DataFrame", title: str, rows_per_page: int) -> None:
+def _build_table_story(doc, df: "pd.DataFrame", title: str, rows_per_page: int, brand=None) -> None:
+    """The table, page by page. `brand`: the component, when a branding gives it a logo, a main color, a font and a footer."""
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Table, TableStyle, Paragraph, Spacer, PageBreak
     from reportlab.lib import colors
 
     styles = getSampleStyleSheet()
-    story = [Paragraph(title, styles["Title"]), Spacer(1, 12)]
+    story, head, page = [], [("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold")], {}
+    if brand:
+        regular, bold = _pdf_fonts(str(brand.font_family or "").split(",")[0].strip(" '\""), brand.font_files)
+        styles["Title"].fontName, styles["Title"].alignment, styles["Normal"].fontName = bold, 0, regular
+        accent = _hex6(brand.accent) or "#4f46e5"
+        head = [("FONTNAME", (0, 0), (-1, -1), regular), ("FONTNAME", (0, 0), (-1, 0), bold),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(accent)), ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(_text_on(accent)))]
+        if brand.logo_path:
+            from reportlab.lib.utils import ImageReader
+            from reportlab.platypus import Image
+            try:
+                picture = ImageReader(brand.logo_path)
+                picture.getRGBData()  # reads all of it now: a broken one would cost the whole table later
+                w, h = picture.getSize()
+                scale = min(200 / w, 30 / h)
+                story += [Image(brand.logo_path, w * scale, h * scale, hAlign="LEFT"), Spacer(1, 10)]
+            except OSError:
+                import logging
+                logging.getLogger(__name__).warning("The logo %s can't go in a table report (a PNG or JPG can); going on without it.", brand.logo_path)
+
+        def foot(canvas, doc):
+            canvas.setFont(regular, 8)
+            canvas.setFillColor(colors.HexColor("#666666"))
+            canvas.drawString(doc.leftMargin, 40, brand.footer or "")
+            canvas.drawRightString(doc.leftMargin + doc.width, 40, str(doc.page))
+        page = {"onFirstPage": foot, "onLaterPages": foot}
+    story += [Paragraph(title, styles["Title"]), Spacer(1, 12)]
     # Guard 0-col / 0-row frames — reportlab.Table rejects them with
     # "1 rows x 0 cols ... must have at least a row and column".
     if df.shape[1] == 0:
         story.append(Paragraph("(no columns to render)", styles["Normal"]))
-        doc.build(story)
+        doc.build(story, **page)
         return
     header = [str(c) for c in df.columns]
     # Truncate per-cell text so wide / lengthy values don't push the Table
@@ -705,8 +906,7 @@ def _build_table_story(doc, df: "pd.DataFrame", title: str, rows_per_page: int) 
         data = [header] + chunk
         tbl = Table(data, colWidths=[_col_w] * _ncols, repeatRows=1)
         tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            *head,
             ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
             ("FONTSIZE", (0, 0), (-1, -1), _font),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.whitesmoke, colors.white]),
@@ -717,7 +917,7 @@ def _build_table_story(doc, df: "pd.DataFrame", title: str, rows_per_page: int) 
     # Build with last-resort fallback: if reportlab still rejects the
     # layout, emit a 1-cell placeholder so the asset doesn't fail the run.
     try:
-        doc.build(story)
+        doc.build(story, **page)
     except Exception as _layout_err:
         from reportlab.platypus import SimpleDocTemplate, Paragraph
         _placeholder = [
@@ -728,7 +928,7 @@ def _build_table_story(doc, df: "pd.DataFrame", title: str, rows_per_page: int) 
                 styles["Normal"],
             ),
         ]
-        doc.build(_placeholder)
+        doc.build(_placeholder, **page)
 
 
 def _write_html_pdf(df: "pd.DataFrame", file_path: str, title: str, html_template: Optional[str], page_size: str) -> None:
@@ -916,9 +1116,10 @@ REPORT_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <title>{{ title }}</title>
 <style>
+{{ (font_css or "")|safe }}
 @page{size:{{ pg[0] }};margin:16mm 16mm 18mm;@bottom-left{content:"{{ title|replace('"', '') }}";font:8pt var(--font);color:#9aa0ae}@bottom-right{content:counter(page) " / " counter(pages);font:8pt var(--font);color:#9aa0ae}}
 @page:first{@bottom-left{content:none}}
-:root{--accent:{{ c.accent or accent or "#4f46e5" }};--text:{{ c.text or "#0f172a" }};--muted:{{ c.muted or "#64748b" }};
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--accent-text:{{ accent_text or "var(--accent)" }};--text:{{ c.text or "#0f172a" }};--muted:{{ c.muted or "#64748b" }};
 --border:{{ c.border or "#e2e8f0" }};--panel:{{ c.panel or "#f8fafc" }};--positive:{{ c.positive or "#059669" }};
 --negative:{{ c.negative or "#dc2626" }};--warning:{{ c.warning or "#d97706" }};--neutral:{{ c.neutral or "#64748b" }};
 --font:{{ (font_family or 'Inter,"Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif')|safe }}}
@@ -926,11 +1127,11 @@ REPORT_TEMPLATE = r"""<!DOCTYPE html>
 body{margin:0;color:var(--text);font:10pt/1.55 var(--font);background:#fff;-webkit-font-smoothing:antialiased}
 @media screen{body{background:#eef0f4;padding:24px 12px}.paper{background:#fff;max-width:{{ pg[1] }};margin:0 auto;padding:16mm;box-shadow:0 1px 3px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.10);border-radius:2px}}
 .preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px;margin:-24px -12px 18px}
-a{color:var(--accent);text-decoration:none}
+a{color:var(--accent-text);text-decoration:none}
 .cover{position:relative;margin:0 0 22px;padding:18px 0 16px}
 .cover::before{content:"";position:absolute;left:0;top:0;width:44px;height:4px;border-radius:2px;background:var(--accent)}
 .logo{max-height:30px;max-width:150px;display:block;margin:4px 0 14px}
-.eyebrow{color:var(--accent);font-size:8.5pt;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
+.eyebrow{color:var(--accent-text);font-size:8.5pt;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
 h1{margin:0;font-size:25pt;line-height:1.12;letter-spacing:-.02em;font-weight:750}
 .meta{color:var(--muted);font-size:9pt;margin-top:8px}
 .summary{position:relative;padding:12px 16px;margin:0 0 20px;font-size:11pt;line-height:1.6;border-radius:8px;border:1px solid var(--border);background:var(--panel)}

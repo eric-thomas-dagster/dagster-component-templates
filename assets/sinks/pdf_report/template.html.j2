@@ -12,9 +12,10 @@
 <meta charset="utf-8">
 <title>{{ title }}</title>
 <style>
+{{ (font_css or "")|safe }}
 @page{size:{{ pg[0] }};margin:16mm 16mm 18mm;@bottom-left{content:"{{ title|replace('"', '') }}";font:8pt var(--font);color:#9aa0ae}@bottom-right{content:counter(page) " / " counter(pages);font:8pt var(--font);color:#9aa0ae}}
 @page:first{@bottom-left{content:none}}
-:root{--accent:{{ c.accent or accent or "#4f46e5" }};--text:{{ c.text or "#0f172a" }};--muted:{{ c.muted or "#64748b" }};
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--accent-text:{{ accent_text or "var(--accent)" }};--text:{{ c.text or "#0f172a" }};--muted:{{ c.muted or "#64748b" }};
 --border:{{ c.border or "#e2e8f0" }};--panel:{{ c.panel or "#f8fafc" }};--positive:{{ c.positive or "#059669" }};
 --negative:{{ c.negative or "#dc2626" }};--warning:{{ c.warning or "#d97706" }};--neutral:{{ c.neutral or "#64748b" }};
 --font:{{ (font_family or 'Inter,"Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif')|safe }}}
@@ -22,11 +23,11 @@
 body{margin:0;color:var(--text);font:10pt/1.55 var(--font);background:#fff;-webkit-font-smoothing:antialiased}
 @media screen{body{background:#eef0f4;padding:24px 12px}.paper{background:#fff;max-width:{{ pg[1] }};margin:0 auto;padding:16mm;box-shadow:0 1px 3px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.10);border-radius:2px}}
 .preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px;margin:-24px -12px 18px}
-a{color:var(--accent);text-decoration:none}
+a{color:var(--accent-text);text-decoration:none}
 .cover{position:relative;margin:0 0 22px;padding:18px 0 16px}
 .cover::before{content:"";position:absolute;left:0;top:0;width:44px;height:4px;border-radius:2px;background:var(--accent)}
 .logo{max-height:30px;max-width:150px;display:block;margin:4px 0 14px}
-.eyebrow{color:var(--accent);font-size:8.5pt;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
+.eyebrow{color:var(--accent-text);font-size:8.5pt;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
 h1{margin:0;font-size:25pt;line-height:1.12;letter-spacing:-.02em;font-weight:750}
 .meta{color:var(--muted);font-size:9pt;margin-top:8px}
 .summary{position:relative;padding:12px 16px;margin:0 0 20px;font-size:11pt;line-height:1.6;border-radius:8px;border:1px solid var(--border);background:var(--panel)}

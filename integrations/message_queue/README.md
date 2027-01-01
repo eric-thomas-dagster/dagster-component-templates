@@ -2,17 +2,14 @@
 
 Work with one message queue (Azure Storage, Amazon SQS or RabbitMQ): save its messages into a table, start a job or agent for each message, or send rows to it.
 
-Fill in only the parts you need:
+| To do this | `action` | Fill in |
+|---|---|---|
+| Save messages into a table, as they arrive | `save_to_table` | `table_name` and a database |
+| Start a job for each message | `start_runs` | `job_name` |
+| Run an agent (or other steps) for each message | `start_runs` | `asset_keys` |
+| Send each row of a step to the queue | `send_rows` | `upstream_asset_key` |
 
-| To do this | Fill in |
-|---|---|
-| Save messages into a table, as they arrive | `table_name` and a database |
-| Start a job for each message | `job_name` |
-| Run an agent (or other steps) for each message | `asset_keys` |
-| Send each row of a step to the queue | `upstream_asset_key` |
-
-Sending can be combined with one of the others. A message itself goes to one place, so saving and starting runs can't
-be combined.
+To do two of these, add the component twice. A message goes to one place, so don't save and start runs from one queue.
 
 ## What happens to a message
 
@@ -31,6 +28,7 @@ be combined.
 |---|---|---|
 | `service` | `Literal['azure_queue', 'sqs', 'rabbitmq']` | Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'. |
 | `queue_name` | `str` | Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. |
+| `action` | `Literal['save_to_table', 'start_runs', 'send_rows']` | What to do with the queue: 'save_to_table' saves its messages as they arrive, 'start_runs' starts a job or agent for each message, 'send_rows' puts a step's rows in it. |
 
 ### Connection
 
@@ -51,7 +49,7 @@ be combined.
 |---|---|---|---|
 | `asset_name` | `str` | — | Name of the step that saves messages. The table's name unless set. |
 | `group_name` | `str` | — | Group of the steps on the map. |
-| `description` | `str` | — | Description of the step that saves messages (or sends them, when only sending). |
+| `description` | `str` | — | Description of the step. |
 | `deps` | `List[str]` | — | Steps that must run before the one that saves messages. |
 | `owners` | `List[str]` | — | Owners: 'team:name' or email addresses. |
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Tags for the steps. |
@@ -92,7 +90,7 @@ be combined.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `table_name` | `str` | — | Save messages into this table. Leave empty to not save them. |
+| `table_name` | `str` | — | Table to save the messages in. |
 | `if_exists` | `Literal['append', 'replace', 'fail']` | `"append"` | When the table is already there: 'append' adds the rows, 'replace' starts it over, 'fail' stops. |
 
 ### Other
@@ -109,7 +107,7 @@ be combined.
 | `max_payload_tag_chars` | `int` | `4000` | Longest message text in the run tag. A longer one is cut, with a note saying so. |
 | `watch` | `bool` | `true` | When saving to a table: look in the queue and start the step when messages are waiting. Off: run it yourself or on a schedule. |
 | `max_runs_per_look` | `int` | `10` | With job_name or asset_keys: most messages to take in one look. |
-| `upstream_asset_key` | `str` | — | Send each row of this step's table to the queue, as JSON. Leave empty to not send anything. |
+| `upstream_asset_key` | `str` | — | Step whose rows to send. Each row is one message, as JSON. |
 | `send_asset_name` | `str` | — | Name of the step that sends. 'send_to_<queue>' unless set. |
 | `create_if_missing` | `bool` | `true` | When sending: make the queue if it does not exist yet. |
 | `base64_messages` | `bool` | `false` | azure_queue only: write messages as base64. Turn on when Azure Functions reads the queue: it expects that by default. |

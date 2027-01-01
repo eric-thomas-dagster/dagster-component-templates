@@ -71,7 +71,7 @@ def _look(defs, instance=None):
 def test_messages_are_saved_and_then_leave_the_queue(queue, tmp_path, monkeypatch):
     monkeypatch.setenv("DB", f"sqlite:///{(tmp_path / 'a.db').as_posix()}")
     queue.ready = ['{"id": 1}', '[{"id": 2}, {"id": 3}]', "plain text"]
-    defs = _defs(table_name="t", database_url_env_var="DB")
+    defs = _defs(action="save_to_table", table_name="t", database_url_env_var="DB")
     assert _look(defs).run_requests[0].asset_selection == [dg.AssetKey("t")]
     assert dg.materialize(list(defs.assets)).success
     got = pd.read_sql("select * from t", sa.create_engine(f"sqlite:///{(tmp_path / 'a.db').as_posix()}"))
@@ -82,13 +82,13 @@ def test_messages_are_saved_and_then_leave_the_queue(queue, tmp_path, monkeypatc
 def test_messages_go_back_when_saving_fails(queue, tmp_path, monkeypatch):
     monkeypatch.setenv("DB", f"sqlite:///{(tmp_path / 'no' / 'a.db').as_posix()}")
     queue.ready = ['{"id": 1}', '{"id": 2}']
-    assert not dg.materialize(list(_defs(table_name="t", database_url_env_var="DB").assets), raise_on_error=False).success
+    assert not dg.materialize(list(_defs(action="save_to_table", table_name="t", database_url_env_var="DB").assets), raise_on_error=False).success
     assert len(queue.ready) == 2
 
 
 def test_no_second_run_while_one_is_going(queue, monkeypatch):
     queue.ready = ["{}"]
-    defs = _defs(table_name="t", database_url_env_var="DB")
+    defs = _defs(action="save_to_table", table_name="t", database_url_env_var="DB")
     with dg.instance_for_test() as instance:
         instance.create_run_for_job(dg.job(name="j")(lambda: None), tags={"message_queue": "orders_messages"}, status=dg.DagsterRunStatus.STARTED)
         assert "still going" in _look(defs, instance).skip_reason.skip_message
@@ -96,10 +96,10 @@ def test_no_second_run_while_one_is_going(queue, monkeypatch):
 
 def test_one_run_per_message(queue):
     queue.ready = ['{"id": 1}', "hello"]
-    first, second = _look(_defs(job_name="j")).run_requests
+    first, second = _look(_defs(action="start_runs", job_name="j")).run_requests
     assert json.loads(first.tags["sensor/event"])["body"] == '{"id": 1}' and first.run_config == {} and not queue.held
     queue.ready = ["hello"]
-    (run,) = _look(_defs(asset_keys=["agent/a"])).run_requests
+    (run,) = _look(_defs(action="start_runs", asset_keys=["agent/a"])).run_requests
     assert run.tags["agentic/input"] == "hello" and run.asset_selection == [dg.AssetKey(["agent", "a"])]
 
 
@@ -117,16 +117,17 @@ def test_only_the_rows_of_the_partition_are_sent(queue, partition, settings, ids
             "at": pd.to_datetime(["2026-01-01 05:00", "2026-01-02 00:00", "2026-01-02 23:59", "2026-01-03 00:00"]),
         })
 
-    defs = _defs(upstream_asset_key="rows", **settings)
+    defs = _defs(action="send_rows", upstream_asset_key="rows", **settings)
     assert dg.materialize([rows, *defs.assets], partition_key=partition).success
     assert [json.loads(t)["id"] for t in queue.ready] == ids and queue.made
 
 
 @pytest.mark.parametrize("settings, says", [
-    ({}, "say what to do"),
-    ({"job_name": "j", "asset_keys": ["a"]}, "one place"),
-    ({"job_name": "j", "table_name": "t", "database_url_env_var": "DB"}, "one place"),
-    ({"table_name": "t"}, "needs a database"),
+    ({}, "action"),
+    ({"action": "send_rows"}, "needs upstream_asset_key"),
+    ({"action": "start_runs", "job_name": "j", "asset_keys": ["a"]}, "not both"),
+    ({"action": "start_runs", "job_name": "j", "table_name": "t", "database_url_env_var": "DB"}, "does not go with"),
+    ({"action": "save_to_table", "table_name": "t"}, "needs a database"),
 ])
 def test_settings_that_do_not_fit_are_refused(settings, says):
     with pytest.raises(Exception, match=says):

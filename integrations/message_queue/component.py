@@ -537,6 +537,7 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
           service: azure_queue
           queue_name: orders
           resource_key: adls_resource
+          action: save_to_table
           table_name: raw_orders
           database_url_env_var: DATABASE_URL
         ```
@@ -554,8 +555,11 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
         json_schema_extra={"ui:widget": "env_var"},
     )
     region_name: Optional[str] = Field(default=None, description="Amazon SQS only: the AWS region.")
+    action: Literal["save_to_table", "start_runs", "send_rows"] = Field(
+        description="What to do with the queue: 'save_to_table' saves its messages as they arrive, 'start_runs' starts a job or agent for each message, 'send_rows' puts a step's rows in it."
+    )
 
-    table_name: Optional[str] = Field(default=None, description="Save messages into this table. Leave empty to not save them.")
+    table_name: Optional[str] = Field(default=None, description="Table to save the messages in.")
     asset_name: Optional[str] = Field(default=None, description="Name of the step that saves messages. The table's name unless set.")
     database_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding the database address. Set this or database_resource_key.", json_schema_extra={"ui:widget": "env_var"})
     database_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a database connection in this project, instead of database_url_env_var.")
@@ -575,7 +579,7 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
     max_runs_per_look: int = Field(default=10, ge=1, le=100, description="With job_name or asset_keys: most messages to take in one look.")
     default_status: Literal["running", "stopped"] = Field(default="running", description="Whether the sensor is on from the start.")
 
-    upstream_asset_key: Optional[str] = Field(default=None, description="Send each row of this step's table to the queue, as JSON. Leave empty to not send anything.")
+    upstream_asset_key: Optional[str] = Field(default=None, description="Step whose rows to send. Each row is one message, as JSON.")
     send_asset_name: Optional[str] = Field(default=None, description="Name of the step that sends. 'send_to_<queue>' unless set.")
     create_if_missing: bool = Field(default=True, description="When sending: make the queue if it does not exist yet.")
     base64_messages: bool = Field(default=False, description="azure_queue only: write messages as base64. Turn on when Azure Functions reads the queue: it expects that by default.")
@@ -594,7 +598,7 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
     include_preview_metadata: bool = Field(default=True, description="Show a few of the rows on the run.")
     preview_rows: int = Field(default=10, ge=1, description="How many rows to show.")
     group_name: Optional[str] = Field(default=None, description="Group of the steps on the map.")
-    description: Optional[str] = Field(default=None, description="Description of the step that saves messages (or sends them, when only sending).")
+    description: Optional[str] = Field(default=None, description="Description of the step.")
     deps: Optional[List[str]] = Field(default=None, description="Steps that must run before the one that saves messages.")
     owners: Optional[List[str]] = Field(default=None, description="Owners: 'team:name' or email addresses.")
     asset_tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Tags for the steps.")
@@ -611,11 +615,13 @@ class MessageQueueComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _check(self):
         name = f"message_queue {self.queue_name!r}"
-        starts = bool(self.job_name) + bool(self.asset_keys)
-        if not (self.table_name or starts or self.upstream_asset_key):
-            raise ValueError(f"{name}: say what to do: table_name (save messages), job_name or asset_keys (start runs), or upstream_asset_key (send rows).")
-        if starts > 1 or (starts and self.table_name):
-            raise ValueError(f"{name}: each message can go to one place only. Set one of table_name, job_name and asset_keys.")
+        needs = {"save_to_table": ("table_name",), "start_runs": ("job_name", "asset_keys"), "send_rows": ("upstream_asset_key",)}
+        given = [f for f in needs[self.action] if getattr(self, f)]
+        if len(given) != 1:
+            raise ValueError(f"{name}: action {self.action} needs {' or '.join(needs[self.action])}{', not both' if given else ''}.")
+        other = [f for a, fields in needs.items() if a != self.action for f in fields if getattr(self, f)]
+        if other:
+            raise ValueError(f"{name}: {', '.join(other)} does not go with action {self.action}. Add a second message_queue for it.")
         if self.table_name and bool(self.database_url_env_var) == bool(self.database_resource_key):
             raise ValueError(f"{name}: table_name needs a database: set database_url_env_var or database_resource_key, one of them.")
         if self.service != "sqs" and not (self.resource_key or self.connection_env_var):

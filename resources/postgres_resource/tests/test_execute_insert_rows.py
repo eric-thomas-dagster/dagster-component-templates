@@ -123,3 +123,19 @@ def test_execute_none_if_no_result_set(res):
     # default: [] for both
     assert res.execute("INSERT INTO t VALUES (%s)", (2,)) == []
     assert res.execute("SELECT * FROM t WHERE id = 9") == []
+
+
+def test_the_engine_uses_the_driver_this_resource_installs(monkeypatch):
+    """SQLAlchemy 2.1 takes psycopg 3 for a bare `postgresql://`, and only psycopg2 is in requirements.txt."""
+    import importlib.util
+    from pathlib import Path
+
+    seen = []
+    sqlalchemy = types.ModuleType("sqlalchemy")
+    sqlalchemy.create_engine = lambda url, **kwargs: seen.append(url) or "engine"
+    monkeypatch.setitem(sys.modules, "sqlalchemy", sqlalchemy)
+    spec = importlib.util.spec_from_file_location("postgres_resource_engine", Path(__file__).parents[1] / "component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.PostgresResource(host="h", port=5432, database="d", username="u@x", password="p/w").get_engine() == "engine"
+    assert seen == ["postgresql+psycopg2://u%40x:p%2Fw@h:5432/d?sslmode=prefer"]

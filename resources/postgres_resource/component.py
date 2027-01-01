@@ -102,6 +102,11 @@ class PostgresResource(dg.ConfigurableResource):
         import psycopg2
         return psycopg2.connect(self.connection_string)
 
+    def get_engine(self):
+        """A SQLAlchemy engine on psycopg2, which this resource installs. SQLAlchemy 2.1 takes psycopg 3 for a bare `postgresql://`."""
+        from sqlalchemy import create_engine
+        return create_engine(self.connection_string.replace("postgresql://", "postgresql+psycopg2://", 1))
+
     def execute(self, sql: str, params: Optional[Any] = None, fetch_dicts: bool = True,
                 none_if_no_result_set: bool = False) -> Optional[list]:
         """Run one statement with driver binding (`%s` / `%(name)s` placeholders) and commit.

@@ -130,7 +130,7 @@ def test_the_branding_itself(project):
     assert defs.resources["branding"].accent_color == "#b4532a" and defs.resources["branding"].logo_path is None
     with pytest.raises(ValueError, match="isn't a color"):
         mod.BrandingResourceComponent(accent_color="brown")
-    assert {k for k in mod.BrandingResourceComponent.model_fields if k not in ("resource_key", "file_links", "notion_token_env_var") and not k.startswith("git_")} == set(mod.BrandingResource.model_fields)
+    assert {k for k in mod.BrandingResourceComponent.model_fields if k not in ("resource_key", "file_links") and not k.startswith(("git_", "notion_", "google_"))} == set(mod.BrandingResource.model_fields)
 
 
 NORTH = """type: dagster_community_components.BrandingResourceComponent
@@ -572,3 +572,80 @@ def test_copies_are_identical():
         copies = [m.group(0) for t in texts.values() if (m := re.search(rf"# BEGIN brand {block} \(.*?# END brand {block}\n", t, re.S))]
         assert len(copies) == least and len(set(copies)) == 1, block
     assert {p for p, t in texts.items() if "branding_key: Optional" in t} == {*STEPS, "assets/ai/report_tools_server"}
+
+
+PNG_NEW, OFFICE = PNG + b"new", _office("ppt")
+REF = "notion-file-block://b/a1?space_id=s&name=Logo.png"
+
+
+@pytest.fixture
+def signed_in(monkeypatch, tmp_path):
+    """A pretend Notion for somebody who signed in: {page: its properties or text}, and the files it keeps."""
+    pages, files, asked = {}, {}, []
+
+    def tool(folder, name, given):
+        asked.append((name, next(iter(given.values())), json.loads((Path(folder) / "tokens.json").read_text())["access_token"]))
+        if name == "notion-get-file-content":
+            return files[given["file"]]
+        what = pages[given["id"]]
+        return json.dumps({"text": what if isinstance(what, str) else f"<page>\n<properties>\n{json.dumps(what)}\n</properties>\n</page>"})
+
+    mod = load("resources/branding_resource")
+    monkeypatch.setitem(mod.BrandingResourceComponent._fetch_each.__globals__, "_notion_tool", tool)
+    monkeypatch.setitem(globals(), "load", lambda _what: mod)
+    (tmp_path / "me").mkdir()
+    (tmp_path / "me" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}))
+    return mod, pages, files, asked, str(tmp_path / "me")
+
+
+def test_a_notion_sign_in_instead_of_a_key(project, web, signed_in, monkeypatch):
+    _mod, pages, files, asked, me = signed_in
+    monkeypatch.delenv("NOTION_TOKEN")
+    web[0]["https://docs.google.com/presentation/d/" + "D" * 20] = (OFFICE, 200)
+    pages[ROW] = {"Preview": [REF], "Source": "https://docs.google.com/presentation/d/" + "D" * 20 + "/edit"}
+    pages[BLOCK] = "<content>\n![The sea](notion-file-block://b/a2?space_id=s&name=sea.jpg)\n[Other](https://example.com/x)\n</content>"
+    files.update({REF: PNG_NEW, "notion-file-block://b/a2?space_id=s&name=sea.jpg": b"\xff\xd8\xffnew"})
+    links = {"branding/logo.png": f"https://www.notion.so/{ROW}?property=Preview&name=Logo.png", "branding/deck.pptx": f"https://www.notion.so/{ROW}?property=Source",
+             "branding/sea.jpg": f"https://www.notion.so/{BLOCK}?within=page&name=sea.jpg"}
+    settings = dict(file_links=links, notion_oauth_dir=me, pptx_template_path="branding/deck.pptx", pictures={"sea": "branding/sea.jpg"})
+    _b, state = _fetch(project, None, **settings)
+    at = state.parent / "copies" / state.read_text() / "defs" / "branding"
+    assert (at / "logo.png").read_bytes() == PNG_NEW and (at / "deck.pptx").read_bytes() == OFFICE and (at / "sea.jpg").read_bytes() == b"\xff\xd8\xffnew"
+    assert {a[2] for a in asked} == {"mine"}
+
+    asked.clear()
+    _b, again = _fetch(project, None, **settings)
+    assert again.read_text() == state.read_text() and {a[0] for a in asked} == {"notion-fetch"}  # a file that is the same isn't fetched again
+
+
+def test_a_sign_in_kept_by_dagster(project, web, signed_in, monkeypatch, caplog):
+    mod, pages, files, asked, me = signed_in
+    monkeypatch.delenv("NOTION_TOKEN")
+    pages[ROW], files[REF] = {"Preview": [REF]}, PNG_NEW
+    kept = {"access_token": "stored", "expires_at": 9e12}
+    monkeypatch.setitem(mod.BrandingResourceComponent._fetch_each.__globals__, "_read_mcp_state_token_blob", lambda key: kept if key == "notion" else {})
+    settings = dict(file_links={"branding/logo.png": f"https://www.notion.so/{ROW}?property=Preview&name=Logo.png"}, notion_oauth_dir=me + "-not-here", notion_state_key="notion")
+    _b, state = _fetch(project, None, **settings)
+    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and {a[2] for a in asked} == {"stored"}
+    kept["expires_at"] = 1
+    _b, state = _fetch(project, None, **settings)
+    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and "ran out" in caplog.text
+
+
+def test_private_google_files_with_a_sign_in(project, web, tmp_path, caplog):
+    answers, asked = web
+    (tmp_path / "g").mkdir()
+    (tmp_path / "g" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}))
+    deck, api = "D" * 20, "https://www.googleapis.com/drive/v3/files/"
+    answers[api + deck + "/export"] = (b"", 403)  # too large for the usual way
+    answers[api + deck] = {"modifiedTime": "1", "mimeType": "application/vnd.google-apps.presentation", "exportLinks": {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": f"https://docs.google.com/presentation/d/{deck}/export/pptx"}}
+    answers["https://docs.google.com/presentation/d/" + deck] = (b"", 302, {"location": "https://doc-0.googleusercontent.com/x"})
+    answers["https://doc-0.googleusercontent.com/x"] = OFFICE
+    settings = dict(file_links={"branding/deck.pptx": f"https://docs.google.com/presentation/d/{deck}/edit"}, google_oauth_dir=str(tmp_path / "g"), pptx_template_path="branding/deck.pptx")
+    _b, state = _fetch(project, None, **settings)
+    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "deck.pptx").read_bytes() == OFFICE, caplog.text
+    assert {u.split("/")[2] for u, h in asked if "Authorization" in h} == {"www.googleapis.com", "docs.google.com"}
+    asked.clear()
+    _fetch(project, None, **settings)
+    assert len(asked) == 1  # only asked whether it changed

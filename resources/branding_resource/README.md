@@ -85,7 +85,12 @@ else, stays as it was, and the log says so.
 - **In Notion**, link to the block with the file or the link (its menu has "Copy link to block"). For a row of a database, use the row's
   own link and add `?property=Files`, and with more than one file there, `&name=Logo.png`. The key comes from `NOTION_TOKEN`, or the
   variable in `notion_token_env_var`, and the page has to be shared with that connection.
-- **Google files** have to be open to anybody with the link. Slides, Docs and Sheets come as PowerPoint, Word and Excel files.
+  Without a key, a Notion sign-in works too: set `notion_oauth_dir` to the folder of the sign-in (the `oauth_dir` of your
+  `notion_mcp_server`), and on Dagster+ `notion_state_key` to the name it is stored under, which an `mcp_token_refresher` keeps fresh.
+  It sees what the person who signed in sees, and it gets files of up to 5 MB from Notion itself. This needs the package `mcp`.
+- **Google files** have to be open to anybody with the link, or to the person whose Google Drive sign-in `google_oauth_dir` (and on
+  Dagster+ `google_state_key`) points to: the one of your `hosted_mcp_server` for Google Drive. Slides, Docs and Sheets come as
+  PowerPoint, Word and Excel files.
 - **On the web**, any https address of a file up to 40 MB.
 
 It is an ordinary Dagster resource, so your own assets can read it too: `context.resources.branding.accent_color`.
@@ -118,3 +123,6 @@ It is an ordinary Dagster resource, so your own assets can read it too: `context
 | `git_token_env_var` | Environment variable with a token that may read the repository, for a private one. |
 | `file_links` | Where the newest version of a file is, {file: link}. |
 | `notion_token_env_var` | Environment variable with the key of your Notion connection. `NOTION_TOKEN` when empty. |
+| `notion_oauth_dir` | Folder with a Notion sign-in, used when there is no key. |
+| `notion_state_key` | The name the sign-in is stored under in Dagster's own storage, where that folder isn't there. |
+| `google_oauth_dir`, `google_state_key` | The same for a Google Drive sign-in, for files that not everybody can open. |

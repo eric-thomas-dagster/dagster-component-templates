@@ -1,9 +1,9 @@
 """Notion hosted-MCP OAuth (token read/refresh/rotate under a file lock, the shared rate limiter,
 and the streamable-HTTP tool-call wrapper that detects Notion's text-based rate-limit signal) is
 inlined (this repo's self-contained-component convention -- no shared module) into every file
-that needs it: notion_mcp_documents and notion_mcp_server (both component.py files) and the
+that needs it: notion_mcp_documents, notion_mcp_server and branding_resource (all component.py files) and the
 notion_mcp_login sign-in CLI (__main__.py, not a component.py -- hence the broader glob below).
-This test guards against drift between the three copies, the same way test_run_window_drift.py /
+This test guards against drift between the four copies, the same way test_run_window_drift.py /
 test_freshness_policy_compat.py guard their own inlined blocks.
 """
 from pathlib import Path
@@ -33,4 +33,4 @@ def test_inlined_blocks_are_identical():
             blocks.setdefault(_block(text), []).append(str(p.relative_to(ROOT)))
     assert len(blocks) == 1, {k[:60]: v for k, v in blocks.items()}
     all_paths = [v for vs in blocks.values() for v in vs]
-    assert len(all_paths) == 3, all_paths
+    assert len(all_paths) == 4, all_paths

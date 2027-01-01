@@ -26,12 +26,6 @@
       "description": "Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.",
       "required": true
     },
-    "queue_name": {
-      "type": "string",
-      "label": "Queue",
-      "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
-      "required": true
-    },
     "resource_key": {
       "type": "string",
       "label": "Connection",
@@ -42,7 +36,15 @@
         "SQSResource",
         "RabbitMQResource"
       ],
-      "ui:widget": "resource-picker"
+      "ui:widget": "resource-picker",
+      "x-dagster-visible-when": {
+        "field": "service",
+        "values": [
+          "azure_queue",
+          "sqs",
+          "rabbitmq"
+        ]
+      }
     },
     "connection_env_var": {
       "type": "string",
@@ -70,24 +72,41 @@
         ]
       }
     },
+    "queue_name": {
+      "type": "string",
+      "label": "Queue",
+      "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
+      "required": true
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "save_to_table",
+        "start_runs",
+        "send_rows"
+      ],
+      "label": "Action",
+      "description": "What to do with the queue: 'save_to_table' saves its messages as they arrive, 'start_runs' starts a job or agent for each message, 'send_rows' puts a step's rows in it.",
+      "required": true,
+      "ui:widget": "select"
+    },
     "table_name": {
       "type": "string",
       "label": "Save Messages To Table",
-      "description": "Save messages into this table. Leave empty to not save them.",
-      "required": false
-    },
-    "asset_name": {
-      "type": "string",
-      "label": "Name Of The Saving Step",
-      "description": "Name of the step that saves messages. The table's name unless set.",
-      "required": false
-    },
-    "database_url_env_var": {
-      "type": "string",
-      "label": "Database Address",
-      "description": "Environment variable holding the database address. Set this or database_resource_key.",
+      "description": "Table to save the messages in.",
       "required": false,
-      "ui:widget": "env_var"
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      },
+      "x-dagster-required-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "database_resource_key": {
       "type": "string",
@@ -106,13 +125,50 @@
         "StarRocksResource",
         "TeradataResource",
         "TimescaleDBResource"
-      ]
+      ],
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Address",
+      "description": "Environment variable holding the database address. Set this or database_resource_key.",
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
+    },
+    "asset_name": {
+      "type": "string",
+      "label": "Name Of The Saving Step",
+      "description": "Name of the step that saves messages. The table's name unless set.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "schema_name": {
       "type": "string",
       "label": "Schema Name",
       "description": "Schema of the table.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "if_exists": {
       "type": "string",
@@ -124,14 +180,26 @@
       "label": "If Exists",
       "description": "When the table is already there: 'append' adds the rows, 'replace' starts it over, 'fail' stops.",
       "required": false,
-      "default": "append"
+      "default": "append",
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "max_messages": {
       "type": "integer",
       "label": "Most Messages Per Run",
       "description": "Most messages to save in one run.",
       "required": false,
-      "default": 10000
+      "default": 10000,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "hide_seconds": {
       "type": "integer",
@@ -139,19 +207,33 @@
       "description": "Seconds other readers don't see the messages while a run saves them (not for rabbitmq).",
       "required": false,
       "default": 300,
-      "x-dagster-visible-when": {
-        "field": "service",
-        "values": [
-          "azure_queue",
-          "sqs"
-        ]
-      }
+      "x-dagster-visible-when": [
+        {
+          "field": "service",
+          "values": [
+            "azure_queue",
+            "sqs"
+          ]
+        },
+        {
+          "field": "action",
+          "values": [
+            "save_to_table"
+          ]
+        }
+      ]
     },
     "job_name": {
       "type": "string",
       "label": "Start A Job Per Message",
       "description": "Start this job once per message. The message is in the run's tag sensor/event.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "start_runs"
+        ]
+      }
     },
     "asset_keys": {
       "type": "array",
@@ -160,47 +242,91 @@
       },
       "label": "Run Steps Per Message",
       "description": "Run these assets, such as an agent, once per message. The message is in the run's tag agentic/input, which agentic_pipeline reads as {input}.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "start_runs"
+        ]
+      }
     },
     "event_payload_tag": {
       "type": "string",
       "label": "Event Payload Tag",
       "description": "Another name for the run tag that holds the message as text.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "start_runs"
+        ]
+      }
     },
     "max_payload_tag_chars": {
       "type": "integer",
       "label": "Max Payload Tag Chars",
       "description": "Longest message text in the run tag. A longer one is cut, with a note saying so.",
       "required": false,
-      "default": 4000
+      "default": 4000,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "start_runs"
+        ]
+      }
     },
     "watch": {
       "type": "boolean",
       "label": "Save As Messages Arrive",
       "description": "When saving to a table: look in the queue and start the step when messages are waiting. Off: run it yourself or on a schedule.",
       "required": false,
-      "default": true
+      "default": true,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table"
+        ]
+      }
     },
     "sensor_name": {
       "type": "string",
       "label": "Sensor Name",
       "description": "Name of the sensor that looks in the queue. '<queue>_messages' unless set.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table",
+          "start_runs"
+        ]
+      }
     },
     "minimum_interval_seconds": {
       "type": "integer",
       "label": "Seconds Between Looks",
       "description": "Seconds between two looks in the queue.",
       "required": false,
-      "default": 30
+      "default": 30,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table",
+          "start_runs"
+        ]
+      }
     },
     "max_runs_per_look": {
       "type": "integer",
       "label": "Most Runs Per Look",
       "description": "With job_name or asset_keys: most messages to take in one look.",
       "required": false,
-      "default": 10
+      "default": 10,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "start_runs"
+        ]
+      }
     },
     "default_status": {
       "type": "string",
@@ -211,26 +337,57 @@
       "label": "Default Status",
       "description": "Whether the sensor is on from the start.",
       "required": false,
-      "default": "running"
+      "default": "running",
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "save_to_table",
+          "start_runs"
+        ]
+      }
     },
     "upstream_asset_key": {
       "type": "string",
       "label": "Send Rows Of This Step",
-      "description": "Send each row of this step's table to the queue, as JSON. Leave empty to not send anything.",
-      "required": false
+      "description": "Step whose rows to send. Each row is one message, as JSON.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "send_rows"
+        ]
+      },
+      "x-dagster-required-when": {
+        "field": "action",
+        "values": [
+          "send_rows"
+        ]
+      }
     },
     "send_asset_name": {
       "type": "string",
       "label": "Name Of The Sending Step",
       "description": "Name of the step that sends. 'send_to_<queue>' unless set.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "send_rows"
+        ]
+      }
     },
     "create_if_missing": {
       "type": "boolean",
       "label": "Create If Missing",
       "description": "When sending: make the queue if it does not exist yet.",
       "required": false,
-      "default": true
+      "default": true,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "send_rows"
+        ]
+      }
     },
     "base64_messages": {
       "type": "boolean",
@@ -238,12 +395,20 @@
       "description": "azure_queue only: write messages as base64. Turn on when Azure Functions reads the queue: it expects that by default.",
       "required": false,
       "default": false,
-      "x-dagster-visible-when": {
-        "field": "service",
-        "values": [
-          "azure_queue"
-        ]
-      }
+      "x-dagster-visible-when": [
+        {
+          "field": "service",
+          "values": [
+            "azure_queue"
+          ]
+        },
+        {
+          "field": "action",
+          "values": [
+            "send_rows"
+          ]
+        }
+      ]
     },
     "partition_type": {
       "type": "string",
@@ -258,7 +423,13 @@
       ],
       "label": "Partition Type",
       "description": "When sending: work in partitions, and send only the rows of the partition being run.",
-      "required": false
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "action",
+        "values": [
+          "send_rows"
+        ]
+      }
     },
     "partition_start": {
       "type": "string",
@@ -410,7 +581,7 @@
     "description": {
       "type": "string",
       "label": "Description",
-      "description": "Description of the step that saves messages (or sends them, when only sending).",
+      "description": "Description of the step.",
       "required": false
     },
     "deps": {

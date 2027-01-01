@@ -4,6 +4,7 @@ attributes:
   queue_name: orders
   # A saved connection (adls_resource, sqs_resource or rabbitmq_resource), or connection_env_var.
   resource_key: adls_resource
+  action: save_to_table
   # Save messages into a table. A sensor starts the step when messages are waiting.
   table_name: raw_orders
   database_url_env_var: DATABASE_URL

@@ -7,7 +7,8 @@ server renders it.
 
 | Tool | Use it for |
 |---|---|
-| `make_chart(kind, title, series \| labels+values \| timestamps+bucket \| records+time_field, ...)` | a PNG chart (line/bar/barh/area/scatter/pie) |
+| `make_chart(kind, title, series \| labels+values \| timestamps+bucket \| records+time_field, ...)` | a PNG chart (line/bar/bar_grouped/barh/area/scatter/heatmap/pie) |
+| `make_infographic(kind, items, ...)` | a picture that says something at a glance: big numbers, progress, a funnel, a waterfall or a timeline |
 | `make_pdf(title, sections, ...)` | a PDF report |
 | `make_docx(title, sections, ...)` | a Word document (same `sections` shape as make_pdf) |
 | `make_xlsx(sheets)` | an Excel workbook |
@@ -46,9 +47,10 @@ Pass **exactly one** of:
 ranked categories, and a stacked bar for more than one series/group. `kind: "pie"` with more
 than 5 slices falls back to a sorted bar and says so in `warnings` -- a pie with that many
 slices is unreadable, not a judgment call worth asking the model to make. Bars get direct value
-labels when there are 12 or fewer of them; axes are always labelled (`unit` is appended to
-`y_label` in parentheses); colours come from the Okabe-Ito colour-blind-safe palette; no 3D, no
-legend for a single series.
+labels when there are 12 or fewer of them (and then no axis, which would only repeat them). `unit`
+`$` or `%` is written at every number; any other unit stands next to `y_label`. Up to four lines are
+named at their ends, otherwise there is a legend. Series called `failed`, `success`, `warning` and the
+like get red, green and yellow.
 
 Bad input comes back as `{"error": "..."}` with a reason an agent can act on (e.g. `"series[1]
 ('failures') y has 7 values but x has 6"`) when you call `ReportTools.call(...)` directly from an
@@ -57,6 +59,40 @@ asset/op -- that path never raises (see the component docstring). Through the st
 raises, which the `mcp` package turns into a real `isError: true` tool result -- so an agent
 loop's own failed-call accounting (retries, backoff, "don't trust this answer") actually counts
 it, instead of silently reading `{"error": "..."}` back as ordinary successful content.
+
+## `make_infographic`: a picture that says it at a glance
+
+| `kind` | Says | `items` |
+|---|---|---|
+| `tiles` | big numbers side by side (up to 8) | `{label, value, unit, change, good, note, trend}` |
+| `progress` | how far along something is | `{label, value, target}` |
+| `funnel` | how many are left after each step | `{label, value}`, in order |
+| `waterfall` | how one number became another | `{label, value}`; `total: true` on a sum |
+| `timeline` | what happens when | `{label, start, end, group}`; no `end` is a single moment |
+
+```yaml
+kind: tiles
+title: "December at a glance"
+items:
+  - {label: Revenue, value: 148230, unit: "$", change: 14.2, trend: [3, 4, 5, 7]}
+  - {label: Returns, value: 3.1, unit: "%", change: -0.8, good: down}   # falling is good news here
+```
+
+The `file_id` it returns works as `chart_file_id` in PDF, Word and PowerPoint files too.
+
+## Your colors and logo
+
+```yaml
+attributes:
+  files_dir: /var/dagster/report_tools_files
+  accent_color: "#b87333"            # the same setting as smtp_send_asset, so an email and its attachment match
+  logo_path: /opt/brand/logo.png     # optional
+```
+
+`accent_color` is the first chart color, and colors the lines, column names and title slide of every document. The
+other chart colors are picked around it so that neighbouring ones stay easy to tell apart, also for color-blind readers.
+To fix them yourself, list them in `chart_colors`. When somebody asks for "the same chart in green", the agent passes
+`colors` for that one chart. A logo that can't be found is left out; the report is still made.
 
 ## `make_pdf` / `make_docx`: shared `sections` shape
 
@@ -227,6 +263,9 @@ retention exists for the shared `files_dir` persisting across runs, not for clea
 | `file_retention_hours` | `float` | `24.0` | A run's generated files (and its manifest) are deleted this many hours after they were written -- swept opportunistically on each tool call, not a scheduled job. |
 | `run_id_template` | `str` | `"{run_id}"` | Template for the REPORT_TOOLS_RUN_ID env var set on the stdio MCP server (mcp_server_resource_key only) -- left as the literal string '{run_id}' here; the CALLING agent's own generic {run_id}/{tag.*} substitution resolve… _(full docs in schema.json + component README)_ |
 | `mcp_server_resource_key` | `str` | — | If set, ALSO registers a stdio MCP-server-shaped resource (same name/type/command/env shape as MCPServerResource) under this key, built from this component's own settings -- python -m this module, with REPORT_TOOLS_* env… _(full docs in schema.json + component README)_ |
+| `accent_color` | `str` | `DEFAULT_ACCENT` | Your color, such as #4136d1: the first color in charts, and the lines, column names and title slide of PDF, Word, Excel and PowerPoint files. The other chart colors are picked to go with it. |
+| `chart_colors` | `List[str]` | — | Your own chart colors in order, such as ['#4136d1', '#f2a600', '#00b894']. Left empty, they are picked to go with accent_color and to stay easy to tell apart, also for color-blind readers. |
+| `logo_path` | `str` | — | Path to a PNG or JPG of your logo on the machine that runs the tools. Shown at the top of PDF and Word files and on slides (a PowerPoint template brings its own). |
 | `pptx_template_path` | `str` | — | make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo. Unset: python-pptx's plain default template. |
 | `pptx_templates` | `Dict[str, str]` | — | make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, if set, is the 'default' entry. |
 | `keep_template_slides` | `bool` | `false` | make_pptx: keep the template's own slides at the start of each deck. Off by default: most templates ship sample slides that should not appear in generated decks. |

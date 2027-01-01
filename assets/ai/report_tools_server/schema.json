@@ -74,6 +74,28 @@
       "description": "mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer resolves the resource) from this process into the spawned MCP server's env.",
       "required": false
     },
+    "accent_color": {
+      "type": "string",
+      "label": "Accent Color",
+      "description": "Your color, such as #4136d1: the first color in charts, and the lines, column names and title slide of PDF, Word, Excel and PowerPoint files. The other chart colors are picked to go with it.",
+      "required": false,
+      "default": "#4136d1"
+    },
+    "chart_colors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Chart Colors",
+      "description": "Your own chart colors in order, such as ['#4136d1', '#f2a600', '#00b894']. Left empty, they are picked to go with accent_color and to stay easy to tell apart, also for color-blind readers.",
+      "required": false
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo Path",
+      "description": "Path to a PNG or JPG of your logo on the machine that runs the tools. Shown at the top of PDF and Word files and on slides (a PowerPoint template brings its own).",
+      "required": false
+    },
     "pptx_template_path": {
       "type": "string",
       "label": "Pptx Template Path",

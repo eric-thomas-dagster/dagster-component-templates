@@ -74,7 +74,7 @@ pip install requests
 
 ## Validation
 
-Validated end-to-end (`validation.level: "infra"`) against a real local
+Validated end-to-end (`validation.level: "live"`) against a real local
 2-node Hadoop cluster (`bde2020/hadoop-namenode`/`hadoop-datanode`,
 Hadoop 3.2.1, WebHDFS enabled): real `make_dir`, `upload_file`, `list_files`,
 `file_exists`, `download_file` (byte-identical round-trip), and `delete_file`,

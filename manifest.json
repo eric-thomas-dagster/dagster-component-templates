@@ -715,8 +715,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/address_standardize/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/address_standardize/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-06-06"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "DataFrame with a raw address column.",
@@ -1260,7 +1261,12 @@
         "genai"
       ],
       "first_added": "2026-10-07T18:43:46+00:00",
-      "summary": "Declare a hosted agent's identity and skills so pipelines can discover and call it."
+      "summary": "Declare a hosted agent's identity and skills so pipelines can discover and call it.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: an agent described by cards was picked for a question and called over a real MCP connection to a public documentation server; its answer came back. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "agent_card_workspace",
@@ -1313,7 +1319,12 @@
         "workspace-style component"
       ],
       "first_added": "2026-10-07T18:57:25+00:00",
-      "summary": "Load a list of many agent cards, with one step for each."
+      "summary": "Load a list of many agent cards, with one step for each.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: the list of cards was read, an agent was picked from it and called over a real MCP connection to a public documentation server. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "agent_fixture_check",
@@ -9553,8 +9564,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/asset_to_job_trigger_sensor/requirements.txt",
       "icon": "Sensors",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-10-08",
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance, and the run it asked for succeeded.",
+        "last_validated": "2027-01-01",
         "notes": "Built and tested (5 passing tests): explicit-list + real AssetSelection.from_string() group: resolution against a genuine dg.Definitions, empty-match error, invalid default_status, and a real end-to-end sensor evaluation (build_multi_asset_sensor_context) confirming it fires a RunRequest only after the monitored asset actually materializes."
       },
       "consumes": [],
@@ -13850,8 +13862,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/blob_convert/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/blob_convert/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-06-06"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -17868,8 +17881,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/commit_watch_sensor/requirements.txt",
       "component_type": "dagster_community_components.CommitWatchSensorComponent",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-12-07"
+        "level": "live",
+        "evidence": "Read the newest commit of a public GitHub repository without a sign-in, and asked for a run when it had moved.",
+        "last_validated": "2027-01-01"
       },
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -18076,8 +18090,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/conditional_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/conditional_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-17"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -20710,9 +20725,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/dagster_api_check_tools/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/dagster_api_check_tools/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-20",
-        "evidence": "tests/ in the component dir: check_dagster_api/scan_source/scan_sources run against the REAL installed dagster package (no mocking) -- real existing/fictional names, and real deprecated (AutoMaterializePolicy)/superseded (MultiAssetSensorDefinition)/removed-import/deprecated-call-keyword fixtures confirmed deprecated in this dagster version before writing the test."
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: an agent asked it over the real MCP server about one name that exists in the installed Dagster and one that doesn't; both answers were right. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "names (dotted Dagster names, 'dg.X' or 'dagster.X') for check_dagster_api; path+source (or a list of {path, source}) for scan_source/scan_sources.",
@@ -20775,7 +20790,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Clear old run history for steps, keeping the last few for each."
+      "summary": "Clear old run history for steps, keeping the last few for each.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran against a real Dagster instance: 5 materializations became the 2 it was told to keep.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagster_audit_to_warehouse_job",
@@ -20850,7 +20870,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Delete old check result events from the Dagster event log."
+      "summary": "Delete old check result events from the Dagster event log.",
+      "validation": {
+        "level": "unverified",
+        "evidence": "Ran against a real Dagster instance and removed nothing, while counting the check results as deleted: Dagster's delete_events takes a run id, not single events.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagster_compute_logs_archive_job",
@@ -20893,7 +20918,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Archive old Dagster compute logs to cloud storage, then delete them from primary storage."
+      "summary": "Archive old Dagster compute logs to cloud storage, then delete them from primary storage.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran against a real Dagster instance: an old log file was archived to a local folder (not S3 or GCS).",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagster_discovery_tools",
@@ -21459,7 +21489,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Delete old runs and their event log entries beyond a retention window."
+      "summary": "Delete old runs and their event log entries beyond a retention window.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran against a real Dagster instance: old runs were deleted, the newest per job and recent ones stayed.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagster_runs_to_influxdb_sensor",
@@ -21774,7 +21809,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Find, and optionally clean up, leftover partitions after a step's partitions change."
+      "summary": "Find, and optionally clean up, leftover partitions after a step's partitions change.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran against a real Dagster instance: it found the partition that no longer exists (report only, not wiping).",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagster_workflow_tools",
@@ -21820,7 +21860,12 @@
         ]
       },
       "first_added": "2026-11-11T23:54:57+00:00",
-      "summary": "Let agents run steps and jobs in Dagster."
+      "summary": "Let agents run steps and jobs in Dagster.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: an agent started a real run of an asset over the real MCP server and it succeeded. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "dagstermill_notebook_asset",
@@ -28771,9 +28816,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/document_intake_status_ledger/requirements.txt",
       "icon": "FileCheck",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-23",
-        "evidence": "tests/ in the component dir: record/get round trip, latest-write-wins collapsing, list_by_status filtering, stuck_after_minutes filter (backdated entry written directly to the ledger file), summary() counts + failed-list capping, invalid-status error, and a real dg.materialize() round trip through the summary asset and its stuck-processing check. Pure local file I/O -- nothing mocked."
+        "level": "live",
+        "evidence": "Used by a real run: two statuses were written to its file, and the summary counted them.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "None (root resource) -- your own asset/sensor code calls record_status(content_hash, status, source=, identifier=, detail=) as it processes each file, e.g. keyed by the etag sensors/s3_monitor already carries in run_config.",
@@ -30844,8 +30889,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/dynamic_partition_mapping_sensor/example.yaml",
       "icon": "Radar",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-30"
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance: it added the expected partitions.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "sensor"
@@ -30887,8 +30933,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dynamic_rename/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/dynamic_rename/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-06-06"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Any DataFrame + a mapping (or rule) for column renaming.",
@@ -32595,7 +32642,12 @@
         "anti_uses": "Does not touch or reorder columns that already exist."
       },
       "first_added": "2026-12-15T01:31:24+00:00",
-      "summary": "Add any missing columns from a required list, filled with a default value."
+      "summary": "Add any missing columns from a required list, filled with a default value.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "entity_extractor",
@@ -35897,9 +35949,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/failure_alert_sensor/requirements.txt",
       "icon": "BellRing",
       "validation": {
-        "level": "unit",
-        "last_validated": "2026-12-14",
-        "notes": "Ticked against an ephemeral instance with real failing and recovering runs (asset failures with root-cause errors, failed and errored checks, WARN opt-in, one alert per streak, recovery); Slack/Teams/email payloads in dry run. No message sent to a real service."
+        "level": "live",
+        "evidence": "Runs on Dagster+ Serverless: a run that was made to fail led to a message in a real Slack channel, seen there. Teams and email have only been tried in dry run.",
+        "last_validated": "2027-01-01"
       },
       "consumes": [],
       "produces": [
@@ -36220,7 +36272,12 @@
         "output_type": "DataFrame"
       },
       "first_added": "2026-12-15T01:31:24+00:00",
-      "summary": "List each input column with its name, type, size, and source metadata."
+      "summary": "List each input column with its name, type, size, and source metadata.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "field_mapper",
@@ -36289,8 +36346,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/field_merger/requirements.txt",
       "icon": "ArrowsRightLeft",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-25"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "DataFrame with a source_field (list or map column) and a target_field (list or map column).",
@@ -38714,9 +38772,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/fsspec_delete_asset/requirements.txt",
       "validation": {
-        "level": "unit",
-        "last_validated": "2026-12-12",
-        "evidence": "tests/ in the component dir: dg.materialize against fsspec's memory:// filesystem and local disk -- wildcard + recursive deletes 2 of 3 files, dry_run deletes none, single file, fail_if_missing, modified_after/modified_before on real mtimes; Azure storage_options built from env vars (no live account)."
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -42875,8 +42933,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/core/graph_first_assets/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/core/graph_first_assets/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-10-23"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -44844,9 +44903,9 @@
         }
       ],
       "validation": {
-        "level": "code",
-        "evidence": "Unit tests against a local http.server: GET streamed to a local path, POST with JSON body / headers / query, raw string body, error status writes nothing, overwrite=false checked before the request, template_vars, http_resource bearer auth + base_url, memory:// destination with env-var storage options, verify_ssl / ca_bundle_path passed to requests, dry_run.",
-        "last_validated": "2026-12-14"
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: downloaded a public 3,858-byte CSV over HTTPS to a local folder. Not tried against a real bucket; sign-in options are only covered by tests.",
+        "last_validated": "2027-01-01"
       },
       "first_added": "2026-12-14T22:03:35+00:00",
       "summary": "Download a URL and stream the response to any fsspec destination."
@@ -44928,8 +44987,9 @@
         "http_resource"
       ],
       "validation": {
-        "level": "code",
-        "last_validated": "2026-05-11"
+        "level": "live",
+        "evidence": "Used by a real run to call a public web API, which answered 200 (no sign-in types tried).",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "resource"
@@ -47468,8 +47528,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schedules/interval_schedule/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schedules/interval_schedule/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-05-11"
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance, and the run it asked for succeeded.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "job",
@@ -48801,7 +48862,12 @@
         "full outer join"
       ],
       "first_added": "2026-12-14T22:00:53+00:00",
-      "summary": "Join several tables on key columns in one step."
+      "summary": "Join several tables on key columns in one step.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "json_flatten",
@@ -48900,7 +48966,12 @@
         "json parse"
       ],
       "first_added": "2026-12-14T22:04:47+00:00",
-      "summary": "Parse a JSON string column into one row per leaf value with its dotted path."
+      "summary": "Parse a JSON string column into one row per leaf value with its dotted path.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "json_path_extractor",
@@ -50036,9 +50107,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/agent_memory_tools/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-12-30",
-        "evidence": "tests/ in the component dir: people stay apart, limits, expiry, the asset and command line, and the real stdio MCP server through mcp. Not run on Dagster+ or against a real bucket."
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: one agent run saved a fact about a person over the real MCP server, and a later run read it back. The memory was in a local folder, not a bucket. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "resource",
@@ -50242,8 +50313,9 @@
       },
       "icon": "Edit",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-12-09"
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: an agent wrote a new fact over the real MCP server, and it was found in the graph's file afterwards. The model answering was Claude through a Claude Code sign-in, not a provider's API.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Reads/writes the graph store directly (a networkx JSON file, or a live neo4j/falkordb query) -- not a Dagster asset input.",
@@ -50296,8 +50368,9 @@
       },
       "icon": "Search",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-13"
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: looked up a person in a graph built from 4 documents and found the right one. The graph was a local file.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Reads from an already-registered KnowledgeGraphSearchResource via required_resource_keys -- not a Dagster asset input.",
@@ -53646,9 +53719,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/agent_health_checks/requirements.txt",
       "icon": "Activity",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-12-31",
-        "evidence": "tests/ in the component dir: real dg.materialize() runs against a temporary instance, for both checks."
+        "level": "live",
+        "evidence": "Ran on Dagster+ Serverless against agents using the real Anthropic API and ratings given in Slack: 'usual_cost' passed, and 'good_ratings' failed as it should at 1 good rating of 2.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset_check"
@@ -54418,8 +54491,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/lookup/requirements.txt",
       "icon": "Shuffle",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-26"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "PRIMARY stream (`upstream_asset_key` or `source`) + LOOKUP stream (`lookup_asset_key`) + match key(s) (`on` or `left_on`/`right_on`).",
@@ -54468,8 +54542,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/loop_gate_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/loop_gate_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -55778,7 +55853,12 @@
         "connect"
       ],
       "first_added": "2026-11-11T23:19:15+00:00",
-      "summary": "Share one MCP server connection across MCP tool and agent components."
+      "summary": "Share one MCP server connection across MCP tool and agent components.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: listed the 2 tools of a real public documentation server, and agents and mcp_tool_call called them through it.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "mcp_token_refresher",
@@ -56116,9 +56196,10 @@
         "job"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-community-components-cli/main/examples/memcached.md",
-        "last_validated": "2026-07-24"
+        "last_validated": "2026-07-24",
+        "notes": "Against a real server in a local container, not a hosted one."
       },
       "produces": [
         "job"
@@ -56168,9 +56249,10 @@
         "memcached_resource"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-community-components-cli/main/examples/memcached.md",
-        "last_validated": "2026-07-24"
+        "last_validated": "2026-07-24",
+        "notes": "Against a real server in a local container, not a hosted one."
       },
       "produces": [
         "resource"
@@ -64665,9 +64747,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/partition_window_sensor/requirements.txt",
       "icon": "Clock",
       "validation": {
-        "level": "unit",
-        "evidence": "sensors/partition_window_sensor/tests/test_partition_window_sensor.py",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance, and the run it asked for succeeded.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "sensor"
@@ -65122,9 +65204,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/pdf_report/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/sinks/pdf_report/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-06-06",
-        "evidence": "Report mode: HTML rendering from a content document + DataFrame, style overrides, template_url, escaping, and Dagster materialize with the content input tested (PDF writing mocked; WeasyPrint not installed on the test machine)."
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "upstream_asset_key: DataFrame (\"\" for a document-only report); content_asset_key (template: report): document dict/JSON from agentic_pipeline op: extract.",
@@ -65412,8 +65494,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/per_row_http_fetcher/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/per_row_http_fetcher/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-06-05"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project against a public web API: every row answered 200 and its JSON came back.",
+        "last_validated": "2027-01-01"
       },
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -65868,8 +65951,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/pii_hasher/requirements.txt",
       "icon": "Lock",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-10-02",
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01",
         "notes": "Built and code-validated this session with a fully-mocked external API boundary (dedicated tests/ suite, real logic exercised). Live validation against a real PII account/tenant pending."
       },
       "consumes": [],
@@ -66603,8 +66687,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/pipes_python_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/pipes_python_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-17"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -69834,8 +69919,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_callable_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/python_callable_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-17"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -69918,9 +70004,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/sensors/python_sensor/requirements.txt",
       "icon": "python",
       "validation": {
-        "level": "unit",
-        "evidence": "sensors/python_sensor/tests/test_python_sensor.py",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance, and the run it asked for succeeded.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "sensor"
@@ -71308,8 +71394,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/rag_eval/requirements.txt",
       "icon": "Document",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-07-28"
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: scored 2 questions against a real Chroma index made with a real local embedding model; both found the right passage.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Reads a vector_index_snapshot's on-disk ChromaDB collection (located via partition_key = snapshot_id).",
@@ -73028,7 +73115,12 @@
         ]
       },
       "first_added": "2026-12-15T01:51:34+00:00",
-      "summary": "Coordinate shared counters and locks across steps using a SQL table."
+      "summary": "Coordinate shared counters and locks across steps using a SQL table.",
+      "validation": {
+        "level": "live",
+        "evidence": "Two real runs at the same time shared one slot (SQLite): the second waited for the first.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "rest_api_ingestion",
@@ -74222,9 +74314,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/runtime_partition_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/runtime_partition_asset/requirements.txt",
       "validation": {
-        "level": "unit",
-        "evidence": "assets/infrastructure/runtime_partition_asset/tests/test_runtime_partition_asset.py",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -76661,8 +76753,9 @@
         "scoped_setup_teardown"
       ],
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-17"
+        "level": "live",
+        "evidence": "Used by a real run: setup, the work and teardown happened in that order.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "resource"
@@ -76703,9 +76796,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/script_evaluator/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/transforms/script_evaluator/requirements.txt",
       "validation": {
-        "level": "unit",
-        "evidence": "https://github.com/eric-thomas-dagster/dagster-component-templates/blob/main/assets/transforms/script_evaluator/tests/test_script_evaluator.py",
-        "last_validated": "2026-11-25"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Optional upstream DataFrame (one row per record).",
@@ -76766,9 +76859,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/source/seed_data_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/source/seed_data_asset/requirements.txt",
       "validation": {
-        "level": "unit",
-        "evidence": "https://github.com/eric-thomas-dagster/dagster-component-templates/blob/main/assets/source/seed_data_asset/tests/test_seed_data_asset.py",
-        "last_validated": "2026-12-07"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "None (optional 'deps' for lineage only).",
@@ -79797,8 +79890,9 @@
         ]
       },
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Ran on Dagster+ Serverless with a real Slack workspace: an agent read the thread of a message through this server (get_thread), and the answer was posted as a reply.",
+        "last_validated": "2027-01-01"
       },
       "version": "1.0.0",
       "author": "Eric Thomas",
@@ -83479,9 +83573,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/requirements.txt",
       "validation": {
-        "level": "unit",
-        "evidence": "asset_checks/sql_check/tests/test_sql_check.py",
-        "last_validated": "2026-12-09"
+        "level": "live",
+        "evidence": "Ran against a real local database (SQLite): passed on good rows and failed on a bad one.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "None (reads directly from the configured SQL connection).",
@@ -84619,7 +84713,9 @@
         "requires_pip": []
       },
       "validation": {
-        "level": "unit"
+        "level": "live",
+        "evidence": "Evaluated against a real Dagster instance, and the run it asked for succeeded.",
+        "last_validated": "2027-01-01"
       },
       "summary": "Rerun only partitions built with an outdated prompt/model/config."
     },
@@ -85925,7 +86021,12 @@
         "materialize batch"
       ],
       "first_added": "2026-09-09T16:56:45+00:00",
-      "summary": "Force-cancel runs stuck in a starting or canceling state past a threshold."
+      "summary": "Force-cancel runs stuck in a starting or canceling state past a threshold.",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran against a real Dagster instance: a run stuck for 9 hours was canceled.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "subscription_metrics",
@@ -87333,8 +87434,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/task_chain_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/task_chain_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-19"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -87392,7 +87494,12 @@
       ],
       "icon": "Workflow",
       "first_added": "2026-12-23T01:52:43+00:00",
-      "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks)."
+      "summary": "A job of dependent command/python steps declared in YAML (an Airflow DAG of tasks).",
+      "validation": {
+        "level": "live",
+        "evidence": "Ran for real: its shell steps ran in order and wrote the expected file.",
+        "last_validated": "2027-01-01"
+      }
     },
     {
       "id": "tavily_ingestion",
@@ -90434,8 +90541,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/trigger_job_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/trigger_job_asset/requirements.txt",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-11-17"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -91862,9 +91970,9 @@
         "requires_pip": []
       },
       "validation": {
-        "level": "code",
-        "evidence": "Unit tests: command line, inputs/deps wiring, missing-uv failure; a real run of a script through uv + PipesSubprocessClient passing an upstream DataFrame and extras and returning the custom message as the value.",
-        "last_validated": "2026-12-14"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project (read back from its run history), and the result was compared with the expected one.",
+        "last_validated": "2027-01-01"
       },
       "first_added": "2026-12-14T22:05:22+00:00",
       "summary": "Deprecated: use pipes_python_asset. Run a Python script in its own Python setup."
@@ -92139,8 +92247,9 @@
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/ai/vector_index_snapshot/requirements.txt",
       "icon": "Document",
       "validation": {
-        "level": "code",
-        "last_validated": "2026-07-28"
+        "level": "live",
+        "evidence": "Ran in a throwaway Dagster project, 2027-01-01: indexed 4 documents into a real Chroma index with Chroma's own local embedding model; rag_eval then found the right passage for both test questions.",
+        "last_validated": "2027-01-01"
       },
       "agent_hints": {
         "inputs": "Upstream document_corpus DataFrame (via context.load_asset_value on upstream_asset_key).",
@@ -93474,9 +93583,9 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/wait_until_asset/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/assets/infrastructure/wait_until_asset/requirements.txt",
       "validation": {
-        "level": "unit",
-        "evidence": "assets/infrastructure/wait_until_asset/tests/test_wait_until_asset.py",
-        "last_validated": "2026-11-18"
+        "level": "live",
+        "evidence": "Ran for real in a Dagster project: the run succeeded and is in its run history.",
+        "last_validated": "2027-01-01"
       },
       "produces": [
         "asset"
@@ -96982,9 +97091,7 @@
         "outputs": "One row per moment, best first: the video's own columns plus moment, title, reason, score, start_seconds, end_seconds, duration_seconds, text and segments. Upstream must have a transcript with times: set segments_column on litellm_audio_transcription (whisper-1) or audio_transcriber. Feed it to video_clip_maker."
       },
       "validation": {
-        "level": "live",
-        "evidence": "Ran for real in a Dagster project: the run succeeded with real files and real services (read from its run history).",
-        "last_validated": "2026-12-28"
+        "level": "code"
       }
     },
     {

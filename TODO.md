@@ -117,7 +117,7 @@ Order of ops if we do both:
 
 ## More example walkthroughs needed
 
-The manifest tracks `validation: { level: code|infra|live, ... }` per
+The manifest tracks `validation: { level: code|live, ... }` per
 component (see VALIDATION.md). Roughly 500 components in the registry have
 no live walkthrough yet. Each example covers ~5–40 components, so we need
 10–20 more example demos to hit broad live-coverage. Priority targets:

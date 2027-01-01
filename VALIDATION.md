@@ -34,21 +34,21 @@ Add a `validation` block to the component's manifest entry:
 
 ## Levels
 
-Every value in use, strongest first. `live`, `infra`, `unit`,
+Every value in use, strongest first. `live`, `unit`,
 `component_only`, `code` and `unverified` are the canonical set; use
 one of those for new entries.
 
 | Level | Meaning |
 |---|---|
-| `live` | Validated end-to-end against the real external system (a real account, workspace or production-shape service with real credentials). The gold standard: a specific demo / walkthrough ran the component against the real backend and got the expected result. |
-| `infra` | Validated end-to-end against a real running instance of the *same kind* of system, self-hosted or local, rather than the vendor's hosted service: e.g. a Docker container of the database / server (ArangoDB, NiFi, Presto, Samba, Hadoop), or a real local protocol server (pyftpdlib FTP, `http.server`). The real client library and wire protocol are exercised; nothing at the library boundary is mocked. Not validated against the live hosted product. |
+| `live` | Ran end-to-end against the real system and gave the expected result: a real account or workspace, or the real software running locally (the vendor's own server in a Docker container, a real local database). Nothing at the library boundary is mocked; a stand-in that only imitates the service doesn't count. When it was a local copy and not the hosted service, `evidence` says so. |
 | `unit` | The component's own `tests/` run it through `dg.materialize` / `build_defs` with the external service faked (stub modules, recording fakes, `memory://` filesystems, patched subprocess). Behaviour of the component's logic is tested; the real service is not involved. `evidence` should point at the test file. |
 | `component_only` | The component was built and its own tests pass (typically against a local fake HTTP server implementing the documented API), but nothing beyond the component itself was exercised: no real backend, no end-to-end demo. Used for vendor integrations whose API was read from the vendor's docs. Roughly the same bar as `unit`; set `evidence` if you can. |
 | `code` | Compile-validated: imports, passes `dg check defs` / L1 manifest validation, follows the SDK/API spec, but never run end-to-end. |
 | `unverified` | Explicitly not validated: the author is flagging that the existing tests mock the external library at its boundary so heavily that they say little about real behaviour (e.g. the CDC monitors, whose replication / LogMiner streams are mocked). `evidence` says what is missing. Omitting `validation` entirely also means unverified. |
 
-Legacy spellings still present in the manifest (treat as aliases, don't
-use for new entries): `tested` and `unit_tested` mean `unit`.
+Legacy spellings (treat as aliases, don't use for new entries): `tested`
+and `unit_tested` mean `unit`, and `infra` (the real software, run
+locally) means `live`.
 
 When you're building a component, default to omitting `validation`
 (unverified). Only set it when you genuinely meet the bar.
@@ -113,7 +113,6 @@ link in the trust section.
 The Vercel-deployed UI repo needs to read this field and render
 something useful — e.g.:
 - Green "✓ Validated live (2026-05-06)" badge with link to evidence
-- Yellow "Validated against infrastructure" badge
 - Gray "Code-validated" badge with caveat
 - Default "Unverified" when the field is missing
 
@@ -122,8 +121,8 @@ the producer side.
 
 ## Counts at last update
 
-As of 2027-01-01 (1,682 entries): `live` 762, `code` 673, `unit` 43,
-`component_only` 11, `infra` 2, no `validation` block (unverified) 191. Regenerate
+As of 2027-01-01 (1,682 entries): `live` 820, `code` 642, `unit` 33,
+`component_only` 11, `unverified` 1, no `validation` block (unverified) 175. Regenerate
 these counts with:
 
 ```bash

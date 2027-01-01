@@ -14,6 +14,22 @@ class MySQLResource(ConfigurableResource):
     password: str = ""
     ssl_disabled: bool = False
 
+    @property
+    def connection_string(self) -> str:
+        """SQLAlchemy address, for components that write tables."""
+        from urllib.parse import quote_plus
+
+        return (
+            f"mysql+mysqlconnector://{quote_plus(self.username)}:{quote_plus(self.password)}@{self.host}:{self.port}/{self.database}"
+            + ("?ssl_disabled=true" if self.ssl_disabled else "")
+        )
+
+    def get_engine(self):
+        """A SQLAlchemy engine."""
+        from sqlalchemy import create_engine
+
+        return create_engine(self.connection_string)
+
     def get_connection(self):
         """A mysql-connector-python connection. The driver is imported here, on first use, so a code
         location that declares this resource loads without mysql-connector-python installed."""

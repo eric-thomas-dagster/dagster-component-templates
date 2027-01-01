@@ -596,6 +596,7 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
                 last_versions = {}
             new_versions: Dict[str, str] = dict(last_versions)
             events = []
+            failed: List[str] = []
 
             # ── Resource-backed path (preferred): one client.observe() call per directory ──
             connection = getattr(context.resources, resource_key, None) if resource_key else None
@@ -661,6 +662,7 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
                             attrs = sftp.listdir_attr(remote_path)
                         except Exception as ex:
                             context.log.error(f"SFTP listdir for {remote_path!r} failed: {ex}")
+                            failed.append(f"{remote_path}: {ex}")
                             continue
                         file_count = sum(1 for a in attrs if not (a.st_mode & 0o040000))
                         total_size = sum(a.st_size or 0 for a in attrs if not (a.st_mode & 0o040000))
@@ -689,7 +691,7 @@ class ExternalSftpPathAsset(dg.Component, dg.Model, dg.Resolvable):
 
             cursor = json.dumps(new_versions)
             if not events:
-                return dg.SensorResult(cursor=cursor, skip_reason="no path changed since last tick")
+                return dg.SensorResult(cursor=cursor, skip_reason="; ".join(["could not read " + f for f in failed]) or "no path changed since last tick")
             return dg.SensorResult(asset_events=events, cursor=cursor)
 
         checks = _self._build_arrival_checks(_entries) if _self.check_arrival else []

@@ -618,7 +618,6 @@ class DataframeToODataComponent(Component, Model, Resolvable):
         def dataframe_to_odata_asset(context: AssetExecutionContext, upstream):
             # Filter to current partition if partitioned
             if hasattr(upstream, "columns") and (context.has_partition_key or context.has_partition_key_range):
-                import pandas as pd
                 # One filter pass per partition key: a normal tick gives exactly one,
                 # a single_run backfill gives the whole range. Rows are selected by
                 # position so keys that match overlapping rows never duplicate them.

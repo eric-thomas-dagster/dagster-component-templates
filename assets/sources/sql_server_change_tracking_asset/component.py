@@ -69,7 +69,7 @@ def _build_incremental_sql(schema: str, table: str, pk_columns: List[str], colum
     select_cols = pk_select + (f", {other_select}" if other_select else "")
     join_on = " AND ".join(f"CT.{_quote_ident(c)} = T.{_quote_ident(c)}" for c in pk_columns)
     return (
-        f"SELECT CT.SYS_CHANGE_OPERATION, CT.SYS_CHANGE_VERSION, {select_cols} "
+        f"SELECT CT.SYS_CHANGE_OPERATION AS sys_change_operation, CT.SYS_CHANGE_VERSION AS sys_change_version, {select_cols} "
         f"FROM CHANGETABLE(CHANGES {qtable}, :since_version) AS CT "
         f"LEFT JOIN {qtable} AS T ON {join_on} "
         "ORDER BY CT.SYS_CHANGE_VERSION"
@@ -94,6 +94,7 @@ def _read_changes(conn, schema: str, table: str, pk_columns: List[str], columns:
         log.info(f"sql_server_change_tracking_asset: no prior ct_version found for {schema}.{table} -- full initial load.")
         df = _fetchall_as_df(conn.execute(sa.text(_build_full_load_sql(schema, table, pk_columns, columns))))
         df["sys_change_operation"] = "I"
+        df["sys_change_version"] = current_version
         return df, current_version
 
     min_valid_row = conn.execute(sa.text(_build_min_valid_version_sql(schema, table))).fetchone()
@@ -108,6 +109,7 @@ def _read_changes(conn, schema: str, table: str, pk_columns: List[str], columns:
         )
         df = _fetchall_as_df(conn.execute(sa.text(_build_full_load_sql(schema, table, pk_columns, columns))))
         df["sys_change_operation"] = "I"
+        df["sys_change_version"] = current_version
         return df, current_version
 
     df = _fetchall_as_df(conn.execute(sa.text(_build_incremental_sql(schema, table, pk_columns, columns)), {"since_version": last_version}))

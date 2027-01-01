@@ -44,7 +44,7 @@ def test_full_load_sql_selects_pk_then_other_columns():
 def test_incremental_sql_shape():
     sql = mod._build_incremental_sql("dbo", "orders", ["order_id"], ["order_id", "customer_id", "total"])
     assert "CHANGETABLE(CHANGES [dbo].[orders], :since_version) AS CT" in sql
-    assert "CT.SYS_CHANGE_OPERATION, CT.SYS_CHANGE_VERSION, CT.[order_id], T.[customer_id], T.[total]" in sql
+    assert "CT.SYS_CHANGE_OPERATION AS sys_change_operation, CT.SYS_CHANGE_VERSION AS sys_change_version, CT.[order_id], T.[customer_id], T.[total]" in sql
     assert "LEFT JOIN [dbo].[orders] AS T ON CT.[order_id] = T.[order_id]" in sql
     assert "ORDER BY CT.SYS_CHANGE_VERSION" in sql
 

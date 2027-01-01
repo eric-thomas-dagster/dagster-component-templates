@@ -1,8 +1,8 @@
 """FtpTransferAssetComponent.
 
-Send, receive or delete files over FTP / FTPS as a Dagster asset, through the registry's existing
-`ftp_resource` (`FTPResource`, stdlib `ftplib`) -- the SSIS FTP Task (`Send files`, `Receive files`,
-`Delete remote files`) and Airflow's `FTPFileTransmitOperator`. Wildcards (`*`, `?`, `[...]`) in the
+Send, receive or delete files over FTP / FTPS / SFTP as a Dagster asset, through the registry's existing
+`ftp_resource` (`FTPResource`, stdlib `ftplib`) or `sftp_resource` (`SFTPResource`, paramiko) -- the SSIS FTP Task (`Send files`, `Receive files`,
+`Delete remote files`) and Airflow's `FTPFileTransmitOperator` and `SFTPOperator`. Wildcards (`*`, `?`, `[...]`) in the
 last part of the source path transfer every matching file (an mget / mput), `overwrite` decides what
 happens when the destination file already exists, `transfer_mode: ascii` is the FTP ASCII transfer
 type (line endings converted), and `dry_run` logs the plan without connecting.
@@ -65,12 +65,12 @@ def _has_wildcard(name: str) -> bool:
 
 
 class FtpTransferAssetComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Send / receive / delete files over FTP or FTPS (via ftp_resource) as a Dagster asset."""
+    """Send / receive / delete files over FTP, FTPS or SFTP as a Dagster asset."""
 
     asset_name: str = Field(description="Dagster asset key.")
     resource_key: str = Field(
         default="ftp_resource",
-        description="Key of the ftp_resource (FTPResource) to connect with -- host, port, credentials, use_tls and passive_mode come from it.",
+        description="The saved connection to use: an FTP Resource or an SFTP Resource. Address and login come from it.",
     )
     operation: Literal["send", "receive", "delete_remote"] = Field(
         description=(
@@ -195,7 +195,15 @@ class FtpTransferAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "dry_run": dg.MetadataValue.bool(True),
                 })
             ftp = getattr(context.resources, component.resource_key)
-            conn = ftp._connect()  # FTPResource's ftplib connection (TLS/passive already applied)
+            if hasattr(ftp, "_connect"):
+                conn = ftp._connect()  # FTPResource's ftplib connection (TLS/passive already applied)
+            elif hasattr(ftp, "get_client"):
+                conn = _SftpConnection(ftp.get_client())
+            else:
+                raise ValueError(
+                    f"ftp_transfer_asset: resource {component.resource_key!r} ({type(ftp).__name__}) is neither an "
+                    "FTP connection (ftp_resource) nor an SFTP one (sftp_resource)."
+                )
             try:
                 files, total = _run(component, conn, context)
             finally:
@@ -216,6 +224,62 @@ class FtpTransferAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return dg.MaterializeResult(metadata=metadata)
 
         return dg.Definitions(assets=[_ftp_transfer])
+
+
+class _SftpConnection:
+    """An SFTP client behind the few ftplib calls this component makes."""
+
+    encoding = "utf-8"
+
+    def __init__(self, client):
+        self._client = client
+
+    def mlsd(self, directory):
+        import stat
+
+        return [(a.filename, {"type": "dir" if stat.S_ISDIR(a.st_mode or 0) else "file"}) for a in self._client.listdir_attr(directory)]
+
+    def nlst(self, directory):
+        return self._client.listdir(directory)
+
+    def size(self, path):
+        import ftplib
+
+        try:
+            return self._client.stat(path).st_size
+        except FileNotFoundError as e:
+            raise ftplib.error_perm(f"550 {path}: {e}") from e
+
+    def delete(self, path):
+        self._client.remove(path)
+
+    def retrbinary(self, command, write):
+        with self._client.open(command.split(" ", 1)[1], "rb") as fh:
+            fh.prefetch()
+            while chunk := fh.read(262144):
+                write(chunk)
+
+    def retrlines(self, command, each):
+        with self._client.open(command.split(" ", 1)[1], "rb") as fh:
+            for line in fh:
+                each(line.decode(self.encoding).rstrip("\r\n"))
+
+    def storbinary(self, command, fh):
+        self._client.putfo(fh, command.split(" ", 1)[1])
+
+    def storlines(self, command, fh):  # SFTP has no text mode: FTP's sends lines ending in CR LF, servers store their own
+        import io
+
+        self._client.putfo(io.BytesIO(fh.read().replace(b"\r\n", b"\n")), command.split(" ", 1)[1])
+
+    def quit(self):
+        channel = self._client.get_channel()
+        transport = channel.get_transport() if channel is not None else None
+        self._client.close()
+        if transport is not None:
+            transport.close()
+
+    close = quit
 
 
 def _describe(component) -> str:

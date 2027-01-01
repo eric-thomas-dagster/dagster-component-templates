@@ -149,6 +149,43 @@ def _build_partitions_def(
 
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
+# BEGIN message store (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _store_messages(df, db_url, table, schema, if_exists):
+    """Write messages to a table. They are often nested; a table cell takes text."""
+    import json
+
+    from sqlalchemy import create_engine
+
+    for col in df.columns:
+        if df[col].map(lambda v: isinstance(v, (dict, list))).any():
+            df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+    engine = create_engine(db_url)
+    try:
+        df.to_sql(table, con=engine, schema=schema, if_exists=if_exists, index=False, **_table_write_options(engine, df))
+    finally:
+        engine.dispose()
+# END message store
+
+
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     """Resolve a SQLAlchemy-compatible database URL.
 
@@ -464,7 +501,6 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import os, json
             import boto3
             import pandas as pd
-            from sqlalchemy import create_engine
 
             connection = getattr(context.resources, _self.kinesis_resource_key) if _self.kinesis_resource_key else None
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
@@ -547,9 +583,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if context.has_partition_key:
                 table_name = table_name.replace("{partition_key}", context.partition_key)
 
-            engine = create_engine(db_url)
-            df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                      if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+            _store_messages(df, db_url, table_name, _self.schema_name, _self.if_exists)
 
             _preview_metadata = {}
             if _self.include_preview_metadata:

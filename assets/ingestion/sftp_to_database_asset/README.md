@@ -80,14 +80,14 @@ sftp_monitor  →  [Dagster job]  →  sftp_to_database_asset
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
-| `host_env_var` | `str` | Env var with SFTP host |
-| `username_env_var` | `str` | Env var with SFTP username |
 | `table_name` | `str` | Destination table name |
 
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `host_env_var` | `str` | — | Env var with SFTP host. Required unless sftp_resource_key is set. |
+| `username_env_var` | `str` | — | Env var with SFTP username. Required unless sftp_resource_key is set. |
 | `password_env_var` | `str` | — | Env var with SFTP password |
 | `private_key_env_var` | `str` | — | Env var with path to SSH private key file |
 | `port` | `int` | `22` | SFTP port |
@@ -137,7 +137,7 @@ sftp_monitor  →  [Dagster job]  →  sftp_to_database_asset
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -150,6 +150,9 @@ sftp_monitor  →  [Dagster job]  →  sftp_to_database_asset
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `database_url` | `str` | — | SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key. |
+| `sftp_resource_key` | `str` | — | Key of a registered SFTPResourceComponent to use for the SFTP connection instead of host_env_var/username_env_var/password_env_var/private_key_env_var below -- lets one saved SFTP connection serve both this asset and a s… _(full docs in schema.json + component README)_ |
+| `known_hosts_path` | `str` | — | Path to a known_hosts file for strict host-key verification (ignored when sftp_resource_key is set -- the resource owns its own host-key policy). If unset, the system known_hosts (~/.ssh/known_hosts) is loaded. |
+| `auto_accept_unknown_host_key` | `bool` | `false` | If True, automatically accept unknown host keys (insecure -- enables MITM). Default False rejects unknown hosts. Ignored when sftp_resource_key is set. |
 | `schema_name` | `str` | — | Destination schema name |
 | `file_format` | `str` | `"auto"` | csv, json, parquet, or auto |
 | `csv_delimiter` | `str` | `","` | CSV delimiter |

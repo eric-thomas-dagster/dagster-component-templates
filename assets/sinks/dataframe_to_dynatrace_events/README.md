@@ -19,9 +19,13 @@ Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of upstream DataFrame |
-| `environment_url` | `str` | Dynatrace environment URL |
-| `resource_key` | — | Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var. |
-| `api_token_env_var` | `str` | Env var holding the API token (events.ingest scope) |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Dynatrace connection in this project (a dynatrace_resource component). It fills in whichever of these are left empty: environment_url, api_token_env_var. |
+| `api_token_env_var` | `str` | — | Env var holding the API token (events.ingest scope) |
 
 ### Catalog metadata
 
@@ -59,12 +63,13 @@ Push DataFrame rows as Dynatrace events via the v2 Events API. Use for batch-job
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `environment_url` | `str` | — | Dynatrace environment URL |
 | `event_type` | `str` | `"CUSTOM_INFO"` | Dynatrace event type: 'CUSTOM_INFO' \| 'CUSTOM_DEPLOYMENT' \| 'CUSTOM_ANNOTATION' \| 'AVAILABILITY_EVENT' \| 'ERROR_EVENT' \| 'PERFORMANCE_EVENT' \| 'RESOURCE_CONTENTION_EVENT' |
 | `title_column` | `Union[str, int]` | — | Column whose value becomes the event title. Default: synthesized from row. |
 | `entity_selector` | `str` | — | Optional Dynatrace entity selector to attach events to. Example: 'type(HOST),tag("env:prod")'. Required if you want events on a specific entity. |

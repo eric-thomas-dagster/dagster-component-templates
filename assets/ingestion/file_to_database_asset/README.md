@@ -57,6 +57,7 @@ The frame goes to the table through `pandas.to_sql` (`if_exists`: `fail` / `repl
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null is treated as 'fixed'. |
 
 ### Source / target
 

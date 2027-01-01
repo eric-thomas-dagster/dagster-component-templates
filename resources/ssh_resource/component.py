@@ -41,7 +41,9 @@ def _load_private_key_with_fallback(loader):
     for key_cls in (paramiko.RSAKey, paramiko.Ed25519Key, paramiko.ECDSAKey):
         try:
             return loader(key_cls)
-        except paramiko.SSHException as exc:
+        except OSError:  # no such file
+            raise
+        except Exception as exc:  # a key of another kind gives all sorts of errors, not only SSHException
             last_exc = exc
     raise last_exc  # type: ignore[misc]
 

@@ -260,6 +260,13 @@
       "description": "For Backfill Policy = 'multi_run' only: maximum partitions materialized per run. Leave empty for Dagster's default (1).",
       "required": false,
       "default": null
+    },
+    "connection_string_env_var": {
+      "ui:widget": "env_var",
+      "type": "string",
+      "label": "Connection String Env Var",
+      "description": "Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite).",
+      "required": false
     }
   }
 }

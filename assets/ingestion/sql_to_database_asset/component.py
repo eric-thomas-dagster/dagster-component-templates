@@ -81,6 +81,52 @@ def build_merge_sql(schema, table, staging_table, columns, key_columns, quote='"
 _UPSERT_DIALECT_QUOTE = {"mysql": "`", "mariadb": "`"}
 
 
+_NEEDS_UNIQUE_KEY = ("postgresql", "sqlite", "duckdb", "mysql", "mariadb")
+
+
+def _has_unique_key(conn, table, schema, key_columns):
+    """Whether the database itself keeps `key_columns` unique in `table`. ON CONFLICT fails without that, and
+    ON DUPLICATE KEY UPDATE quietly adds the rows a second time."""
+    import sqlalchemy
+
+    inspector = sqlalchemy.inspect(conn)
+    found = []
+    for read in (
+        lambda: [inspector.get_pk_constraint(table, schema=schema).get("constrained_columns")],
+        lambda: [u.get("column_names") for u in inspector.get_unique_constraints(table, schema=schema)],
+        lambda: [i.get("column_names") for i in inspector.get_indexes(table, schema=schema)
+                 if i.get("unique") and not any(k.endswith("_where") and v is not None for k, v in (i.get("dialect_options") or {}).items())],
+    ):
+        try:
+            found += read()
+        except Exception:  # not every dialect can list all three
+            pass
+    return any(c and set(c) == set(key_columns) for c in found)
+
+
+def build_update_then_insert_sql(dialect, schema, table, staging_table, columns, key_columns):
+    """The same upsert in two statements, for a table without a unique key on `key_columns`."""
+    quote = _UPSERT_DIALECT_QUOTE.get(dialect, '"')
+
+    def q(name):
+        return f"{quote}{name}{quote}"
+
+    full_table = f"{q(schema)}.{q(table)}" if schema else q(table)
+    full_staging = f"{q(schema)}.{q(staging_table)}" if schema else q(staging_table)
+    same = " AND ".join(f"t.{q(c)} = s.{q(c)}" for c in key_columns)
+    others = [c for c in columns if c not in key_columns]
+    statements = []
+    if others and dialect in ("mysql", "mariadb"):
+        statements.append(f"UPDATE {full_table} AS t JOIN {full_staging} AS s ON {same} SET " + ", ".join(f"t.{q(c)} = s.{q(c)}" for c in others))
+    elif others:
+        statements.append(f"UPDATE {full_table} AS t SET " + ", ".join(f"{q(c)} = s.{q(c)}" for c in others) + f" FROM {full_staging} AS s WHERE {same}")
+    statements.append(
+        f"INSERT INTO {full_table} ({', '.join(q(c) for c in columns)}) SELECT {', '.join('s.' + q(c) for c in columns)} "
+        f"FROM {full_staging} AS s WHERE NOT EXISTS (SELECT 1 FROM {full_table} AS t WHERE {same})"
+    )
+    return statements
+
+
 def build_dialect_upsert_sql(dialect, schema, table, staging_table, columns, key_columns):
     """Dialect-appropriate upsert SQL moving staged rows into `table`, keyed by
     `key_columns`. Postgres/SQLite/DuckDB use INSERT...ON CONFLICT; MySQL/MariaDB use
@@ -126,7 +172,8 @@ def build_dialect_upsert_sql(dialect, schema, table, staging_table, columns, key
             )
         return f"INSERT IGNORE INTO {full_table} ({insert_cols}) SELECT {select_cols} FROM {full_staging}"
     if dialect in ("mssql", "oracle", "snowflake"):
-        return build_merge_sql(schema, table, staging_table, columns, key_columns, quote=quote)
+        merge = build_merge_sql(schema, table, staging_table, columns, key_columns, quote=quote)
+        return merge + ";" if dialect == "mssql" else merge  # SQL Server refuses a MERGE without one
     raise ValueError(
         f"sql_to_database_asset: if_exists='upsert' has no known syntax for SQLAlchemy "
         f"dialect {dialect!r}. Supported: postgresql, sqlite, duckdb, mysql, mariadb, "
@@ -531,7 +578,7 @@ def write_with_destination_options(df, dest_table, dst_engine, schema, if_exists
         if not exists or if_exists in ("replace", "fail"):
             # Create (or replace / fail on) the table first, so lock / identity /
             # constraint statements have a table to act on; rows are then appended.
-            df.head(0).to_sql(dest_table, con=conn, schema=schema, if_exists=if_exists, index=False)
+            df.head(0).to_sql(dest_table, con=conn, schema=schema, if_exists=if_exists, index=False, dtype=_table_write_options(dst_engine, df).get("dtype"))
         if opts.get("keep_identity") and dialect == "mssql":
             # Checked here, not earlier: the table may only just have been created, and
             # if_exists=replace recreates it without its identity column.
@@ -575,7 +622,7 @@ def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_co
         write_with_destination_options(df, dest_table, dst_engine, schema, if_exists, chunksize, destination_options, log)
         return
     if if_exists != "upsert":
-        df.to_sql(dest_table, con=dst_engine, schema=schema, if_exists=if_exists, index=False, method="multi", chunksize=chunksize)
+        df.to_sql(dest_table, con=dst_engine, schema=schema, if_exists=if_exists, index=False, **_table_write_options(dst_engine, df, chunksize))
         return
     if destination_options:
         if destination_options.get("batch_size"):
@@ -604,11 +651,14 @@ def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_co
     # delete and must never be inserted -- strip it before it ever reaches the table
     # that becomes the target via rename below.
     stage_df = df[df[delete_column] == 0] if (delete_column and not target_exists) else df
-    stage_df.to_sql(stage_table, con=dst_engine, schema=schema, if_exists="replace", index=False, method="multi", chunksize=chunksize)
+    stage_df.to_sql(stage_table, con=dst_engine, schema=schema, if_exists="replace", index=False, **_table_write_options(dst_engine, stage_df, chunksize))
 
     with dst_engine.begin() as conn:
         if not target_exists:
-            conn.execute(sqlalchemy.text(f"ALTER TABLE {full_stage} RENAME TO {quote}{dest_table}{quote}"))
+            if dialect == "mssql":  # no ALTER TABLE ... RENAME there
+                conn.execute(sqlalchemy.text("EXEC sp_rename :old, :new"), {"old": full_stage, "new": dest_table})
+            else:
+                conn.execute(sqlalchemy.text(f"ALTER TABLE {full_stage} RENAME TO {quote}{dest_table}{quote}"))
             if dialect in ("postgresql", "sqlite", "duckdb", "mysql", "mariadb"):
                 # ON CONFLICT / ON DUPLICATE KEY UPDATE both require a UNIQUE index on the
                 # key columns to even parse -- pandas' own auto-created table never has
@@ -637,8 +687,13 @@ def write_or_upsert(df, dest_table, dst_engine, schema, if_exists, upsert_key_co
                 conn.execute(sqlalchemy.text(
                     f"DELETE FROM {full_stage} WHERE {quote}{delete_column}{quote} = 1"
                 ))
-            merge_sql = build_dialect_upsert_sql(dialect, schema, dest_table, stage_table, list(stage_df.columns), upsert_key_columns)
-            conn.execute(sqlalchemy.text(merge_sql))
+            columns = list(stage_df.columns)
+            if dialect in _NEEDS_UNIQUE_KEY and not _has_unique_key(conn, dest_table, schema, upsert_key_columns):
+                statements = build_update_then_insert_sql(dialect, schema, dest_table, stage_table, columns, upsert_key_columns)
+            else:
+                statements = [build_dialect_upsert_sql(dialect, schema, dest_table, stage_table, columns, upsert_key_columns)]
+            for statement in statements:
+                conn.execute(sqlalchemy.text(statement))
             conn.execute(sqlalchemy.text(f"DROP TABLE IF EXISTS {full_stage}"))
 
 
@@ -762,6 +817,25 @@ def _build_partitions_def(
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
+
+
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)

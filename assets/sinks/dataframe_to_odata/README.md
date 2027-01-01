@@ -36,8 +36,13 @@ Non-SAP OData servers (Dynamics, MS Graph) usually don't need CSRF — leave it 
 |---|---|---|
 | `asset_name` | `str` | Dagster asset name |
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream asset producing the DataFrame to write |
-| `service_url` | `str` | Base service URL |
 | `entity_set` | `str` | Entity set to write to |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 
 ### Execution
 
@@ -71,6 +76,8 @@ Non-SAP OData servers (Dynamics, MS Graph) usually don't need CSRF — leave it 
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream rows to the current date partition (time partitions). |
@@ -83,7 +90,7 @@ Non-SAP OData servers (Dynamics, MS Graph) usually don't need CSRF — leave it 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | — |
 | `retry_policy_delay_seconds` | `int` | — | — |
-| `retry_policy_backoff` | `str` | `"exponential"` | — |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -95,10 +102,10 @@ Non-SAP OData servers (Dynamics, MS Graph) usually don't need CSRF — leave it 
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `service_url` | `str` | — | Base service URL |
 | `odata_version` | `str` | `"v2"` | 'v2' (default) or 'v4'. |
 | `key_column` | `Union[str, int]` | — | DataFrame column holding the entity key. Required for `upsert` and `delete`. |
 | `auth_type` | `str` | `"basic"` | 'basic' \| 'bearer' \| 'none' |
-| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 | `auth_username_env_var` | `str` | — | — |
 | `auth_password_env_var` | `str` | — | — |
 | `auth_token_env_var` | `str` | — | — |

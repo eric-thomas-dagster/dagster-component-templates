@@ -25,18 +25,15 @@ failure. `environment` is applied via a safe `export K=V; ` shell prefix, not pa
 
 ## Fields
 
-### Required
-
-| Field | Type | Description |
-|---|---|---|
-| `host_env_var` | `str` | Env var containing the SSH host/IP. |
-| `username_env_var` | `str` | Env var containing the SSH username. |
-
 ### Connection
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"ssh_resource"` | Key used to register this resource. Other components/assets reference it via resource_key. |
+| `host` | `str` | — | SSH host/IP, as a literal value. Set this OR host_env_var. |
+| `host_env_var` | `str` | — | Env var containing the SSH host/IP. Set this OR host. |
+| `username` | `str` | — | SSH username, as a literal value. Set this OR username_env_var. |
+| `username_env_var` | `str` | — | Env var containing the SSH username. Set this OR username. |
 | `port` | `int` | `22` | SSH port. |
 | `password_env_var` | `str` | — | Env var containing the SSH password. Fallback when no private key option is set. |
 | `private_key_env_var` | `str` | — | Env var containing PEM-encoded private key content. |
@@ -52,7 +49,7 @@ failure. `environment` is applied via a safe `export K=V; ` shell prefix, not pa
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `private_key_path_env_var` | `str` | — | Env var containing a path to a private key file already on disk. Takes precedence over private_key_env_var when both are set. |
-| `known_hosts_check` | `bool` | `false` | When False (default), accept any host key (AutoAddPolicy). When True, use the system known_hosts file and reject unknown host keys. |
+| `known_hosts_check` | `bool` | `false` | When False (default), accept any host key (AutoAddPolicy) -- logs a warning on every connection. When True, use the system known_hosts file and reject unknown host keys. |
 
 [//]: # (FIELDS:END)
 

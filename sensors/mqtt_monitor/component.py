@@ -110,7 +110,7 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
 
     client_id: Optional[str] = Field(
         default=None,
-        description="MQTT client ID. Auto-generated if not set."
+        description="A name of its own for this sensor, e.g. 'dagster-orders'. With one, the broker holds messages sent between two looks (needs qos 1 or 2). Without one, only messages sent while the sensor is looking are seen."
     )
 
     use_tls: bool = Field(default=False, description="Whether to use TLS for the connection")
@@ -226,9 +226,9 @@ class MQTTMonitorSensorComponent(Component, Model, Resolvable):
 
             cid = client_id or f"dagster-sensor-{uuid.uuid4().hex[:8]}"
             if connection is not None:
-                client = connection.get_client(client_id=cid)
+                client = connection.get_client(client_id=cid, **({"keep_messages": True} if client_id else {}))
             else:
-                client = mqtt.Client(client_id=cid)
+                client = mqtt.Client(client_id=cid, clean_session=not client_id)
 
                 if use_tls:
                     client.tls_set()

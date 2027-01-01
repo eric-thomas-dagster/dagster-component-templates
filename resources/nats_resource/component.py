@@ -5,6 +5,23 @@ import dagster as dg
 from pydantic import Field
 
 
+# BEGIN nats connect (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+async def _connect_nats(options):
+    """nats.connect, but giving up with the server's reason. By itself it goes on trying a wrong password for minutes."""
+    import nats
+
+    said = []
+
+    async def note(error):
+        said.append(str(error) or type(error).__name__)
+
+    try:
+        return await nats.connect(**{"max_reconnect_attempts": 2, "reconnect_time_wait": 1, "connect_timeout": 10, "error_cb": note, **options})
+    except Exception as e:
+        raise ConnectionError(f"Could not connect to NATS: {said[-1] if said else e}") from e
+# END nats connect
+
+
 class NATSResource(dg.ConfigurableResource):
     """NATS login."""
 
@@ -41,9 +58,7 @@ class NATSResource(dg.ConfigurableResource):
 
     async def connect(self, **kwargs):
         """A connected nats-py client."""
-        import nats
-
-        return await nats.connect(**{**self.connect_options(), **kwargs})
+        return await _connect_nats({**self.connect_options(), **kwargs})
 
 
 class NATSResourceComponent(dg.Component, dg.Model, dg.Resolvable):

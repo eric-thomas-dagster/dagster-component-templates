@@ -392,6 +392,12 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "client_id": {
+      "type": "string",
+      "label": "Client Id",
+      "description": "A name of its own for this asset, e.g. 'dagster-orders'. With one, the broker holds messages sent between two runs (needs qos 1 or 2). Without one, only messages sent while a run is collecting are saved.",
+      "required": false
     }
   },
   "tags": [

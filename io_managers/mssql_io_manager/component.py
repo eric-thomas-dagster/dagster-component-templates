@@ -62,6 +62,25 @@ def _check_range_mapping(manager_name: str, context, obj, keys) -> None:
         )
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
 class MSSQLIOManager(dg.ConfigurableIOManager):
     """Persist DataFrames to a Microsoft SQL Server schema, one table per asset.
 
@@ -107,7 +126,7 @@ class MSSQLIOManager(dg.ConfigurableIOManager):
         engine = create_engine(self.connection_url)
         try:
             for table, frame in frames:
-                frame.to_sql(table, engine, schema=self.schema_name, if_exists=self.if_exists, index=False)
+                frame.to_sql(table, engine, schema=self.schema_name, if_exists=self.if_exists, index=False, **_table_write_options(engine, frame))
         finally:
             engine.dispose()
         metadata = {

@@ -615679,7 +615679,7 @@
                 }
               ],
               "default": null,
-              "description": "Label in the filter bar (default: the column name).",
+              "description": "Label in the filter bar (default: the column name, with spaces).",
               "title": "Label"
             },
             "type": {
@@ -618006,6 +618006,12 @@
                 "latest"
               ],
               "title": "Anchor",
+              "type": "string"
+            },
+            "currency": {
+              "default": "USD",
+              "description": "Currency for format: currency, such as EUR or GBP.",
+              "title": "Currency",
               "type": "string"
             },
             "metrics": {

@@ -333,3 +333,12 @@ def test_the_agent_gets_the_message(per_step_ops, queue, monkeypatch):
         job = project.get_repository_def().get_implicit_job_def_for_assets(run.asset_selection)
         assert job.execute_in_process(instance=instance, tags=run.tags, run_config=run.run_config).success
         assert prompts == ["Do: restart the export"]
+
+
+def test_kafka_can_start_one_run_for_everything_it_finds(queue):
+    queue(b"one", b'{"a": 2}')
+    result = _tick(_sensor("kafka_monitor", asset_keys=["a"], one_run_per_check=True))
+    (run,) = result.run_requests
+    assert json.loads(run.tags["agentic/input"]) == ["one", '{"a": 2}'] and run.run_key == "t-up-to-0-2" and result.cursor == '{"0": 2}'
+    queue()
+    assert not _tick(_sensor("kafka_monitor", asset_keys=["a"], one_run_per_check=True)).run_requests

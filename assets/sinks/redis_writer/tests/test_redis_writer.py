@@ -178,3 +178,18 @@ def test_empty_key_is_an_error(mod, fake):
 
     with pytest.raises(ValueError, match="key_column"):
         dg.materialize([orders_flat, *_component(mod).build_defs(None).assets])
+
+
+def test_rows_go_to_a_stream(mod, fake, monkeypatch):
+    added = []
+    monkeypatch.setattr(FakeRedis, "xadd", lambda self, name, entry, **k: added.append((name, entry, k)), raising=False)
+    sink = mod.RedisWriterComponent(asset_name="to_redis", upstream_asset_key="orders_flat", write_mode="stream", stream_name="orders", stream_max_length=50,
+                                    resource_key="store").build_defs(None).assets[0]
+    assert dg.materialize([_unpartitioned_upstream(), sink], resources={"store": FakeRedisResource(FakeRedis())}).success
+    assert added[0] == ("orders", {"id": "1", "total": "1.5"}, {"maxlen": 50, "approximate": True}) and len(added) == 3
+
+
+@pytest.mark.parametrize("settings, missing", [({"write_mode": "stream"}, "stream_name"), ({}, "key_column")])
+def test_says_what_is_missing(mod, settings, missing):
+    with pytest.raises(ValueError, match=missing):
+        mod.RedisWriterComponent(asset_name="a", upstream_asset_key="u", host_env_var="H", **settings).build_defs(None)

@@ -13,6 +13,20 @@ class KafkaResource(dg.ConfigurableResource):
     ssl_ca_file: str = ""
     ssl_cert_file: str = ""
     ssl_key_file: str = ""
+    schema_registry_url: str = ""
+    schema_registry_username: str = ""
+    schema_registry_password: str = ""
+
+    def schema_registry(self):
+        """A confluent-kafka client of the schema registry that describes the topics' messages."""
+        if not self.schema_registry_url:
+            raise ValueError("This Kafka connection has no schema_registry_url.")
+        from confluent_kafka.schema_registry import SchemaRegistryClient
+
+        settings = {"url": self.schema_registry_url}
+        if self.schema_registry_username:
+            settings["basic.auth.user.info"] = f"{self.schema_registry_username}:{self.schema_registry_password}"
+        return SchemaRegistryClient(settings)
 
     def client_settings(self) -> dict:
         """Everything kafka-python needs to connect: addresses, login and TLS.
@@ -51,23 +65,28 @@ class KafkaResource(dg.ConfigurableResource):
         from kafka import KafkaConsumer
         return KafkaConsumer(*topics, **{**self.client_settings(), **kwargs})
 
-    def observe(self, topic: str) -> dict:
+    def observe(self, topic: str, consumer_group: str = "") -> dict:
         """Shared client interface for external_kafka_asset's `resource_key` seam:
         `.observe(topic) -> {data_version, **metadata}`. Mirrors that component's
         own native kafka-python fallback exactly, so swapping a resource_key in
         changes nothing about the signal: per-partition end offsets, JSON-encoded
         as a repartition-safe data_version (a single summed counter would look
         unchanged if a producer rebalanced partitions while total volume held
-        steady)."""
+        steady). With a consumer_group also `consumer_lag`: the messages it still has to read."""
         import json
 
         from kafka import KafkaConsumer, TopicPartition
 
-        consumer = self.get_consumer()
+        consumer = self.get_consumer(**({"group_id": consumer_group, "enable_auto_commit": False} if consumer_group else {}))
         try:
             partitions = consumer.partitions_for_topic(topic) or set()
             tps = [TopicPartition(topic, p) for p in partitions]
             end_offsets = consumer.end_offsets(tps) if tps else {}
+            behind = {}
+            if consumer_group:
+                first = consumer.beginning_offsets(tps) if tps else {}
+                # Nothing confirmed yet, or confirmed messages since deleted: it starts at the first one there is.
+                behind = {"consumer_group": consumer_group, "consumer_lag": int(sum(end_offsets[t] - max(consumer.committed(t) or 0, first[t]) for t in tps))}
         finally:
             consumer.close()
         offsets_by_partition = {str(tp.partition): int(off) for tp, off in end_offsets.items()}
@@ -76,6 +95,7 @@ class KafkaResource(dg.ConfigurableResource):
             "partition_count": len(partitions),
             "total_end_offset": sum(end_offsets.values()),
             "topic": topic,
+            **behind,
         }
 
 
@@ -92,6 +112,10 @@ class KafkaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     ssl_cert_file: Optional[str] = Field(default=None, description="File with this client's certificate (PEM), for brokers that identify clients by certificate")
     ssl_key_file: Optional[str] = Field(default=None, description="File with the private key of ssl_cert_file (PEM)")
 
+    schema_registry_url: Optional[str] = Field(default=None, description="Address of the schema registry, for topics with Avro messages, e.g. 'https://registry.example.com'")
+    schema_registry_username_env_var: Optional[str] = Field(default=None, description="Environment variable holding the schema registry's user name or API key", json_schema_extra={"ui:widget": "env_var"})
+    schema_registry_password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the schema registry's password or API secret", json_schema_extra={"ui:widget": "env_var"})
+
     @classmethod
     def get_form_config(cls):
         from dagster.components.resolved.form_config import ComponentFormConfig
@@ -107,5 +131,8 @@ class KafkaResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             ssl_ca_file=self.ssl_ca_file or "",
             ssl_cert_file=self.ssl_cert_file or "",
             ssl_key_file=self.ssl_key_file or "",
+            schema_registry_url=self.schema_registry_url or "",
+            schema_registry_username=dg.EnvVar(self.schema_registry_username_env_var) if self.schema_registry_username_env_var else "",
+            schema_registry_password=dg.EnvVar(self.schema_registry_password_env_var) if self.schema_registry_password_env_var else "",
         )
         return dg.Definitions(resources={self.resource_key: resource})

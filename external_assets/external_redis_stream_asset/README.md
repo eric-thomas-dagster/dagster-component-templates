@@ -63,6 +63,7 @@ This component does not read from or write to Redis Stream. It is a **lineage de
 |---|---|---|---|
 | `create_observation_sensor` | `bool` | `false` | Also create the polling sensor that keeps this external asset's health/data-version current (same logic as the standalone redis_stream_observation_sensor component). When False (default), this component only declares the… _(full docs in schema.json + component README)_ |
 | `db` | `int` | `0` | Redis database index. Only used when create_observation_sensor=True. |
+| `consumer_group` | `str` | — | Consumer group to watch: each observation also says how many entries it still has to read or confirm (consumer_lag). Needs Redis 7. |
 | `check_interval_seconds` | `int` | `60` | Seconds between health checks. Only used when create_observation_sensor=True. |
 | `emit_materialization` | `bool` | `true` | When True (default), the sensor emits AssetMaterialization (asset shows healthy/green, downstream AutomationCondition.eager() fires on parent updates). When False, emits AssetObservation instead (no Dagster+ credit charg… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |

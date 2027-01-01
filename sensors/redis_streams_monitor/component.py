@@ -102,6 +102,11 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
         description="Maximum number of stream entries to read per evaluation"
     )
 
+    one_run_per_check: bool = Field(
+        default=False,
+        description="Start one run for everything a check finds, instead of one run per entry. For busy streams, and for runs that read the stream themselves.",
+    )
+
     start_from_beginning: bool = Field(
         default=False,
         description="On first run, read from the beginning of the stream. "
@@ -148,6 +153,7 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
         minimum_interval_seconds = self.minimum_interval_seconds
         default_status_str = self.default_status
         resource_key = self.resource_key
+        one_run_per_check = self.one_run_per_check
 
         default_status = (
             DefaultSensorStatus.RUNNING
@@ -220,7 +226,13 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
                 context.log.error(f"Error reading Redis Stream '{stream_name}': {e}")
                 return SensorResult(skip_reason=f"Error reading Redis Stream: {e}")
 
+            # A shared connection has its own address; a cluster client has no single pool.
+            pool = getattr(getattr(r, "connection_pool", None), "connection_kwargs", None) or {}
+            shared = getattr(context.resources, resource_key) if resource_key else None
+            at_host = pool.get("host") or getattr(shared, "host", host)
+            at_port = pool.get("port") or getattr(shared, "port", port)
             new_last_id = last_id
+            found = []
             if results:
                 # redis-py gives a list of pairs, or a dict of (nested) lists with the newer protocol.
                 for _stream, entries in results.items() if isinstance(results, dict) else results:
@@ -229,6 +241,7 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
                     for entry_id, fields in entries:
                         entry_id = _text(entry_id)
                         fields = {_text(k): _text(v) for k, v in fields.items()}
+                        found.append({"entry_id": entry_id, **fields})
                         run_requests.append(
                             _for_any_job(RunRequest(
                                 run_key=f"{stream_name}-{entry_id}",
@@ -238,8 +251,8 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
                                             "stream_name": stream_name,
                                             "entry_id": entry_id,
                                             "fields": str(fields),
-                                            "host": host,
-                                            "port": port,
+                                            "host": at_host,
+                                            "port": at_port,
                                         }
                                     }
                                 },
@@ -249,6 +262,13 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
 
             if run_requests:
                 context.log.info(f"Found {len(run_requests)} new entry(s) in Redis Stream '{stream_name}'")
+                if one_run_per_check:
+                    import json
+
+                    run_requests = [_for_any_job(RunRequest(
+                        run_key=f"{stream_name}-up-to-{new_last_id}",
+                        run_config={"ops": {"config": {"stream_name": stream_name, "new_entries": len(found), "last_entry_id": new_last_id, "entries": json.dumps(found, ensure_ascii=False)}}},
+                    ))]
                 return SensorResult(run_requests=run_requests, cursor=new_last_id)
 
             return SensorResult(

@@ -86,6 +86,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `kafka_resource_key` | `str` | — | Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, sasl_* and ssl_* settings in queue. Distinct… _(full docs in schema.json + component README)_ |
+| `redis_resource_key` | `str` | — | With queue.kind redis_stream: key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of queue.url_env_var. |
 | `batch_timeout_ms` | `int` | `500` | Max wait (ms) per batch before flushing even if under batch_size. |
 | `max_seconds` | `int` | `3600` | Bounded run duration in seconds. Set to `null` for a truly unbounded loop (runs until Dagster/Serverless kills the process). Bounded is safer: graceful shutdown (final Kafka commit + summary metadata + SUCCESS status), t… _(full docs in schema.json + component README)_ |
 | `transform` | `List[Dict[str, Any]]` | — | Ordered polars ops applied to each batch. Same shape as polars_pipeline.operations — filter / with_columns / select / drop / rename / cast / drop_nulls / fill_null / sort / limit / unique. Omit for no-op passthrough. |

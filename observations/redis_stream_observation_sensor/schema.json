@@ -80,6 +80,12 @@
       "label": "Emit Materialization",
       "required": false,
       "type": "boolean"
+    },
+    "consumer_group": {
+      "type": "string",
+      "label": "Consumer Group",
+      "description": "Consumer group to watch: each observation also says how many entries it still has to read or confirm (consumer_lag). Needs Redis 7.",
+      "required": false
     }
   },
   "tags": [

@@ -191,6 +191,12 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "consumer_group": {
+      "type": "string",
+      "label": "Consumer Group",
+      "description": "Kafka consumer group to watch: the observation sensor also says how many messages it still has to read in each topic (consumer_lag)",
+      "required": false
     }
   },
   "tags": [

@@ -104,19 +104,22 @@ class CacheInvalidationJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
                 client = redis.from_url(_require_env(self.redis_url_env))
             # Not from_url(db=...): a number in the address would win, and the wrong database would be cleared.
-            settings = client.connection_pool.connection_kwargs
+            pool = getattr(client, "connection_pool", None)  # a cluster has none, and only database 0
+            settings = pool.connection_kwargs if pool is not None else {}
             if self.db is not None:
+                if pool is None and self.db:
+                    raise ValueError(f"A Redis Cluster has only database 0, not {self.db}.")
                 settings["db"] = self.db
             if self.pattern:
                 deleted = 0
-                cursor, batch = 0, []
-                while True:
-                    cursor, keys = client.scan(cursor=cursor, match=self.pattern, count=self.batch_size)
-                    if keys:
-                        client.delete(*keys)
-                        deleted += len(keys)
-                    if cursor == 0:
-                        break
+                batch = []
+                for key in client.scan_iter(match=self.pattern, count=self.batch_size):
+                    batch.append(key)
+                    if len(batch) >= self.batch_size:
+                        deleted += client.delete(*batch)
+                        batch = []
+                if batch:
+                    deleted += client.delete(*batch)
                 context.log.info(f"deleted {deleted} keys matching {self.pattern}")
                 context.add_output_metadata({"keys_deleted": deleted})
             else:

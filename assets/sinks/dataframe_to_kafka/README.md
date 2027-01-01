@@ -92,6 +92,7 @@ The run fails, and says how many messages were not taken and why (too large, no 
 | `sasl_mechanism` | `str` | — | SASL mechanism when using SASL_PLAINTEXT or SASL_SSL (e.g. PLAIN, SCRAM-SHA-256). Ignored when resource_key is set. |
 | `sasl_username_env_var` | `str` | — | Env var holding the SASL username. Ignored when resource_key is set. |
 | `sasl_password_env_var` | `str` | — | Env var holding the SASL password. Ignored when resource_key is set. |
+| `value_format` | `Literal['json', 'avro']` | `"json"` | How rows are written: 'json', or 'avro' with the newest schema of '<topic>-value' in the schema registry of the Kafka connection (needs resource_key) |
 | `key_column` | `Union[str, int]` | — | Optional column whose value becomes each message's Kafka key (UTF-8 encoded). Messages with the same key land on the same partition, preserving per-key ordering. Unset: no key, round-robin partitioning. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition when partition_type='dynamic'. |
 

@@ -67,21 +67,25 @@
     },
     "key_column": {
       "type": "string",
-      "required": true,
+      "required": false,
       "label": "Key Column",
       "description": "DataFrame column to use as the Redis key",
-      "x-dagster-widget": "column"
+      "x-dagster-widget": "column",
+      "x-dagster-required-unless": [
+        "stream_name"
+      ]
     },
     "write_mode": {
       "type": "string",
       "required": false,
       "label": "Write Mode",
-      "description": "Write mode: 'hash' (HSET), 'string' (SET), or 'list' (RPUSH)",
+      "description": "Write mode: 'hash' (HSET), 'string' (SET serialized row), 'list' (RPUSH value column), or 'stream' (XADD, one entry per row, to stream_name)",
       "default": "hash",
       "enum": [
         "hash",
         "string",
-        "list"
+        "list",
+        "stream"
       ]
     },
     "expire_seconds": {
@@ -289,7 +293,9 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["RedisResource"],
+      "x-dagster-resource-type": [
+        "RedisResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
@@ -322,6 +328,18 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "stream_name": {
+      "type": "string",
+      "label": "Stream Name",
+      "description": "With write_mode 'stream': the stream each row is added to",
+      "required": false
+    },
+    "stream_max_length": {
+      "type": "integer",
+      "label": "Stream Max Length",
+      "description": "With write_mode 'stream': about how many entries to keep; older ones are dropped. Unset: all.",
+      "required": false
     }
   },
   "dependencies": {

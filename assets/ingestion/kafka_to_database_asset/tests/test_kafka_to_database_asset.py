@@ -278,3 +278,95 @@ def test_kafka_connection_next_to_a_database_and_nested_values(mod, tmp_path):
     assert used["group.id"] == "dagster-ingestion" and used["enable.auto.commit"] is False
     with sqlalchemy.create_engine(f"sqlite:///{db}").connect() as c:
         assert c.execute(sqlalchemy.text("select id, tags, who from orders")).fetchall() == [(1, '["ä"]', '{"a": 1}')]
+
+
+class _At(_FakeMessage):
+    """A message with its place in the topic."""
+
+    def __init__(self, offset, value):
+        self._offset, self._value = offset, value if isinstance(value, (bytes, type(None))) else json.dumps(value).encode("utf-8")
+
+    def offset(self):
+        return self._offset
+
+    def key(self):
+        return b"k"
+
+    def timestamp(self):
+        return 1, 1_700_000_000_000
+
+
+def _load(tmp_path, monkeypatch, messages, **settings):
+    url = f"sqlite:///{tmp_path / 'db.sqlite'}"
+    monkeypatch.setenv("KAFKA_MORE_DB", url)
+    _FakeConsumer.next_batch = messages
+    component = load_component_module().KafkaToDatabaseAssetComponent(**{
+        "asset_name": "a", "bootstrap_servers": "b:1", "topic": "t", "consumer_group": "g", "table_name": "rows", "database_url_env_var": "KAFKA_MORE_DB",
+        "if_exists": "append", "max_messages": len(messages), **settings})
+    result = dg.materialize(list(component.build_defs(None).assets), raise_on_error=False)
+    engine = sqlalchemy.create_engine(url)
+
+    def rows(table="rows"):
+        with engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(sqlalchemy.text(f"select * from {table}"))]
+    return result, rows
+
+
+def test_a_message_read_again_is_not_added_twice(tmp_path, monkeypatch):
+    _load(tmp_path, monkeypatch, [_At(0, {"id": 1}), _At(1, {"id": 2})], include_message_info=True)
+    result, rows = _load(tmp_path, monkeypatch, [_At(1, {"id": 2}), _At(2, {"id": 3})], include_message_info=True)
+    assert result.success and [(r["id"], r["_offset"], r["_key"]) for r in rows()] == [(1, 0, "k"), (2, 1, "k"), (3, 2, "k")]
+
+
+def test_message_info_needs_a_table_that_has_it(tmp_path, monkeypatch):
+    _load(tmp_path, monkeypatch, [_At(0, {"id": 1})])
+    result, rows = _load(tmp_path, monkeypatch, [_At(1, {"id": 2})], include_message_info=True)
+    assert not result.success and len(rows()) == 1 and _FakeConsumer.last.commits == 0
+
+
+def test_unreadable_messages_are_kept_with_the_reason(tmp_path, monkeypatch):
+    result, rows = _load(tmp_path, monkeypatch, [_At(0, b"oops"), _At(1, None), _At(2, b"3"), _At(3, {"id": 1})], unreadable_table="bad")
+    assert result.success and len(rows()) == 1 and _FakeConsumer.last.commits == 1
+    assert [(r["_offset"], r["value"]) for r in rows("bad")] == [(0, "oops"), (2, "3")]
+    assert all(r["reason"] for r in rows("bad"))
+
+
+def test_json_with_a_schema_number_in_front(tmp_path, monkeypatch):
+    result, rows = _load(tmp_path, monkeypatch, [_At(0, b"\x00\x00\x00\x00\x07" + b'{"id": 1}')])
+    assert result.success and rows() == [{"id": 1}]
+
+
+def test_text(tmp_path, monkeypatch):
+    _, rows = _load(tmp_path, monkeypatch, [_At(0, "Köln".encode("utf-8"))], value_format="text")
+    assert rows() == [{"value": "Köln"}]
+
+
+def test_a_registry_that_is_down_fails_the_run_instead_of_skipping_messages(tmp_path, monkeypatch):
+    mod = load_component_module()
+
+    class Refused(Exception):
+        http_status_code = 503
+
+    class Unknown(Exception):
+        http_status_code = 404
+    assert mod._registry_trouble(Refused()) and mod._registry_trouble(ConnectionError()) and not mod._registry_trouble(Unknown()) and not mod._registry_trouble(ValueError("bad byte"))
+    monkeypatch.setitem(_load.__globals__, "load_component_module", lambda: mod)
+
+    def decode(value, topic):
+        raise Refused("no answer")
+    monkeypatch.setattr(mod, "_reader", lambda value_format, connection: decode)
+    result, _ = _load(tmp_path, monkeypatch, [_At(0, {"id": 1})])
+    assert not result.success and _FakeConsumer.last.commits == 0
+
+
+def test_avro_needs_a_connection(tmp_path, monkeypatch):
+    result, _ = _load(tmp_path, monkeypatch, [], value_format="avro", max_messages=1)
+    assert not result.success
+
+
+def test_few_enough_values_per_insert():
+    import pandas as pd
+    rows = load_component_module()._rows_at_once
+    engine = lambda name: types.SimpleNamespace(dialect=types.SimpleNamespace(name=name))
+    wide = pd.DataFrame({f"c{i}": [1] for i in range(100)})
+    assert rows(engine("postgresql"), wide) == 300 and rows(engine("mssql"), wide) == 20 and rows(engine("sqlite"), wide[["c0"]]) == 1000

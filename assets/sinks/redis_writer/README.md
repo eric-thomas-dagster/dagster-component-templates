@@ -16,7 +16,6 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 |---|---|---|
 | `asset_name` | `str` | Name of the output asset to create |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of the upstream DataFrame asset |
-| `key_column` | `Union[str, int]` | DataFrame column to use as the Redis key |
 
 ### Connection
 
@@ -75,7 +74,9 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `write_mode` | `str` | `"hash"` | Write mode: 'hash' (HSET), 'string' (SET serialized row), or 'list' (RPUSH value column) |
+| `stream_name` | `str` | — | With write_mode 'stream': the stream each row is added to |
+| `stream_max_length` | `int` | — | With write_mode 'stream': about how many entries to keep; older ones are dropped. Unset: all. |
+| `write_mode` | `str` | `"hash"` | Write mode: 'hash' (HSET), 'string' (SET serialized row), 'list' (RPUSH value column), or 'stream' (XADD, one entry per row, to stream_name) |
 
 ### Other
 
@@ -83,6 +84,7 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 |---|---|---|---|
 | `db` | `int` | `0` | Redis database number |
 | `ssl` | `bool` | `false` | Enable TLS. Required for Azure Cache for Redis (port 6380), AWS ElastiCache (in-transit encryption), and Redis Cloud. |
+| `key_column` | `Union[str, int]` | — | DataFrame column to use as the Redis key. Needed for every write_mode but 'stream'. |
 | `expire_seconds` | `int` | — | Key expiration in seconds (None = no expiration) |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

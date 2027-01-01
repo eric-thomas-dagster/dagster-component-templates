@@ -108,6 +108,12 @@
         "running"
       ],
       "ui:widget": "select"
+    },
+    "one_run_per_check": {
+      "type": "boolean",
+      "label": "One Run Per Check",
+      "description": "Start one run for everything a check finds, instead of one run per entry. For busy streams, and for runs that read the stream themselves.",
+      "required": false
     }
   },
   "tags": [

@@ -5,7 +5,7 @@ table via SQLAlchemy. Designed to be triggered by kafka_monitor.
 
 Each message body is expected to be JSON. The batch size is configurable.
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Literal, Any, Dict, List, Optional, Union
 import dagster as dg
 from dagster import AssetCheckExecutionContext, AssetExecutionContext, Config
 from pydantic import Field
@@ -159,6 +159,66 @@ def _reach_kafka(consumer, topic, said):
     except Exception as e:
         consumer.poll(1)  # hands over what error_cb was told
         raise RuntimeError(f"Could not read from Kafka: {'; '.join(dict.fromkeys(said)) or e}") from e
+
+
+def _reader(value_format, connection):
+    """How a message's bytes become a record."""
+    import json
+
+    if value_format == "avro":
+        from confluent_kafka.schema_registry.avro import AvroDeserializer
+        from confluent_kafka.serialization import MessageField, SerializationContext
+
+        read = AvroDeserializer(connection.schema_registry())
+        return lambda value, topic: read(value, SerializationContext(topic, MessageField.VALUE))
+    if value_format == "text":
+        return lambda value, topic: {"value": value.decode("utf-8", errors="replace")}
+    # A schema registry puts a 0 and the schema's number (4 bytes) in front of its JSON.
+    return lambda value, topic: json.loads((value[5:] if value[:1] == b"\x00" else value).decode("utf-8"))
+
+
+def _registry_trouble(error):
+    """Whether the schema registry didn't answer, rather than the message being unreadable."""
+    while error is not None:
+        status = getattr(error, "http_status_code", None)
+        if status is not None:
+            return status != 404  # 404: it has no such schema
+        if isinstance(error, OSError) or type(error).__module__.split(".")[0] in ("httpx", "httpcore", "requests", "urllib3"):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def _origin(msg, topic):
+    import datetime
+
+    kind, at = msg.timestamp()
+    key = msg.key()
+    return {
+        "_topic": topic, "_partition": msg.partition(), "_offset": msg.offset(),
+        "_key": key.decode("utf-8", errors="replace") if key is not None else None,
+        "_message_time": datetime.datetime.fromtimestamp(at / 1000, datetime.timezone.utc).replace(tzinfo=None) if kind else None,
+    }
+
+
+def _remove_same_messages(conn, schema, table, df):
+    """Take out the rows of these very messages, left by a run that stopped after writing and before confirming."""
+    import sqlalchemy as sa
+
+    if not sa.inspect(conn).has_table(table, schema=schema):
+        return
+    there = {c["name"] for c in sa.inspect(conn).get_columns(table, schema=schema)}
+    if not {"_topic", "_partition", "_offset"} <= there:
+        raise ValueError(f"Table {table!r} was made without include_message_info: it has no _topic, _partition and _offset columns. Add them, or use another table.")
+    t = sa.table(table, sa.column("_topic"), sa.column("_partition"), sa.column("_offset"), schema=schema)
+    for (topic, partition), rows in df.groupby(["_topic", "_partition"]):
+        conn.execute(sa.delete(t).where(t.c._topic == topic, t.c._partition == int(partition), t.c._offset.between(int(rows["_offset"].min()), int(rows["_offset"].max()))))
+
+
+def _rows_at_once(engine, df):
+    """Rows per INSERT: every value is a parameter, and databases take a limited number (SQL Server 2,100; SQLite and Postgres 32,766)."""
+    most = 2000 if engine.dialect.name == "mssql" else 30000
+    return max(1, min(1000, most // max(1, len(df.columns))))
 
 
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
@@ -361,6 +421,18 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "can scope itself to the partition just written, e.g. "
             "\"SELECT COUNT(*) FROM orders WHERE _partition_key = '{partition_key}' AND amount < 0\"."
         ),
+    )
+    value_format: Literal["json", "avro", "text"] = Field(
+        default="json",
+        description="What the messages are: 'json', 'avro' (read with the schema registry of the Kafka connection, so it needs kafka_resource_key) or 'text' (one column, value)",
+    )
+    include_message_info: bool = Field(
+        default=False,
+        description="Add where each row came from: _topic, _partition, _offset, _key and _message_time. With if_exists append, messages read a second time then replace their own rows instead of adding them twice.",
+    )
+    unreadable_table: Optional[str] = Field(
+        default=None,
+        description="Table for messages that can't be read (not valid JSON or Avro): their text, place in the topic and the reason. Unset: they are left out, and counted in messages_skipped.",
     )
     max_messages: int = Field(default=10000, description="Max messages to consume per run")
     poll_timeout_seconds: float = Field(default=5.0, description="Seconds to wait for the next message. A run stops at the end of the topic, or after three waits without a message.")
@@ -593,7 +665,24 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             topic = config.topic or _self.topic
             max_msgs = config.max_messages or _self.max_messages
 
-            def _write(records, consumed, skipped):
+            if _self.value_format == "avro" and not _self.kafka_resource_key:
+                raise ValueError("value_format 'avro' needs kafka_resource_key: a Kafka connection with a schema_registry_url.")
+            decode = _reader(_self.value_format, getattr(context.resources, _self.kafka_resource_key) if _self.kafka_resource_key else None)
+
+            def _write(records, consumed, unreadable):
+                if unreadable and _self.unreadable_table:
+                    engine = create_engine(db_url)
+                    try:
+                        bad = pd.DataFrame(unreadable)
+                        with engine.begin() as conn:
+                            _remove_same_messages(conn, _self.schema_name, _self.unreadable_table, bad)
+                            bad.to_sql(_self.unreadable_table, con=conn, schema=_self.schema_name, if_exists="append", index=False)
+                    finally:
+                        engine.dispose()
+                skipped = len(unreadable)
+                if not records:
+                    context.log.info("No messages to store.")
+                    return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": topic, "messages_consumed": consumed, "messages_skipped": skipped})
                 df = pd.DataFrame(records)
                 # Kafka messages are often nested; a table cell takes text.
                 for col in df.columns:
@@ -635,10 +724,15 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 {"pk": context.partition_key},
                             )
                             df.to_sql(table_name, con=conn, schema=_self.schema_name,
-                                      if_exists="append", index=False, method="multi", chunksize=1000)
+                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                    elif _self.include_message_info and _self.if_exists == "append" and _table_exists:
+                        with engine.begin() as conn:
+                            _remove_same_messages(conn, _self.schema_name, table_name, df)
+                            df.to_sql(table_name, con=conn, schema=_self.schema_name,
+                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
                     else:
                         df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                                  if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+                                  if_exists=_self.if_exists, index=False, method="multi", chunksize=_rows_at_once(engine, df))
                 finally:
                     engine.dispose()
 
@@ -706,8 +800,8 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 context.log.info(f"Consuming up to {max_msgs} messages from {topic}")
 
                 records = []
+                unreadable = []
                 consumed = 0
-                skipped = 0
                 empty_polls = 0
                 assign_by = time.monotonic() + 60
 
@@ -730,26 +824,25 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise Exception(f"Kafka error: {msg.error()}")
                     empty_polls = 0
                     parts["at_end"].discard(msg.partition())
-                    try:
-                        record = json.loads(msg.value().decode("utf-8"))
-                        if isinstance(record, dict):
-                            records.append(record)
-                        elif isinstance(record, list):
-                            records.extend(record)
-                    except Exception as e:
-                        context.log.warning(f"Skipping unparseable message: {e}")
-                        skipped += 1
+                    value = msg.value()
+                    if value is not None:  # without one, the message only says its key was deleted
+                        try:
+                            found = decode(value, topic)
+                            found = found if isinstance(found, list) else [found]
+                            if not all(isinstance(r, dict) for r in found):
+                                raise ValueError("not an object with named fields")
+                            records.extend({**r, **_origin(msg, topic)} for r in found) if _self.include_message_info else records.extend(found)
+                        except Exception as e:
+                            if _registry_trouble(e):  # the message may be fine, so it must not be skipped
+                                raise
+                            context.log.warning(f"Skipping unreadable message: {e}")
+                            unreadable.append({**_origin(msg, topic), "value": value.decode("utf-8", errors="replace"), "reason": str(e)[:1000]})
                     consumed += 1
 
-                if not records:
-                    if consumed:
-                        consumer.commit(asynchronous=False)
-                    context.log.info("No messages consumed.")
-                    return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": topic, "messages_consumed": consumed, "messages_skipped": skipped})
-
-                result = _write(records, consumed, skipped)
+                result = _write(records, consumed, unreadable)
                 # Only now: if the write fails, the next run reads the same messages again instead of losing them.
-                consumer.commit(asynchronous=False)
+                if consumed:
+                    consumer.commit(asynchronous=False)
                 return result
             finally:
                 consumer.close()

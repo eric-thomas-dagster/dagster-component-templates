@@ -409,6 +409,29 @@
       "label": "Kafka Resource Key",
       "description": "Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, security and sasl fields. Distinct from resource_key, which is where the rows go.",
       "required": false
+    },
+    "value_format": {
+      "type": "string",
+      "enum": [
+        "json",
+        "avro",
+        "text"
+      ],
+      "label": "Value Format",
+      "description": "What the messages are: 'json', 'avro' (read with the schema registry of the Kafka connection, so it needs kafka_resource_key) or 'text' (one column, value)",
+      "required": false
+    },
+    "include_message_info": {
+      "type": "boolean",
+      "label": "Include Message Info",
+      "description": "Add where each row came from: _topic, _partition, _offset, _key and _message_time. With if_exists append, messages read a second time then replace their own rows instead of adding them twice.",
+      "required": false
+    },
+    "unreadable_table": {
+      "type": "string",
+      "label": "Unreadable Table",
+      "description": "Table for messages that can't be read (not valid JSON or Avro): their text, place in the topic and the reason. Unset: they are left out, and counted in messages_skipped.",
+      "required": false
     }
   },
   "tags": [

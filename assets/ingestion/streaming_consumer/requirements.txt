@@ -3,4 +3,5 @@ pyarrow  # a DuckDB sink reads the batches through it
 
 # Install ONE queue backend depending on which you use:
 #   confluent-kafka>=2.0.0     # for queue.kind: kafka
-# Coming: rabbitmq, sqs, redis_stream, nats.
+#   redis>=5.0.0               # for queue.kind: redis_stream
+# Coming: rabbitmq, sqs, nats.

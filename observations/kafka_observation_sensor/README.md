@@ -21,7 +21,6 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 |---|---|---|
 | `sensor_name` | `str` | Unique sensor name |
 | `asset_key` | `str` | Asset key of the ExternalKafkaAsset to observe |
-| `bootstrap_servers` | `str` | Comma-separated Kafka broker addresses. Not needed with a connection in `resource_key`. |
 | `topic` | `str` | Kafka topic name |
 
 ### Connection
@@ -34,6 +33,8 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `bootstrap_servers` | `str` | — | Comma-separated Kafka broker addresses (ignored when resource_key is set) |
+| `consumer_group` | `str` | — | Kafka consumer group to watch: each observation also says how many messages it still has to read (consumer_lag) |
 | `check_interval_seconds` | `int` | `300` | Seconds between health checks |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 

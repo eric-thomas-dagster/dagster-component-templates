@@ -101,6 +101,37 @@
       "type": "string",
       "label": "Url Env Var",
       "required": false
+    },
+    "username_env_var": {
+      "type": "string",
+      "label": "Username Env Var",
+      "description": "Environment variable holding the Redis user name, for servers with their own users (ACL). Unset: the default user.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "ssl_ca_file": {
+      "type": "string",
+      "label": "Ssl Ca File",
+      "description": "File with the certificate authority that signed the server's certificate (PEM), for TLS with a private one. Unset: the system's own list.",
+      "required": false
+    },
+    "ssl_cert_file": {
+      "type": "string",
+      "label": "Ssl Cert File",
+      "description": "File with this client's certificate (PEM), for servers that ask for one",
+      "required": false
+    },
+    "ssl_key_file": {
+      "type": "string",
+      "label": "Ssl Key File",
+      "description": "File with the private key of ssl_cert_file (PEM)",
+      "required": false
+    },
+    "cluster": {
+      "type": "boolean",
+      "label": "Cluster",
+      "description": "The address is one node of a Redis Cluster (also AWS ElastiCache and MemoryDB with cluster mode on). The client finds the other nodes itself. Without it, keys on other nodes fail with 'MOVED'.",
+      "required": false
     }
   }
 }

@@ -39,7 +39,7 @@ attributes:
   logo_path: branding/logo.png
   font_family: Georgia, serif
   footer: Copper & Clay
-""")
+""", encoding="utf-8")
     (defs / "step").mkdir()
     return SimpleNamespace(path=defs / "step")
 

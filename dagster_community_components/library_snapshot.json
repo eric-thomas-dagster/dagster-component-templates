@@ -166019,6 +166019,22 @@
           ],
           "description": "Asset key of upstream DataFrame",
           "title": "Upstream Asset Key"
+        },
+        "value_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "json",
+                "avro"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "json",
+          "title": "Value Format"
         }
       },
       "required": [
@@ -166039,6 +166055,7 @@
         "sasl_username_env_var",
         "sasl_password_env_var",
         "resource_key",
+        "value_format",
         "key_column",
         "partition_strategy",
         "partition_column",
@@ -240407,6 +240424,18 @@
           "default": 300,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "create_observation_sensor": {
           "anyOf": [
             {
@@ -240688,6 +240717,7 @@
         "description",
         "create_observation_sensor",
         "sensor_name",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization",
@@ -242639,6 +242669,18 @@
           "default": 60,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "create_observation_sensor": {
           "anyOf": [
             {
@@ -242897,6 +242939,7 @@
         "sensor_name",
         "db",
         "password_env_var",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization",
@@ -353238,6 +353281,18 @@
           "default": 30,
           "title": "Minimum Interval Seconds"
         },
+        "one_run_per_check": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "One Run Per Check"
+        },
         "op_name": {
           "anyOf": [
             {
@@ -353358,6 +353413,7 @@
         "max_payload_tag_chars",
         "minimum_interval_seconds",
         "max_messages_per_poll",
+        "one_run_per_check",
         "poll_timeout_seconds",
         "security_protocol",
         "sasl_mechanism",
@@ -353408,6 +353464,18 @@
           "default": 300,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "emit_materialization": {
           "anyOf": [
             {
@@ -353455,6 +353523,7 @@
         "asset_key",
         "bootstrap_servers",
         "topic",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
@@ -353537,6 +353606,44 @@
           "title": "Sasl Username Env Var",
           "ui:widget": "env_var"
         },
+        "schema_registry_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "schema_registry_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Url"
+        },
+        "schema_registry_username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Username Env Var",
+          "ui:widget": "env_var"
+        },
         "security_protocol": {
           "anyOf": [
             {
@@ -353600,7 +353707,10 @@
         "sasl_password_env_var",
         "ssl_ca_file",
         "ssl_cert_file",
-        "ssl_key_file"
+        "ssl_key_file",
+        "schema_registry_url",
+        "schema_registry_username_env_var",
+        "schema_registry_password_env_var"
       ],
       "x-app-managed": true
     },
@@ -353842,6 +353952,18 @@
           "default": "append",
           "title": "If Exists",
           "type": "string"
+        },
+        "include_message_info": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Message Info"
         },
         "include_preview_metadata": {
           "anyOf": [
@@ -354222,6 +354344,35 @@
           "description": "Kafka topic to consume from",
           "title": "Topic",
           "type": "string"
+        },
+        "unreadable_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unreadable Table"
+        },
+        "value_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "json",
+                "avro",
+                "text"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "json",
+          "title": "Value Format"
         }
       },
       "required": [
@@ -354246,6 +354397,9 @@
         "if_exists",
         "replace_partition",
         "asset_checks",
+        "value_format",
+        "include_message_info",
+        "unreadable_table",
         "max_messages",
         "poll_timeout_seconds",
         "security_protocol",
@@ -523906,6 +524060,18 @@
           "default": 60,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "db": {
           "anyOf": [
             {
@@ -523998,6 +524164,7 @@
         "port",
         "db",
         "password_env_var",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
@@ -524069,6 +524236,18 @@
           ],
           "default": 30,
           "title": "Minimum Interval Seconds"
+        },
+        "one_run_per_check": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "One Run Per Check"
         },
         "password_env_var": {
           "anyOf": [
@@ -524159,6 +524338,7 @@
         "password_env_var",
         "use_tls",
         "max_entries_per_poll",
+        "one_run_per_check",
         "start_from_beginning",
         "minimum_interval_seconds",
         "resource_key",
@@ -525002,10 +525182,16 @@
             },
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "DataFrame column to use as the Redis key",
-          "title": "Key Column"
+          "default": null,
+          "title": "Key Column",
+          "x-dagster-required-unless": [
+            "stream_name"
+          ]
         },
         "kinds": {
           "anyOf": [
@@ -525301,6 +525487,35 @@
           "default": false,
           "title": "Ssl"
         },
+        "stream_max_length": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 1,
+          "title": "Stream Max Length"
+        },
+        "stream_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream Name"
+        },
         "upstream_asset_key": {
           "anyOf": [
             {
@@ -525324,8 +525539,7 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
-        "key_column"
+        "upstream_asset_key"
       ],
       "title": "Redis Writer",
       "type": "object",
@@ -525338,6 +525552,8 @@
         "db",
         "ssl",
         "key_column",
+        "stream_name",
+        "stream_max_length",
         "write_mode",
         "expire_seconds",
         "include_preview_metadata",
@@ -621048,8 +621264,24 @@
               "type": "string"
             }
           ],
-          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats.",
+          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. Or a Redis stream, read as a consumer group: `{kind: redis_stream, stream, group_id, url_env_var (not with redis_resource_key), consumer_name?, auto_offset_reset?}`.",
           "title": "Queue"
+        },
+        "redis_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redis Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
         },
         "sink": {
           "anyOf": [
@@ -621095,6 +621327,7 @@
         "asset_name",
         "queue",
         "kafka_resource_key",
+        "redis_resource_key",
         "batch_size",
         "batch_timeout_ms",
         "max_seconds",

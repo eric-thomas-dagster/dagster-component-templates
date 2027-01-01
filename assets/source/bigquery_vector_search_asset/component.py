@@ -519,6 +519,7 @@ class BigqueryVectorSearchAssetComponent(Component, Model, Resolvable):
                     "distance_type":  MetadataValue.text(distance_type),
                     "top_k":          MetadataValue.int(top_k),
                     "query_count":    MetadataValue.int(len(queries)),
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count":      MetadataValue.int(len(df)),
                     "preview":        MetadataValue.md(preview or ""),
                 },

@@ -536,6 +536,7 @@ class DataframeToMssqlComponent(Component, Model, Resolvable):
             context.log.info(f"Wrote {len(upstream)} rows to SQL Server {_qualified}")
             return MaterializeResult(
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(upstream)),
                     "row_count": MetadataValue.int(len(upstream)),
                     "column_count": MetadataValue.int(len(upstream.columns)),
                     "table": MetadataValue.text(_qualified),

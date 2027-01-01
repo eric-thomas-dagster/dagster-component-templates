@@ -498,6 +498,7 @@ class GongCallSummaryAssetComponent(Component, Model, Resolvable):
             df[action_items_column] = action_items
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "model": MetadataValue.text(model),
                 "provider": MetadataValue.text(llm_provider),

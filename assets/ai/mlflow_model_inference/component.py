@@ -476,6 +476,7 @@ class MLflowModelInferenceComponent(Component, Model, Resolvable):
                 metadata={
                     "model_uri": MetadataValue.text(model_uri),
                     "model_name": model_name,
+                    "dagster/row_count": len(out),
                     "row_count": len(out),
                     "load_seconds": round(load_secs, 3),
                     "score_seconds": round(score_secs, 3),

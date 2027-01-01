@@ -730,6 +730,7 @@ class GoogleDriveDocumentsComponent(Component, Model, Resolvable):
                 if self.include_preview_metadata and not df.empty else "(empty)"
             )
             md = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "files_found": MetadataValue.int(len(all_files)),
                 "skipped_files": MetadataValue.int(len(skipped_files)),

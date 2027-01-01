@@ -845,6 +845,7 @@ class AnthropicUsageIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                 }

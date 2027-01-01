@@ -493,6 +493,7 @@ class DatabricksGenieQueryComponent(Component, Model, Resolvable):
             context.add_output_metadata({
                 "question": MetadataValue.text(q),
                 "sql": MetadataValue.md(f"```sql\n{sql}\n```" if sql else "_(no SQL produced)_"),
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "space_id": MetadataValue.text(space_id),
                 "genie_message_id": MetadataValue.text(mid or ""),

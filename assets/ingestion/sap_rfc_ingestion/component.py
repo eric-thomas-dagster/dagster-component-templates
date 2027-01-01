@@ -461,6 +461,7 @@ class SapRFCIngestionComponent(Component, Model, Resolvable):
             context.log.info(f"SAP RFC: {len(df)} rows × {len(df.columns)} cols")
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "column_count": MetadataValue.int(len(df.columns)),
                 "columns": MetadataValue.json(list(df.columns)),

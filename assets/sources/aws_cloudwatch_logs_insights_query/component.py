@@ -274,6 +274,7 @@ class AwsCloudwatchLogsInsightsQueryComponent(Component, Model, Resolvable):
                     return MaterializeResult(
                         value=df,
                         metadata={
+                            "dagster/row_count": MetadataValue.int(len(df)),
                             "row_count": MetadataValue.int(len(df)),
                             "log_group_names": MetadataValue.text(", ".join(cfg.log_group_names)),
                             "query_string": MetadataValue.text(_substitute_partition(cfg.query_string, _partition_vars(context))[:500]),

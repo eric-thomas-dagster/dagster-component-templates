@@ -1132,6 +1132,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
                 combined_df = _filter_df_to_partition(combined_df, context, partition_date_column, partition_static_column)
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1262,6 +1263,7 @@ class SharepointIngestionComponent(Component, Model, Resolvable):
                         "dataset_name": MetadataValue.text(dataset_name),
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "column_count": MetadataValue.int(len(df.columns)),
                     }

@@ -192,6 +192,7 @@ class LakeFSIOManager(dg.ConfigurableIOManager):
                 f"lakefs://{self.repository}/{self.branch}/{self.prefix}/"
                 + "/".join(_sanitize(p) for p in (context.asset_key.path if context.has_asset_key else []))
             ),
+            "dagster/row_count": dg.MetadataValue.int(total_rows),
             "row_count": dg.MetadataValue.int(total_rows),
             "branch": dg.MetadataValue.text(self.branch),
             "partition_key": dg.MetadataValue.text(_partition_label(context)),

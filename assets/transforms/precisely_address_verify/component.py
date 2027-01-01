@@ -488,6 +488,7 @@ class PreciselyAddressVerifyComponent(dg.Component, dg.Model, dg.Resolvable):
             return dg.MaterializeResult(
                 value=out,
                 metadata={
+                    "dagster/row_count": dg.MetadataValue.int(len(out)),
                     "row_count": dg.MetadataValue.int(len(out)),
                     "verified_count": dg.MetadataValue.int(verified_count),
                     "verification_rate": dg.MetadataValue.float(

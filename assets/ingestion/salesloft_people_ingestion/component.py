@@ -446,6 +446,7 @@ class SalesloftPeopleIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "updated_after": MetadataValue.text(_updated_after or ""),
                         "updated_before": MetadataValue.text(_updated_before or ""),
@@ -457,6 +458,7 @@ class SalesloftPeopleIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(people)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "updated_after": MetadataValue.text(_updated_after or ""),
                 "updated_before": MetadataValue.text(_updated_before or ""),

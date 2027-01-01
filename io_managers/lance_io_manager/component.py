@@ -143,6 +143,7 @@ class LanceIOManager(dg.ConfigurableIOManager):
                     "object_path": dg.MetadataValue.path(
                         ", ".join(f"{self.base_path.rstrip('/')}/{names[k]}.lance" for k in keys)
                     ),
+                    "dagster/row_count": dg.MetadataValue.int(sum(counts.values())),
                     "row_count": dg.MetadataValue.int(sum(counts.values())),
                     "partition_key": dg.MetadataValue.text(_partition_label(context)),
                 }
@@ -155,6 +156,7 @@ class LanceIOManager(dg.ConfigurableIOManager):
         context.add_output_metadata(
             {
                 "object_path": dg.MetadataValue.path(f"{self.base_path.rstrip('/')}/{name}.lance"),
+                "dagster/row_count": dg.MetadataValue.int(row_count),
                 "row_count": dg.MetadataValue.int(row_count),
                 "partition_key": dg.MetadataValue.text(_partition_label(context)),
             }

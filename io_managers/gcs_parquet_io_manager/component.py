@@ -117,6 +117,7 @@ class GCSParquetIOManager(dg.ConfigurableIOManager):
             context.add_output_metadata(
                 {
                     "object_paths": dg.MetadataValue.json(paths),
+                    "dagster/row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                     "row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                     "partition_key": dg.MetadataValue.text(_range_label(context)),
                 }
@@ -132,6 +133,7 @@ class GCSParquetIOManager(dg.ConfigurableIOManager):
         context.add_output_metadata(
             {
                 "object_path": dg.MetadataValue.path(f"gs://{path}"),
+                "dagster/row_count": dg.MetadataValue.int(len(obj)),
                 "row_count": dg.MetadataValue.int(len(obj)),
                 "partition_key": dg.MetadataValue.text(
                     str(context.partition_key) if context.has_partition_key else "(unpartitioned)"

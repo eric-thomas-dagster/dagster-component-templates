@@ -432,6 +432,7 @@ class FigmentStakingRewardsIngestionComponent(Component, Model, Resolvable):
             )
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(all_rows)),
                 "row_count": MetadataValue.int(len(all_rows)),
                 "network": MetadataValue.text(network),
                 "pages_fetched": MetadataValue.int(pages_fetched),

@@ -384,6 +384,7 @@ class ExternalDatabricksTableAsset(dg.Component, dg.Model, dg.Resolvable):
             last_modified = str(detail.get("lastModified", ""))
             data_version = f"{row_count}-{last_modified}"
             obs_metadata = {
+                "dagster/row_count": row_count,
                 "row_count": row_count,
                 "size_in_bytes": detail.get("sizeInBytes", 0),
                 "num_files": detail.get("numFiles", 0),

@@ -590,6 +590,7 @@ class DremioIngestionComponent(Component, Model, Resolvable):
 
             last_sql = component._resolve_query(partition_keys[-1])
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "column_count": MetadataValue.int(len(df.columns)),
                 "columns": MetadataValue.json(list(df.columns)),

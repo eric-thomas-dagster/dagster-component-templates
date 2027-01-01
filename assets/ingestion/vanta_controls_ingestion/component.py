@@ -268,6 +268,7 @@ class VantaControlsIngestionComponent(Component, Model, Resolvable):
             df = pd.json_normalize(all_records, sep="_") if all_records else pd.DataFrame()
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "column_count": MetadataValue.int(len(df.columns)),
                 "pages_fetched": MetadataValue.int(pages),

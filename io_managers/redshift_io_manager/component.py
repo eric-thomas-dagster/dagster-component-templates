@@ -180,6 +180,7 @@ class RedshiftIOManager(dg.ConfigurableIOManager):
         context.add_output_metadata(
             {
                 "table": dg.MetadataValue.text(f"{schema}.{table}"),
+                "dagster/row_count": dg.MetadataValue.int(row_count),
                 "row_count": dg.MetadataValue.int(row_count),
                 "partition_key": dg.MetadataValue.text(
                     _partition_label(partition_keys) if partition_keys is not None else "(unpartitioned)"

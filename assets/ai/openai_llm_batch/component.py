@@ -868,6 +868,7 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
                     "prompts_hash": dg.MetadataValue.text(prompts_hash),
                     "status": dg.MetadataValue.text(status),
                     "request_count": dg.MetadataValue.int(len(pairs)),
+                    "dagster/row_count": dg.MetadataValue.int(len(result_df)),
                     "row_count": dg.MetadataValue.int(len(result_df)),
                 })
                 return result_df
@@ -954,6 +955,7 @@ class OpenaiLlmBatchComponent(dg.Component, dg.Model, dg.Resolvable):
             succeeded_count = row_count - errored_count
             invalid_output_count = int(df["invalid_output"].sum())
             context.add_output_metadata({
+                "dagster/row_count": dg.MetadataValue.int(row_count),
                 "row_count": dg.MetadataValue.int(row_count),
                 "succeeded_count": dg.MetadataValue.int(succeeded_count),
                 "errored_count": dg.MetadataValue.int(errored_count),

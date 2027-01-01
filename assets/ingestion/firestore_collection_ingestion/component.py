@@ -263,6 +263,7 @@ class FirestoreCollectionIngestionComponent(dg.Component, dg.Model, dg.Resolvabl
 
             metadata = {
                 "collection_path": dg.MetadataValue.text(collection_path),
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "row_count": dg.MetadataValue.int(len(df)),
                 "where_clauses": dg.MetadataValue.json(where_clauses),
             }

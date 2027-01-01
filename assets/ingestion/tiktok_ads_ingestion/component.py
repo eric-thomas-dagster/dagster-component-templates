@@ -1351,6 +1351,7 @@ class TikTokAdsIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1529,6 +1530,7 @@ class TikTokAdsIngestionComponent(Component, Model, Resolvable):
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
                         "advertiser_ids": MetadataValue.json(advertiser_ids),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                     }
                     if len(df) > 0:

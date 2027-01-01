@@ -527,6 +527,7 @@ class SageIntacctArInvoicesIngestionComponent(Component, Model, Resolvable):
                 return Output(
                     value=empty_df,
                     metadata={
+                        "dagster/row_count": MetadataValue.int(0),
                         "row_count": MetadataValue.int(0),
                         "object_name": MetadataValue.text(object_name),
                         "query": MetadataValue.text(query_clause or ""),
@@ -536,6 +537,7 @@ class SageIntacctArInvoicesIngestionComponent(Component, Model, Resolvable):
             df = pd.DataFrame(records)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "object_name": MetadataValue.text(object_name),
                 "query": MetadataValue.text(query_clause or ""),

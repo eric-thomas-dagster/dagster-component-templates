@@ -800,7 +800,7 @@ class PlaywrightSiteAuditComponent(dg.Component, dg.Model, dg.Resolvable):
                     pages.sort_values("load_ms", ascending=False).head(5)[["url", "load_ms", "lcp_ms"]].to_dict(orient="records"))
             yield dg.Output(findings, output_name="findings", metadata=md)
             if component.pages_asset_name:
-                yield dg.Output(pages, output_name="pages", metadata={"row_count": len(pages)})
+                yield dg.Output(pages, output_name="pages", metadata={"dagster/row_count": len(pages), "row_count": len(pages)})
             if checks:
                 def n(*types):
                     return int(findings["type"].isin(types).sum()) if len(findings) else 0

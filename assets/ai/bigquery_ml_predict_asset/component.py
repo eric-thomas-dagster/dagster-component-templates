@@ -479,6 +479,7 @@ class BigQueryMLPredictAssetComponent(Component, Model, Resolvable):
                 metadata={
                     "model_id":         MetadataValue.text(model_id),
                     "operation":        MetadataValue.text(operation),
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count":        MetadataValue.int(len(df)),
                     "bytes_billed":     MetadataValue.int(int(job.total_bytes_billed or 0)),
                     "preview":          MetadataValue.md(preview_md or ""),

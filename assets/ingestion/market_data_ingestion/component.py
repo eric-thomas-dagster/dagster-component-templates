@@ -929,6 +929,7 @@ class MarketDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
             df = _shape_frame(df, exclude_columns, hash_columns, hash_salt, hash_salt_env_var, max_rows_per_resource)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "provider": provider,
                 "window_start": start.isoformat(),

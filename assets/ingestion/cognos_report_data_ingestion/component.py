@@ -115,6 +115,7 @@ class CognosReportDataIngestionComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
             context.add_output_metadata({**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "report_id": _self.report_id,
                 "output_format": fmt,

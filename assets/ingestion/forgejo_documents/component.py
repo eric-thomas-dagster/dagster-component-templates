@@ -1484,6 +1484,7 @@ class ForgejoDocumentsComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1615,6 +1616,7 @@ class ForgejoDocumentsComponent(Component, Model, Resolvable):
                         "destination_table_name": MetadataValue.text(dest_table_names[r]),
                         "write_disposition": MetadataValue.text(write_disposition),
                         "load_id": MetadataValue.text(load_id) if load_id else MetadataValue.null(),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "duplicate_rows_removed": MetadataValue.int(duplicate_rows_removed),
                     }

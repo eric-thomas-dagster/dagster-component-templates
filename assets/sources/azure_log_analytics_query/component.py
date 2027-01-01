@@ -395,6 +395,7 @@ class AzureLogAnalyticsQueryComponent(Component, Model, Resolvable):
             return MaterializeResult(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
                     "columns": MetadataValue.text(", ".join(df.columns.tolist()) if len(df.columns) else "(no columns)"),

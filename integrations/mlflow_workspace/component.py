@@ -681,7 +681,7 @@ class MLflowWorkspaceComponent(StateBackedComponent, Model, Resolvable):
                     row[f"param_{p.get('key')}"] = p.get("value")
                 rows.append(row)
             df = pd.DataFrame(rows)
-            context.add_output_metadata({"row_count": len(df), "experiment": exp_name})
+            context.add_output_metadata({"dagster/row_count": len(df), "row_count": len(df), "experiment": exp_name})
             return df
 
         return _asset
@@ -724,7 +724,7 @@ class MLflowWorkspaceComponent(StateBackedComponent, Model, Resolvable):
             r.raise_for_status()
             versions = (r.json() or {}).get("model_versions", [])
             df = pd.DataFrame(versions)
-            context.add_output_metadata({"row_count": len(df), "model": model_name})
+            context.add_output_metadata({"dagster/row_count": len(df), "row_count": len(df), "model": model_name})
             return df
 
         return _asset

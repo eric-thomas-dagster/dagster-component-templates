@@ -128,6 +128,7 @@ class QlikComposeWorkflowMetricsIngestionComponent(dg.Component, dg.Model, dg.Re
                 )
 
             context.add_output_metadata({**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "row_count": len(df),
                 "projects_polled": len(_self.projects),
             })

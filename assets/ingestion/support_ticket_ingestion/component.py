@@ -1015,6 +1015,7 @@ class SupportTicketIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                 }
                 if include_preview and len(df) > 0:

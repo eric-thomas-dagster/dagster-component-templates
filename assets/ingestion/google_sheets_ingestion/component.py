@@ -1155,6 +1155,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "resource_types": MetadataValue.json(
                         list(combined_df["_resource_type"].unique())
@@ -1359,6 +1360,7 @@ class GoogleSheetsIngestionComponent(Component, Model, Resolvable):
                         f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}"
                     ),
                     "sheet": MetadataValue.text(sheet_name),
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                 }
                 if destination:

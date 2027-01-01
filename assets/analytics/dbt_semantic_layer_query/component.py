@@ -576,6 +576,7 @@ class DbtSemanticLayerQueryComponent(dg.Component, dg.Model, dg.Resolvable):
         context.log.info(f"[dbt-sl] query {query_id} returned {len(df)} rows over {total_pages} page(s), columns={list(df.columns)}")
 
         metadata: Dict[str, Any] = {
+            "dagster/row_count": dg.MetadataValue.int(len(df)),
             "row_count": dg.MetadataValue.int(len(df)),
             "metrics": dg.MetadataValue.json(list(self.metrics)),
             "group_by": dg.MetadataValue.json(variables["groupBy"]),

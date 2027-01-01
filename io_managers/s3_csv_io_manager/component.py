@@ -98,6 +98,7 @@ class S3CsvIOManager(dg.ConfigurableIOManager):
             context.add_output_metadata({
                 "s3_uris": dg.MetadataValue.json(uris),
                 "partition_key": dg.MetadataValue.text(_range_label(context)),
+                "dagster/row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                 "row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
             })
             return
@@ -106,7 +107,7 @@ class S3CsvIOManager(dg.ConfigurableIOManager):
         s3 = self._client()
         key = self._key(context)
         self._put(s3, key, obj)
-        context.add_output_metadata({"s3_uri": dg.MetadataValue.text(f"s3://{self.bucket}/{key}"), "row_count": dg.MetadataValue.int(len(obj))})
+        context.add_output_metadata({"s3_uri": dg.MetadataValue.text(f"s3://{self.bucket}/{key}"), "dagster/row_count": dg.MetadataValue.int(len(obj)), "row_count": dg.MetadataValue.int(len(obj))})
 
     def load_input(self, context):
         s3 = self._client()

@@ -354,6 +354,7 @@ class DorisQueryAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if _self.chunksize:
                 df = pd.concat(df, ignore_index=True)
             metadata: Dict[str, Any] = {
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "row_count": dg.MetadataValue.int(len(df)),
                 "column_count": dg.MetadataValue.int(len(df.columns)),
                 "doris_columns": dg.MetadataValue.json({c: str(df[c].dtype) for c in df.columns}),

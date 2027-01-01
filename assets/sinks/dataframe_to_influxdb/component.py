@@ -461,6 +461,7 @@ class DataframeToInfluxDBComponent(dg.Component, dg.Model, dg.Resolvable):
                 f"InfluxDB write: {written} points → {_self.measurement} in bucket {_self.bucket}"
             )
             return dg.MaterializeResult(metadata={
+                "dagster/row_count": dg.MetadataValue.int(written),
                 "row_count": dg.MetadataValue.int(written),
                 "influxdb_measurement": _self.measurement,
                 "influxdb_bucket": _self.bucket,

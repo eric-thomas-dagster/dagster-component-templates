@@ -502,7 +502,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if not records:
                 amqp.close()
                 context.log.info("No messages in queue.")
-                return dg.MaterializeResult(metadata={"num_rows": 0, "queue": _self.queue_name})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "queue": _self.queue_name})
 
             df = pd.DataFrame(records)
             context.log.info(f"Received {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
@@ -539,6 +539,7 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
             return dg.MaterializeResult(metadata={**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "num_rows": len(df),
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),

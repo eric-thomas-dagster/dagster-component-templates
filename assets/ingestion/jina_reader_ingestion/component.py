@@ -1257,6 +1257,7 @@ class JinaReaderIngestionComponent(Component, Model, Resolvable):
             failed = int(df["error"].notna().sum()) if "error" in df.columns else 0
             metadata = {
                 **base_metadata,
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "rows_returned": MetadataValue.int(len(df)),
                 "duplicate_rows_removed": MetadataValue.int(duplicate_rows_removed),

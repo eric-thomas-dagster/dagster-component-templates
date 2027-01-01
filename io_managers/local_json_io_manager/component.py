@@ -88,6 +88,7 @@ class LocalJsonIOManager(dg.ConfigurableIOManager):
             context.add_output_metadata({
                 "paths": dg.MetadataValue.json(paths),
                 "partition_key": dg.MetadataValue.text(_range_label(context)),
+                "dagster/row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                 "row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
             })
             return
@@ -95,6 +96,7 @@ class LocalJsonIOManager(dg.ConfigurableIOManager):
         self._write(path, obj)
         context.add_output_metadata({
             "path": dg.MetadataValue.path(str(path.resolve())),
+            "dagster/row_count": dg.MetadataValue.int(len(obj)),
             "row_count": dg.MetadataValue.int(len(obj)),
         })
 

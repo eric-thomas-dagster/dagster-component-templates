@@ -298,7 +298,7 @@ class TechnicalIndicatorsComponent(dg.Component, dg.Model, dg.Resolvable):
             if isinstance(bars, dict):  # all partitions of a partitioned upstream
                 bars = pd.concat([v for v in bars.values() if isinstance(v, pd.DataFrame)], ignore_index=True)
             result = component.transform(bars, log=context.log)
-            md: Dict[str, Any] = {"row_count": len(result), "symbols": int(result["symbol"].nunique()) if len(result) else 0}
+            md: Dict[str, Any] = {"dagster/row_count": len(result), "row_count": len(result), "symbols": int(result["symbol"].nunique()) if len(result) else 0}
             if len(result) and component.output == "latest":
                 md["signals"] = dg.MetadataValue.json(result.set_index("symbol")["signal"].to_dict())
                 md["patterns"] = dg.MetadataValue.json({s: p for s, p in zip(result["symbol"], result["patterns"]) if p})

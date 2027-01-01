@@ -688,6 +688,7 @@ group_name=group_name,
             context.log.info(f"Wrote {len(upstream)} rows to Redshift {schema}.{table}")
             return MaterializeResult(
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(upstream)),
                     "row_count": MetadataValue.int(len(upstream)),
                     "column_count": MetadataValue.int(len(upstream.columns)),
                     "table": MetadataValue.text(f"{schema}.{table}"),

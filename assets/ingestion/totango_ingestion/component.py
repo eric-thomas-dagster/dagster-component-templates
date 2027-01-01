@@ -480,12 +480,13 @@ class TotangoAccountsIngestionComponent(Component, Model, Resolvable):
             if not accounts:
                 return Output(
                     value=pd.DataFrame(),
-                    metadata={"row_count": MetadataValue.int(0)},
+                    metadata={"dagster/row_count": MetadataValue.int(0), "row_count": MetadataValue.int(0)},
                 )
 
             df = pd.DataFrame(accounts)
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "fields": MetadataValue.text(", ".join(fields)),
             }

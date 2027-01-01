@@ -515,6 +515,7 @@ class AgentResultToDataFrameComponent(Component, Model, Resolvable):
             return Output(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "columns": MetadataValue.text(", ".join(df.columns.tolist())),
                     "mode": MetadataValue.text(mode),

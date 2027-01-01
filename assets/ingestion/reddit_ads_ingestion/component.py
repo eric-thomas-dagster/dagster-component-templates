@@ -1201,6 +1201,7 @@ class RedditAdsIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1345,6 +1346,7 @@ class RedditAdsIngestionComponent(Component, Model, Resolvable):
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
                         "ad_account_ids": MetadataValue.json(ad_account_ids),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                     }
                     if include_preview and len(df) > 0:

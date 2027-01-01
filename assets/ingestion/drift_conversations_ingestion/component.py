@@ -498,7 +498,7 @@ class DriftConversationsIngestionComponent(Component, Model, Resolvable):
 
             if not conversations:
                 empty_df = pd.DataFrame()
-                metadata: Dict[str, Any] = {"row_count": MetadataValue.int(0)}
+                metadata: Dict[str, Any] = {"dagster/row_count": MetadataValue.int(0), "row_count": MetadataValue.int(0)}
                 if _from_dt:
                     metadata["from_date_time"] = MetadataValue.text(_from_dt)
                 if _to_dt:
@@ -541,6 +541,7 @@ class DriftConversationsIngestionComponent(Component, Model, Resolvable):
                 context.log.info(f"Merged messages for {len(transcripts_raw)} conversations")
 
             metadata = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "include_messages": MetadataValue.bool(include_messages),
             }

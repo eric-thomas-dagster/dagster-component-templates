@@ -708,6 +708,7 @@ class SFTPToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             total_rows = sum(len(r["df"]) for r in results)
             tables = sorted({f"{_self.schema_name + '.' if _self.schema_name else ''}{r['table_name']}" for r in results})
             return dg.MaterializeResult(metadata={**_preview_metadata,
+                "dagster/row_count": total_rows,
                 "num_rows": total_rows,
                 "num_columns": results[-1]["df"].shape[1],
                 "columns": list(results[-1]["df"].columns),

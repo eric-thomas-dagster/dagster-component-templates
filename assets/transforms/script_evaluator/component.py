@@ -1028,6 +1028,7 @@ class ScriptEvaluatorComponent(Component, Model, Resolvable):
                 getattr(context.log, {"warn": "warning"}.get(_entry["level"], _entry["level"]), context.log.info)(
                     f"script: {_entry['message']}")
             context.add_output_metadata({
+                "dagster/row_count": MetadataValue.int(len(out_df)),
                 "row_count": MetadataValue.int(len(out_df)),
                 "error_count": MetadataValue.int(len(result["errors"])),
                 "errors_sample": MetadataValue.json(result["errors"][:20]),

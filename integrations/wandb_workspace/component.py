@@ -244,7 +244,7 @@ if _HAS_STATE_BACKED:
                         "config": node.get("config"),
                     })
                 df = pd.DataFrame(rows)
-                context.add_output_metadata({"row_count": len(df), "wandb_project": project_name})
+                context.add_output_metadata({"dagster/row_count": len(df), "row_count": len(df), "wandb_project": project_name})
                 return df
 
             return _asset

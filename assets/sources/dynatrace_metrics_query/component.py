@@ -379,6 +379,7 @@ class DynatraceMetricsQueryComponent(Component, Model, Resolvable):
             return MaterializeResult(
                 value=df,
                 metadata={
+                    "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
                     "metric_selector": MetadataValue.text(cfg.metric_selector),

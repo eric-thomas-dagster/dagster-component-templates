@@ -624,6 +624,7 @@ class GoogleDriveIngestionComponent(Component, Model, Resolvable):
                 if self.include_preview_metadata and not df.empty else "(empty)"
             )
             md = {
+                "dagster/row_count": MetadataValue.int(len(df)),
                 "row_count": MetadataValue.int(len(df)),
                 "query":     MetadataValue.text(q_str or ""),
                 "preview":   MetadataValue.md(preview_md or ""),

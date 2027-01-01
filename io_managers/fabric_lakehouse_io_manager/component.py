@@ -122,6 +122,7 @@ class FabricLakehouseIOManager(dg.ConfigurableIOManager):
                 "onelake_paths": dg.MetadataValue.json(paths),
                 "tables": dg.MetadataValue.json(tables),
                 "partition_key": dg.MetadataValue.text(_range_label(context)),
+                "dagster/row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                 "row_count": dg.MetadataValue.int(sum(len(df) for _, df in items)),
                 "if_exists": dg.MetadataValue.text(self.if_exists),
             })
@@ -140,6 +141,7 @@ class FabricLakehouseIOManager(dg.ConfigurableIOManager):
         context.add_output_metadata({
             "onelake_path": dg.MetadataValue.text(path),
             "table": dg.MetadataValue.text(self._table_name(context)),
+            "dagster/row_count": dg.MetadataValue.int(len(obj)),
             "row_count": dg.MetadataValue.int(len(obj)),
             "if_exists": dg.MetadataValue.text(self.if_exists),
         })

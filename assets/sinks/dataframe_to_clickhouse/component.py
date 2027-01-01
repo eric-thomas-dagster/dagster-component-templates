@@ -298,6 +298,7 @@ class DataframeToClickHouseComponent(dg.Component, dg.Model, dg.Resolvable):
                 total_rows = None
 
             metadata: Dict[str, Any] = {
+                "dagster/row_count": dg.MetadataValue.int(len(df)),
                 "row_count": dg.MetadataValue.int(len(df)),
                 "column_count": dg.MetadataValue.int(len(df.columns)),
                 "clickhouse_table": f"{_self.database}.{resolved_table}",

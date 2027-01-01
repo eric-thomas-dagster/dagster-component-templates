@@ -363,6 +363,7 @@ class CdcEventsToDataframeComponent(dg.Component, dg.Model, dg.Resolvable):
             ops = out[_OP_COLUMN].value_counts().to_dict() if len(out) else {}
             tables_seen = sorted({str(t) for t in df["__meta__table"]}) if "__meta__table" in df.columns else []
             context.add_output_metadata({
+                "dagster/row_count": len(out),
                 "row_count": len(out),
                 "inserts": int(ops.get("insert", 0)),
                 "updates": int(ops.get("update", 0)),

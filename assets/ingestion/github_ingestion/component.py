@@ -1230,6 +1230,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
 
                 metadata = {
                     **base_metadata,
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "resource_types": MetadataValue.json(
                         list(combined_df["_resource_type"].unique())
@@ -1366,6 +1367,7 @@ class GitHubIngestionComponent(Component, Model, Resolvable):
                         "pipeline_name": MetadataValue.text(f"{asset_name}_pipeline"),
                         "resource": MetadataValue.text(r),
                         "destination_table_name": MetadataValue.text(dest_table_names[r]),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                     }
                     if include_preview and len(df) > 0:

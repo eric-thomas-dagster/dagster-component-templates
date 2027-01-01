@@ -1283,7 +1283,7 @@ class NotionMcpDocumentsComponent(dg.Component, dg.Model, dg.Resolvable):
                     df = pd.DataFrame(rows)
 
             df = _filter_df_to_partition(df, context, component.partition_date_column, component.partition_static_column)
-            metadata = {**base_metadata, "row_count": dg.MetadataValue.int(len(df))}
+            metadata = {**base_metadata, "dagster/row_count": dg.MetadataValue.int(len(df)), "row_count": dg.MetadataValue.int(len(df))}
             if include_preview and len(df) > 0:
                 try:
                     metadata["preview"] = dg.MetadataValue.md(_safe_preview_markdown(df, preview_rows))

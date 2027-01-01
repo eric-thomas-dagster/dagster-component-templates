@@ -1026,6 +1026,7 @@ class DltRestApiSourceComponent(Component, Model, Resolvable):
                 metadata = {
                     **base_metadata,
                     **_table_schema_metadata(combined_df),
+                    "dagster/row_count": MetadataValue.int(len(combined_df)),
                     "row_count": MetadataValue.int(len(combined_df)),
                     "column_count": MetadataValue.int(len(combined_df.columns)),
                     "resources_loaded": MetadataValue.json(list(resource_metadata.keys())),
@@ -1133,6 +1134,7 @@ class DltRestApiSourceComponent(Component, Model, Resolvable):
                         "destination": MetadataValue.text(destination or "duckdb (in-memory)"),
                         "dataset_name": MetadataValue.text(dataset_name),
                         "table_name": MetadataValue.text(table_name),
+                        "dagster/row_count": MetadataValue.int(len(df)),
                         "row_count": MetadataValue.int(len(df)),
                         "column_count": MetadataValue.int(len(df.columns)),
                         **_table_schema_metadata(df),

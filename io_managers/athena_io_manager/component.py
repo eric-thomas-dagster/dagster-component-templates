@@ -206,6 +206,7 @@ class AthenaIOManager(dg.ConfigurableIOManager):
             {
                 "table": dg.MetadataValue.text(f"{database}.{table}"),
                 "object_path": dg.MetadataValue.path(s3_path),
+                "dagster/row_count": dg.MetadataValue.int(row_count),
                 "row_count": dg.MetadataValue.int(row_count),
                 "partition_key": dg.MetadataValue.text(
                     _partition_label(partition_keys) if partition_keys is not None else "(unpartitioned)"

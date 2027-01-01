@@ -500,7 +500,7 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
 
             if not records:
                 context.log.info("No entries in stream.")
-                return dg.MaterializeResult(metadata={"num_rows": 0, "stream": _self.stream_name})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "stream": _self.stream_name})
 
             df = pd.DataFrame(records)
             context.log.info(f"Read {len(records)} entries → {len(df)} rows, {len(df.columns)} columns")
@@ -536,6 +536,7 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
 
             context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
             return dg.MaterializeResult(metadata={**_preview_metadata, 
+                "dagster/row_count": len(df),
                 "num_rows": len(df),
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),

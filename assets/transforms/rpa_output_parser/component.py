@@ -243,6 +243,7 @@ class RPAOutputParserComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.log.info(f"[NORMALIZE] {len(rows)} rows: " + ", ".join(f"{r['vendor']}:{r['status']}" for r in rows))
             context.add_output_metadata({
+                "dagster/row_count": len(rows),
                 "row_count": len(rows),
                 "vendors": dg.MetadataValue.json(sorted({r["vendor"] for r in rows})),
                 "status_counts": dg.MetadataValue.json({s: sum(1 for r in rows if r["status"] == s) for s in sorted({r["status"] for r in rows})}),

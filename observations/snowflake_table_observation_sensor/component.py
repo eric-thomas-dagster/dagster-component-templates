@@ -189,6 +189,7 @@ class SnowflakeTableObservationSensorComponent(dg.Component, dg.Model, dg.Resolv
             created_on = str(info_dict.get("created_on", "")) if info_dict else ""
             data_version = f"{row_count}-{created_on}"
             metadata: dict[str, Any] = {
+                "dagster/row_count": row_count,
                 "row_count": row_count,
                 "database": _self.database,
                 "schema": _self.schema_name,

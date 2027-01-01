@@ -1,6 +1,7 @@
 {
  "version": 1,
  "library": {
+  "google_calendar_ingestion": "0.10.347",
   "zendesk_ingestion": "0.10.303",
   "freshdesk_ingestion": "0.10.303",
   "hubspot_ingestion": "0.10.303",
@@ -16932,12 +16933,13 @@
        "help": "Usually your email address. In Google Calendar, share it with the address of the service account."
       },
       {
-       "id": "google_file",
-       "label": "Google key file",
-       "setting": "events.credentials_path",
-       "type": "file",
+       "id": "google_key",
+       "label": "Google key",
+       "setting": "events.credentials_json_env_var",
+       "type": "key",
+       "service": "google_calendar",
        "required": true,
-       "help": "The JSON file of a Google service account, from the Google Cloud console. Keep it outside folders you share."
+       "help": "The key of a Google service account, from the Google Cloud console. Open the JSON file it gives you, and paste all of it."
       },
       {
        "id": "ahead",

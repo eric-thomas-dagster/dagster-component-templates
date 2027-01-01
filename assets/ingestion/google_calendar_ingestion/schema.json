@@ -24,6 +24,13 @@
       "required": false,
       "default": null
     },
+    "credentials_json_env_var": {
+      "type": "string",
+      "label": "Google Key",
+      "description": "Name of the environment variable that holds the service account's JSON key itself, so no file is needed. That is how it works on Dagster+.",
+      "required": false,
+      "default": null
+    },
     "credentials_path": {
       "type": "string",
       "label": "Credentials Path",
@@ -153,7 +160,12 @@
       "default": null
     },
     "dynamic_partition_name": {
-      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      },
       "x-dagster-group": "partitions",
       "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic').",
       "type": "string",

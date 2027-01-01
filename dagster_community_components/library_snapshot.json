@@ -77381,6 +77381,24 @@
           "default": null,
           "title": "Font Family"
         },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "footer": {
           "anyOf": [
             {
@@ -77541,6 +77559,7 @@
         "logo_path",
         "logo_url",
         "font_family",
+        "font_files",
         "footer",
         "pptx_template_path",
         "pptx_templates",
@@ -526803,6 +526822,24 @@
           "default": null,
           "title": "Font Family"
         },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "footer": {
           "anyOf": [
             {
@@ -527033,6 +527070,7 @@
         "pptx_template_path",
         "pptx_templates",
         "font_family",
+        "font_files",
         "footer",
         "company_name",
         "pictures",

@@ -167,6 +167,9 @@ class FivetranSyncTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     poll_interval_seconds: int = Field(default=15)
     timeout_seconds: int = Field(default=3600)
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Try again when the sync fails, up to this many times. Empty: no retries.")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between tries (default 1).")
+    retry_policy_backoff: Optional[str] = Field(default="fixed", description="How the wait between tries grows: 'fixed' (default), 'linear' or 'exponential'.")
 
     asset_name: Optional[str] = Field(
         default=None,
@@ -250,11 +253,18 @@ class FivetranSyncTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         self = _use_connection(self, context, {"api_key_env": "api_key_env_var", "api_secret_env": "api_secret_env_var"})
         _self = self
+        retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            backoff = (self.retry_policy_backoff or "fixed").lower()
+            retry_policy = dg.RetryPolicy(
+                max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds or 1,
+                backoff=None if backoff == "fixed" else dg.Backoff[backoff.upper()])
 
         if self.asset_name:
             @dg.asset(
                 key=dg.AssetKey.from_user_string(self.asset_name),
                 group_name=self.group_name,
+                retry_policy=retry_policy,
                 deps=[dg.AssetKey.from_user_string(d) for d in (self.deps or [])],
                 description=f"Triggers a Fivetran sync for connector {self.connector_id}.",
             )
@@ -264,7 +274,7 @@ class FivetranSyncTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
 
             return dg.Definitions(assets=[_fivetran_trigger_asset])
 
-        @dg.op(name=f"{self.job_name}_op")
+        @dg.op(name=f"{self.job_name}_op", retry_policy=retry_policy)
         def _the_op(context: dg.OpExecutionContext):
             context.add_output_metadata(_self._trigger_and_wait(context))
 

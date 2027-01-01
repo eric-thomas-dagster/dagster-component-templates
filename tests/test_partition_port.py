@@ -55,11 +55,19 @@ def test_every_ported_component_passes_partitions_def_to_its_asset_and_filters()
     for p in PORTED_ALL:
         text = p.read_text(encoding="utf-8")
         tree = ast.parse(text)
-        build = next(n for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body if isinstance(n, ast.FunctionDef) and n.name == "build_defs")
-        decos = [d for f in ast.walk(build) if isinstance(f, ast.FunctionDef) for d in f.decorator_list
-                 if isinstance(d, ast.Call) and getattr(d.func, "attr", getattr(d.func, "id", "")) in ("asset", "multi_asset")]
+        cls = next(c for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body if isinstance(n, ast.FunctionDef) and n.name in ("build_defs", "build_defs_from_state"))
+        build = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in ("build_defs", "build_defs_from_state"))
+
+        def assets_in(part):
+            return [d for f in ast.walk(part) if isinstance(f, ast.FunctionDef) for d in f.decorator_list
+                    if isinstance(d, ast.Call) and getattr(d.func, "attr", getattr(d.func, "id", "")) in ("asset", "multi_asset")]
+
+        decos = assets_in(build) or assets_in(cls)  # some build them in other methods (aws_sagemaker)
         if not decos and "partitions_def=_job_partitions_def(self)" in text:
             continue  # a job component (task_graph_job, python_callable_job): it partitions the job, not an asset
+        if p.parent.name == "azure_data_factory":  # each pipeline's AssetSpec has them; starting a trigger has no day of its own
+            assert 'spec_kwargs["partitions_def"] = _partitions_def' in text, p
+            continue
         assert decos and all(any(k.arg == "partitions_def" for k in d.keywords) for d in decos), p
         # components that take rows in must filter them (infrastructure and SQL ones parameterize instead; see their tests)
         if p in PORTED:

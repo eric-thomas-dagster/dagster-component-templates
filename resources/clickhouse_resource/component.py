@@ -58,6 +58,13 @@ class ClickHouseResource(dg.ConfigurableResource):
         from sqlalchemy import create_engine
         return create_engine(self.connection_string)
 
+    def get_connection(self):
+        """A plain DB-API connection, for components that run SQL text (sql_asset)."""
+        from clickhouse_connect import dbapi
+
+        return dbapi.connect(host=self.host, port=self.port, username=self.username, password=self.password,
+                             database=self.database, secure=self.secure)
+
     def get_client(self):
         """Return a clickhouse-connect Client."""
         import clickhouse_connect

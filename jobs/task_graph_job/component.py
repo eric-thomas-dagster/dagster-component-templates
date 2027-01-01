@@ -262,6 +262,10 @@ class _StepSpec(BaseModel):
     # python
     callable_path: Optional[str] = None
     kwargs: Optional[Dict[str, Any]] = None
+    # component
+    component: Optional[str] = None
+    attributes: Optional[Dict[str, Any]] = None
+    pool: Optional[str] = None
     resources: Optional[Dict[str, str]] = None
     branch: bool = False
     # both
@@ -421,11 +425,24 @@ class _StepSpec(BaseModel):
     def _check_type(self):
         has_cmd = self.command is not None or self.command_file is not None or self.command_callable is not None
         has_py = self.callable_path is not None
-        kind = (self.type or "").strip().lower() or ("python" if has_py and not has_cmd else "command")
-        if kind not in ("command", "python"):
-            raise ValueError(f"step {self.id!r}: type must be 'command' or 'python', got {self.type!r}")
+        kind = (self.type or "").strip().lower() or ("component" if self.component else "python" if has_py and not has_cmd else "command")
+        if kind not in ("command", "python", "component"):
+            raise ValueError(f"step {self.id!r}: type must be 'command', 'python' or 'component', got {self.type!r}")
         self.type = kind
-        if kind == "command":
+        if kind != "component" and (self.component or self.attributes is not None):
+            raise ValueError(f"step {self.id!r}: `component` / `attributes` belong to component steps, not {kind} steps")
+        if kind == "component":
+            if not self.component or "." not in self.component:
+                raise ValueError(f"step {self.id!r}: a component step needs `component`, e.g. dagster_community_components.K8sJobAssetComponent")
+            bad = [k for k in ("command", "command_file", "command_callable", "env", "cwd", "skip_exit_code", "callable_path", "kwargs", "resources")
+                   if getattr(self, k) is not None]
+            if self.airflow_context_env:
+                bad.append("airflow_context_env")
+            if bad:
+                raise ValueError(f"step {self.id!r}: {bad} don't apply to a component step: what it does goes in `attributes`")
+            if self.branch:
+                raise ValueError(f"step {self.id!r}: `branch` is for python steps (the callable returns the task id(s) to follow)")
+        elif kind == "command":
             if sum(x is not None for x in (self.command, self.command_file, self.command_callable)) != 1:
                 raise ValueError(f"step {self.id!r}: a command step needs exactly one of `command`, `command_file` or `command_callable`")
             if self.command_callable is not None and ":" not in self.command_callable and "." not in self.command_callable:
@@ -1367,6 +1384,156 @@ def _fire_callbacks(context, step: dict, kind: str, cb_ctx: dict) -> None:
             context.log.warning(f"[{step['id']}] {kind} {path} raised {type(e).__name__}: {e} (ignored)")
 
 
+# ---------------------------------------------------------------------------------------------
+# component steps: any asset component of the project or the library, run as a step of the job
+# ---------------------------------------------------------------------------------------------
+
+
+def _step_component(step: dict, attributes: Optional[dict] = None):
+    """The component a step names, with `attributes`. Its asset name is the step's when none is given."""
+    module, _, name = step["component"].rpartition(".")
+    try:
+        cls = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as e:
+        raise ValueError(f"step {step['id']!r}: component {step['component']!r} can't be loaded: {e}") from e
+    given = dict(step.get("attributes") or {} if attributes is None else attributes)
+    fields = getattr(cls, "model_fields", {})
+    for field in ("asset_name", "asset_key"):
+        if field in fields and field not in given:
+            given[field] = _flat_name(step["id"])
+    if step.get("execution_timeout_seconds") and "timeout_seconds" in fields:
+        given.setdefault("timeout_seconds", int(step["execution_timeout_seconds"]))
+    try:
+        return cls(**given)
+    except Exception as e:
+        raise ValueError(f"step {step['id']!r}: {name}: {e}") from e
+
+
+def _component_asset(step: dict, component, load_context) -> "dg.AssetsDefinition":
+    """The one asset that component makes."""
+    made = [a for a in (component.build_defs(load_context).assets or []) if isinstance(a, dg.AssetsDefinition) and a.is_executable]
+    if len(made) != 1 or not isinstance(made[0].node_def, dg.OpDefinition) or not hasattr(made[0].op.compute_fn, "decorated_fn"):
+        raise ValueError(f"step {step['id']!r}: {step['component']} can't be a step: it has to make exactly one asset with one function")
+    return made[0]
+
+
+class _ComponentContext(dg.AssetExecutionContext):
+    """The step's context as the component's asset expects it: that asset, in this step of this run."""
+
+    def __init__(self, op_execution_context, asset):
+        super().__init__(op_execution_context=op_execution_context)
+        self._step_asset = asset
+        self._step_metadata: Dict[str, Any] = {}
+        self._step_partition, self._step_window = _run_partition(op_execution_context)
+
+    @property
+    def assets_def(self):
+        return self._step_asset
+
+    @property
+    def asset_key(self):
+        return self._step_asset.key
+
+    @property
+    def selected_asset_keys(self):
+        return {self._step_asset.key}
+
+    @property
+    def has_partition_key(self) -> bool:
+        return self._step_partition is not None
+
+    @property
+    def has_partition_key_range(self) -> bool:
+        return self._step_partition is not None
+
+    @property
+    def partition_key(self) -> str:
+        if self._step_partition is None:
+            raise dg.DagsterInvariantViolationError("This run has no partition.")
+        return self._step_partition
+
+    @property
+    def partition_keys(self):
+        return [self.partition_key]
+
+    @property
+    def partition_key_range(self):
+        return dg.PartitionKeyRange(self.partition_key, self.partition_key)
+
+    @property
+    def partition_time_window(self):
+        if self._step_window is None:
+            raise dg.DagsterInvariantViolationError("This run has no time partition.")
+        return self._step_window
+
+    def add_output_metadata(self, metadata, output_name=None, mapping_key=None):
+        self._step_metadata.update(metadata)
+
+    def add_asset_metadata(self, metadata, asset_key=None, partition_key=None):
+        self._step_metadata.update(metadata)
+
+
+def _run_component(step: dict, asset_of, context, given: Dict[str, Any], actx, map_index: Optional[int] = None) -> Any:
+    """Run the component's asset here. The step's value is what the asset returns, or its `return_value` metadata, or else its
+    metadata as a dict. An asset that gives no result (a closed run window) skips the step."""
+    attributes = dict(step.get("attributes") or {})
+    fields = getattr(type(_step_component(step)), "model_fields", {})
+    attributes.update({k: v for k, v in given.items() if k in fields})
+    if step.get("render_template"):
+        attributes = _render_deep(attributes, actx(), step["id"])
+    if map_index is not None and "k8s_job_name" in fields and not attributes.get("k8s_job_name"):
+        attributes["k8s_job_name"] = f"{re.sub(r'[^a-z0-9-]+', '-', step['id'].lower()).strip('-')[:35]}-{context.run_id[:8]}-{map_index}"
+    asset = asset_of(_step_component(step, attributes))
+    fn = asset.op.compute_fn
+    call = {name: given[name] for name in asset.op.ins if name in given}
+    missing = [name for name, i in asset.op.ins.items() if name not in given and not i.has_default_value and not i.dagster_type.is_nothing]
+    if missing:
+        raise dg.Failure(description=f"step {step['id']!r}: {step['component']} reads {missing}: name the step(s) in `inputs`")
+    own = _ComponentContext(context, asset)
+    args = [own] if fn.has_context_arg() else []
+    if fn.has_config_arg():
+        config = fn.get_config_arg()
+        call[config.name] = config.annotation()
+    context.log.info(f"[{step['id']}] running {step['component']}")
+    try:
+        result = fn.decorated_fn(*args, **call)
+        results = list(result) if inspect.isgenerator(result) else [result]
+    except Exception as e:
+        if type(e).__name__ in _SKIP_EXCEPTION_NAMES:
+            raise _Skipped(str(e) or type(e).__name__) from e
+        raise
+    value, metadata = None, dict(own._step_metadata)
+    finished = not inspect.isgenerator(result)
+    checks: List[Any] = []
+    for r in results:
+        if isinstance(r, dg.AssetCheckResult):
+            checks.append(r)
+        elif isinstance(r, (dg.MaterializeResult, dg.Output)):
+            finished = True
+            metadata.update(r.metadata or {})
+            checks.extend(getattr(r, "check_results", None) or [])
+            if r.value is not None and getattr(r.value, "__name__", "") != "NoValueSentinel":
+                value = r.value
+        elif r is not None:
+            finished = True
+            value = r
+    for check in checks:
+        if not check.passed and check.severity == dg.AssetCheckSeverity.ERROR:
+            raise dg.Failure(description=f"step {step['id']!r}: the check {check.check_name or ''} didn't pass: {check.description or ''}")
+    if not finished:
+        raise _Skipped("the component gave no result")
+    plain = {k: _plain_metadata(v) for k, v in metadata.items()}
+    if plain:
+        context.log.info(f"[{step['id']}] {json.dumps(plain, default=str)[:2000]}")
+    if value is None:
+        value = plain.get("return_value", plain or None)
+    return value
+
+
+def _plain_metadata(v: Any) -> Any:
+    return getattr(v, "value", v) if isinstance(v, dg.MetadataValue) else v
+
+
 def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, job_name: str):
     """One op for `step`, with inputs / outputs as `_plan` wired them.
 
@@ -1404,6 +1571,12 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
             outs[f"skip_{_flat_name(c)}"] = dg.Out(
                 dg.Any, is_required=False, description=f"Emitted when the branch does not follow {c}"
             )
+    component_keys: set = set()
+    if step["type"] == "component":
+        # Built here too, so that a wrong setting shows when the project loads, and the job asks for the connections it uses.
+        def asset_of(component):
+            return _component_asset(step, component, plan.get("load_context"))
+        component_keys = set(asset_of(_step_component(step)).op.required_resource_keys) - {"io_manager"}
     retry_policy = None
     if step["retries"]:
         retry_policy = dg.RetryPolicy(
@@ -1478,6 +1651,15 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
                     value = _run_mapped(step, _expand_lists(values, keyvals), run_one, context)
                 else:
                     value = _run_command(step, base_dir, params, values, context, extra, actx)
+            elif step["type"] == "component":
+                given = dict(mapped or {}) if mapped is not None else {_safe(u): v for u, v in values.items()}
+                if step.get("expand"):
+                    def run_one(i, combo):
+                        actx()["ti"].map_index = i
+                        return _run_component(step, asset_of, context, {**given, **combo}, actx, i)
+                    value = _run_mapped(step, _expand_lists(values, keyvals), run_one, context)
+                else:
+                    value = _run_component(step, asset_of, context, given, actx)
             elif step.get("expand"):
                 def run_one(i, combo):
                     actx()["ti"].map_index = i
@@ -1561,7 +1743,8 @@ def _make_op(step: dict, def_name: str, plan: dict, mixed: bool, base_dir: str, 
         retry_policy=retry_policy,
         tags=tags,
         description=step.get("description") or f"Airflow task {sid}",
-        required_resource_keys={PARAMS_RESOURCE_KEY, *(step.get("resources") or {}).values()},
+        required_resource_keys={PARAMS_RESOURCE_KEY, *(step.get("resources") or {}).values(), *component_keys},
+        pool=step.get("pool"),
     )
     def _step_op(context, **inputs):
         if not mixed:
@@ -2187,11 +2370,13 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     steps: List[Dict[str, Any]] = Field(
         description=(
-            "The tasks. Each: id (dots = task groups), type command|python, command or "
+            "The tasks. Each: id (dots = task groups), type command|python|component, component + attributes (any asset component, "
+            "run as this step: K8sJobAssetComponent, DockerContainerAssetComponent, SqlAssetComponent, WaitUntilAssetComponent, "
+            "ObjectStoreCopyAssetComponent...), or command or "
             "command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path "
             "(+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, "
             "trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, "
-            "op_tags, on_execute/on_success/on_failure/on_retry_callback, description."
+            "pool, op_tags, on_execute/on_success/on_failure/on_retry_callback, description."
         ),
     )
 
@@ -2378,13 +2563,14 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 return False
         return True
 
-    def build_job(self, base_dir: Optional[str] = None) -> dg.JobDefinition:
+    def build_job(self, base_dir: Optional[str] = None, load_context=None) -> dg.JobDefinition:
         base_dir = base_dir or os.getcwd()
         mixed = self.uses_non_default_rules
         nested = self.task_groups_nested()
         steps = {s["id"]: s for s in self.steps}
         plan = _plan(self.steps, mixed)
         plan["show_loggers"] = list(self.show_loggers or [])
+        plan["load_context"] = load_context
         wiring = plan["wiring"]
         # require_upstream_step_success=false only where some step must run after a failure; then
         # (and only then) a fan-in join needs the private readiness hook.
@@ -2530,7 +2716,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
             executor = _mixed_executor(executor)
         if executor is not None:
             job_kwargs["executor_def"] = executor
-        if any(s.get("resources") for s in self.steps):
+        if any(s.get("resources") or s.get("component") for s in self.steps):
             # `to_job` wants every connection in `resource_defs`, but these are the project's: Definitions adds them
             # when it loads (and says which one is missing). The flag tells Dagster that this list isn't complete yet.
             return dg.JobDefinition(
@@ -2557,7 +2743,7 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         path = getattr(context, "path", None) if context is not None else None
         if path is not None:
             base_dir = str(path if os.path.isdir(str(path)) else os.path.dirname(str(path)))
-        job = self.build_job(base_dir)
+        job = self.build_job(base_dir, context)
         defs_kwargs: Dict[str, Any] = {"jobs": [job]}
         if self.cron_schedule:
             defs_kwargs["schedules"] = [

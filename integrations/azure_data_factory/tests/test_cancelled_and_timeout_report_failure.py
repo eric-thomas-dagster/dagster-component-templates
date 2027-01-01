@@ -145,9 +145,10 @@ def test_cancelled_pipeline_run_fails_the_dagster_run_not_silently_succeeds():
     pipeline_asset = _build(["Cancelled"])
     result = dg.materialize([pipeline_asset], raise_on_error=False)
     assert result.success is False, "a cancelled ADF run must fail the Dagster run, not succeed"
-    events = result.get_asset_materialization_events()
+    assert not result.get_asset_materialization_events()
+    events = result.get_asset_observation_events()
     assert len(events) == 1, "the cancellation outcome must still be recorded in the catalog before failing"
-    md = events[0].materialization.metadata
+    md = events[0].asset_observation_data.asset_observation.metadata
     assert md["outcome"].value == "cancelled"
     assert md["status"].value == "Cancelled"
 
@@ -159,9 +160,10 @@ def test_pipeline_run_timeout_fails_the_dagster_run_not_silently_succeeds():
     pipeline_asset = _build([], max_wait_seconds=0)
     result = dg.materialize([pipeline_asset], raise_on_error=False)
     assert result.success is False, "a polling timeout must fail the Dagster run, not succeed"
-    events = result.get_asset_materialization_events()
+    assert not result.get_asset_materialization_events()
+    events = result.get_asset_observation_events()
     assert len(events) == 1, "the timeout outcome must still be recorded in the catalog before failing"
-    md = events[0].materialization.metadata
+    md = events[0].asset_observation_data.asset_observation.metadata
     assert md["outcome"].value == "timeout"
     assert md["status"].value == "Timeout"
 
@@ -175,10 +177,11 @@ def test_succeeded_pipeline_run_still_succeeds_unaffected_by_this_fix():
     assert events[0].materialization.metadata["status"].value == "Succeeded"
 
 
-def test_failed_pipeline_run_behavior_is_unchanged_by_this_fix():
+def test_failed_pipeline_run_is_news_and_no_new_data():
     pipeline_asset = _build(["Failed"])
     result = dg.materialize([pipeline_asset], raise_on_error=False)
     assert result.success is False
-    events = result.get_asset_materialization_events()
+    assert not result.get_asset_materialization_events()
+    events = result.get_asset_observation_events()
     assert len(events) == 1
-    assert events[0].materialization.metadata["outcome"].value == "failed"
+    assert events[0].asset_observation_data.asset_observation.metadata["outcome"].value == "failed"

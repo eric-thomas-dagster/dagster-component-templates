@@ -291,6 +291,35 @@ values in `kwargs` (nested in lists and dicts too) the same way.
 `airflow_context_env: true` on a command step exports `AIRFLOW_CTX_DAG_ID`, `AIRFLOW_CTX_TASK_ID`,
 `AIRFLOW_CTX_LOGICAL_DATE` (the `ts` above), `AIRFLOW_CTX_TRY_NUMBER` and `AIRFLOW_CTX_DAG_RUN_ID`.
 
+## Steps that run a component
+
+A step can run any asset component: a Kubernetes pod, a Docker container, SQL, a file copy, a wait. Give its type in `component` and
+its settings in `attributes`. It behaves as it does on its own, including its connections, `template_vars` and partition, and it follows the
+step's `trigger_rule`, `retries` and `pool` instead of its own.
+
+```yaml
+steps:
+  - id: find_tables
+    component: dagster_community_components.K8sJobAssetComponent
+    attributes: {image: acme/tools:1.4, command: [tools, list, --json], return_last_log_line: true}
+  - id: load_table
+    component: dagster_community_components.K8sJobAssetComponent
+    render_template: true
+    attributes: {image: acme/tools:1.4, args: [load, --day, "{% raw %}{{ ds }}{% endraw %}"]}
+    expand: {env_vars: find_tables}      # one pod for each item
+  - id: clean_up
+    component: dagster_community_components.DockerContainerAssetComponent
+    attributes: {image: acme/clean:2}
+    depends_on: [load_table]
+    trigger_rule: all_done
+```
+
+- The step's value is what the component returns, or `return_value` in its metadata, or else its metadata as a dict.
+- `inputs` and `expand` fill the component's settings of those names, or the inputs its asset reads.
+- `execution_timeout_seconds` becomes the component's `timeout_seconds` when it has one.
+- A component that gives no result (a closed run window, a wait with `on_timeout: skip`) skips the step.
+- The component has to make exactly one asset. Its own retries, pool, schedule and partitions are not used here.
+
 ## Logs of Python loggers
 
 A python step's `print` output is in its compute log. Records a callable logs through Python's `logging`
@@ -537,7 +566,7 @@ to say which key to run.
 | Field | Type | Description |
 |---|---|---|
 | `job_name` | `str` | Dagster job name (e.g. the Airflow dag_id). |
-| `steps` | `List[Dict[str, Any]]` | The tasks. Each: id (dots = task groups), type command\|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | The tasks. Each: id (dots = task groups), type command\|python\|component, component + attributes (any asset component, run as this step: K8sJobAssetComponent, DockerContainerAssetComponent, SqlAssetComponent, WaitUntilA… _(full docs in schema.json + component README)_ |
 
 ### Execution
 

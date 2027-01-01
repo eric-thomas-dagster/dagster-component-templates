@@ -881,12 +881,16 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     condition: Literal[
         "callable", "shell_exit_zero", "file_exists", "time_of_day", "delay",
         "sftp_file_exists", "s3_key_exists", "gcs_object_exists", "http_ok", "adls_path_exists",
+        "asset_updated", "job_succeeded",
     ] = Field(
         description=(
             "'callable': callable_path() returns truthy. 'shell_exit_zero': command exits 0. "
             "'file_exists': a path matching file_pattern exists. 'time_of_day': now (in "
             "timezone) has passed time_of_day. 'delay': delay_seconds have passed since the "
             "run's reference time (logical_date run tag if set, else this step's own start). "
+            "'asset_updated': wait_for_asset was made, for wait_partition and / or since wait_since; also an asset of another code "
+            "location or one reported from outside. 'job_succeeded': the same for a successful run of wait_for_job (together: Airflow's "
+            "ExternalTaskSensor). "
             "'sftp_file_exists': sftp_path exists on the SFTP server. 's3_key_exists': "
             "s3_key exists in s3_bucket. 'gcs_object_exists': gcs_blob_name exists in "
             "gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status. 'adls_path_exists': "
@@ -915,6 +919,12 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     delay_seconds: Optional[float] = Field(default=None, description="condition='delay' only (required then): seconds after the run's reference time that must have passed.")
     timezone: Optional[str] = Field(default=None, description="IANA timezone for condition='time_of_day' (default UTC).")
 
+    wait_for_asset: Optional[str] = Field(default=None, description="condition='asset_updated' only (required then): the asset's key, e.g. finance/orders.")
+    wait_for_job: Optional[str] = Field(default=None, description="condition='job_succeeded' only (required then): the job's name. Any code location of this Dagster deployment.")
+    wait_partition: Optional[str] = Field(default=None, description="condition='asset_updated' / 'job_succeeded': the partition that has to be there, e.g. '{partition_key}' with template_vars on. Set this, wait_since or both.")
+    wait_since: Optional[str] = Field(default=None, description="condition='asset_updated' / 'job_succeeded': only what was made at or after this date or time counts (ISO format, UTC unless it says otherwise), e.g. '{data_interval_end}' with template_vars on. Older results don't.")
+    wait_since_offset_seconds: float = Field(default=0, description="Added to wait_since: -3600 is an hour earlier (Airflow's execution_delta).")
+    wait_fail_if_failed: bool = Field(default=False, description="condition='job_succeeded': fail at once when the newest matching run failed or was canceled (Airflow's failed_states), instead of waiting for another.")
     sftp_resource_key: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only: name (resource_key) of an SFTP connection in this project (an sftp_resource component). Set this OR the host, username and password settings.")
     sftp_host_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var.", json_schema_extra={"ui:widget": "env_var"})
     sftp_username_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP username.", json_schema_extra={"ui:widget": "env_var"})
@@ -1124,6 +1134,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "callable": ("callable_path",), "shell_exit_zero": ("command",),
             "file_exists": ("file_pattern",), "time_of_day": ("time_of_day",),
             "delay": ("delay_seconds",),
+            "asset_updated": ("wait_for_asset",), "job_succeeded": ("wait_for_job",),
             "sftp_file_exists": ("sftp_path",) if self.sftp_resource_key else ("sftp_host_env_var", "sftp_username_env_var", "sftp_path"),
             "s3_key_exists": ("s3_bucket", "s3_key"),
             "gcs_object_exists": ("gcs_bucket", "gcs_blob_name"),
@@ -1133,6 +1144,8 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         for field_name in required:
             if not getattr(self, field_name):
                 raise ValueError(f"WaitUntilAssetComponent: condition={self.condition!r} requires `{field_name}`.")
+        if self.condition in ("asset_updated", "job_succeeded") and not (self.wait_partition or self.wait_since):
+            raise ValueError(f"WaitUntilAssetComponent: condition={self.condition!r} requires `wait_partition` or `wait_since`: without one, last year's result would do.")
         if self.condition == "sftp_file_exists" and not (self.sftp_resource_key or self.sftp_password_env_var or self.sftp_private_key_env_var):
             raise ValueError("WaitUntilAssetComponent: condition='sftp_file_exists' requires `sftp_password_env_var` or `sftp_private_key_env_var`.")
         if self.condition == "adls_path_exists" and not (self.azure_account_name or self.azure_connection_string_env_var):
@@ -1263,7 +1276,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     met, hard_fail, check_value = _poke_callable(check)
                 else:
                     connection = getattr(context.resources, check.sftp_resource_key) if check.sftp_resource_key else None
-                    met, hard_fail = _check_condition(check, reference_time, connection)
+                    met, hard_fail = _check_condition(check, reference_time, connection, context.instance)
                     check_value = None
                 if hard_fail:
                     raise dg.Failure(description=f"wait_until: condition check failed: {hard_fail}")
@@ -1295,7 +1308,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         return dg.Definitions(assets=[_wait_until])
 
 
-_TEMPLATED_FIELDS = ("file_pattern", "command", "sftp_path", "s3_key", "gcs_blob_name", "http_url", "http_headers", "azure_path")
+_TEMPLATED_FIELDS = ("wait_for_asset", "wait_for_job", "wait_partition", "wait_since", "file_pattern", "command", "sftp_path", "s3_key", "gcs_blob_name", "http_url", "http_headers", "azure_path")
 
 
 def _render_condition(component, context):
@@ -1384,7 +1397,34 @@ def _open_sftp(component, connection):
     return ssh.open_sftp(), ssh
 
 
-def _check_condition(component, reference_time: datetime, connection=None):
+def _made_elsewhere(component, instance):
+    """(whether the asset or run waited for is there, why waiting makes no sense any more). Dagster keeps both in one place for every code location."""
+    after = None
+    if component.wait_since:
+        at = datetime.fromisoformat(component.wait_since.strip().replace("Z", "+00:00"))
+        after = (at if at.tzinfo else at.replace(tzinfo=_dt_timezone.utc)).timestamp() + component.wait_since_offset_seconds
+    if component.condition == "asset_updated":
+        found = instance.fetch_materializations(
+            dg.AssetRecordsFilter(
+                asset_key=dg.AssetKey.from_user_string(component.wait_for_asset),
+                asset_partitions=[component.wait_partition] if component.wait_partition else None,
+            ), limit=1).records
+        return bool(found) and (after is None or found[0].timestamp >= after), None
+    done = {dg.DagsterRunStatus.SUCCESS, dg.DagsterRunStatus.FAILURE, dg.DagsterRunStatus.CANCELED}
+    records = instance.get_run_records(
+        filters=dg.RunsFilter(
+            job_name=component.wait_for_job, statuses=sorted(done, key=str),
+            tags={"dagster/partition": component.wait_partition} if component.wait_partition else None,
+        ), limit=50)
+    records = [r for r in records if after is None or (r.end_time or 0) >= after]
+    if any(r.dagster_run.status == dg.DagsterRunStatus.SUCCESS for r in records):
+        return True, None
+    if records and component.wait_fail_if_failed:
+        return False, f"the run {records[0].dagster_run.run_id} of {component.wait_for_job} ended {records[0].dagster_run.status.value}"
+    return False, None
+
+
+def _check_condition(component, reference_time: datetime, connection=None, instance=None):
     """Returns (met: bool, hard_fail: Optional[str])."""
     if component.condition == "callable":
         met, hard_fail, _value = _poke_callable(component)
@@ -1436,6 +1476,9 @@ def _check_condition(component, reference_time: datetime, connection=None):
         target = reference_time + timedelta(seconds=component.delay_seconds)
         now = datetime.now(reference_time.tzinfo or _dt_timezone.utc)
         return now >= target, None
+
+    if component.condition in ("asset_updated", "job_succeeded"):
+        return _made_elsewhere(component, instance)
 
     if component.condition == "sftp_file_exists":
         import fnmatch

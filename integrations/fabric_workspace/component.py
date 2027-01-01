@@ -438,6 +438,40 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 
 
 # ── Explicit item declarations (skip discovery entirely; no live workspace needed) ──────────────────
+# BEGIN fabric job state (inlined per component; keep copies identical, see tests/test_fabric_job_state.py)
+def _fabric_job_state(url, headers, new_token, log, tries=6):
+    """What Fabric says about a job that is running.
+
+    One unanswered question says nothing about the job, so a busy or briefly unreachable service is asked again,
+    and a sign-in that ran out during a long job is renewed."""
+    import time
+
+    import requests
+
+    for attempt in range(1, tries + 1):
+        wait = min(2 ** attempt, 60)
+        try:
+            resp = requests.get(url, headers=headers, timeout=60)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            if attempt == tries:
+                raise
+            problem = str(e)
+        else:
+            code = getattr(resp, "status_code", 200)
+            if attempt == tries or not (code in (401, 408, 429) or code >= 500):
+                resp.raise_for_status()
+                return resp.json()
+            problem = f"answer {code}"
+            if code == 401:
+                headers["Authorization"], wait = f"Bearer {new_token()}", 0
+            else:
+                after = str((getattr(resp, "headers", None) or {}).get("Retry-After") or "")
+                wait = min(int(after), 300) if after.isdigit() else wait
+        log.warning(f"Fabric: no job status ({problem[:200]}); asking again in {wait}s.")
+        time.sleep(wait)
+# END fabric job state
+
+
 @dataclass
 class FabricRunnableItemDeclaration(Resolvable):
     """One explicitly declared Fabric runnable item (Notebook/DataPipeline/Dataflow) -- set
@@ -2297,9 +2331,7 @@ class FabricWorkspaceComponent(StateBackedComponent, Model, Resolvable):
         reached_fabric_terminal_state = False
         try:
             while (elapsed := time.monotonic() - start_time) < self.workspace.max_wait_seconds:
-                state_resp = requests.get(instance_url, headers=headers, timeout=60)
-                state_resp.raise_for_status()
-                state = state_resp.json()
+                state = _fabric_job_state(instance_url, headers, self.workspace.get_token, asset_log)
                 status = state.get("status", "Unknown")
                 asset_log.info(f"Fabric job: status={status} elapsed={elapsed:.1f}s")
 

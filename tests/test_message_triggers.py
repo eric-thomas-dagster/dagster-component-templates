@@ -1,5 +1,6 @@
 """Queue and mailbox sensors start assets (an agent) with `asset_keys`: the message goes in a run tag, `agentic/input` by
 default, which agentic_pipeline reads as `{input}`. Only each service's own client is replaced."""
+import itertools
 import datetime
 import importlib.util
 import json
@@ -14,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+SENT = itertools.count(1)
 MANIFEST = {c["id"]: c for c in json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["components"]}
 SETTINGS = {
     "email_inbox_sensor": {"host": "h", "username_env_var": "MAIL_U", "password_env_var": "MAIL_P"},
@@ -95,7 +97,7 @@ class Service:
     get_queue_receiver = lambda self, **_: self
 
     def receive_messages(self, **_):
-        return [SimpleNamespace(message_id=None, body=iter([b[:3], b[3:]]), subject="", content_type="", enqueued_time_utc=NOW) for b in self.bodies]
+        return [SimpleNamespace(message_id=None, body=iter([b[:3], b[3:]]), subject="", content_type="", enqueued_time_utc=NOW, sequence_number=next(SENT)) for b in self.bodies]
 
     def complete_message(self, msg):
         self.done.append(msg)

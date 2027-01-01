@@ -6,7 +6,6 @@ to downstream assets. Messages are completed (deleted) after RunRequests are cre
 """
 
 import os
-import uuid
 from typing import List, Optional
 
 from dagster import (
@@ -298,7 +297,7 @@ class ServiceBusMonitorSensorComponent(Component, Model, Resolvable):
 
                             run_requests.append(
                                 _for_any_job(_message_run(
-                                    run_key=str(message_id) if message_id else f"{source_name}-{uuid.uuid4().hex if run_assets else id(msg)}",
+                                    run_key=f"{source_name}-{msg.sequence_number}-{enqueued_time.isoformat() if enqueued_time else ''}",
                                     text=body,
                                     run_config={
                                         "ops": {

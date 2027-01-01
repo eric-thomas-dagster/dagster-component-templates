@@ -19,7 +19,7 @@ Wraps the official `dagster-clickhouse-pandas` package.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `resource_key` | `str` | `"io_manager"` | Dagster resource key. |
-| `port` | `int` | `8443` | ClickHouse port (8443 HTTPS, 8123 HTTP). |
+| `port` | `int` | `9440` | ClickHouse's native port: 9440 with encryption (ClickHouse Cloud), 9000 without. Not the web port (8443 / 8123). |
 | `username_env_var` | `str` | `"CLICKHOUSE_USER"` | Env var with username. |
 | `password_env_var` | `str` | `"CLICKHOUSE_PASSWORD"` | Env var with password. |
 | `database` | `str` | `"default"` | ClickHouse database. |
@@ -28,7 +28,7 @@ Wraps the official `dagster-clickhouse-pandas` package.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `secure` | `bool` | `true` | Use HTTPS. |
+| `secure` | `bool` | `true` | Encrypt the connection. Turn it off for port 9000. |
 
 [//]: # (FIELDS:END)
 
@@ -38,7 +38,7 @@ type: dagster_community_components.ClickhouseIOManagerComponent
 attributes:
   resource_key: io_manager
   host: my-instance.clickhouse.cloud
-  port: 8443
+  port: 9440
   username_env_var: CLICKHOUSE_USER
   password_env_var: CLICKHOUSE_PASSWORD
   database: default

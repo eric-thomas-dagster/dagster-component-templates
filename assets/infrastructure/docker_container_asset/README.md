@@ -82,7 +82,7 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | `tls_client_cert_path` | `str` | — | Path to a client cert file for TLS client auth. Requires tls_client_key_path too. |
 | `tls_client_key_path` | `str` | — | Path to a client key file for TLS client auth. Requires tls_client_cert_path too. |
 | `tls_verify` | `bool` | `true` | Verify the Docker daemon's TLS certificate. Only meaningful when docker_base_url/tls_ca_cert_path/tls_client_cert_path are set. |
-| `retrieve_output` | `bool` | `false` | Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters). The delegate path only prints container output to the run log, with no way to al… _(full docs in schema.json + component README)_ |
+| `retrieve_output` | `bool` | `false` | Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters), and its last line as 'return_value', read as JSON when it is JSON: the step's va… _(full docs in schema.json + component README)_ |
 | `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)

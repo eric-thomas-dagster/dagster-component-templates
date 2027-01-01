@@ -309,6 +309,7 @@ def test_pipeline_asset_skips_create_run_when_an_active_run_exists():
         def __init__(self):
             self.pipelines = _Pipelines()
             self.pipeline_runs = _FakePipelineRunsClient([_FakeRun("InProgress", "already-running-1")])
+            self.pipeline_runs.get = lambda rg, factory, run_id: _FakeRun("Succeeded", run_id)
 
     fake = _FullFakeClient()
 
@@ -338,8 +339,8 @@ def test_pipeline_asset_skips_create_run_when_an_active_run_exists():
     import dagster as dg
     result = list(dg.materialize([asset_def]).get_asset_materialization_events())
     assert not create_run_calls
-    outcome = result[-1].materialization.metadata["outcome"].text
-    assert outcome == "skipped_already_active"
+    metadata = result[-1].materialization.metadata
+    assert (metadata["outcome"].text, metadata["run_id"].text, metadata["status"].text) == ("joined_active_run", "already-running-1", "Succeeded")
 
 
 def test_pipeline_asset_proceeds_normally_when_no_active_run():

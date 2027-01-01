@@ -19,20 +19,22 @@
       "type": "string",
       "enum": [
         "azure_queue",
+        "servicebus",
         "sqs",
         "rabbitmq"
       ],
       "label": "Service",
-      "description": "Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.",
+      "description": "Where the queue is: 'azure_queue' (Azure Storage), 'servicebus' (Azure Service Bus), 'sqs' (Amazon SQS) or 'rabbitmq'.",
       "required": true
     },
     "resource_key": {
       "type": "string",
       "label": "Connection",
-      "description": "Name (resource_key) of a connection in this project: an Azure storage, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here.",
+      "description": "Name (resource_key) of a connection in this project: an Azure storage, Service Bus, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here.",
       "required": false,
       "x-dagster-resource-type": [
         "AdlsResource",
+        "ServiceBusResource",
         "SQSResource",
         "RabbitMQResource"
       ],
@@ -41,6 +43,7 @@
         "field": "service",
         "values": [
           "azure_queue",
+          "servicebus",
           "sqs",
           "rabbitmq"
         ]
@@ -49,13 +52,14 @@
     "connection_env_var": {
       "type": "string",
       "label": "Connection Setting",
-      "description": "Environment variable holding the storage account's connection string (azure_queue) or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login.",
+      "description": "Environment variable holding the connection string of the storage account (azure_queue) or of the Service Bus namespace (servicebus), or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login.",
       "required": false,
       "ui:widget": "env_var",
       "x-dagster-visible-when": {
         "field": "service",
         "values": [
           "azure_queue",
+          "servicebus",
           "rabbitmq"
         ]
       }
@@ -75,7 +79,7 @@
     "queue_name": {
       "type": "string",
       "label": "Queue",
-      "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
+      "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. For a Service Bus topic: 'topic/subscription' to read, 'topic/' to send.",
       "required": true
     },
     "action": {
@@ -204,7 +208,7 @@
     "hide_seconds": {
       "type": "integer",
       "label": "Hide Seconds",
-      "description": "Seconds other readers don't see the messages while a run saves them (not for rabbitmq).",
+      "description": "Seconds other readers don't see the messages while a run saves them (azure_queue and sqs: the others keep them until the run is done).",
       "required": false,
       "default": 300,
       "x-dagster-visible-when": [
@@ -641,6 +645,7 @@
     "queue",
     "messages",
     "azure",
+    "servicebus",
     "aws",
     "sqs",
     "rabbitmq",

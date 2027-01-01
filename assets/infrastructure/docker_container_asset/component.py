@@ -2,6 +2,7 @@
 
 Wraps `dagster-docker` to run a container per materialization, wait for completion, and stream logs into the Dagster run log. Lighter-weight than k8s for local-dev or single-host pipelines.
 """
+import json
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -544,7 +545,7 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     tls_verify: bool = Field(default=True, description="Verify the Docker daemon's TLS certificate. Only meaningful when docker_base_url/tls_ca_cert_path/tls_client_cert_path are set.")
     retrieve_output: bool = Field(
         default=False,
-        description="Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters). The delegate path only prints container output to the run log, with no way to also hand it back to the caller as a value -- enabling this switches to this component's own direct container-creation path, which keeps a handle to the container after it exits.",
+        description="Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters), and its last line as 'return_value', read as JSON when it is JSON: the step's value in a task_graph_job (Airflow's XCom). The delegate path only prints container output to the run log, with no way to also hand it back to the caller as a value -- enabling this switches to this component's own direct container-creation path, which keeps a handle to the container after it exits.",
     )
     group_name: str = Field(default="docker", description="Asset group.")
     description: Optional[str] = Field(default=None, description="Asset description. Defaults to 'Docker container: {image}' when unset.")
@@ -737,6 +738,13 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
                 if output is not None:
                     metadata["container_output"] = dg.MetadataValue.text(output[-4000:])
+                    last = next((line for line in reversed(output.splitlines()) if line.strip()), None)
+                    if last is not None:
+                        try:
+                            found = json.loads(last)
+                            metadata["return_value"] = dg.MetadataValue.json(found) if isinstance(found, (dict, list)) else found
+                        except ValueError:
+                            metadata["return_value"] = last
                 return dg.MaterializeResult(metadata=metadata)
 
             from dagster_docker import execute_docker_container

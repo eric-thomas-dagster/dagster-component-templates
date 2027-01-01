@@ -38,6 +38,19 @@ botocore>=1.29.0
 | `group_name` | `str` | `"aws_sagemaker"` | Asset group name for all imported assets |
 | `description` | `str` | — | Description for the AWS SageMaker component |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in asset_overrides config. |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Source / target
 
 | Field | Type | Default | Description |
@@ -61,7 +74,9 @@ botocore>=1.29.0
 | `role_arn` | `str` | — | IAM execution role ARN override for newly-launched training/processing jobs. When unset, falls back to the template job's own RoleArn (the role the ORIGINAL completed job used). CreateTransformJob has no RoleArn paramete… _(full docs in schema.json + component README)_ |
 | `job_poll_interval_seconds` | `int` | `30` | Interval between DescribeTrainingJob/TransformJob/ProcessingJob polls while waiting for a launched job to reach a terminal state. |
 | `job_poll_timeout_seconds` | `int` | `3600` | Hard timeout (seconds) for a launched job to reach a terminal state before the Dagster run fails. |
-| `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-asset overrides keyed by the emitted asset's name (e.g. `training_job_xgboost_v1`, `pipeline_customer_scoring`). Today supports `depends_on: [upstream_key, ...]` to add Dagster asset dependencies. Matches the pattern… _(full docs in schema.json + component README)_ |
+| `wait_for_pipelines` | `bool` | `true` | Wait for a started pipeline to end and fail with it. Off: the step is done as soon as the pipeline has started. |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
+| `asset_overrides` | `Dict[str, AssetOverride]` | — | Per-asset overrides keyed by the emitted asset's name (e.g. `training_job_xgboost_v1`, `pipeline_customer_scoring`). Today supports `depends_on: [upstream_key, ...]` to add Dagster asset dependencies and `config: {...}`… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

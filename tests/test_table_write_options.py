@@ -52,6 +52,35 @@ def test_sql_server_limits_and_letters():
     assert options(_Engine("sqlite"), wide)["chunksize"] * 61 <= 32766
 
 
+@pytest.mark.parametrize("server, text, rows", [
+    ("x.datawarehouse.fabric.microsoft.com", "VARCHAR(max)", "multi"), ("x.sql.azuresynapse.net", "NVARCHAR(4000)", None), ("x.database.windows.net", "NVARCHAR(max)", "multi")])
+def test_fabric_and_synapse_types(server, text, rows):
+    from urllib.parse import quote_plus
+
+    from sqlalchemy.dialects import mssql
+
+    for url in (f"mssql+pyodbc://u:p@{server}/w", f"mssql+pyodbc:///?odbc_connect={quote_plus(f'Driver=x;Server={server};')}"):
+        engine = _Engine("mssql")
+        engine.url = url
+        got = _load("table-write options")["_table_write_options"](engine, pd.DataFrame({"city": ["Köln"], "at": pd.to_datetime(["2026-01-01"])}))
+        types = {c: t.compile(dialect=mssql.dialect()) for c, t in got["dtype"].items()}
+        assert types == ({"city": text, "at": "DATETIME2(6)"} if "fabric" in server else {"city": text}) and got["method"] == rows
+
+
+def test_clickhouse_gets_a_table_engine_and_columns_that_may_be_empty():
+    import sqlalchemy as sa
+
+    engine, asked = sa.create_engine("sqlite://"), []
+    engine.dialect.name = "clickhouse"
+    sa.event.listen(engine, "before_cursor_execute", lambda conn, cur, text, *_: asked.append(text))
+    df = pd.DataFrame({"id": [1], "price": [1.5], "city": ["Köln"], "50%": [True], "at": pd.to_datetime(["2026-01-01"])})
+    with pytest.raises(sa.exc.OperationalError):  # SQLite doesn't know these types
+        df.to_sql("t", engine, index=False, **_load("table-write options")["_table_write_options"](engine, df))
+    made = next(a for a in asked if a.startswith("CREATE TABLE"))
+    for part in ("Nullable(Int64)", "Nullable(Float64)", "Nullable(String)", '"50%" Nullable(Bool)', "Nullable(DateTime64(6))", "ENGINE = MergeTree ORDER BY tuple()"):
+        assert part in made, made
+
+
 def test_nested_cells_become_text():
     cells = _load("nested cells")["_cells_as_text"]
     got = cells(pd.DataFrame({"id": [1, 2], "more": [{"a": "ö"}, None], "tags": [["x"], ["y"]]}))

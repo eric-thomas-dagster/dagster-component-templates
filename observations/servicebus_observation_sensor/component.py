@@ -45,8 +45,8 @@ class ServiceBusObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable
         return ComponentFormConfig(label='Service Bus Observation Sensor', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if not (self.resource_key or self.namespace):
-            raise ValueError("servicebus_observation_sensor: choose a connection (resource_key) or fill in namespace.")
+        if not (self.resource_key or self.namespace or self.connection_string_env_var):
+            raise ValueError("servicebus_observation_sensor: choose a connection (resource_key) or fill in namespace or connection_string_env_var.")
         _self = self
         resource_key = self.resource_key
         required_resource_keys = {resource_key} if resource_key else set()

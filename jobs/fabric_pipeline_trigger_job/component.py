@@ -243,6 +243,40 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# BEGIN fabric job state (inlined per component; keep copies identical, see tests/test_fabric_job_state.py)
+def _fabric_job_state(url, headers, new_token, log, tries=6):
+    """What Fabric says about a job that is running.
+
+    One unanswered question says nothing about the job, so a busy or briefly unreachable service is asked again,
+    and a sign-in that ran out during a long job is renewed."""
+    import time
+
+    import requests
+
+    for attempt in range(1, tries + 1):
+        wait = min(2 ** attempt, 60)
+        try:
+            resp = requests.get(url, headers=headers, timeout=60)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            if attempt == tries:
+                raise
+            problem = str(e)
+        else:
+            code = getattr(resp, "status_code", 200)
+            if attempt == tries or not (code in (401, 408, 429) or code >= 500):
+                resp.raise_for_status()
+                return resp.json()
+            problem = f"answer {code}"
+            if code == 401:
+                headers["Authorization"], wait = f"Bearer {new_token()}", 0
+            else:
+                after = str((getattr(resp, "headers", None) or {}).get("Retry-After") or "")
+                wait = min(int(after), 300) if after.isdigit() else wait
+        log.warning(f"Fabric: no job status ({problem[:200]}); asking again in {wait}s.")
+        time.sleep(wait)
+# END fabric job state
+
+
 class FabricPipelineTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Op-job that triggers a Fabric pipeline / notebook / dataflow run."""
 
@@ -366,13 +400,11 @@ class FabricPipelineTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
             if not self.wait_for_completion:
                 return
 
-            elapsed = 0
+            elapsed, started = 0, time.monotonic()
             reached_fabric_terminal_state = False
             try:
                 while elapsed < self.max_wait_seconds:
-                    state_resp = requests.get(instance_url, headers=headers, timeout=60)
-                    state_resp.raise_for_status()
-                    state = state_resp.json()
+                    state = _fabric_job_state(instance_url, headers, lambda: cred.get_token(_FABRIC_SCOPE).token, context.log)
                     status = state.get("status", "Unknown")
                     context.log.info(f"Fabric job status={status} elapsed={elapsed}s")
 
@@ -405,7 +437,7 @@ class FabricPipelineTriggerJobComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise failure_exc
 
                     time.sleep(self.poll_interval_seconds)
-                    elapsed += self.poll_interval_seconds
+                    elapsed = int(time.monotonic() - started)
 
                 context.log.warning(f"Fabric job timed out after {elapsed}s.")
                 raise dg.Failure(description=f"Fabric job for item {self.item_id} timed out after {elapsed}s.")

@@ -446,6 +446,12 @@
       "label": "Description",
       "description": "Asset description. Defaults to 'Kubernetes Job: {image}' when unset.",
       "required": false
+    },
+    "return_last_log_line": {
+      "type": "boolean",
+      "label": "Return Last Log Line",
+      "description": "Keep the last line the container prints, as JSON when it is JSON, as `return_value` in the asset's metadata. In a task_graph_job step it is the step's value, for the steps after it (Airflow's do_xcom_push: print the JSON instead of writing /airflow/xcom/return.json). Not with use_pipes.",
+      "required": false
     }
   },
   "tags": [

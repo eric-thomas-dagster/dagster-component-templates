@@ -131,6 +131,34 @@ def _require_env(name: str) -> str:
     return value
 
 
+# BEGIN partition date rows (inlined per component; keep copies identical, see tests/test_partition_date_rows.py)
+def _in_partition_dates(context, values, date_key):
+    """True for each date that falls inside the partition `date_key`: a day, hour, week or month (or a cron period).
+
+    A date without a time zone counts as the partitions' own time zone."""
+    import pandas as pd
+
+    dates = pd.to_datetime(values, errors="coerce")
+    missed = dates.isna() & values.notna()
+    if missed.any() or dates.dtype == object:  # dates written in different ways in one column
+        dates = pd.to_datetime(values, errors="coerce", format="mixed", utc=dates.dtype == object)
+    try:
+        partitions = context.assets_def.partitions_def
+        for dimension in getattr(partitions, "partitions_defs", None) or ():
+            if dimension.name == "date":
+                partitions = dimension.partitions_def
+        window = partitions.time_window_for_partition_key(str(date_key))
+    except Exception:  # not a time partition: the key may still be a day, otherwise dates say nothing about it
+        if pd.isna(pd.to_datetime(str(date_key), errors="coerce")):
+            return dates.isna() | dates.notna()
+        return dates.dt.strftime("%Y-%m-%d") == str(date_key)
+    start, end = pd.Timestamp(window.start), pd.Timestamp(window.end)
+    if dates.dt.tz is None:
+        start, end = start.tz_localize(None), end.tz_localize(None)
+    return (dates >= start) & (dates < end)
+# END partition date rows
+
+
 class DataframeToEventHubComponent(Component, Model, Resolvable):
     """Send each DataFrame row to Azure Event Hubs as a JSON event.
 
@@ -398,8 +426,8 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
                     _date_key = _pk.keys_by_dimension.get("date", "") if _is_multi else str(_pk)
                     _static_key = next((_pk.keys_by_dimension[_d] for _d in (partition_static_dim, "static_dim", "segment") if _d and _d in _pk.keys_by_dimension), "") if _is_multi else None
                     if partition_date_column and partition_date_column in upstream.columns and _date_key:
-                        _col_dates = pd.to_datetime(upstream[partition_date_column], errors="coerce").dt.strftime("%Y-%m-%d")
-                        upstream = upstream[_col_dates == _date_key]
+                        _in_dates = _in_partition_dates(context, upstream[partition_date_column], _date_key)
+                        upstream = upstream[_in_dates]
                     if partition_static_column and partition_static_column in upstream.columns and _static_key:
                         upstream = upstream[upstream[partition_static_column].astype(str) == _static_key]
                     elif partition_static_column and partition_static_column in upstream.columns and not _is_multi:
@@ -422,33 +450,34 @@ class DataframeToEventHubComponent(Component, Model, Resolvable):
                     _require_env(conn_env_var), eventhub_name=eventhub_name
                 )
 
-            records = upstream.to_dict(orient="records")
+            # an empty cell is null: NaN is not JSON, and other readers refuse the whole event
+            records = upstream.astype(object).where(upstream.notna(), None).to_dict(orient="records")
+            groups = {}  # a batch has one partition key: rows with different keys never share one
+            for row in records:
+                key = row.get(partition_key_column) if partition_key_column else None
+                groups.setdefault(None if key is None or key == "" else str(key), []).append(row)
             context.log.info(
                 f"Sending {len(records)} events to Event Hub '{eventhub_name}'"
             )
 
             sent = 0
             try:
-                for chunk_start in range(0, len(records), batch_size):
-                    chunk = records[chunk_start : chunk_start + batch_size]
-                    pk = (
-                        str(chunk[0].get(partition_key_column, ""))
-                        if partition_key_column
-                        else None
-                    )
-                    batch = client.create_batch(partition_key=pk) if pk else client.create_batch()
-                    for row in chunk:
+                for key, rows in groups.items():
+                    batch = client.create_batch(partition_key=key)
+                    for row in rows:
                         evt = EventData(json.dumps(row, default=str))
-                        try:
-                            batch.add(evt)
-                        except ValueError:
+                        full = len(batch) >= batch_size
+                        if not full:
+                            try:
+                                batch.add(evt)
+                            except ValueError:
+                                if len(batch) == 0:  # one event larger than the hub takes
+                                    raise
+                                full = True
+                        if full and len(batch) > 0:
                             client.send_batch(batch)
                             sent += len(batch)
-                            batch = (
-                                client.create_batch(partition_key=pk)
-                                if pk
-                                else client.create_batch()
-                            )
+                            batch = client.create_batch(partition_key=key)
                             batch.add(evt)
                     if len(batch) > 0:
                         client.send_batch(batch)

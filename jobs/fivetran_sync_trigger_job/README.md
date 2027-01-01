@@ -13,7 +13,13 @@ Trigger a Fivetran connector sync via REST API.
 
 | Field | Type | Description |
 |---|---|---|
-| `connector_id` | `str` | Fivetran connector ID |
+| `connector_id` | `str` | Fivetran connection ID (Fivetran's REST API and UI now call this resource a 'connection'; the field keeps its original name for backward compatibility). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: api_key_env, api_secret_env. |
 
 ### Execution
 
@@ -32,6 +38,14 @@ Trigger a Fivetran connector sync via REST API.
 | `deps` | `List[str]` | — | Upstream asset keys. Only used when `asset_name` is set. |
 | `group_name` | `str` | — | Asset group name. Only used when `asset_name` is set. |
 
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Try again when the sync fails, up to this many times. Empty: no retries. |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between tries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the wait between tries grows: 'fixed' (default), 'linear' or 'exponential'. |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |
@@ -44,7 +58,6 @@ Trigger a Fivetran connector sync via REST API.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `schedule` | `str` | — | Cron schedule (None = no schedule). Ignored when `asset_name` is set. |
-| `resource_key` | `str` | — | Name (resource_key) of a Fivetran connection in this project (a fivetran_resource component). It fills in whichever of these are left empty: api_key_env, api_secret_env. |
 | `api_key_env` | `str` | `"FIVETRAN_API_KEY"` | — |
 | `api_secret_env` | `str` | `"FIVETRAN_API_SECRET"` | — |
 | `force` | `bool` | `false` | Sync even if no changes detected |

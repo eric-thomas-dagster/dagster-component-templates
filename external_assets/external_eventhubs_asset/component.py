@@ -282,8 +282,8 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='External Event Hubs Asset', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        if not (self.resource_key or self.namespace):
-            raise ValueError("external_eventhubs_asset: choose a connection (resource_key) or fill in namespace.")
+        if not (self.resource_key or self.namespace or self.connection_string_env_var):
+            raise ValueError("external_eventhubs_asset: choose a connection (resource_key) or fill in namespace or connection_string_env_var.")
         partitions_def = _build_partitions_def(
             self.partition_type,
             self.partition_start,
@@ -383,6 +383,8 @@ class ExternalEventHubsAsset(dg.Component, dg.Model, dg.Resolvable):
             obs_metadata = {
                 "partition_count": partition_count,
                 "max_last_enqueued_sequence_number": last_seq,
+                # every partition counts on its own: the highest number alone misses events in the others
+                "last_enqueued_sequence_numbers": {str(p.get("id", i)): p.get("last_enqueued_sequence_number", 0) for i, p in enumerate(props)},
                 "eventhub_name": _self.eventhub_name,
                 "namespace": _self.namespace or getattr(connection, "fully_qualified_namespace", ""),
             }

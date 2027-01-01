@@ -155,15 +155,41 @@ def _table_write_options(engine, df, rows=1000):
 
     Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
     rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
-    page lacks into '?', so text goes into NVARCHAR columns."""
+    page lacks into '?', so text goes into NVARCHAR columns. ClickHouse makes no table without a table engine, and its
+    columns take no empty values unless told to: a table that isn't there yet becomes a MergeTree of nullable columns."""
     mssql = engine.dialect.name == "mssql"
+    if engine.dialect.name.startswith("clickhouse"):
+        from sqlalchemy import DDL, event
+
+        kinds = {"big_integer": "Int64", "integer": "Int32", "small_integer": "Int16", "float": "Float64", "boolean": "Bool",
+                 "date": "Date32", "datetime": "DateTime64(6)", "TIMESTAMP": "DateTime64(6)"}
+
+        def _clickhouse_table(conn, clause, many, one, *_):
+            if getattr(clause, "__visit_name__", "") == "create_table" and getattr(clause.element, "engine", None) is None:
+                names = conn.dialect.identifier_preparer
+                columns = ", ".join(f"{names.quote_identifier(c.name)} Nullable({kinds.get(c.type.__visit_name__, 'String')})" for c in clause.element.columns)
+                clause = DDL(f"CREATE TABLE {names.format_table(clause.element)} ({columns}) ENGINE = MergeTree ORDER BY tuple()".replace("%", "%%"))
+            return clause, many, one
+
+        event.listen(engine, "before_execute", _clickhouse_table, retval=True)
     rows = min(rows or 1000, 1000) if mssql else rows or 1000
     options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
     if mssql:
-        from sqlalchemy import NVARCHAR
+        from urllib.parse import unquote
 
+        from sqlalchemy import NVARCHAR, VARCHAR
+        from sqlalchemy.dialects.mssql import DATETIME2
+
+        server = unquote(str(getattr(getattr(engine, "engine", engine), "url", ""))).lower()
+        fabric = "datawarehouse.fabric.microsoft.com" in server or "datawarehouse.pbidedicated.windows.net" in server
+        synapse = "sql.azuresynapse.net" in server
         text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
-        options["dtype"] = {c: NVARCHAR(None) for c in text}
+        # A Fabric warehouse has no NVARCHAR and no DATETIME; its VARCHAR holds every letter.
+        options["dtype"] = {c: VARCHAR(None) if fabric else NVARCHAR(4000 if synapse else None) for c in text}
+        if fabric:
+            options["dtype"].update({c: DATETIME2(6) for i, c in enumerate(df.columns) if str(df.dtypes.iloc[i]).startswith("datetime64")})
+        if synapse:  # takes one row per INSERT
+            options["method"] = None
     return options
 # END table-write options
 
@@ -516,6 +542,13 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     eventhub_name=_self.eventhub_name,
                 )
 
+            # Appending goes on after the last event a run saved: reading from the start again would save everything twice.
+            places = {}
+            if _self.if_exists == "append":
+                last = context.instance.get_latest_materialization_event(context.asset_key)
+                saved = last.asset_materialization.metadata.get("read_up_to") if last and last.asset_materialization else None
+                places = dict(saved.value) if saved is not None and isinstance(saved.value, dict) else {}
+
             records = []
             context.log.info(f"Consuming up to {max_evts} events from {_self.eventhub_name}")
 
@@ -528,6 +561,19 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             for partition_id in partition_ids:
                 if len(records) >= max_evts:
                     break
+                start, inclusive = "-1", False
+                if config.sequence_number is not None and config.partition_id == partition_id:
+                    start, inclusive = config.sequence_number, True
+                elif partition_id in places:
+                    with open_client() as client:
+                        newest = client.get_partition_properties(partition_id)["last_enqueued_sequence_number"]
+                    if newest < places[partition_id]:
+                        context.log.warning(f"Partition {partition_id} is shorter than what the last run read (was the hub made anew?): reading it from the start.")
+                        places.pop(partition_id)
+                    elif newest == places[partition_id]:
+                        continue
+                    else:
+                        start = places[partition_id]
                 failures = []
                 # receive_batch() only returns once its client is closed, so each partition gets its own.
                 reader = open_client()
@@ -542,6 +588,7 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 records.extend(body)
                         except Exception as e:
                             context.log.warning(f"Skipping unparseable event: {e}")
+                        places[partition_context.partition_id] = max(event.sequence_number, places.get(partition_context.partition_id, -1))
                         if len(records) >= max_evts:
                             break
                     if not events or len(records) >= max_evts:  # no events: nothing new within max_wait_time
@@ -558,7 +605,8 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         max_batch_size=min(300, max_evts),
                         max_wait_time=_self.max_wait_seconds,
                         partition_id=partition_id,
-                        starting_position=config.sequence_number if config.sequence_number is not None else "-1",
+                        starting_position=start,
+                        starting_position_inclusive=inclusive,
                     )
                 finally:
                     reader.close()
@@ -567,7 +615,7 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             if not records:
                 context.log.info("No events consumed.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "eventhub": _self.eventhub_name})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "eventhub": _self.eventhub_name, "read_up_to": dg.MetadataValue.json(places)})
 
             df = pd.DataFrame(records)
             context.log.info(f"Consumed {len(records)} events → {len(df)} rows, {len(df.columns)} columns")
@@ -603,6 +651,7 @@ class EventHubsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "columns": list(df.columns),
                 "eventhub": _self.eventhub_name,
                 "events_consumed": len(records),
+                "read_up_to": dg.MetadataValue.json(places),
                 "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
             })
 

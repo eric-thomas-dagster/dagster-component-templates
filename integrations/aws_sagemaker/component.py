@@ -23,7 +23,7 @@ from dagster import AssetKey  # auto-added for hierarchical keys
 import re
 import time
 from dataclasses import dataclass
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional, Union
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -43,6 +43,8 @@ from dagster import (
     Model,
     MetadataValue,
     Failure,
+    Output,
+    SkipReason,
 )
 from pydantic import Field
 
@@ -138,6 +140,46 @@ def _clone_create_kwargs(describe_response: Dict[str, Any], allowed_fields: set)
     return {k: v for k, v in describe_response.items() if k in allowed_fields and v is not None}
 
 
+# A job this component launches is named <template>-dg<milliseconds>; before, it was <template>-<seconds>.
+_OURS = re.compile(r"-dg\d{13}$")
+
+
+def _new_job_name(name: str) -> str:
+    """A name SageMaker takes (63 characters at most) and that no launch at the same moment shares."""
+    return f"{name[:47].rstrip('-')}-dg{int(time.time() * 1000)}"
+
+
+def _group_launches(jobs: List[Dict[str, Any]], name_key: str) -> Dict[str, str]:
+    """{job: the latest run of it}. A run launched from here is another run of its template, not one more job."""
+    names = [job[name_key] for job in jobs]
+    originals = [n for n in names if not _OURS.search(n)]
+    latest: Dict[str, Any] = {}
+    for job in jobs:
+        name = base = job[name_key]
+        if _OURS.search(name):
+            base = _OURS.sub("", name)
+            base = next((n for n in originals if n[:47].rstrip("-") == base), base)
+        elif re.sub(r"-\d{10}$", "", name) in originals:
+            base = re.sub(r"-\d{10}$", "", name)
+        created = job.get("CreationTime")
+        if base not in latest or (created and latest[base][0] and created > latest[base][0]):
+            latest[base] = (created, name)
+    return {base: name for base, (_, name) in sorted(latest.items())}
+
+
+def _create_training_job(sagemaker, create_kwargs: Dict[str, Any], log) -> None:
+    """CreateTrainingJob. Amazon's own algorithms report metric definitions but refuse to be given any."""
+    try:
+        sagemaker.create_training_job(**create_kwargs)
+    except ClientError as e:
+        algorithm = create_kwargs.get("AlgorithmSpecification") or {}
+        if "metric definitions" not in str(e).lower() or "MetricDefinitions" not in algorithm:
+            raise
+        log.info("This algorithm brings its own metric definitions; launching without the template's.")
+        rest = {k: v for k, v in algorithm.items() if k != "MetricDefinitions"}
+        sagemaker.create_training_job(**{**create_kwargs, "AlgorithmSpecification": rest})
+
+
 def _poll_sagemaker_job(
     describe_call,
     status_key: str,
@@ -157,7 +199,7 @@ def _poll_sagemaker_job(
     while True:
         resp = describe_call()
         status = resp.get(status_key)
-        if status in ("Completed",):
+        if status in ("Completed", "Succeeded"):
             return resp
         if status in _TERMINAL_FAILURE_STATUSES:
             raise Failure(
@@ -255,6 +297,183 @@ def _use_connection(component, context, settings, required=(), service=None, key
         raise ValueError(f"{type(component).__name__}: set {', '.join(missing)}, or {key} to a connection that has it.")
     return component
 # END connection helper
+
+
+# BEGIN partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port.py)
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions-def builder
+
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _partition_env(tokens):
+    """DAGSTER_PARTITION_* environment variables for a partitioned run (empty when unpartitioned)."""
+    if not tokens:
+        return {}
+    env = {"DAGSTER_PARTITION_KEY": tokens["partition_key"]}
+    for token, name in (("partition_date", "DAGSTER_PARTITION_DATE"), ("partition_start", "DAGSTER_PARTITION_START"),
+                        ("partition_end", "DAGSTER_PARTITION_END")):
+        if token in tokens:
+            env[name] = tokens[token]
+    return env
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_partition(v, tokens) for v in value)
+    return value
+# END partition-vars helper
 
 
 class AWSSageMakerComponent(Component, Model, Resolvable):
@@ -370,6 +589,24 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         description="Hard timeout (seconds) for a launched job to reach a terminal state before the Dagster run fails.",
     )
 
+    wait_for_pipelines: bool = Field(
+        default=True,
+        description="Wait for a started pipeline to end and fail with it. Off: the step is done as soon as the pipeline has started.",
+    )
+
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in asset_overrides config.",
+    )
+    partition_start: Optional[str] = Field(default=None, description="First partition date, e.g. '2026-01-01'. Needed for time-based partitions.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Values for static or multi partitions, e.g. 'north,south'.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name of the dynamic partition set (partition_type='dynamic').")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="Format of the partition keys when partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="0 offers only finished periods (yesterday and before). 1 also offers the current one.")
+    partition_timezone: Optional[str] = Field(default=None, description="Timezone of the partitions, e.g. 'America/New_York' (default UTC).")
+
     group_name: str = Field(
         default="aws_sagemaker",
         description="Asset group name for all imported assets"
@@ -385,7 +622,8 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         description=(
             "Per-asset overrides keyed by the emitted asset's name (e.g. "
             "`training_job_xgboost_v1`, `pipeline_customer_scoring`). Today supports "
-            "`depends_on: [upstream_key, ...]` to add Dagster asset dependencies. "
+            "`depends_on: [upstream_key, ...]` to add Dagster asset dependencies and "
+            "`config: {...}` to change what a run is launched with (for a pipeline: `PipelineParameters: {name: value}`). "
             "Matches the pattern used by the official Databricks workspace component."
         ),
     )
@@ -416,91 +654,36 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                 return False
 
         # Tag filter
-        if self.filter_by_tags and tags:
+        if self.filter_by_tags:
             required_keys = [k.strip() for k in self.filter_by_tags.split(",")]
-            tag_dict = {tag["Key"]: tag["Value"] for tag in tags}
+            tag_dict = {tag["Key"]: tag["Value"] for tag in tags or []}
             if not all(key in tag_dict for key in required_keys):
                 return False
 
         return True
 
-    def _list_training_job_definitions(self, session: boto3.Session) -> List[str]:
-        """List recent training jobs to use as templates."""
-        sagemaker = session.client("sagemaker")
-        job_names = []
+    def _tags(self, sagemaker, arn: Optional[str]) -> List[Dict[str, str]]:
+        """An entity's tags, looked up only when there is a tag filter."""
+        if not self.filter_by_tags or not arn:
+            return []
+        return sagemaker.list_tags(ResourceArn=arn).get("Tags", [])
 
+    def _list_jobs(self, sagemaker, kind: str, **when) -> List[Dict[str, Any]]:
+        """Completed jobs of one kind ('Training', 'Transform' or 'Processing') that pass the filters."""
+        jobs = []
+        for page in sagemaker.get_paginator(f"list_{kind.lower()}_jobs").paginate(StatusEquals="Completed", **when):
+            for job in page[f"{kind}JobSummaries"]:
+                if self._matches_filters(job[f"{kind}JobName"], self._tags(sagemaker, job.get(f"{kind}JobArn"))):
+                    jobs.append(job)
+        return jobs
+
+    def _job_templates(self, session: boto3.Session, kind: str) -> Dict[str, str]:
+        """{job: its latest run in the last 30 days, which new runs are copied from}."""
         try:
-            # Get recent training jobs (last 30 days)
-            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
-
-            paginator = sagemaker.get_paginator("list_training_jobs")
-            for page in paginator.paginate(
-                CreationTimeAfter=creation_time_after,
-                StatusEquals="Completed",
-                MaxResults=100
-            ):
-                for job in page["TrainingJobSummaries"]:
-                    job_name = job["TrainingJobName"]
-                    tags_response = sagemaker.list_tags(ResourceArn=job["TrainingJobArn"])
-                    tags = tags_response.get("Tags", [])
-
-                    if self._matches_filters(job_name, tags):
-                        job_names.append(job_name)
-
+            since = datetime.now(timezone.utc) - timedelta(days=30)
+            return _group_launches(self._list_jobs(session.client("sagemaker"), kind, CreationTimeAfter=since), f"{kind}JobName")
         except ClientError as e:
-            raise Exception(f"Failed to list training jobs: {e}")
-
-        return job_names
-
-    def _list_transform_job_definitions(self, session: boto3.Session) -> List[str]:
-        """List recent transform jobs to use as templates."""
-        sagemaker = session.client("sagemaker")
-        job_names = []
-
-        try:
-            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
-
-            paginator = sagemaker.get_paginator("list_transform_jobs")
-            for page in paginator.paginate(
-                CreationTimeAfter=creation_time_after,
-                StatusEquals="Completed",
-                MaxResults=100
-            ):
-                for job in page["TransformJobSummaries"]:
-                    job_name = job["TransformJobName"]
-
-                    if self._matches_filters(job_name):
-                        job_names.append(job_name)
-
-        except ClientError as e:
-            raise Exception(f"Failed to list transform jobs: {e}")
-
-        return job_names
-
-    def _list_processing_job_definitions(self, session: boto3.Session) -> List[str]:
-        """List recent processing jobs to use as templates."""
-        sagemaker = session.client("sagemaker")
-        job_names = []
-
-        try:
-            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
-
-            paginator = sagemaker.get_paginator("list_processing_jobs")
-            for page in paginator.paginate(
-                CreationTimeAfter=creation_time_after,
-                StatusEquals="Completed",
-                MaxResults=100
-            ):
-                for job in page["ProcessingJobSummaries"]:
-                    job_name = job["ProcessingJobName"]
-
-                    if self._matches_filters(job_name):
-                        job_names.append(job_name)
-
-        except ClientError as e:
-            raise Exception(f"Failed to list processing jobs: {e}")
-
-        return job_names
+            raise Exception(f"Failed to list {kind.lower()} jobs: {e}")
 
     def _list_pipelines(self, session: boto3.Session) -> List[Dict[str, str]]:
         """List SageMaker pipelines."""
@@ -513,7 +696,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                 for pipeline in page["PipelineSummaries"]:
                     pipeline_name = pipeline["PipelineName"]
 
-                    if self._matches_filters(pipeline_name):
+                    if self._matches_filters(pipeline_name, self._tags(sagemaker, pipeline.get("PipelineArn"))):
                         pipelines.append({
                             "name": pipeline_name,
                             "arn": pipeline["PipelineArn"]
@@ -527,16 +710,14 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
     def _get_training_job_assets(self, session: boto3.Session) -> List:
         """Generate training job assets."""
         assets = []
-        job_names = self._list_training_job_definitions(session)
-
-        for job_name in job_names:
-            asset_key = f"training_job_{job_name}"
+        for name, job_name in self._job_templates(session, "Training").items():
+            asset_key = f"training_job_{name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-            assets.append(self._make_training_asset(job_name, asset_key, override_deps))
+            assets.append(self._make_training_asset(job_name, asset_key, override_deps, name=name))
 
         return assets
 
-    def _make_training_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+    def _make_training_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey], name: Optional[str] = None):
         """Factory for ONE training-job asset.
 
         Deliberately a separate method (not a function defined inline in the
@@ -555,6 +736,11 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             key=AssetKey.from_user_string(asset_key),
             deps=override_deps,
             group_name=self.group_name,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
             metadata={
                 "job_name": job_name,
                 "job_type": "training",
@@ -569,16 +755,16 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_training_job(TrainingJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
+                new_job_name = _new_job_name(name or job_name)
 
                 create_kwargs = _clone_create_kwargs(orig_job, _TRAINING_JOB_CLONE_FIELDS)
                 create_kwargs["TrainingJobName"] = new_job_name
                 if self.role_arn:
                     create_kwargs["RoleArn"] = self.role_arn
-                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+                create_kwargs.update(_substitute_partition(_resolve_override_config(self.asset_overrides, asset_key), _partition_vars(context)))
 
                 context.log.info(f"Launching training job: {new_job_name}")
-                sagemaker.create_training_job(**create_kwargs)
+                _create_training_job(sagemaker, create_kwargs, context.log)
 
                 final = _poll_sagemaker_job(
                     describe_call=lambda: sagemaker.describe_training_job(TrainingJobName=new_job_name),
@@ -590,7 +776,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                     log=context.log,
                 )
 
-                return {
+                result = {
                     "original_job": job_name,
                     "new_job_name": new_job_name,
                     "status": final.get("TrainingJobStatus", ""),
@@ -598,6 +784,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                     "instance_type": final.get("ResourceConfig", {}).get("InstanceType", ""),
                     "role_arn": create_kwargs.get("RoleArn", ""),
                 }
+                return Output(result, metadata=result)
 
             except ClientError as e:
                 context.log.error(f"Failed to create training job: {e}")
@@ -608,16 +795,14 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
     def _get_transform_job_assets(self, session: boto3.Session) -> List:
         """Generate transform job assets."""
         assets = []
-        job_names = self._list_transform_job_definitions(session)
-
-        for job_name in job_names:
-            asset_key = f"transform_job_{job_name}"
+        for name, job_name in self._job_templates(session, "Transform").items():
+            asset_key = f"transform_job_{name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-            assets.append(self._make_transform_asset(job_name, asset_key, override_deps))
+            assets.append(self._make_transform_asset(job_name, asset_key, override_deps, name=name))
 
         return assets
 
-    def _make_transform_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+    def _make_transform_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey], name: Optional[str] = None):
         """Factory for ONE transform-job asset -- see `_make_training_asset`'s
         docstring for why this is a factory method, not an inline closure
         with default-param loop-variable capture."""
@@ -626,6 +811,11 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             key=AssetKey.from_user_string(asset_key),
             deps=override_deps,
             group_name=self.group_name,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
             metadata={
                 "job_name": job_name,
                 "job_type": "transform",
@@ -640,13 +830,13 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_transform_job(TransformJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
+                new_job_name = _new_job_name(name or job_name)
 
                 # CreateTransformJob has no RoleArn param -- self.role_arn is
                 # deliberately not applied here (see the field's own docstring).
                 create_kwargs = _clone_create_kwargs(orig_job, _TRANSFORM_JOB_CLONE_FIELDS)
                 create_kwargs["TransformJobName"] = new_job_name
-                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+                create_kwargs.update(_substitute_partition(_resolve_override_config(self.asset_overrides, asset_key), _partition_vars(context)))
 
                 context.log.info(f"Launching transform job: {new_job_name}")
                 sagemaker.create_transform_job(**create_kwargs)
@@ -661,13 +851,14 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                     log=context.log,
                 )
 
-                return {
+                result = {
                     "original_job": job_name,
                     "new_job_name": new_job_name,
                     "status": final.get("TransformJobStatus", ""),
                     "model_name": final.get("ModelName", ""),
                     "instance_type": final.get("TransformResources", {}).get("InstanceType", ""),
                 }
+                return Output(result, metadata=result)
 
             except ClientError as e:
                 context.log.error(f"Failed to create transform job: {e}")
@@ -678,16 +869,14 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
     def _get_processing_job_assets(self, session: boto3.Session) -> List:
         """Generate processing job assets."""
         assets = []
-        job_names = self._list_processing_job_definitions(session)
-
-        for job_name in job_names:
-            asset_key = f"processing_job_{job_name}"
+        for name, job_name in self._job_templates(session, "Processing").items():
+            asset_key = f"processing_job_{name}"
             override_deps = _resolve_override_deps(self.asset_overrides, asset_key)
-            assets.append(self._make_processing_asset(job_name, asset_key, override_deps))
+            assets.append(self._make_processing_asset(job_name, asset_key, override_deps, name=name))
 
         return assets
 
-    def _make_processing_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey]):
+    def _make_processing_asset(self, job_name: str, asset_key: str, override_deps: List[AssetKey], name: Optional[str] = None):
         """Factory for ONE processing-job asset -- see `_make_training_asset`'s
         docstring for why this is a factory method, not an inline closure
         with default-param loop-variable capture."""
@@ -696,6 +885,11 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             key=AssetKey.from_user_string(asset_key),
             deps=override_deps,
             group_name=self.group_name,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
             metadata={
                 "job_name": job_name,
                 "job_type": "processing",
@@ -710,13 +904,13 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_processing_job(ProcessingJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
+                new_job_name = _new_job_name(name or job_name)
 
                 create_kwargs = _clone_create_kwargs(orig_job, _PROCESSING_JOB_CLONE_FIELDS)
                 create_kwargs["ProcessingJobName"] = new_job_name
                 if self.role_arn:
                     create_kwargs["RoleArn"] = self.role_arn
-                create_kwargs.update(_resolve_override_config(self.asset_overrides, asset_key))
+                create_kwargs.update(_substitute_partition(_resolve_override_config(self.asset_overrides, asset_key), _partition_vars(context)))
 
                 context.log.info(f"Launching processing job: {new_job_name}")
                 sagemaker.create_processing_job(**create_kwargs)
@@ -731,13 +925,14 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                     log=context.log,
                 )
 
-                return {
+                result = {
                     "original_job": job_name,
                     "new_job_name": new_job_name,
                     "status": final.get("ProcessingJobStatus", ""),
                     "instance_type": final.get("ProcessingResources", {}).get("ClusterConfig", {}).get("InstanceType", ""),
                     "role_arn": create_kwargs.get("RoleArn", ""),
                 }
+                return Output(result, metadata=result)
 
             except ClientError as e:
                 context.log.error(f"Failed to create processing job: {e}")
@@ -769,6 +964,11 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             key=AssetKey.from_user_string(asset_key),
             deps=override_deps,
             group_name=self.group_name,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
             metadata={
                 "pipeline_name": pipeline_name,
                 "aws_region": self.aws_region,
@@ -780,22 +980,30 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             sagemaker = session.client("sagemaker")
 
             try:
-                # Start pipeline execution
-                response = sagemaker.start_pipeline_execution(
-                    PipelineName=pipeline_name,
-                    PipelineExecutionDisplayName=f"execution-{int(datetime.now(timezone.utc).timestamp())}"
-                )
-
-                execution_arn = response["PipelineExecutionArn"]
+                start_kwargs: Dict[str, Any] = {
+                    "PipelineName": pipeline_name,
+                    "PipelineExecutionDisplayName": f"execution-{int(time.time() * 1000)}",
+                }
+                start_kwargs.update(_substitute_partition(_resolve_override_config(self.asset_overrides, asset_key), _partition_vars(context)))
+                parameters = start_kwargs.get("PipelineParameters")
+                if isinstance(parameters, dict):  # {name: value} is enough
+                    start_kwargs["PipelineParameters"] = [{"Name": str(k), "Value": str(v)} for k, v in parameters.items()]
+                execution_arn = sagemaker.start_pipeline_execution(**start_kwargs)["PipelineExecutionArn"]
                 context.log.info(f"Pipeline execution started: {execution_arn}")
 
-                metadata = {
-                    "pipeline_name": pipeline_name,
-                    "execution_arn": execution_arn,
-                    "status": "Executing"
-                }
-
-                return metadata
+                status = "Executing"
+                if self.wait_for_pipelines:
+                    status = _poll_sagemaker_job(
+                        describe_call=lambda: sagemaker.describe_pipeline_execution(PipelineExecutionArn=execution_arn),
+                        status_key="PipelineExecutionStatus",
+                        poll_interval_seconds=self.job_poll_interval_seconds,
+                        poll_timeout_seconds=self.job_poll_timeout_seconds,
+                        job_name=pipeline_name,
+                        job_kind="pipeline",
+                        log=context.log,
+                    )["PipelineExecutionStatus"]
+                result = {"pipeline_name": pipeline_name, "execution_arn": execution_arn, "status": status}
+                return Output(result, metadata=result)
 
             except ClientError as e:
                 context.log.error(f"Failed to start pipeline: {e}")
@@ -829,31 +1037,30 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             now = datetime.now(timezone.utc)
 
             asset_events: List[AssetMaterialization] = []
-            # Observe completed training jobs
-            if self.import_training_jobs:
+            for kind, wanted in (
+                ("Training", self.import_training_jobs),
+                ("Transform", self.import_transform_jobs),
+                ("Processing", self.import_processing_jobs),
+            ):
+                if not wanted:
+                    continue
                 try:
-                    paginator = sagemaker.get_paginator("list_training_jobs")
-                    for page in paginator.paginate(
-                        StatusEquals="Completed",
-                        LastModifiedTimeAfter=last_check,
-                        LastModifiedTimeBefore=now
-                    ):
-                        for job in page["TrainingJobSummaries"]:
-                            job_name = job["TrainingJobName"]
-
-                            if self._matches_filters(job_name):
-                                asset_key = f"training_job_{job_name}"
-
-                                asset_events.append(AssetMaterialization(
-                                    asset_key=asset_key,
-                                    metadata={
-                                        "job_name": MetadataValue.text(job_name),
-                                        "status": MetadataValue.text("Completed"),
-                                        "observed_at": MetadataValue.text(now.isoformat()),
-                                    },
-                                ))
+                    jobs = self._list_jobs(sagemaker, kind, LastModifiedTimeAfter=last_check, LastModifiedTimeBefore=now)
                 except ClientError as e:
-                    context.log.warning(f"Failed to list training jobs: {e}")
+                    context.log.warning(f"Failed to list {kind.lower()} jobs: {e}")
+                    return SkipReason(f"Couldn't list {kind.lower()} jobs, trying the same period again next time: {e}")
+                for job in jobs:
+                    job_name = job[f"{kind}JobName"]
+                    if _OURS.search(job_name):  # launched from here: its own run wrote it down
+                        continue
+                    asset_events.append(AssetMaterialization(
+                        asset_key=AssetKey.from_user_string(f"{kind.lower()}_job_{job_name}"),
+                        metadata={
+                            "job_name": MetadataValue.text(job_name),
+                            "status": MetadataValue.text("Completed"),
+                            "observed_at": MetadataValue.text(now.isoformat()),
+                        },
+                    ))
 
             return SensorResult(
                 asset_events=asset_events,

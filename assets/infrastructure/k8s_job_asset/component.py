@@ -5,6 +5,7 @@ completion, and surface stdout/stderr in the Dagster run log. Useful for compute
 run in-cluster (training jobs, batch jobs, anything containerized) -- the Airflow
 `KubernetesPodOperator` equivalent.
 """
+import uuid
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import dagster as dg
@@ -414,6 +415,28 @@ def _render_run_template(value, tokens):
 # END run-template vars
 
 
+def _last_log_line(namespace: str, job_name: str):
+    """What the job's pod printed last; JSON is read as JSON. dagster-k8s has signed in to the cluster by now."""
+    import json
+
+    import kubernetes
+
+    api = kubernetes.client.CoreV1Api()
+    pods = api.list_namespaced_pod(namespace, label_selector=f"job-name={job_name}").items
+    pod = max(pods, key=lambda p: p.metadata.creation_timestamp) if pods else None
+    if pod is None:
+        raise dg.Failure(description=f"return_last_log_line: the pod of the job {job_name} is gone, so its log can't be read.")
+    log = api.read_namespaced_pod_log(pod.metadata.name, namespace, container=pod.spec.containers[0].name, tail_lines=20)
+    lines = [line for line in log.splitlines() if line.strip()]
+    if not lines:
+        return None
+    try:
+        return json.loads(lines[-1])
+    except ValueError:
+        return lines[-1]
+
+
+
 class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run a Kubernetes Job as a Dagster asset via dagster-k8s's `execute_k8s_job` -- the Airflow
     `KubernetesPodOperator` equivalent."""
@@ -447,6 +470,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Raw Kubernetes VolumeMount specs for the Job's container (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volumemount-v1-core). Pass straight through.",
     )
+    return_last_log_line: bool = Field(default=False, description="Keep the last line the container prints, as JSON when it is JSON, as `return_value` in the asset's metadata. In a task_graph_job step it is the step's value, for the steps after it (Airflow's do_xcom_push: print the JSON instead of writing /airflow/xcom/return.json). Not with use_pipes.")
     timeout_seconds: Optional[int] = Field(
         default=None,
         description="Raise if the Job takes longer than this many seconds -- enforced natively by dagster-k8s's execute_k8s_job (timeout=) or PipesK8sClient (pod_wait_timeout=, use_pipes=True), not a client-side watchdog.",
@@ -804,6 +828,9 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if ttl_seconds_after_finished is not None:
                 _job_spec_config["ttl_seconds_after_finished"] = ttl_seconds_after_finished
 
+            if timeout_seconds:
+                _job_spec_config["active_deadline_seconds"] = int(timeout_seconds)  # the cluster stops the pod; dagster-k8s only stops waiting
+
             _execute_kwargs: Dict[str, Any] = {}
             if delete_failed_k8s_jobs is not None:
                 _execute_kwargs["delete_failed_k8s_jobs"] = delete_failed_k8s_jobs
@@ -842,6 +869,10 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 else (in_cluster if in_cluster is not None else True)
             )
 
+            job_name = k8s_job_name
+            if self.return_last_log_line and not job_name:
+                job_name = f"dagster-{context.run_id[:8]}-{uuid.uuid4().hex[:12]}"  # known here, so that its pod can be found
+
             execute_k8s_job(
                 context=context,
                 image=image,
@@ -851,7 +882,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 # unique per run AND per op/asset. The previous `run_id[:32]` override discarded
                 # that uniqueness -- run_id is shared by every step in a run, so two k8s_job_asset
                 # steps (or two ops) in the same run collided on the identical Job name.
-                k8s_job_name=k8s_job_name,
+                k8s_job_name=job_name,
                 namespace=ns,
                 resources=resources,
                 env_vars=env_var_list,
@@ -872,5 +903,9 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 _kubeconfig_file_context=kube_context,
                 **_execute_kwargs,
             )
-            return dg.MaterializeResult(metadata={"image": dg.MetadataValue.text(image), "namespace": dg.MetadataValue.text(ns)})
+            metadata = {"image": dg.MetadataValue.text(image), "namespace": dg.MetadataValue.text(ns)}
+            if self.return_last_log_line:
+                value = _last_log_line(ns, f"{job_name}-{context.retry_number}" if context.retry_number else job_name)
+                metadata["return_value"] = dg.MetadataValue.json(value) if isinstance(value, (dict, list)) else value
+            return dg.MaterializeResult(metadata=metadata)
         return dg.Definitions(assets=[_k8s_asset])

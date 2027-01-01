@@ -180,7 +180,7 @@ def test_servicebus(kind, azure, monkeypatch):
     management = pytest.importorskip("azure.servicebus.management")
     connection, signed_in = azure
     seen = {}
-    message = SimpleNamespace(message_id="1", body=[b"x"], subject="", content_type="", enqueued_time_utc=NOW)
+    message = SimpleNamespace(message_id="1", body=[b"x"], subject="", content_type="", enqueued_time_utc=NOW, sequence_number=1)
 
     class Receiver:
         __enter__ = lambda self: self

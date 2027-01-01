@@ -220,15 +220,41 @@ def _table_write_options(engine, df, rows=1000):
 
     Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
     rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
-    page lacks into '?', so text goes into NVARCHAR columns."""
+    page lacks into '?', so text goes into NVARCHAR columns. ClickHouse makes no table without a table engine, and its
+    columns take no empty values unless told to: a table that isn't there yet becomes a MergeTree of nullable columns."""
     mssql = engine.dialect.name == "mssql"
+    if engine.dialect.name.startswith("clickhouse"):
+        from sqlalchemy import DDL, event
+
+        kinds = {"big_integer": "Int64", "integer": "Int32", "small_integer": "Int16", "float": "Float64", "boolean": "Bool",
+                 "date": "Date32", "datetime": "DateTime64(6)", "TIMESTAMP": "DateTime64(6)"}
+
+        def _clickhouse_table(conn, clause, many, one, *_):
+            if getattr(clause, "__visit_name__", "") == "create_table" and getattr(clause.element, "engine", None) is None:
+                names = conn.dialect.identifier_preparer
+                columns = ", ".join(f"{names.quote_identifier(c.name)} Nullable({kinds.get(c.type.__visit_name__, 'String')})" for c in clause.element.columns)
+                clause = DDL(f"CREATE TABLE {names.format_table(clause.element)} ({columns}) ENGINE = MergeTree ORDER BY tuple()".replace("%", "%%"))
+            return clause, many, one
+
+        event.listen(engine, "before_execute", _clickhouse_table, retval=True)
     rows = min(rows or 1000, 1000) if mssql else rows or 1000
     options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
     if mssql:
-        from sqlalchemy import NVARCHAR
+        from urllib.parse import unquote
 
+        from sqlalchemy import NVARCHAR, VARCHAR
+        from sqlalchemy.dialects.mssql import DATETIME2
+
+        server = unquote(str(getattr(getattr(engine, "engine", engine), "url", ""))).lower()
+        fabric = "datawarehouse.fabric.microsoft.com" in server or "datawarehouse.pbidedicated.windows.net" in server
+        synapse = "sql.azuresynapse.net" in server
         text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
-        options["dtype"] = {c: NVARCHAR(None) for c in text}
+        # A Fabric warehouse has no NVARCHAR and no DATETIME; its VARCHAR holds every letter.
+        options["dtype"] = {c: VARCHAR(None) if fabric else NVARCHAR(4000 if synapse else None) for c in text}
+        if fabric:
+            options["dtype"].update({c: DATETIME2(6) for i, c in enumerate(df.columns) if str(df.dtypes.iloc[i]).startswith("datetime64")})
+        if synapse:  # takes one row per INSERT
+            options["method"] = None
     return options
 # END table-write options
 
@@ -269,6 +295,34 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
             out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
     return out
 # END field-shape normalization
+
+
+# BEGIN partition date rows (inlined per component; keep copies identical, see tests/test_partition_date_rows.py)
+def _in_partition_dates(context, values, date_key):
+    """True for each date that falls inside the partition `date_key`: a day, hour, week or month (or a cron period).
+
+    A date without a time zone counts as the partitions' own time zone."""
+    import pandas as pd
+
+    dates = pd.to_datetime(values, errors="coerce")
+    missed = dates.isna() & values.notna()
+    if missed.any() or dates.dtype == object:  # dates written in different ways in one column
+        dates = pd.to_datetime(values, errors="coerce", format="mixed", utc=dates.dtype == object)
+    try:
+        partitions = context.assets_def.partitions_def
+        for dimension in getattr(partitions, "partitions_defs", None) or ():
+            if dimension.name == "date":
+                partitions = dimension.partitions_def
+        window = partitions.time_window_for_partition_key(str(date_key))
+    except Exception:  # not a time partition: the key may still be a day, otherwise dates say nothing about it
+        if pd.isna(pd.to_datetime(str(date_key), errors="coerce")):
+            return dates.isna() | dates.notna()
+        return dates.dt.strftime("%Y-%m-%d") == str(date_key)
+    start, end = pd.Timestamp(window.start), pd.Timestamp(window.end)
+    if dates.dt.tz is None:
+        start, end = start.tz_localize(None), end.tz_localize(None)
+    return (dates >= start) & (dates < end)
+# END partition date rows
 
 
 class DataframeToTableComponent(Component, Model, Resolvable):
@@ -748,8 +802,8 @@ group_name=group_name,
                     _m = _np.ones(len(upstream), dtype=bool)
                     _match: Dict[str, str] = {}
                     if partition_date_column and partition_date_column in upstream.columns and _date_key:
-                        _col_dates = pd.to_datetime(upstream[partition_date_column], errors="coerce").dt.strftime("%Y-%m-%d")
-                        _m &= (_col_dates == _date_key).to_numpy()
+                        _in_dates = _in_partition_dates(context, upstream[partition_date_column], _date_key)
+                        _m &= _in_dates.to_numpy()
                         _match["date"] = _date_key
                     if partition_static_column and partition_static_column in upstream.columns and _static_key:
                         _m &= (upstream[partition_static_column].astype(str) == _static_key).to_numpy()
@@ -826,8 +880,8 @@ group_name=group_name,
                     if str(upstream[c].dtype).startswith("float")
                 }
 
-            elif engine.dialect.name == "mssql":
-                _to_sql_dtype = _table_write_options(engine, upstream)["dtype"]
+            elif engine.dialect.name == "mssql" or engine.dialect.name.startswith("clickhouse"):
+                _to_sql_dtype = _table_write_options(engine, upstream).get("dtype")
 
             # Strip tz from datetime columns when target backend doesn't support it.
             if drop_timezone:
@@ -1047,17 +1101,31 @@ def _apply_row_operation(engine, df, table_name, schema, operation, key_columns,
             raise ValueError(f"dataframe_to_table: key_columns {missing} are not columns of the upstream DataFrame.")
         table = sqlalchemy.Table(table_name, sqlalchemy.MetaData(), autoload_with=conn, schema=schema)
         value_cols = [c for c in df.columns if c not in keys]
+        # ClickHouse doesn't say how many rows a statement changed and takes an UPDATE only on tables made for it: count
+        # first, then change them with ALTER TABLE and wait until that is done.
+        clickhouse = engine.dialect.name.startswith("clickhouse")
         for rec, op in zip(records, ops):
             if op == "insert":
                 conn.execute(table.insert().values(rec))
                 counts["inserted"] += 1
                 continue
             where = sqlalchemy.and_(*[table.c[k] == rec[k] for k in keys])
+            found = (conn.execute(sqlalchemy.select(sqlalchemy.func.count()).select_from(table).where(where)).scalar() or 0) if clickhouse else None
             if op == "delete":
-                counts["deleted"] += conn.execute(table.delete().where(where)).rowcount or 0
+                done = conn.execute(table.delete().where(where)).rowcount if found != 0 else 0
+                counts["deleted"] += (done if found is None else found) or 0
                 continue
             n = 0
-            if value_cols:
+            if clickhouse:
+                n = found
+                if n and value_cols:
+                    names = conn.dialect.identifier_preparer
+                    sets = ", ".join(f"{names.quote_identifier(c)} = :v{i}" for i, c in enumerate(value_cols))
+                    match = " AND ".join(f"{names.quote_identifier(k)} = :k{i}" for i, k in enumerate(keys))
+                    conn.execute(
+                        sqlalchemy.text(f"ALTER TABLE {names.format_table(table)} UPDATE {sets} WHERE {match} SETTINGS mutations_sync = 2"),
+                        {**{f"v{i}": rec[c] for i, c in enumerate(value_cols)}, **{f"k{i}": rec[k] for i, k in enumerate(keys)}})
+            elif value_cols:
                 n = conn.execute(table.update().where(where).values({c: rec[c] for c in value_cols})).rowcount or 0
             else:  # key-only frame: "updated" means "exists"
                 n = conn.execute(sqlalchemy.select(sqlalchemy.func.count()).select_from(table).where(where)).scalar() or 0

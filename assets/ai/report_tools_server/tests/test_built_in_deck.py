@@ -86,3 +86,9 @@ def test_a_picture_is_named_never_a_path(tmp_path):
     secret = png(tmp_path / "secret.png", 16, 9)
     made = mod.ReportTools(str(tmp_path / "out")).call("make_pptx", {"slides": [{"use": "Picture", "title": "T", "background": secret}]})
     assert "no picture" in str(made.get("error"))
+
+
+def test_speaker_notes_are_named_where_programs_look_for_them(tmp_path):
+    _, prs = build(mod.ReportTools(str(tmp_path)), [{"use": "Closing", "fill": {"title": "Thanks"}, "notes": "Say goodbye"}])
+    names = prs.part._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}notesMasterIdLst")
+    assert names is not None and prs.part.rels[names[0].get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")].reltype.endswith("/notesMaster")

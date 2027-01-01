@@ -1838,6 +1838,7 @@ def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path
         prs.part.drop_rel(sld_id.rId)
         prs.slides._sldIdLst.remove(sld_id)
     buf = io.BytesIO()
+    _pptx_name_notes(prs)
     prs.save(buf)
     return buf.getvalue(), len(prs.slides), warnings
 
@@ -2030,6 +2031,7 @@ def _pptx_find_slide(ready: List[Dict[str, Any]], want: Any) -> int:
 
 
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
 
 def _pptx_copy_slide(prs, src):
@@ -2143,6 +2145,17 @@ def _pptx_fill_chart(shape, data: Any, where: str) -> None:
     _pptx_slice_colors(chart, len(labels))
     if data.get("title") and chart.has_title:
         _pptx_retext(chart.chart_title.text_frame, data["title"])
+
+
+def _pptx_name_notes(prs) -> None:
+    """Speaker notes need the presentation itself to name their master, which python-pptx leaves out. Without it the preview on a
+    Mac never finishes."""
+    el, rid = prs.part._element, next((r for r, rel in prs.part.rels.items() if rel.reltype.endswith("/notesMaster")), None)
+    if rid is None or el.find(f"{{{_P}}}notesMasterIdLst") is not None:
+        return
+    names = el.makeelement(f"{{{_P}}}notesMasterIdLst", {})
+    names.append(el.makeelement(f"{{{_P}}}notesMasterId", {f"{_R}id": rid}))
+    el.find(f"{{{_P}}}sldMasterIdLst").addnext(names)
 
 
 def _pptx_slice_colors(chart, count: int) -> None:

@@ -122,8 +122,8 @@ the producer side.
 
 ## Counts at last update
 
-As of 2027-01-01 (1,682 entries): `live` 805, `code` 649, `unit` 34,
-`component_only` 11, `infra` 3, `unverified` 1, no `validation` block (unverified) 179. Regenerate
+As of 2027-01-01 (1,682 entries): `live` 817, `code` 642, `unit` 33,
+`component_only` 11, `infra` 3, `unverified` 1, no `validation` block (unverified) 175. Regenerate
 these counts with:
 
 ```bash

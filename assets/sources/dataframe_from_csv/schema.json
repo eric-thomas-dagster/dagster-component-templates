@@ -20,9 +20,25 @@
     "file_path": {
       "type": "string",
       "label": "File Path",
-      "description": "Path to CSV file. Supports env var substitution, e.g. ${DATA_DIR}/file.csv",
+      "description": "Path to CSV file, on this machine or in cloud storage (s3://, gs://, az://). A wildcard reads every file it matches, e.g. s3://my-bucket/orders/*.csv. Supports env var substitution, e.g. ${DATA_DIR}/file.csv",
       "required": true,
       "ui:widget": "file"
+    },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource",
+        "S3BucketResource",
+        "MinIOResource",
+        "GCSResource",
+        "GcsObjectResource",
+        "GcsBucketResource",
+        "AdlsResource"
+      ]
     },
     "delimiter": {
       "type": "string",
@@ -311,7 +327,12 @@
       "required": false
     },
     "backfill_policy_max_partitions_per_run": {
-      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
+      "x-dagster-visible-when": {
+        "field": "backfill_policy",
+        "values": [
+          "multi_run"
+        ]
+      },
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run).",

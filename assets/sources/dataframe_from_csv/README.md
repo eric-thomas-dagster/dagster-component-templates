@@ -13,7 +13,7 @@ Reads a CSV file from the local filesystem and outputs a Pandas DataFrame asset.
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output Dagster asset name |
-| `file_path` | `str` | Path to CSV file. Supports env var substitution, e.g. ${DATA_DIR}/file.csv |
+| `file_path` | `str` | Path to CSV file, on this machine or in cloud storage (s3://, gs://, az://). A wildcard reads every file it matches, e.g. s3://my-bucket/orders/*.csv. Supports env var substitution, e.g. ${DATA_DIR}/file.csv |
 
 ### Catalog metadata
 
@@ -59,6 +59,13 @@ Reads a CSV file from the local filesystem and outputs a Pandas DataFrame asset.
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in. |
+| `read_mode` | `Literal['delimited', 'lines']` | `"delimited"` | delimited (default): parse columns. lines: one row per line in a single text column, each line kept as is (no splitting, quoting or trimming), as Alteryx reads a file with delimiter \0. With has_header the first line is the column name. |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -72,6 +79,10 @@ Reads a CSV file from the local filesystem and outputs a Pandas DataFrame asset.
 | `add_filename_column` | `bool` | `false` | If True, add a column to the output containing the source file's basename. Useful when reading a glob pattern that matches multiple files and downstream needs to identify which file each row came from. |
 | `filename_column_name` | `Union[str, int]` | `"FileName"` | Name of the auto-added filename column (only used when add_filename_column=True). |
 | `filename_strip_extension` | `bool` | `false` | If True, the auto-added filename column contains the basename WITHOUT extension (e.g. `bodies_karts` instead of `bodies_karts.csv`). Matches Alteryx's Input Data 'Output File Name as Field' semantics. Only meaningful whe… _(full docs in schema.json + component README)_ |
+| `file_name_field` | `str` | — | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
+| `file_name_format` | `Literal['full_path', 'name', 'stem']` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
+| `has_header` | `bool` | `true` | true (default): the first line holds the column names. false: every line is data and the columns are named Field_1..Field_n (Alteryx 'First Row Contains Field Names' unchecked); dtype / parse_dates may then name Field_<n> columns. |
+| `line_column_name` | `str` | — | read_mode lines: name of the text column. Default: the first line when has_header is true, else Field_1. |
 | `sinks` | `List[Dict[str, Any]]` | — | Optional list of sinks that write the loaded DataFrame to a warehouse table via an existing Dagster resource, in addition to returning the DataFrame -- skips needing a separate downstream writer asset. Each: {kind: table… _(full docs in schema.json + component README)_ |
 | `on_missing_file` | `Literal['empty', 'fail']` | `"empty"` | When no file matches file_path: 'empty' (default) returns an empty DataFrame and logs a warning; 'fail' fails the run (Alteryx Input Data errors on a missing file). |
 | `keep_default_na` | `bool` | `true` | true (default): pandas' default null markers ('', 'NA', 'NULL', 'NaN', ...) become null. false: cells are kept as written, so an empty cell stays an empty string (Alteryx keeps empty strings). |
@@ -79,11 +90,6 @@ Reads a CSV file from the local filesystem and outputs a Pandas DataFrame asset.
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the output data in metadata (first 5 rows as a markdown table). Used by builder UIs to render asset shape without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows to include in the preview metadata when `include_preview_metadata` is True. For long DataFrames (>10x preview_rows), a random sample is used so the preview reflects the data distribution; otherwise head() is used. |
-| `file_name_field` | `string` | `null` | Add a column with this name holding the source file's name (Alteryx 'Output File Name as Field'); file_name_format sets its form. Default unset: no column. |
-| `file_name_format` | `full_path \| name \| stem` | `"name"` | With file_name_field: full_path (absolute path), name (default, file name with extension) or stem (file name without extension). |
-| `has_header` | `boolean` | `true` | true (default): the first line holds the column names. false: every line is data and the columns are named Field_1..Field_n (Alteryx 'First Row Contains Field Names' unchecked); dtype / parse_dates may then name Field_<n> columns. |
-| `read_mode` | `delimited \| lines` | `"delimited"` | delimited (default): parse columns. lines: one row per line in a single text column, each line kept as is (no splitting, quoting or trimming), as Alteryx reads a file with delimiter \0. With has_header the first line is the column name. |
-| `line_column_name` | `string` | `null` | read_mode lines: name of the text column. Default: the first line when has_header is true, else Field_1. |
 
 [//]: # (FIELDS:END)
 

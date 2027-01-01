@@ -22,6 +22,93 @@ from dagster import (
 from pydantic import Field
 
 
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    # The address of a store goes into client_kwargs: s3fs before 2023.9 takes it nowhere else.
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), client_kwargs={"endpoint_url": address}, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(endpoint_url=get("endpoint_url"), region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    login = None
+    if resource_key:
+        # An op gets the client of some connections (dagster-aws, dagster-gcp) in their place: the connection itself is kept beside it.
+        kept = getattr(context.resources, "original_resource_dict", None) or {}
+        login = _bucket_login(kept.get(resource_key) or getattr(context.resources, resource_key))
+    _BUCKET_LOGIN.set(login)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
+
+
 def _build_partitions_def(
     partition_type,
     partition_start,
@@ -260,8 +347,12 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
 
     asset_name: str = Field(description="Output Dagster asset name")
     file_path: str = Field(
-        description="Path to CSV file. Supports env var substitution, e.g. ${DATA_DIR}/file.csv"
+        description=(
+            "Path to CSV file, on this machine or in cloud storage (s3://, gs://, az://). A wildcard reads every file it matches, e.g. "
+            "s3://my-bucket/orders/*.csv. Supports env var substitution, e.g. ${DATA_DIR}/file.csv"
+        )
     )
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. file_path is in a bucket of that kind. Default: the machine's own sign-in.")
     delimiter: str = Field(
         default="auto",
         description=(
@@ -637,7 +728,7 @@ class DataframeFromCsvComponent(Component, Model, Resolvable):
         sinks = self.sinks or []
         # Compute required_resource_keys from sinks -- Dagster wires only what
         # we declare, so this must reflect every `resource_key` we call into.
-        required_resource_keys: set = set()
+        required_resource_keys: set = {self.bucket_resource_key} if self.bucket_resource_key else set()
         for _sink in sinks:
             _rk = _sink.get("resource_key")
             if _rk:
@@ -712,7 +803,23 @@ group_name=group_name,
             # still resolves. Try the literal path first (test stubs sometimes
             # have `*` in the filename).
             import glob as _glob
-            if os.path.exists(resolved_path):
+            _addresses: dict = {}  # where each one brought from a bucket came from
+            if "://" in resolved_path:
+                import tempfile as _tempfile
+
+                _sign_in_to_buckets(context, self.bucket_resource_key)
+                _fs, _there = _open_bucket(resolved_path)
+                if any(_c in _there for _c in ("*", "?", "[")) and not _fs.isfile(_there):
+                    _found = sorted(p for p in _fs.glob(_there) if not _fs.isdir(p))
+                else:
+                    _found = [_there] if _fs.isfile(_there) else []
+                _brought = _tempfile.TemporaryDirectory(prefix="dataframe_from_csv_", ignore_cleanup_errors=True)  # gone with the run
+                for _n, _p in enumerate(_found):
+                    _to = os.path.join(_brought.name, f"{_n}.csv")
+                    _fs.get_file(_p, _to)
+                    _addresses[_to] = f"{resolved_path.split('://', 1)[0]}://{_p.lstrip('/')}"
+                _candidates = list(_addresses)
+            elif os.path.exists(resolved_path):
                 _candidates = [resolved_path]
             elif any(_c in resolved_path for _c in ("*", "?", "[")):
                 _candidates = _glob.glob(resolved_path)
@@ -841,7 +948,7 @@ group_name=group_name,
                 raise RuntimeError("read failed but no exception captured")
 
             def _fn_value(p):
-                return _file_name_value(p, _fn_format)
+                return _file_name_value(_addresses.get(p, p), _fn_format)
 
             if not _candidates or all(not os.path.exists(p) for p in _candidates):
                 if on_missing_file == "fail":

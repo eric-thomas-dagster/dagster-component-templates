@@ -1,7 +1,7 @@
 {
   "component_type": "dagster_community_components.FilesystemMonitorSensorComponent",
-  "description": "Monitor a local filesystem directory for new files matching a pattern and launch a job for each one, optionally with the file in its run config.",
-  "summary": "Watch a local directory for new matching files and trigger a job.",
+  "description": "Monitor a folder, on this machine or in cloud storage, for new files matching a pattern and launch a job for each one, optionally with the file in its run config.",
+  "summary": "Watch a folder, on this machine or in cloud storage, for new matching files and trigger a job.",
   "category": "sensor",
   "icon": "Radar",
   "x-dagster-io": {
@@ -20,8 +20,24 @@
     "directory_path": {
       "type": "string",
       "label": "Directory Path",
-      "description": "Path to the directory to monitor for new files",
+      "description": "The folder to monitor for new files: a path on this machine, or a folder in cloud storage, such as s3://my-bucket/incoming, gs://my-bucket/incoming or az://container/incoming",
       "required": true
+    },
+    "bucket_resource_key": {
+      "type": "string",
+      "label": "Bucket Connection",
+      "description": "Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. directory_path is in a bucket of that kind. Default: the machine's own sign-in.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "S3Resource",
+        "S3BucketResource",
+        "MinIOResource",
+        "GCSResource",
+        "GcsObjectResource",
+        "GcsBucketResource",
+        "AdlsResource"
+      ]
     },
     "file_pattern": {
       "type": "string",
@@ -43,7 +59,10 @@
       "description": "'run_request' (default) launches job_name via RunRequest for each detected file. 'materialization' instead emits an AssetMaterialization for asset_key -- for files another scheduler/process already wrote; this sensor only records arrival, it never triggers a run.",
       "required": false,
       "default": "run_request",
-      "enum": ["run_request", "materialization"],
+      "enum": [
+        "run_request",
+        "materialization"
+      ],
       "ui:widget": "select"
     },
     "asset_key": {
@@ -112,18 +131,20 @@
     "partition_mode": {
       "type": "string",
       "label": "Partition Mode",
-      "description": "How the sensor surfaces detected files: 'run_config' (default \u2014 one unpartitioned run per file; set run_config_template to hand it the file), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) \u2014 use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
+      "description": "How the sensor surfaces detected files: 'run_config' (default — one unpartitioned run per file; set run_config_template to hand it the file), 'static_partition' (yield RunRequest(partition_key=<from partition_key_template>) — use when the target asset has a static/dynamic partitions_def), or 'dynamic_partition' (also registers each key on the given DynamicPartitionsDefinition first).",
       "required": false
     },
     "partition_key_template": {
       "type": "string",
       "label": "Partition Key Template",
-      "description": "Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` \u2014 e.g. `/tmp/approvals/t3.json` \u2192 `t3`.",
+      "description": "Template for the partition key per detected file. Fields: {file_path}, {file_name}, {file_stem} (filename without extension). Default `{file_stem}` — e.g. `/tmp/approvals/t3.json` → `t3`.",
       "required": false
     },
     "partition_dimensions": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "label": "Partition Dimensions",
       "description": "Named regex groups in file_pattern to combine into a MultiPartitionKey (e.g. [site, date] with file_pattern '(?P<site>dc_\\d+)/(?P<date>\\d{4}-\\d{2}-\\d{2})/.*\\.csv'). When set, file_pattern is matched against the file's path relative to directory_path (so it can span subdirectory segments), not just the basename, and partition_key_template is ignored.",
       "required": false,
@@ -184,5 +205,5 @@
     "filesystem",
     "monitor"
   ],
-  "name": "When a Local File Arrives"
+  "name": "When a File Arrives"
 }

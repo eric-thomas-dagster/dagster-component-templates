@@ -1,6 +1,6 @@
 """Filesystem Monitor Sensor Component.
 
-Monitors a local filesystem directory for new files and triggers jobs when files are detected.
+Monitors a folder, on this machine or in cloud storage, for new files and triggers jobs when files are detected.
 Can hand the detected file to the launched job (run_config_template), or record it as an asset (emit: materialization).
 """
 
@@ -31,6 +31,93 @@ from dagster import (
 )
 from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
+
+
+# BEGIN bucket login (inlined per component; keep copies identical, see tests/test_bucket_connections.py)
+import contextvars  # noqa: E402
+
+_BUCKET_LOGIN = contextvars.ContextVar("bucket_login", default=None)
+
+
+def _bucket_login(connection) -> dict:
+    """How to open the buckets of a connection: {"protocols": the URLs it is for, "options": what fsspec's driver takes}."""
+    import json
+    import os
+
+    def get(name):
+        """A setting of the connection, or the variable its `<name>_env_var` names."""
+        value = getattr(connection, name, None)
+        variable = None if value else getattr(connection, f"{name}_env_var", None)
+        if variable:
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(f"The bucket connection reads {name} from {variable!r}, which is not set.")
+        return value or None
+
+    def filled(**options):
+        return {k: v for k, v in options.items() if v not in (None, "", {})}
+
+    has = lambda *names: any(hasattr(connection, n) for n in names)  # noqa: E731
+    if has("storage_options"):  # a connection of one's own
+        own = connection.storage_options
+        return {"protocols": None, "options": dict((own() if callable(own) else own) or {})}
+    # The address of a store goes into client_kwargs: s3fs before 2023.9 takes it nowhere else.
+    if has("access_key") and has("endpoint"):  # MinIO
+        address = connection.endpoint if "://" in connection.endpoint else f"{'https' if connection.secure else 'http'}://{connection.endpoint}"
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("access_key"), secret=get("secret_key"), client_kwargs={"endpoint_url": address}, config_kwargs={"s3": {"addressing_style": "path"}})}
+    if has("aws_access_key_id", "aws_access_key_id_env_var"):
+        style = getattr(connection, "addressing_style", None)
+        client = filled(endpoint_url=get("endpoint_url"), region_name=get("region_name"), verify=getattr(connection, "verify", None))
+        return {"protocols": ("s3", "s3a"), "options": filled(
+            key=get("aws_access_key_id"), secret=get("aws_secret_access_key"), token=get("aws_session_token"), profile=get("profile_name"),
+            client_kwargs=client, anon=getattr(connection, "use_unsigned_session", None) or None,
+            use_ssl=False if getattr(connection, "use_ssl", True) is False else None,
+            config_kwargs={"s3": {"addressing_style": style}} if style and style != "auto" else None)}
+    if has("storage_account_name", "storage_account"):  # Azure: the first way that is filled in, as the connection itself does
+        account = get("storage_account_name") or getattr(connection, "storage_account", None)
+        if get("connection_string"):
+            options = {"connection_string": get("connection_string")}
+        elif get("account_key"):
+            options = {"account_name": account, "account_key": get("account_key")}
+        elif get("sas_token"):
+            options = {"account_name": account, "sas_token": get("sas_token")}
+        elif get("tenant_id") and get("client_id") and get("client_secret"):
+            options = {"account_name": account, "tenant_id": get("tenant_id"), "client_id": get("client_id"), "client_secret": get("client_secret")}
+        else:
+            options = {"account_name": account, "anon": False}  # this machine's own sign-in
+        return {"protocols": ("abfs", "abfss", "az", "adl"), "options": options}
+    if has("gcp_credentials", "credentials_env_var", "project"):  # a key's JSON, or the path of its file
+        key = getattr(connection, "gcp_credentials", None) or get("credentials")
+        return {"protocols": ("gs", "gcs"), "options": filled(
+            project=get("project"), token=json.loads(key) if key and key.lstrip().startswith("{") else key)}
+    raise TypeError(f"bucket_resource_key: {type(connection).__name__} is not a connection to a bucket. Choose one for S3, MinIO, Google Cloud "
+                    "Storage or Azure, or give yours a storage_options() that returns what fsspec's driver takes.")
+
+
+def _sign_in_to_buckets(context, resource_key) -> None:
+    """Whatever opens a bucket starts with this, so it never keeps the sign-in of another component."""
+    login = None
+    if resource_key:
+        # An op gets the client of some connections (dagster-aws, dagster-gcp) in their place: the connection itself is kept beside it.
+        kept = getattr(context.resources, "original_resource_dict", None) or {}
+        login = _bucket_login(kept.get(resource_key) or getattr(context.resources, resource_key))
+    _BUCKET_LOGIN.set(login)
+
+
+def _bucket_options(url: str) -> dict:
+    login = _BUCKET_LOGIN.get()
+    return login["options"] if login and (login["protocols"] is None or url.split("://", 1)[0] in login["protocols"]) else {}
+
+
+def _open_bucket(url: str):
+    """fsspec's (filesystem, path) of a bucket URL. Drivers remember listings, and other machines write here too."""
+    import fsspec
+
+    fs, path = fsspec.core.url_to_fs(url, **_bucket_options(url))
+    fs.invalidate_cache()
+    return fs, path
+# END bucket login
 
 
 # BEGIN dynamic-partition pruning (inlined per component; keep copies identical — see tests/test_dynamic_partition_pruning.py)
@@ -145,6 +232,28 @@ def _file_run_config(template, file_path: str, directory_path: str, size, mtime)
     return fill(template)
 
 
+def _files_in_bucket(url: str, recursive: bool) -> dict:
+    """{address: (its path in the folder, when it was changed, its size)} of a folder in cloud storage. An object is only there
+    once all of it has arrived. A folder that nothing was put in yet doesn't exist, which is the same as an empty one."""
+    fs, root = _open_bucket(url.rstrip("/"))
+    root = root.rstrip("/")
+    try:
+        found = fs.find(root, detail=True).values() if recursive else fs.ls(root, detail=True)
+    except FileNotFoundError:
+        return {}
+    files = {}
+    for info in found:
+        path = info["name"].rstrip("/")
+        if info.get("type") == "directory" or info["name"].endswith("/") or not path.lstrip("/").startswith(root.lstrip("/") + "/"):
+            continue
+        changed = next((info[k] for k in ("LastModified", "last_modified", "mtime", "updated", "created") if info.get(k)), 0)
+        if isinstance(changed, str):
+            changed = datetime.fromisoformat(changed.replace("Z", "+00:00"))
+        within = path.lstrip("/")[len(root.lstrip("/")) + 1:]
+        files[f"{url.rstrip('/')}/{within}"] = (within, changed.timestamp() if hasattr(changed, "timestamp") else float(changed), info.get("size") or 0)
+    return files
+
+
 # BEGIN move-after-processing (local to this component -- see move_after_processing/archive_directory)
 def _archive_file(file_path: str, archive_directory: str, mtime: float) -> str:
     """Moves file_path into archive_directory and returns the final archived path.
@@ -184,9 +293,9 @@ def _archive_file(file_path: str, archive_directory: str, mtime: float) -> str:
 
 
 class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
-    """Component for monitoring filesystem directories for new files.
+    """Component for monitoring a folder for new files, on this machine or in cloud storage.
 
-    This sensor monitors a local directory for new files matching a pattern and triggers
+    This sensor monitors a directory, or a folder in a bucket (s3://, gs://, az://), for new files matching a pattern and triggers
     jobs when files are detected. Set run_config_template to pass the file to the job.
 
     Example:
@@ -206,8 +315,13 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
     )
 
     directory_path: str = Field(
-        description="Path to the directory to monitor for new files"
+        description=(
+            "The folder to monitor for new files: a path on this machine, or a folder in cloud storage, such as "
+            "s3://my-bucket/incoming, gs://my-bucket/incoming or az://container/incoming"
+        ),
     )
+
+    bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. directory_path is in a bucket of that kind. Default: the machine's own sign-in.")
 
     file_pattern: str = Field(
         default=".*",
@@ -430,6 +544,12 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
         archive_directory = self.archive_directory
         run_config_template = self.run_config_template
 
+        in_bucket = "://" in directory_path
+        if in_bucket and move_after_processing:
+            raise ValueError(
+                "filesystem_monitor: move_after_processing moves files on this machine. For a folder in cloud storage, end the "
+                "job with an object_store_copy_asset that has after_transfer: delete."
+            )
         if move_after_processing and not archive_directory:
             raise ValueError(
                 "filesystem_monitor: move_after_processing=True requires archive_directory to be set."
@@ -475,6 +595,8 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             minimum_interval_seconds=minimum_interval_seconds,
             default_status=default_status,
         )
+        if self.bucket_resource_key:
+            _sensor_kwargs["required_resource_keys"] = {self.bucket_resource_key}
         if emit == "run_request":
             _sensor_kwargs["job_name"] = job_name
         else:
@@ -485,11 +607,15 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             """Sensor that monitors a directory for new files."""
 
             # Ensure directory exists
-            if not os.path.exists(directory_path):
+            listed: dict = {}
+            if in_bucket:
+                _sign_in_to_buckets(context, self.bucket_resource_key)
+                listed = _files_in_bucket(directory_path, recursive)
+            elif not os.path.exists(directory_path):
                 context.log.warning(f"Directory does not exist: {directory_path}")
                 return SensorResult(skip_reason=f"Directory does not exist: {directory_path}")
 
-            if not os.path.isdir(directory_path):
+            if not in_bucket and not os.path.isdir(directory_path):
                 context.log.warning(f"Path is not a directory: {directory_path}")
                 return SensorResult(skip_reason=f"Path is not a directory: {directory_path}")
 
@@ -535,7 +661,9 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
             latest_mtime = last_processed_time
 
             # Get all files
-            if recursive:
+            if in_bucket:
+                files = list(listed)
+            elif recursive:
                 files = []
                 for root, _, filenames in os.walk(directory_path):
                     for filename in filenames:
@@ -561,14 +689,20 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     # subdirectory segments, so the pattern must match the path relative to
                     # directory_path, not just the basename -- the only way those groups
                     # could exist in the match at all.
-                    match_target = os.path.relpath(file_path, directory_path) if partition_dimensions else os.path.basename(file_path)
+                    if partition_dimensions:
+                        match_target = listed[file_path][0] if in_bucket else os.path.relpath(file_path, directory_path).replace(os.sep, "/")
+                    else:
+                        match_target = os.path.basename(file_path)
                     match = pattern.search(match_target)
                     if not match:
                         continue
 
                     # Get file stats
-                    stat = os.stat(file_path)
-                    mtime = stat.st_mtime
+                    if in_bucket:
+                        _, mtime, size = listed[file_path]
+                    else:
+                        stat = os.stat(file_path)
+                        mtime, size = stat.st_mtime, stat.st_size
 
                     # Skip if already processed
                     if track_each_file and seen is not None:
@@ -582,7 +716,6 @@ class FilesystemMonitorSensorComponent(Component, Model, Resolvable):
                     # Skip a file that might still be being written/transferred in.
                     if min_age_seconds and (now_ts - mtime) < min_age_seconds:
                         continue
-                    size = stat.st_size
                     if min_size_bytes and size < min_size_bytes:
                         continue
 

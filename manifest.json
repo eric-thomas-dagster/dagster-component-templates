@@ -36708,9 +36708,9 @@
     {
       "id": "filesystem_monitor",
       "component_type": "dagster_community_components.FilesystemMonitorSensorComponent",
-      "name": "When a Local File Arrives",
+      "name": "When a File Arrives",
       "category": "sensor",
-      "description": "Monitor a local filesystem directory for new files matching a pattern and trigger jobs with file metadata passed via run_config.",
+      "description": "Monitor a folder, on this machine or in cloud storage, for new files matching a pattern and launch a job for each one.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "sensors/filesystem_monitor",
@@ -36746,7 +36746,7 @@
         "watcher"
       ],
       "first_added": "2025-11-08T21:31:07+00:00",
-      "summary": "Watch a local directory for new matching files and trigger a job."
+      "summary": "Watch a folder, on this machine or in cloud storage, for new matching files and trigger a job."
     },
     {
       "id": "filter",

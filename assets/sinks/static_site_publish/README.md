@@ -182,6 +182,11 @@ See `html_dashboard`'s README for a complete daily stock-dashboard recipe that e
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `accent_color` | `str` | `"#4f46e5"` | Sign-in pages: color of the button. |
+| `logo_url` | `str` | — | Sign-in pages: web address of a logo that anyone can open. |
+| `logo_path` | `str` | — | Sign-in pages: picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first. |
+| `font_family` | `str` | — | Sign-in pages: font, such as 'Georgia, serif'. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component), for the sign-in pages. It fills in whichever of these are left empty: accent_color, logo_url, logo_path, font_family. The site itself g… _(full docs in schema.json + component README)_ |
 | `hosting_resource_key` | `str` | — | Site hosting connection (site_hosting_resource) with the host, its key and who may open the pages, shared by every site. This step's own settings win. Then only what is this site's own is needed here, e.g. vercel_project. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Asset whose value is html_dashboard's {output_dir, files} or a folder path. |
 | `only_changed` | `bool` | `true` | Publish only the files the upstream wrote this run (ignored by netlify, vercel, cloudflare_pages, aws_lambda, azure_static_web_apps and cloud_run, which deploy the whole folder). |

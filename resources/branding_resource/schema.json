@@ -123,6 +123,66 @@
       "label": "Letterhead: room at the bottom",
       "required": false,
       "description": "Inches kept free at the bottom of the letterhead (1.0 when empty)."
+    },
+    "git_url": {
+      "type": "string",
+      "label": "Repository",
+      "required": false,
+      "description": "A Git repository this branding follows, such as https://github.com/acme/brand.git. Its newest settings and files are fetched when the project loads on your computer and when it is deployed. If it can't be reached, the last copy is used."
+    },
+    "git_branch": {
+      "type": "string",
+      "label": "Branch",
+      "required": false,
+      "description": "The repository's branch. Its main one when empty."
+    },
+    "git_folder": {
+      "type": "string",
+      "label": "Folder in the repository",
+      "required": false,
+      "description": "The folder in the repository that has the branding. Found by itself when empty."
+    },
+    "git_token_env_var": {
+      "type": "string",
+      "label": "Token variable",
+      "required": false,
+      "description": "Environment variable with a token that may read the repository, for a private one. Your computer's own Git sign-in is used when empty."
+    },
+    "file_links": {
+      "type": "object",
+      "label": "Files kept up to date",
+      "required": false,
+      "description": "Where the newest version of a file is, {file: link}: a file in Notion, a Google file anybody with the link can open, or a file on the web. Fetched when the project loads on your computer and when it is deployed. What can't be fetched stays as it was."
+    },
+    "notion_token_env_var": {
+      "type": "string",
+      "label": "Notion key variable",
+      "required": false,
+      "description": "Environment variable with the key of your Notion connection, for links to Notion. NOTION_TOKEN when empty."
+    },
+    "notion_oauth_dir": {
+      "type": "string",
+      "label": "Notion sign-in folder",
+      "required": false,
+      "description": "Folder with a Notion sign-in, for links to Notion without a key: the one that python -m dagster_community_components.resources.notion_mcp_login writes, or the oauth_dir of your notion_mcp_server. Needs the package mcp."
+    },
+    "notion_state_key": {
+      "type": "string",
+      "label": "Notion sign-in on Dagster+",
+      "required": false,
+      "description": "Where notion_oauth_dir holds no sign-in, such as on Dagster+: the name it is stored under in Dagster's own storage. The state_key of your notion_mcp_server and of the mcp_token_refresher that renews it."
+    },
+    "google_oauth_dir": {
+      "type": "string",
+      "label": "Google sign-in folder",
+      "required": false,
+      "description": "Folder with a Google Drive sign-in, for Google files that not everybody can open: the oauth_dir of your hosted_mcp_server for Google Drive."
+    },
+    "google_state_key": {
+      "type": "string",
+      "label": "Google sign-in on Dagster+",
+      "required": false,
+      "description": "Where google_oauth_dir holds no sign-in, such as on Dagster+: the name it is stored under in Dagster's own storage."
     }
   }
 }

@@ -30,7 +30,7 @@ tables from the Markdown, and a small line at the bottom. A plain text version a
   text_format: markdown
   body_template: "{body}"
   logo_url: https://example.com/logo.png   # optional; or logo_path: a file that travels in the email
-  # branding_key: branding                 # or take the color, logo and footer from the project's Branding
+  # branding_key: branding                 # or take the color, logo, font and footer from the project's Branding
   accent_color: "#4136d1"
   footer_template: From the morning report
   include_run_link: true
@@ -140,12 +140,14 @@ style on its own element. The built-in design is `EMAIL_TEMPLATE` in `component.
 | `heading_template` | `str` | — | Heading at the top of a designed email, with `{column}` placeholders. Left empty, it is the subject. |
 | `logo_url` | `str` | — | Web address of a picture for the top of a designed email. It has to be online: https://… |
 | `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email, so it doesn't have to be online. logo_url goes first. |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, footer_template. |
+| `company_name` | `str` | — | Your company's name, at the top of a designed email that has no logo. |
+| `font_family` | `str` | — | Font of a designed email, such as 'Georgia, serif'. Readers who don't have it see one of the same kind. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, company_name, font_family, footer_template. |
 | `accent_color` | `str` | `"#4136d1"` | Color of the line at the top, links and quotes of a designed email, such as #4136d1. |
 | `footer_template` | `str` | — | Small line at the bottom of a designed email, with `{column}` placeholders. For example 'From the morning report'. |
 | `include_run_link` | `bool` | `false` | Add a link to the Dagster run at the bottom of a designed email. Works by itself on Dagster+; elsewhere it needs webserver_base_url. |
 | `webserver_base_url` | `str` | — | Address of your Dagster, for the link to the run, such as 'https://dagster.example.com'. Not needed on Dagster+. |
-| `html_template` | `str` | — | Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, accent and font, and the filter `markdown`. |
+| `html_template` | `str` | — | Your own design instead of the built-in one: HTML with Jinja2. It can use subject, heading, body (the message as HTML), text, row (this row's columns), rows (all rows), footer, run_url, logo_url, company, accent, accent_… _(full docs in schema.json + component README)_ |
 | `html_template_url` | `str` | — | Get html_template from this https address at every run, such as a raw GitHub link. |
 | `html_template_token_env_var` | `str` | — | For html_template_url in a private repository: environment variable with a token. |
 | `summary_template` | `str` | — | For mode='summary', a template rendered against the whole DataFrame's row summary (use Markdown — gets rendered into the body as text). |

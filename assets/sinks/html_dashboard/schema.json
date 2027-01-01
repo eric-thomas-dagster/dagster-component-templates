@@ -319,11 +319,41 @@
       "label": "Branding",
       "required": false,
       "default": null,
-      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, font_family, footer.",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, chart_colors, logo_url, logo_path, font_family, font_files, footer.",
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
         "BrandingResource"
       ]
+    },
+    "chart_colors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Chart Colors",
+      "description": "Colors for charts, in order, such as ['#4136d1', '#f2a600']. Empty: the built-in ones, or the branding's.",
+      "required": false
+    },
+    "logo_url": {
+      "type": "string",
+      "label": "Logo Url",
+      "description": "Web address of a logo, shown before the title.",
+      "required": false
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo file",
+      "description": "Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first.",
+      "required": false
+    },
+    "font_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Font Files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it.",
+      "required": false
     }
   }
 }

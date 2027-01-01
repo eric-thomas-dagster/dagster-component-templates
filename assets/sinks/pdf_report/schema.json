@@ -376,7 +376,7 @@
       "label": "Branding",
       "required": false,
       "default": null,
-      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer.",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files, footer. template='table' gets these only from a branding.",
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
         "BrandingResource"
@@ -387,6 +387,15 @@
       "label": "Logo file",
       "required": false,
       "description": "Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the report, so it doesn't have to be online. logo_url goes first."
+    },
+    "font_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Font Files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so the report shows it wherever it is made.",
+      "required": false
     }
   }
 }

@@ -611,6 +611,45 @@
       "description": "Asset description.",
       "required": false,
       "default": null
+    },
+    "accent_color": {
+      "type": "string",
+      "label": "Accent Color",
+      "description": "email: color of the button and the links.",
+      "required": false,
+      "default": "#4f43dd"
+    },
+    "logo_url": {
+      "type": "string",
+      "label": "Logo Url",
+      "description": "email: web address of a logo, at the top.",
+      "required": false
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo file",
+      "description": "email: picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the email. logo_url goes first.",
+      "required": false
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font Family",
+      "description": "email: font, such as 'Georgia, serif'. Readers who don't have it see one of the same kind.",
+      "required": false
+    },
+    "footer": {
+      "type": "string",
+      "label": "Footer",
+      "description": "email: small line at the bottom.",
+      "required": false
+    },
+    "branding_key": {
+      "type": "string",
+      "label": "Branding",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, logo_url, logo_path, font_family, footer.",
+      "required": false,
+      "default": null,
+      "ui:widget": "resource-picker"
     }
   }
 }

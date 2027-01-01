@@ -244,9 +244,13 @@ Autoescaping is on. The filters are `rich` (light markdown), `host` and `json`. 
 | `alt_colors` | `Dict[str, str]` | — | Color overrides for the OTHER mode (light when theme is dark/auto, dark when theme is light), used by theme: auto and theme_toggle. Same keys as colors. |
 | `layout` | `Literal['grid', 'columns', 'stack']` | `"grid"` | Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), or stack (one full-width card per item, its sections in two columns). |
 | `accent` | `str` | `"#7c5cff"` | Accent color (CSS hex, e.g. #7c5cff). |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, font_family, footer. |
+| `chart_colors` | `List[str]` | — | Colors for charts, in order, such as ['#4136d1', '#f2a600']. Empty: the built-in ones, or the branding's. |
+| `logo_url` | `str` | — | Web address of a logo, shown before the title. |
+| `logo_path` | `str` | — | Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first. |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, chart_colors, logo_url, logo_path, font_family, font_files, footer. |
 | `colors` | `Dict[str, str]` | — | Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg. |
 | `font_family` | `str` | — | CSS font-family, e.g. 'Georgia, serif'. |
+| `font_files` | `List[str]` | — | The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it. |
 | `custom_css` | `str` | — | Extra CSS appended to the built-in styles (e.g. '.card{border-radius:4px}'). |
 | `max_width` | `int` | `1200` | Page max width in px. |
 | `card_min_width` | `int` | `380` | Minimum card width in px; cards wrap into a responsive grid. |

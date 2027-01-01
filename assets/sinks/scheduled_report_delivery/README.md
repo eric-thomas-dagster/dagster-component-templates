@@ -47,6 +47,9 @@ Every secret is an **env var name**, read at run time. None go in the YAML.
 | `teams` | `webhook_url_env_var` (a Teams Workflows "post to a channel when a webhook request is received" URL, or an incoming webhook) | An Adaptive Card: title, facts, image (when public), a button to the page |
 | `teams_resource_key` | | A Microsoft Teams connection (`msteams_resource`) with a webhook to post to. `teams` can then be left out |
 
+The email's look: `accent_color`, `logo_path` or `logo_url`, `font_family` and `footer`, or `branding_key` to take them from the project's
+Branding (`branding_resource`).
+
 `snapshot_base_url` is the public URL that `output_dir` is served at, e.g. a bucket. Each send writes into `<output_dir>/<UTC timestamp>/`, and the image URL is `<snapshot_base_url>/<timestamp>/snapshot.png`.
 
 ## Dry run

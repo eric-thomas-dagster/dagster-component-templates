@@ -5547,7 +5547,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AWSKinesisComponent": {
     "deps_missing": false,
@@ -6285,7 +6286,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AWSSageMakerComponent": {
     "deps_missing": false,
@@ -45725,6 +45727,36 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Flaky"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "graphql_url": {
           "description": "Dagster+ GraphQL endpoint of the deployment, e.g. https://my-org.dagster.cloud/prod/graphql.",
           "title": "Graphql Url",
@@ -45790,6 +45822,30 @@
           ],
           "default": null,
           "title": "Links"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "lookback_days": {
           "anyOf": [
@@ -45979,6 +46035,10 @@
         "site_title",
         "tagline",
         "accent",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "font_files",
         "branding_key",
         "theme",
         "links",
@@ -55363,7 +55423,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AutomationAnywhereIntegrationComponent": {
     "deps_missing": false,
@@ -57209,7 +57270,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AwsCloudTrailIngestionComponent": {
     "deps_missing": false,
@@ -60432,7 +60494,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AzureDataFactoryResource": {
     "deps_missing": false,
@@ -77695,6 +77758,24 @@
           "default": null,
           "title": "Docx Templates"
         },
+        "file_links": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Links"
+        },
         "font_family": {
           "anyOf": [
             {
@@ -77736,6 +77817,78 @@
           ],
           "default": null,
           "title": "Footer"
+        },
+        "git_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Branch"
+        },
+        "git_folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Folder"
+        },
+        "git_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Token Env Var"
+        },
+        "git_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Url"
+        },
+        "google_oauth_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Google Oauth Dir"
+        },
+        "google_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Google State Key"
         },
         "letterhead_bottom": {
           "anyOf": [
@@ -77802,6 +77955,42 @@
           ],
           "default": null,
           "title": "Logo Url"
+        },
+        "notion_oauth_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion Oauth Dir"
+        },
+        "notion_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion State Key"
+        },
+        "notion_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion Token Env Var"
         },
         "pictures": {
           "anyOf": [
@@ -77895,7 +78084,17 @@
         "xlsx_templates",
         "letterhead_path",
         "letterhead_top",
-        "letterhead_bottom"
+        "letterhead_bottom",
+        "git_url",
+        "git_branch",
+        "git_folder",
+        "git_token_env_var",
+        "file_links",
+        "notion_token_env_var",
+        "notion_oauth_dir",
+        "notion_state_key",
+        "google_oauth_dir",
+        "google_state_key"
       ]
     },
     "spec": {
@@ -77904,7 +78103,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "BrazeIngestionComponent": {
     "deps_missing": false,
@@ -106034,7 +106234,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CloudflareMcpServerComponent": {
     "deps_missing": false,
@@ -106547,7 +106748,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CognosReportDataIngestionComponent": {
     "deps_missing": false,
@@ -107888,7 +108090,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CohortAnalysisComponent": {
     "deps_missing": false,
@@ -109425,7 +109628,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "ComposerAirflowAuthBackendResourceComponent": {
     "deps_missing": false,
@@ -177975,7 +178179,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "DataplexDqScanResultsAssetComponent": {
     "deps_missing": false,
@@ -192536,6 +192741,48 @@
           "default": false,
           "title": "Retrieve Output"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "template_vars": {
           "anyOf": [
             {
@@ -192547,6 +192794,23 @@
           ],
           "default": false,
           "title": "Template Vars"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "gt": 0,
+          "title": "Timeout Seconds"
         },
         "tls_ca_cert_path": {
           "anyOf": [
@@ -192619,6 +192883,10 @@
         "ports",
         "template_vars",
         "pool",
+        "timeout_seconds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
         "docker_base_url",
         "tls_ca_cert_path",
         "tls_client_cert_path",
@@ -201416,7 +201684,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "DorisQueryAssetComponent": {
     "deps_missing": false,
@@ -230778,10 +231047,31 @@
               "title": "From Addr",
               "type": "string"
             },
+            "resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name (resource_key) of an email connection in this project (an smtp_resource component). Set this OR smtp_host_env_var.",
+              "title": "Resource Key"
+            },
             "smtp_host_env_var": {
-              "description": "Env var holding SMTP host (e.g. smtp.gmail.com).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var holding SMTP host (e.g. smtp.gmail.com). Not needed with resource_key.",
               "title": "Smtp Host Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             },
             "smtp_password_env_var": {
@@ -230848,12 +231138,12 @@
             },
             "use_tls": {
               "default": true,
+              "description": "STARTTLS. Only without resource_key: a connection has its own setting.",
               "title": "Use Tls",
               "type": "boolean"
             }
           },
           "required": [
-            "smtp_host_env_var",
             "from_addr",
             "to"
           ],
@@ -232899,7 +233189,7 @@
                 }
               ],
               "default": null,
-              "description": "Override channel (advanced Slack webhooks only).",
+              "description": "Channel to post to. Needed when the connection signs in with a bot token; with a webhook only old (legacy) ones can change it.",
               "title": "Channel"
             },
             "icon_emoji": {
@@ -232920,6 +233210,19 @@
               "title": "Message",
               "type": "string"
             },
+            "resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). Set this OR webhook_url_env_var.",
+              "title": "Resource Key"
+            },
             "type": {
               "const": "slack",
               "default": "slack",
@@ -232939,15 +233242,20 @@
               "title": "Username"
             },
             "webhook_url_env_var": {
-              "description": "Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...). Not needed with resource_key.",
               "title": "Webhook Url Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "SlackAction",
           "type": "object"
         },
@@ -249814,7 +250122,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "FabricWorkspaceResource": {
     "deps_missing": false,
@@ -296458,7 +296767,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "GoogleAdsCustomerMatchUpsertComponent": {
     "deps_missing": false,
@@ -314466,7 +314776,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "HitlSiteGateComponent": {
     "deps_missing": false,
@@ -319170,6 +319481,24 @@
           "default": 380,
           "title": "Card Min Width"
         },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
         "colors": {
           "anyOf": [
             {
@@ -319235,6 +319564,24 @@
           ],
           "default": null,
           "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
         },
         "footer": {
           "anyOf": [
@@ -319330,6 +319677,30 @@
           ],
           "default": "grid",
           "title": "Layout"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "max_sources": {
           "anyOf": [
@@ -319500,9 +319871,13 @@
         "alt_colors",
         "layout",
         "accent",
+        "chart_colors",
+        "logo_url",
+        "logo_path",
         "branding_key",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "max_width",
         "card_min_width",
@@ -326590,7 +326965,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "HybridKnowledgeSearchQueryComponent": {
     "deps_missing": false,
@@ -335342,7 +335718,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "InformaticaWorkspaceComponent": {
     "deps_missing": false,
@@ -336412,7 +336789,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "IngestionMonitorSiteComponent": {
     "deps_missing": false,
@@ -337011,6 +337389,36 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Expected Band"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "freshness": {
           "anyOf": [
             {
@@ -337075,6 +337483,30 @@
           ],
           "default": null,
           "title": "Links"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "lookback_days": {
           "anyOf": [
@@ -337316,6 +337748,10 @@
         "site_title",
         "tagline",
         "accent",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "font_files",
         "branding_key",
         "theme",
         "links",
@@ -345451,7 +345887,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "JenkinsIntegrationComponent": {
     "deps_missing": false,
@@ -395747,7 +396184,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "MParticleIngestionComponent": {
     "deps_missing": false,
@@ -409916,6 +410354,12 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             {
               "type": "null"
@@ -442469,6 +442913,18 @@
           "default": null,
           "title": "Sftp Known Hosts"
         },
+        "sftp_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sftp Resource Key"
+        },
         "sheet_name": {
           "anyOf": [
             {
@@ -442593,6 +443049,22 @@
           ],
           "default": null,
           "title": "Table Column Mapping"
+        },
+        "table_extra_columns": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Extra Columns"
         },
         "table_if_exists": {
           "anyOf": [
@@ -442803,6 +443275,7 @@
         "source_url",
         "dest_url",
         "bucket_resource_key",
+        "sftp_resource_key",
         "source_storage_options",
         "dest_storage_options",
         "source_storage_options_env_vars",
@@ -442872,6 +443345,7 @@
         "table_if_exists",
         "table_upsert_keys",
         "table_column_mapping",
+        "table_extra_columns",
         "table_pre_sql",
         "table_load_method",
         "redshift_iam_role",
@@ -451919,7 +452393,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "OpenApiToolServerComponent": {
     "deps_missing": false,
@@ -452516,7 +452991,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "OpenLineageExportJobComponent": {
     "deps_missing": false,
@@ -471416,6 +471892,24 @@
           "default": null,
           "title": "Font Family"
         },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "footer": {
           "anyOf": [
             {
@@ -471843,6 +472337,7 @@
         "accent",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "logo_url",
         "logo_path",
@@ -486245,7 +486740,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PlaywrightMcpServerComponent": {
     "deps_missing": false,
@@ -490643,7 +491139,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PostHogEventsIngestionComponent": {
     "deps_missing": false,
@@ -496854,7 +497351,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PrestoResourceComponent": {
     "deps_missing": false,
@@ -507703,6 +508201,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "template_vars": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Template Vars"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -507731,6 +508241,7 @@
         "callable_path",
         "args",
         "kwargs",
+        "template_vars",
         "resources",
         "inputs",
         "input_defaults",
@@ -510310,7 +510821,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "QlikReplicateResource": {
     "deps_missing": false,
@@ -511689,7 +512201,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "QualtricsIngestionComponent": {
     "deps_missing": false,
@@ -514915,7 +515428,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "RAGPipelineComponent": {
     "deps_missing": false,
@@ -557584,6 +558098,11 @@
       },
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4f43dd",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "anchor": {
           "anyOf": [
             {
@@ -557604,6 +558123,18 @@
           "description": "Name of the delivery asset (one materialization per send).",
           "title": "Asset Name",
           "type": "string"
+        },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
         },
         "color_scheme": {
           "anyOf": [
@@ -557783,6 +558314,30 @@
           "default": null,
           "title": "Filters"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
         "full_page": {
           "anyOf": [
             {
@@ -557859,6 +558414,30 @@
           "default": "Open the live page",
           "title": "Link Label",
           "type": "string"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "output_dir": {
           "default": "out/report_delivery",
@@ -558281,6 +558860,12 @@
         "snapshot_base_url",
         "email",
         "slack",
+        "accent_color",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "footer",
+        "branding_key",
         "slack_resource_key",
         "teams",
         "teams_resource_key",
@@ -586000,6 +586585,18 @@
           "default": null,
           "title": "Cc Template"
         },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
         "description": {
           "anyOf": [
             {
@@ -586035,6 +586632,18 @@
           ],
           "default": null,
           "title": "Dynamic Partition Name"
+        },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
         },
         "footer_template": {
           "anyOf": [
@@ -586591,6 +587200,8 @@
         "heading_template",
         "logo_url",
         "logo_path",
+        "company_name",
+        "font_family",
         "branding_key",
         "accent_color",
         "footer_template",
@@ -598340,7 +598951,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SnowparkPipelineComponent": {
     "deps_missing": false,
@@ -610404,7 +611016,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SqlToFileAssetComponent": {
     "deps_missing": false,
@@ -613982,7 +614595,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "StalePartitionRerunComponent": {
     "deps_missing": false,
@@ -619146,6 +619760,24 @@
           "default": null,
           "title": "Branding Key"
         },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
         "chat": {
           "anyOf": [
             {
@@ -619196,6 +619828,18 @@
           ],
           "default": null,
           "title": "Columns"
+        },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
         },
         "content_asset_key": {
           "anyOf": [
@@ -619307,6 +619951,24 @@
           ],
           "default": null,
           "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
         },
         "footer": {
           "anyOf": [
@@ -619709,6 +620371,7 @@
         "footer",
         "logo_url",
         "logo_path",
+        "company_name",
         "branding_key",
         "base_url",
         "noun",
@@ -619722,8 +620385,10 @@
         "theme",
         "theme_toggle",
         "accent",
+        "chart_colors",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "template_url",
         "template_token_env_var",
@@ -619979,6 +620644,11 @@
       },
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4f46e5",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "asset_name": {
           "description": "Name of the asset this component creates (one row per published file).",
           "title": "Asset Name",
@@ -620051,6 +620721,18 @@
           "default": "gh-pages",
           "title": "Branch",
           "type": "string"
+        },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
         },
         "bucket": {
           "anyOf": [
@@ -620209,6 +620891,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
         "function_env": {
           "anyOf": [
             {
@@ -620309,6 +621003,30 @@
           "default": "nodejs22.x",
           "title": "Lambda Runtime",
           "type": "string"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "netlify_token_env_var": {
           "default": "NETLIFY_AUTH_TOKEN",
@@ -620610,6 +621328,11 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "accent_color",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "branding_key",
         "hosting_resource_key",
         "target",
         "upstream_asset_key",
@@ -622685,7 +623408,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "StepwiseComponent": {
     "deps_missing": false,
@@ -630934,7 +631658,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SupervisorAgentComponent": {
     "deps_missing": false,
@@ -638841,7 +639566,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TSCovariateForecastComponent": {
     "deps_missing": false,
@@ -640698,7 +641424,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TalkdeskIngestionComponent": {
     "deps_missing": false,
@@ -650509,7 +651236,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TestOfMeansComponent": {
     "deps_missing": false,
@@ -656053,7 +656781,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "ThrottleAssetComponent": {
     "deps_missing": false,
@@ -691251,6 +691980,18 @@
           "title": "Sftp Private Key Env Var",
           "ui:widget": "env_var"
         },
+        "sftp_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sftp Resource Key"
+        },
         "sftp_username_env_var": {
           "anyOf": [
             {
@@ -691330,6 +692071,7 @@
         "time_of_day",
         "delay_seconds",
         "timezone",
+        "sftp_resource_key",
         "sftp_host_env_var",
         "sftp_username_env_var",
         "sftp_password_env_var",
@@ -692970,7 +693712,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "WarehouseDedupComponent": {
     "deps_missing": false,
@@ -696910,7 +697653,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "WarehouseSummarizeComponent": {
     "deps_missing": false,

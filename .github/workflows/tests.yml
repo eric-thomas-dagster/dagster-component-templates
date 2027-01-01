@@ -182,7 +182,9 @@ jobs:
       - name: Run tests
         # One pytest per processor core: more jobs instead would take places in the shared runner queue. loadfile keeps the
         # tests of one file together and in order, because some share a fixture or build on each other.
-        run: python -m pytest $TEST_DIRS -n auto --dist loadfile --durations=15 -q -p no:cacheprovider -W ignore
+        # A test that hangs says where after five minutes, and the step ends after twenty, so its log isn't lost.
+        timeout-minutes: 20
+        run: python -m pytest $TEST_DIRS -n auto --dist loadfile --durations=15 -q -p no:cacheprovider -W ignore -o faulthandler_timeout=300
       - name: Regenerate library_snapshot.json if it drifted
         # tests/test_library_snapshot_drift.py only passes for a snapshot generated with this job's installed
         # packages, which a local checkout rarely has. When the tests fail, regenerate it HERE and upload it, so

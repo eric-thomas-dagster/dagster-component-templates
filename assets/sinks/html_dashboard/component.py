@@ -382,6 +382,7 @@ BUILTIN_TEMPLATE = r"""<!DOCTYPE html>
 {%- set other = "dark" if base == "light" else "light" -%}
 {%- set c = colors or {} -%}
 {%- set ac = alt_colors or {} -%}
+{%- set words = accent_text or {} -%}
 {%- set lay = layout if layout in ["grid", "columns", "stack"] else "grid" -%}
 {%- macro palette(p, o) -%}
 --bg:{{ o.bg or p.bg }};--panel:{{ o.panel or p.panel }};--panel2:{{ o.panel2 or p.panel2 }};--border:{{ o.border or p.border }};
@@ -403,19 +404,21 @@ BUILTIN_TEMPLATE = r"""<!DOCTYPE html>
 <script>try{var s=localStorage.getItem("dashboard-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
 {%- endif %}
 <style>
-:root{--accent:{{ accent or "#7c5cff" }};--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }};
+{{ (font_css or "")|safe }}
+:root{--accent:{{ accent or "#7c5cff" }};--accent-text:{{ words[base] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and base == "dark" else "transparent" }};--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }};
 {{ palette(themes[base], c) }}}
-html[data-theme="{{ base }}"]{ {{- palette(themes[base], c) -}} }
-html[data-theme="{{ other }}"]{ {{- palette(themes[other], ac) -}} }
-{% if theme == "auto" %}@media (prefers-color-scheme: light){html:not([data-theme]){ {{- palette(themes["light"], ac) -}} }}
+html[data-theme="{{ base }}"]{ {{- palette(themes[base], c) -}}--accent-text:{{ words[base] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and base == "dark" else "transparent" }}; }
+html[data-theme="{{ other }}"]{ {{- palette(themes[other], ac) -}}--accent-text:{{ words[other] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and other == "dark" else "transparent" }}; }
+{% if theme == "auto" %}@media (prefers-color-scheme: light){html:not([data-theme]){ {{- palette(themes["light"], ac) -}}--accent-text:{{ words["light"] or "var(--accent)" }};--plate:transparent; }}
 {% endif -%}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font)}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+a{color:var(--accent-text);text-decoration:none}a:hover{text-decoration:underline}
 .wrap{max-width:{{ max_width or 1200 }}px;margin:0 auto;padding:28px 20px 40px}
 .preview-banner{background:var(--warning);color:#111;text-align:center;font-size:12px;font-weight:600;padding:6px 10px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:20px}
 h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-top:2px}
 .stamp{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
+.logo{background:var(--plate);box-shadow:0 0 0 4px var(--plate);border-radius:2px;display:block;max-height:30px;max-width:min(260px,70vw);margin:0 0 10px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px}
 .summary{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:15px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:20px}
@@ -457,7 +460,7 @@ footer .hist a{margin-right:10px}
 {% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
 <div class="wrap">
 <header>
-  <div><h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
+  <div>{% if logo_url %}<img class="logo" src="{{ logo_url }}" alt="">{% endif %}<h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
   <div class="stamp"><span class="dot"></span>Updated {{ generated_at }}{% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680; Theme</button>{% endif %}</div>
 </header>
 {% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
@@ -521,7 +524,7 @@ footer .hist a{margin-right:10px}
   charts = [];
   var css = getComputedStyle(document.documentElement);
   var v = function (n) { return css.getPropertyValue(n).trim(); };
-  var palette = [v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"];
+  var palette = {% if chart_colors %}[{% for c in chart_colors %}"{{ c }}"{% if not loop.last %}, {% endif %}{% endfor %}]{% else %}[v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"]{% endif %};
   Chart.defaults.color = v("--muted");
   Chart.defaults.font.family = v("--font");
   document.querySelectorAll("canvas[data-series-id]").forEach(function (canvas) {
@@ -682,6 +685,270 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _brand_context(component, context):
+    """Where this step's branding is read: a branding that follows a Git repository keeps the newest copy it fetched, settings and
+    files, in the project's `.local_defs_state` folder. Without one it is the copy in the project, as for every other branding."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    if not component.branding_key:
+        return context
+    here = Path(context.path)
+    kept = Path(".local_defs_state") / re.sub(r"[^A-Za-z0-9._-]", "__", f"Branding_{component.branding_key}")
+    for root in (here, *here.parents):
+        try:
+            name = (root / kept / "state").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        at = root / kept / "copies" / name / "defs" / "branding"
+        if name and (at / "defs.yaml").is_file():
+            return SimpleNamespace(path=at, also=context.path)
+        break
+    return context
+
+
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    places = [p for at in (context.path, getattr(context, "also", None)) if at for p in (Path(at), *Path(at).parents)]
+    return next((str(p / full) for p in places if (p / full).is_file()), str(path))
+# END brand files
+
+
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif branded.logo_url:
+        update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path):
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+    import os
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand palette (inlined per component; keep copies identical, see tests/test_branding.py)
+# Machado et al. 2009, severity 1: how red-blind and green-blind readers see a (linear) color.
+_COLOR_BLIND = (
+    ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+)
+
+
+def _apart(a, b):
+    """How different two colors look (OKLab distance x100), for the reader who sees the least difference."""
+    def lab(rgb):
+        r, g, b_ = (max(0.0, v) for v in rgb)
+        l, m, s = (v ** (1 / 3) for v in (
+            0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b_,
+            0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b_,
+            0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b_))
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.0782717662 * m - 0.8086757660 * s)
+
+    def gap(x, y):
+        return 100 * sum((p - q) ** 2 for p, q in zip(lab(x), lab(y))) ** 0.5
+
+    la, lb = _linear(a), _linear(b)
+    seen = [gap(la, lb) * 8 / 15]  # full-color readers need about twice the distance before a pair reads as two colors
+    for matrix in _COLOR_BLIND:
+        seen.append(gap(*[[sum(w * v for w, v in zip(row, c)) for row in matrix] for c in (la, lb)]))
+    return min(seen)
+
+
+def _brand_palette(accent, chosen=None, count=8):
+    """The brand's chart colors, in order. The chosen ones first, then lighter and darker ones of those. With only a main color, calm
+    companions are made from it: the opposite on the color wheel, its neighbors and so on, each easy to tell from all before it,
+    also for color-blind readers."""
+    import colorsys
+
+    palette = [c for c in map(_hex6, chosen or []) if c] or [_hex6(accent)]
+    h, light, s = colorsys.rgb_to_hls(*(int(palette[0][i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    s = min(max(s * 0.8, 0.25), 0.5)
+    companions = ["#" + "".join(f"{round(v * 255):02x}" for v in colorsys.hls_to_rgb((h + turn / 360) % 1, level, s))
+                  for turn in (180, 40, -40, 140, -140, 90, -90, 0) for level in (0.36, 0.66, 0.5)]
+    tones = [_mix(c, toward, share) for toward, share in (("#ffffff", 0.55), ("#000000", 0.6), ("#ffffff", 0.3)) for c in palette] if len(palette) > 1 else []
+    for candidates, steps in ((tones, (8, 6)), (companions, (9, 8, 7, 6, 5, 4, 0))):
+        while len(palette) < count:
+            found = next((c for need in steps for c in candidates if c not in palette and min(_apart(c, p) for p in palette) >= need), None)
+            if not found:
+                break
+            palette.append(found)
+    return palette
+
+
+def _brand_ramp(color):
+    """Light to dark in one color, for heat maps."""
+    return [_mix(color, "#ffffff", 0.12), _mix(color, "#ffffff", 0.5), color, _mix(color, "#000000", 0.5)]
+# END brand palette
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
+
+
 class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
     """Render a sleek, self-contained HTML dashboard (same layout every run) from an agent's structured document,
     per-item DataFrame rows (metrics + charts) and tables; write index.html (+ dated archive) for static_site_publish."""
@@ -709,13 +976,17 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
         default="grid", description="Card layout: grid (wraps by card_min_width), columns (all items side by side in one row), "
                                     "or stack (one full-width card per item, its sections in two columns).")
     accent: str = Field(default="#7c5cff", description="Accent color (CSS hex, e.g. #7c5cff).")
+    chart_colors: Optional[List[str]] = Field(default=None, description="Colors for charts, in order, such as ['#4136d1', '#f2a600']. Empty: the built-in ones, or the branding's.")
+    logo_url: Optional[str] = Field(default=None, description="Web address of a logo, shown before the title.")
+    logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first.")
     branding_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, font_family, footer.",
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, chart_colors, logo_url, logo_path, font_family, font_files, footer.",
     )
     colors: Optional[Dict[str, str]] = Field(
         default=None, description="Override any theme color: bg, panel, panel2, border, text, muted, accent, positive, negative, warning, neutral, chart_bg.")
     font_family: Optional[str] = Field(default=None, description="CSS font-family, e.g. 'Georgia, serif'.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it.")
     custom_css: Optional[str] = Field(default=None, description="Extra CSS appended to the built-in styles (e.g. '.card{border-radius:4px}').")
     max_width: int = Field(default=1200, description="Page max width in px.")
     card_min_width: int = Field(default=380, description="Minimum card width in px; cards wrap into a responsive grid.")
@@ -763,8 +1034,16 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
             return _dt.datetime.now(_dt.timezone.utc)
 
     def style(self) -> Dict[str, Any]:
-        return {"theme": self.theme, "theme_toggle": self.theme_toggle, "alt_colors": self.alt_colors or {}, "layout": self.layout,
-                "accent": self.accent, "colors": self.colors or {}, "font_family": self.font_family,
+        base, colors, other = "light" if self.theme == "light" else "dark", self.colors or {}, self.alt_colors or {}
+        words = {}
+        for name, ground in (("dark", "#12151c"), ("light", "#ffffff")):
+            mine = colors if name == base else other
+            words[name] = _accent_words(mine.get("accent") or self.accent, _hex6(mine.get("panel")) or ground)
+        return {"theme": self.theme, "theme_toggle": self.theme_toggle, "alt_colors": other, "layout": self.layout,
+                "accent": self.accent, "colors": colors, "font_family": _font_stack(self.font_family), "accent_text": words,
+                "chart_colors": _brand_palette(self.accent, self.chart_colors) if self.chart_colors else None,
+                "logo_plate": bool(self.branding_key),  # a brand's logo is made for white, so on a dark page it gets a white plate
+                "logo_url": self.logo_url or _logo_data_url(self.logo_path), "font_css": _font_face(self.font_family, self.font_files),
                 "custom_css": self.custom_css, "max_width": self.max_width, "card_min_width": self.card_min_width,
                 "max_sources": self.max_sources}
 
@@ -813,7 +1092,9 @@ class HtmlDashboardComponent(dg.Component, dg.Model, dg.Resolvable):
                 "items": len(ctx["items"]), "bytes": len(page.encode("utf-8")), "snapshot": folder_snapshot(self.output_dir)}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = _use_connection(self, context, {"accent": "accent_color", "font_family": "font_family", "footer": "footer"}, key="branding_key")
+        component = _use_connection(self, _brand_context(self, context), {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "chart_colors": "chart_colors", "footer": "footer"}, key="branding_key")
+        look = _brand_context(self, context)
+        component = _settle_brand(self, component, look)
         ins: Dict[str, dg.AssetIn] = {}
         if self.content_asset_key:
             ins["content"] = dg.AssetIn(key=dg.AssetKey.from_user_string(self.content_asset_key))

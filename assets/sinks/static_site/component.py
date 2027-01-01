@@ -1350,6 +1350,29 @@ def _use_connection(component, context, settings, required=(), service=None, key
 
 
 # BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _brand_context(component, context):
+    """Where this step's branding is read: a branding that follows a Git repository keeps the newest copy it fetched, settings and
+    files, in the project's `.local_defs_state` folder. Without one it is the copy in the project, as for every other branding."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    if not component.branding_key:
+        return context
+    here = Path(context.path)
+    kept = Path(".local_defs_state") / re.sub(r"[^A-Za-z0-9._-]", "__", f"Branding_{component.branding_key}")
+    for root in (here, *here.parents):
+        try:
+            name = (root / kept / "state").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        at = root / kept / "copies" / name / "defs" / "branding"
+        if name and (at / "defs.yaml").is_file():
+            return SimpleNamespace(path=at, also=context.path)
+        break
+    return context
+
+
 def _project_file(path, context):
     """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
     one in the project's defs folder, wherever the project runs)."""
@@ -1361,25 +1384,39 @@ def _project_file(path, context):
     full = Path(os.path.expanduser(str(path)))
     if full.is_absolute() or full.exists():
         return str(full.absolute())
-    here = Path(context.path)
-    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+    places = [p for at in (context.path, getattr(context, "also", None)) if at for p in (Path(at), *Path(at).parents)]
+    return next((str(p / full) for p in places if (p / full).is_file()), str(path))
 # END brand files
 
 
-def _own_logo(own, branded, context):
-    """The component with its logo settled: its own, whichever way it is given, goes before the one from the branding."""
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
     update = {"logo_path": _project_file(branded.logo_path, context)}
     if own.logo_path and not own.logo_url:
         update["logo_url"] = None
-    elif own.logo_url:
+    elif branded.logo_url:
         update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
     return branded.model_copy(update=update)
 
 
-def _logo_data_url(path: Optional[str]) -> Optional[str]:
+def _logo_data_url(path):
     """A picture file as an address that travels inside the page, so nothing has to be online."""
     import base64
     import mimetypes
+    import os
 
     if not path:
         return None
@@ -1390,6 +1427,190 @@ def _logo_data_url(path: Optional[str]) -> Optional[str]:
         raise ValueError(f"The logo {path!r} isn't a picture.")
     with open(path, "rb") as f:
         return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand palette (inlined per component; keep copies identical, see tests/test_branding.py)
+# Machado et al. 2009, severity 1: how red-blind and green-blind readers see a (linear) color.
+_COLOR_BLIND = (
+    ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+)
+
+
+def _apart(a, b):
+    """How different two colors look (OKLab distance x100), for the reader who sees the least difference."""
+    def lab(rgb):
+        r, g, b_ = (max(0.0, v) for v in rgb)
+        l, m, s = (v ** (1 / 3) for v in (
+            0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b_,
+            0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b_,
+            0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b_))
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.0782717662 * m - 0.8086757660 * s)
+
+    def gap(x, y):
+        return 100 * sum((p - q) ** 2 for p, q in zip(lab(x), lab(y))) ** 0.5
+
+    la, lb = _linear(a), _linear(b)
+    seen = [gap(la, lb) * 8 / 15]  # full-color readers need about twice the distance before a pair reads as two colors
+    for matrix in _COLOR_BLIND:
+        seen.append(gap(*[[sum(w * v for w, v in zip(row, c)) for row in matrix] for c in (la, lb)]))
+    return min(seen)
+
+
+def _brand_palette(accent, chosen=None, count=8):
+    """The brand's chart colors, in order. The chosen ones first, then lighter and darker ones of those. With only a main color, calm
+    companions are made from it: the opposite on the color wheel, its neighbors and so on, each easy to tell from all before it,
+    also for color-blind readers."""
+    import colorsys
+
+    palette = [c for c in map(_hex6, chosen or []) if c] or [_hex6(accent)]
+    h, light, s = colorsys.rgb_to_hls(*(int(palette[0][i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    s = min(max(s * 0.8, 0.25), 0.5)
+    companions = ["#" + "".join(f"{round(v * 255):02x}" for v in colorsys.hls_to_rgb((h + turn / 360) % 1, level, s))
+                  for turn in (180, 40, -40, 140, -140, 90, -90, 0) for level in (0.36, 0.66, 0.5)]
+    tones = [_mix(c, toward, share) for toward, share in (("#ffffff", 0.55), ("#000000", 0.6), ("#ffffff", 0.3)) for c in palette] if len(palette) > 1 else []
+    for candidates, steps in ((tones, (8, 6)), (companions, (9, 8, 7, 6, 5, 4, 0))):
+        while len(palette) < count:
+            found = next((c for need in steps for c in candidates if c not in palette and min(_apart(c, p) for p in palette) >= need), None)
+            if not found:
+                break
+            palette.append(found)
+    return palette
+
+
+def _brand_ramp(color):
+    """Light to dark in one color, for heat maps."""
+    return [_mix(color, "#ffffff", 0.12), _mix(color, "#ffffff", 0.5), color, _mix(color, "#000000", 0.5)]
+# END brand palette
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
 
 
 class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -1435,9 +1656,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     footer: Optional[str] = Field(default=None, description="Footer text (markdown links allowed).")
     logo_url: Optional[str] = Field(default=None, description="Logo image URL shown next to the site title.")
     logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page, so it doesn't have to be online. logo_url goes first.")
+    company_name: Optional[str] = Field(default=None, description="Your company's name. Where the site title says the same, the logo stands alone at the top.")
     branding_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, footer.",
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, chart_colors, logo_url, logo_path, font_family, font_files, company_name, footer.",
     )
     base_url: Optional[str] = Field(
         default=None, description="Public URL of the site, e.g. https://acme.github.io/news/ -- used for absolute links in feed.xml and sitemap.xml.")
@@ -1456,8 +1678,10 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     theme: Literal["light", "dark", "auto"] = Field(default="light", description="Color theme; auto follows each visitor's system setting.")
     theme_toggle: bool = Field(default=False, description="Add a light/dark switch to the header (choice saved per browser).")
     accent: str = Field(default="#4f46e5", description="Accent color (CSS hex).")
+    chart_colors: Optional[List[str]] = Field(default=None, description="Colors for charts, in order, such as ['#4136d1', '#f2a600']. Empty: the built-in ones, or the branding's.")
     colors: Optional[Dict[str, str]] = Field(default=None, description="Override colors: accent, bg, surface, card, border, text, muted.")
     font_family: Optional[str] = Field(default=None, description="CSS font-family, e.g. 'Georgia, serif'.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it.")
     custom_css: Optional[str] = Field(default=None, description="Extra CSS appended to the built-in styles.")
     template_url: Optional[str] = Field(
         default=None, description="Fetch the template from this https URL every run (e.g. a raw GitHub link to your copy of template.html.j2).")
@@ -1909,13 +2133,22 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     # -- rendering ------------------------------------------------------------------------------------------------
 
     def style(self) -> Dict[str, Any]:
-        return {"theme": self.theme, "theme_toggle": self.theme_toggle, "accent": self.accent, "colors": self.colors or {},
-                "font_family": self.font_family, "custom_css": self.custom_css}
+        colors = self.colors or {}
+        accent, ground = colors.get("accent") or self.accent, {"light": "#ffffff", "dark": "#0b0f17"}
+        ground["dark" if self.theme == "dark" else "light"] = _hex6(colors.get("bg")) or ground["dark" if self.theme == "dark" else "light"]
+        charts = _brand_palette(accent, self.chart_colors) if self.chart_colors else None
+        return {"theme": self.theme, "theme_toggle": self.theme_toggle, "accent": self.accent, "colors": colors,
+                "logo_plate": bool(self.branding_key),  # a brand's logo is made for white, so on a dark page it gets a white plate
+                "on_accent": _on_accent(accent), "accent_text": {k: _accent_words(accent, v) for k, v in ground.items()},
+                "chart_js": f"window.SITE_COLORS={json.dumps(charts)};window.SITE_RAMP={json.dumps(_brand_ramp(charts[0]))}" if charts else "",
+                "font_family": _font_stack(self.font_family), "font_css": bool(self.font_files and self.font_family), "custom_css": self.custom_css}
 
     def site(self, doc: Dict[str, Any]) -> Dict[str, Any]:
-        return {"title": doc.get("site_title") or self.site_title, "tagline": doc.get("tagline") or self.tagline,
+        title, logo = doc.get("site_title") or self.site_title, _safe_url(self.logo_url) or _logo_data_url(self.logo_path)
+        return {"title": title, "tagline": doc.get("tagline") or self.tagline,
+                "logo_only": bool(logo and self.company_name and title.strip().lower() == self.company_name.strip().lower()),
                 "nav": [n.model_dump() for n in (self.nav or [])], "footer": doc.get("footer") or self.footer,
-                "logo_url": _safe_url(self.logo_url) or _logo_data_url(self.logo_path), "base_url": self.base_url}
+                "logo_url": logo, "base_url": self.base_url}
 
     def build_pages(self, rows: Any = None, content: Any = None, posts_archive: Optional[List[Dict[str, Any]]] = None,
                     now: Optional[_dt.datetime] = None, extra_rows: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -2100,6 +2333,8 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
 
         for rel, ctx in built["pages"]:
             put(rel, template.render(**ctx))
+        if self.font_files and self.font_family:
+            put("fonts.css", _font_face(self.font_family, self.font_files) + "\n")
         feed = self.feed_xml(built)
         if feed:
             put("feed.xml", feed)
@@ -2764,8 +2999,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
         return self.model_copy(update=update)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        branded = _use_connection(self, context, {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer"}, key="branding_key")
-        self = _own_logo(self, branded, context)
+        branded = _use_connection(self, _brand_context(self, context), {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "chart_colors": "chart_colors", "company_name": "company_name", "footer": "footer"}, key="branding_key")
+        look = _brand_context(self, context)
+        self = _settle_brand(self, branded, look)
         d = self.chat.direct if self.chat else None
         if d and d.skill_dir and not os.path.isabs(d.skill_dir):
             base = Path(getattr(context, "path", "") or ".")
@@ -2827,6 +3063,7 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
 {%- set base = "dark" if theme == "dark" else "light" -%}
 {%- set other = "light" if base == "dark" else "dark" -%}
 {%- set c = colors or {} -%}
+{%- set words = accent_text or {} -%}
 {%- set r = root or "" -%}
 {%- macro palette(p, o) -%}
 --bg:{{ o.bg or p.bg }};--surface:{{ o.surface or p.surface }};--card:{{ o.card or p.card }};--border:{{ o.border or p.border }};--text:{{ o.text or p.text }};--muted:{{ o.muted or p.muted }};
@@ -2846,29 +3083,30 @@ SITE_TEMPLATE = r"""<!DOCTYPE html>
 {%- if kind == "chat" %}
 <script>if(/[?&]embed=1(&|$)/.test(location.search)){document.documentElement.className+=" embed";var eb=document.createElement("base");eb.target="_blank";document.head.appendChild(eb)}</script>
 {%- endif %}
+{% if font_css %}<link rel="stylesheet" href="{{ r }}fonts.css">{% endif %}{% if chart_js %}<script>{{ chart_js|safe }}</script>{% endif %}
 <style>
-:root{--accent:{{ c.accent or accent or "#4f46e5" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
-html[data-theme="{{ other }}"]{ {{- palette(themes[other], {}) -}} }
-{% if theme == "auto" %}@media (prefers-color-scheme: dark){html:not([data-theme]){ {{- palette(themes["dark"], {}) -}} }}
+:root{--accent:{{ c.accent or accent or "#4f46e5" }};--on-accent:{{ on_accent or "#fff" }};--accent-text:{{ words[base] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and base == "dark" else "transparent" }};--font:{{ (font_family or 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif')|safe }};{{ palette(themes[base], c) }}}
+html[data-theme="{{ other }}"]{--accent-text:{{ words[other] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and other == "dark" else "transparent" }}; {{- palette(themes[other], {}) -}} }
+{% if theme == "auto" %}@media (prefers-color-scheme: dark){html:not([data-theme]){--accent-text:{{ words["dark"] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate else "transparent" }}; {{- palette(themes["dark"], {}) -}} }}
 {% endif -%}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font);-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+a{color:var(--accent-text);text-decoration:none}a:hover{text-decoration:underline}
 img{max-width:100%;height:auto;display:block}
 .preview-banner{background:#f59e0b;color:#111;text-align:center;font:600 12px/1.4 var(--font);padding:6px 10px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 22px}.narrow{max-width:720px}
 .nav{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--border)}
 .nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:750;color:var(--text);letter-spacing:-.01em;font-size:17px}
-.brand img{height:26px;width:auto}.brand:hover{text-decoration:none}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;line-height:1.2;font-weight:750;color:var(--text);letter-spacing:-.01em;font-size:17px}
+.brand img{background:var(--plate);box-shadow:0 0 0 4px var(--plate);border-radius:2px;max-height:26px;width:auto;max-width:min(240px,60vw);flex:none}.brand span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.brand:hover{text-decoration:none}
 .nav .links{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14.5px}.nav .links a{color:var(--muted)}.nav .links a:hover{color:var(--text);text-decoration:none}.nav .links a.on{color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent);padding-bottom:3px}
 .theme-btn{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer}
-.page-head{padding:56px 0 28px}.eyebrow{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+.page-head{padding:56px 0 28px}.eyebrow{color:var(--accent-text);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
 h1{font-size:clamp(30px,4.2vw,46px);line-height:1.1;letter-spacing:-.025em;margin:0 0 12px;font-weight:780}
 .lede{color:var(--muted);font-size:19px;margin:0;max-width:680px}
 h2{font-size:26px;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}h3{font-size:18px;margin:0 0 6px}
 .muted{color:var(--muted)}.small{font-size:13.5px}
-.btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;border-radius:10px;padding:11px 18px;font-weight:650;font-size:15px;border:0;cursor:pointer}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:var(--on-accent);border-radius:10px;padding:11px 18px;font-weight:650;font-family:inherit;font-size:15px;border:0;cursor:pointer}
 .btn:hover{text-decoration:none;filter:brightness(1.08)}.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
 .tags{display:flex;flex-wrap:wrap;gap:6px}.tag{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--muted)}
 .prose{font-size:17.5px;line-height:1.75}.prose h2{font-size:24px;margin:36px 0 10px}.prose h3{font-size:19px;margin:28px 0 8px}
@@ -2877,7 +3115,7 @@ h2{font-size:26px;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}h3{font
 .prose code{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:.9em}
 .prose img{border-radius:12px;margin:8px 0 18px}
 .posts{display:grid;gap:28px;padding-bottom:60px}
-.post-card{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start;color:inherit}.post-card:hover{text-decoration:none}.post-card:hover h2{color:var(--accent)}
+.post-card{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start;color:inherit}.post-card:hover{text-decoration:none}.post-card:hover h2{color:var(--accent-text)}
 .post-card.noimg{grid-template-columns:1fr}.post-card img{border-radius:12px;aspect-ratio:16/10;object-fit:cover;width:100%}
 .post-card h2{font-size:22px;margin:4px 0 8px;transition:color .15s}.post-card p{margin:0 0 10px;color:var(--muted)}
 @media (max-width:680px){.post-card{grid-template-columns:1fr}}
@@ -2886,15 +3124,15 @@ h2{font-size:26px;letter-spacing:-.015em;line-height:1.2;margin:0 0 12px}h3{font
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 22px}
 .search{flex:1 1 260px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15px}
 .chip{padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer}
-.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 select.sort{padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding-bottom:70px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;transition:transform .15s,box-shadow .15s;color:inherit}
 a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 30px rgba(15,23,42,.10)}
 .card img{aspect-ratio:16/10;object-fit:cover;width:100%}.card .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
 .card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.card h3{font-size:18px;line-height:1.3}
-.rank{font-weight:800;color:var(--accent);margin-right:6px}.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);white-space:nowrap}
-.score{font-weight:800;font-size:15px;color:var(--accent);white-space:nowrap}
+.rank{font-weight:800;color:var(--accent-text);margin-right:6px}.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border);white-space:nowrap}
+.score{font-weight:800;font-size:15px;color:var(--accent-text);white-space:nowrap}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:auto;padding-top:6px}.fields .f.wide{grid-column:1/-1}.fields .v{overflow-wrap:anywhere}
 .f .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}.f .v{font-weight:650;font-size:14.5px}
 .empty{display:none;color:var(--muted);padding:30px 0 70px}
@@ -2917,7 +3155,7 @@ a.card:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 10px 3
 label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
 input[type=text],input[type=email],input[type=tel],input[type=number],input[type=date],select.in,textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:15px}
 textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-weight:500}
-.cta-band{background:var(--accent);color:#fff;border-radius:22px;padding:48px 32px;text-align:center;margin:0 0 70px}.cta-band h2{color:#fff}.cta-band .btn{background:#fff;color:var(--accent)}
+.cta-band{background:var(--accent);color:var(--on-accent);border-radius:22px;padding:48px 32px;text-align:center;margin:0 0 70px}.cta-band h2{color:var(--on-accent)}.cta-band .btn{background:var(--on-accent);color:var(--accent)}
 .timeline{padding-bottom:70px}.release{display:grid;grid-template-columns:170px 1fr;gap:26px;padding:28px 0;border-top:1px solid var(--border)}
 @media (max-width:680px){.release{grid-template-columns:1fr;gap:8px}}
 .release .ver{font-weight:800;font-size:19px}.release .date{color:var(--muted);font-size:14px}.release h3{font-size:19px;margin-bottom:10px}
@@ -2934,14 +3172,14 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .kpi{border:1px solid var(--border);border-radius:14px;padding:16px 18px;background:var(--card,var(--bg))}.kpi .kl{color:var(--muted);font-size:13px}
 .kpi .kv{font-size:32px;font-weight:700;letter-spacing:-.02em;margin:4px 0 6px}.kpi .kd{display:flex;gap:8px;align-items:center;font-size:12.5px}
 .kpi .chip{border-radius:999px;padding:2px 8px;background:var(--border)}.kpi.tone-good .chip{background:#dcf5e3;color:#17803d}.kpi.tone-bad .chip{background:#fde2e1;color:#b42318}
-.kpi .kp{color:var(--muted)}.kpi .ks{margin-top:8px;color:var(--accent)}.kpi.tone-bad .ks{color:#d64545}.kpi.tone-good .ks{color:#22a052}
+.kpi .kp{color:var(--muted)}.kpi .ks{margin-top:8px;color:var(--accent-text)}.kpi.tone-bad .ks{color:#d64545}.kpi.tone-good .ks{color:#22a052}
 .sumtext{border:1px solid var(--border);border-radius:14px;padding:6px 22px 14px;margin-bottom:22px;background:var(--card,var(--bg))}.sumtext h2{font-size:17px}.sumtext .hl li{margin:4px 0}
 .tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:22px}.topcard{border:1px solid var(--border);border-radius:14px;padding:4px 18px 12px;background:var(--card,var(--bg))}
 .topcard h3{font-size:15px}.topcard table{width:100%;border-collapse:collapse;font-size:14px}.topcard td{padding:6px 4px;border-top:1px solid var(--border)}.topcard .tn{color:var(--muted);width:22px}
 .topcard .tv{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.topcard .tp{text-align:right;color:var(--muted);font-size:12px;white-space:nowrap;width:90px}
-.topcard .tag{font-size:10.5px;border-radius:4px;padding:1px 5px;background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}.mv.up{color:#17803d}.mv.down{color:#b42318}
+.topcard .tag{font-size:10.5px;border-radius:4px;padding:1px 5px;background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent-text)}.mv.up{color:#17803d}.mv.down{color:#b42318}
 .golinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.golink{display:block;border:1px solid var(--border);border-radius:14px;padding:16px 18px;color:var(--text);background:var(--card,var(--bg))}
-.golink:hover{border-color:var(--accent);text-decoration:none}.golink b{display:block;color:var(--accent);font-size:16px}.golink span{display:block;color:var(--muted);font-size:13.5px;margin-top:4px}
+.golink:hover{border-color:var(--accent);text-decoration:none}.golink b{display:block;color:var(--accent-text);font-size:16px}.golink span{display:block;color:var(--muted);font-size:13.5px;margin-top:4px}
 .dashwrap{max-width:1440px;margin:0 auto;padding:0 22px 50px}body:has(.dashwrap) .nav .wrap,body:has(.dashwrap) .site-foot .wrap{max-width:1440px}.dashwrap .lede{max-width:920px}.dgrid>.dtile:has(.dbig):not(:has(.dcanvas)){align-self:start}.dashwrap .page-head{padding:34px 0 14px}
 .dfilters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:10px;font-size:13.5px}
 .dfilter{display:inline-flex;gap:6px;align-items:center}.dflabel{color:var(--muted);font-weight:600}
@@ -2952,7 +3190,7 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .ddpanel input[type=search]{width:100%!important;margin-bottom:6px}.ddopt input{width:auto!important;flex:none;margin:0}.ddlist{max-height:260px;overflow:auto}.ddopt{display:flex;gap:6px;align-items:center;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:13px;overflow-wrap:break-word;text-align:left}.ddopt:hover{background:var(--surface)}
 .dbtn{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:13px}.dbtn:hover{border-color:var(--accent)}a.dbtn{text-decoration:none;display:inline-block}
 .dcount{color:var(--muted);margin-left:auto}.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.dchips:empty{display:none}
-.dchip{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:3px 12px;font:inherit;font-size:13px;cursor:pointer}
+.dchip{background:var(--accent);color:var(--on-accent);border:0;border-radius:999px;padding:3px 12px;font:inherit;font-size:13px;cursor:pointer}
 .dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.dtile{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;min-width:0}
 .dtile.w1{grid-column:span 1}.dtile.w2{grid-column:span 2}.dtile.w3{grid-column:span 3}.dtile.w4{grid-column:span 4}
 @media (max-width:900px){.dgrid{grid-template-columns:repeat(2,1fr)}.dtile.w3,.dtile.w4{grid-column:span 2}}
@@ -2972,13 +3210,13 @@ textarea{min-height:96px}.check{display:flex;gap:8px;align-items:center;font-wei
 .dmcard{background:var(--card);color:var(--text);border-radius:12px;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3)}
 .dmhead{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}.dmhead h3{margin:0;font-size:15px;flex:1;min-width:200px}
 .dmbody{overflow:auto;padding:0 16px 12px;min-height:120px}.dmbody table{border-collapse:collapse;width:100%;font-size:13px}.dmbody th{position:sticky;top:0;background:var(--surface);text-align:left;padding:6px 8px}.dmbody td{padding:5px 8px;border-top:1px solid var(--border);white-space:nowrap}
-.dcrumb{font-size:12px;color:var(--muted);margin-top:2px}.dcrumb button{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit}.dcrumb button:hover{text-decoration:underline}.ddopt .ddn{color:var(--muted);font-size:11.5px;margin-left:6px}
+.dcrumb{font-size:12px;color:var(--muted);margin-top:2px}.dcrumb button{background:none;border:0;padding:0;color:var(--accent-text);cursor:pointer;font:inherit}.dcrumb button:hover{text-decoration:underline}.ddopt .ddn{color:var(--muted);font-size:11.5px;margin-left:6px}
 .deditbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;border:1px dashed var(--accent);border-radius:10px;font-size:13px;color:var(--muted)}.deditbar[hidden],.dedbar[hidden]{display:none}
 .dedbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-4px -6px 8px;padding:6px;background:var(--surface);border-radius:8px;font-size:12.5px}
 .dedbar input{flex:1;min-width:110px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .dedbar select{padding:4px 6px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:12.5px}.dedbar .dbtn{padding:2px 8px}
 .dhandle{cursor:grab;user-select:none;touch-action:none;padding:0 4px;color:var(--muted);font-size:16px}.dedit .dtile{outline:1px dashed var(--border);outline-offset:2px}
-.dtile.ddragging{opacity:.4}.dtile.ddropto{outline:2px dashed var(--accent);outline-offset:2px}.dedbtn{border-color:var(--accent);color:var(--accent)}
+.dtile.ddragging{opacity:.4}.dtile.ddropto{outline:2px dashed var(--accent);outline-offset:2px}.dedbtn{border-color:var(--accent);color:var(--accent-text)}
 textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .dask{display:inline-flex;gap:6px;align-items:center;flex:1 1 320px}.dfilters .dask input{flex:1;min-width:200px}.dask .dcount{white-space:normal}.dask .dbad{color:var(--bad,#b42318)}
 .dyaml{width:100%;min-height:50vh;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;white-space:pre}
@@ -2997,7 +3235,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .dmiss{width:100%;color:var(--muted);font-size:11px}
 .dtabs{display:flex;gap:2px;margin:0 0 14px;box-shadow:inset 0 -1px 0 var(--border);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .dtab{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;flex:none}
-.dlink{color:var(--accent);text-decoration:none}.dlink:hover{text-decoration:underline}.dtab:hover{color:var(--text)}.dtab[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}.dtile[hidden]{display:none}
+.dlink{color:var(--accent-text);text-decoration:none}.dlink:hover{text-decoration:underline}.dtab:hover{color:var(--text)}.dtab[aria-selected=true]{color:var(--accent-text);border-bottom-color:var(--accent)}.dtile[hidden]{display:none}
 .dfacets{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:minmax(90px,1fr);gap:8px;overflow:auto}
 .dfacet{display:flex;flex-direction:column;min-height:0}.dfacet.dim{opacity:.35}.dfh{font-size:11.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dfc{flex:1;position:relative;min-height:60px}
 .dwaffle{position:absolute;inset:0;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}.dwgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:min(100%,240px);aspect-ratio:1}
@@ -3014,7 +3252,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .toolwrap{max-width:860px;margin:0 auto;padding:0 22px 50px}.toolwrap .page-head{padding:40px 0 18px}
 .hitlwrap{max-width:900px;margin:0 auto;padding:0 22px 50px}.hitlwrap .page-head{padding:40px 0 14px}
 .hitlme{margin-top:8px;font-size:13px;color:var(--muted)}
-.hitltabs{display:flex;gap:8px;align-items:center;margin:6px 0 16px;flex-wrap:wrap}.hitltabs .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hitltabs{display:flex;gap:8px;align-items:center;margin:6px 0 16px;flex-wrap:wrap}.hitltabs .chip.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .hcard{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin:0 0 14px}
 .hcard h3{margin:0 0 4px;font-size:17px}.hmeta{font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
 .hmeta .due{color:#b45309}.hmeta .late{color:#b91c1c}.hq{white-space:pre-wrap;margin:12px 0 4px}
@@ -3046,12 +3284,12 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .count.tone-good b,.tone-good{color:#17803d}.count.tone-warn b,.tone-warn{color:#b45309}.count.tone-bad b,.tone-bad{color:#b42318}
 .checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.check{border:1px solid var(--border);border-radius:99px;padding:2px 10px;font-size:13px}.rsummary{margin:6px 0 10px}.rsummary p{margin:0 0 8px}
 .rtable{overflow-x:auto;margin-top:10px}.rtable table{border-collapse:collapse;width:100%;font-size:13.5px}.rtable th,.rtable td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
-.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:#fff}
+.rtable td ul{margin:0;padding-left:16px}.rfilter{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.rfilter .chip.on{border-color:var(--accent);color:var(--on-accent)}
 .runactions[hidden]{display:none}.runactions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .chatwrap{max-width:820px;margin:0 auto;padding:0 22px 40px;display:flex;flex-direction:column;min-height:calc(100vh - 170px)}
 .chatwrap .page-head{padding:40px 0 18px}.chatlog{flex:1;display:flex;flex-direction:column;gap:14px;padding:6px 0 20px}
 .msg{max-width:88%;padding:12px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);font-size:15.5px;line-height:1.6;overflow-wrap:anywhere}
-.msg.user{align-self:flex-end;background:var(--accent);border-color:var(--accent);color:#fff;white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:var(--accent);border-color:var(--accent);color:var(--on-accent);white-space:pre-wrap}
 .msg.bot p{margin:0 0 10px}.msg.bot p:last-child{margin:0}.msg.bot ul,.msg.bot ol{margin:0 0 10px;padding-left:22px}
 .msg.bot pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;font-size:13.5px}
 .msg.bot code{background:var(--surface);border-radius:5px;padding:1px 5px;font-size:.9em}.msg.bot pre code{background:none;padding:0}
@@ -3065,7 +3303,7 @@ textarea.dtext{width:100%;min-height:110px;padding:8px;border:1px solid var(--bo
 .examples{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .askbar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 6px;display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border)}
 .askbar textarea{flex:1;min-height:48px;max-height:180px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:15.5px}
-.embedlink{display:inline-block;background:none;border:0;padding:0;margin-top:10px;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}.embedlink:hover{color:var(--accent)}
+.embedlink{display:inline-block;background:none;border:0;padding:0;margin-top:10px;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}.embedlink:hover{color:var(--accent-text)}
 dialog.embeddlg{max-width:640px;width:calc(100% - 32px);border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);padding:20px 22px}dialog.embeddlg::backdrop{background:rgba(15,23,42,.45)}
 .embeddlg h2{font-size:18px;margin:0 0 6px}.embeddlg p{font-size:13.5px;color:var(--muted);margin:6px 0 8px}.embeddlg code{font-size:12.5px}.embeddlg .row{display:flex;gap:8px;margin:6px 0 14px}
 .embeddlg textarea{width:100%;box-sizing:border-box;font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);resize:vertical}
@@ -3078,7 +3316,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
 <body>
 {% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
 <header class="nav"><div class="wrap">
-  <a class="brand" href="{{ r }}index.html">{% if site.logo_url %}<img src="{{ site.logo_url }}" alt="">{% endif %}{{ site.title }}</a>
+  <a class="brand" href="{{ r }}index.html">{% if site.logo_url %}<img src="{{ site.logo_url }}" alt="{% if site.logo_only %}{{ site.title }}{% endif %}">{% endif %}{% if not site.logo_only %}<span>{{ site.title }}</span>{% endif %}</a>
   <nav class="links">{% for n in site.nav or [] %}<a href="{{ n.href }}"{% if n.active %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>{% endfor %}
   {% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680;</button>{% endif %}</nav>
 </div></header>
@@ -3847,7 +4085,7 @@ html.embed .chatwrap{max-width:none;min-height:100vh;padding:0 14px 6px}html.emb
   }
   // A chart can be reworked here without asking again: chart type, and when the answer sent its records, what is on
   // the x axis, the period, the split, count or sum, and the date range. CSV and PNG download what is shown.
-  var palette = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d", "#16a085", "#e67e22", "#34495e", "#95a5a6"];
+  var palette = window.SITE_COLORS || ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#7f8c8d", "#16a085", "#e67e22", "#34495e", "#95a5a6"];
   function chartFile(spec, ext) { return ((spec.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "chart") + "." + ext; }
   function download(name, href) { var a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   function drawChart(where, spec) {
@@ -4215,18 +4453,21 @@ CHAT_EMBED_JS = r"""// embed.js -- written by the static_site component (site_ty
   var side = ds.position === "left" ? "left" : "right";
   var title = ds.title || D.title;
   var accent = /^#[0-9a-f]{3,8}$/i.test(ds.accent || "") ? ds.accent : D.accent;
+  var full = accent.length < 6 ? accent.replace(/[0-9a-f]/gi, "$&$&") : accent;  // words that can be read on it: black on a light color
+  var light = [1, 3, 5].reduce(function (sum, at, n) { return sum + Math.pow(parseInt(full.substr(at, 2), 16) / 255, 2.2) * [0.2126, 0.7152, 0.0722][n]; }, 0) > 0.3;
+  var words = light ? "#0b0b0b" : "#fff";
   var width = /^\d+(\.\d+)?(px|rem|em|vw)$/.test(ds.width || "") ? ds.width : "420px";
   var css = ":host{all:initial}" +
     ".launch{position:fixed;bottom:20px;" + side + ":20px;z-index:2147483000;width:56px;height:56px;border-radius:50%;border:0;" +
-    "background:" + accent + ";color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;" +
+    "background:" + accent + ";color:" + words + ";box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;" +
     "justify-content:center;transition:transform .15s}.launch:hover{transform:scale(1.06)}.launch svg{width:26px;height:26px}" +
     ".panel{position:fixed;top:0;bottom:0;" + side + ":0;z-index:2147483001;width:min(" + width + ",100vw);background:#fff;" +
     "box-shadow:0 0 30px rgba(0,0,0,.22);display:flex;flex-direction:column;visibility:hidden;" +
     "transform:translateX(" + (side === "left" ? "-" : "") + "100%);transition:transform .25s ease,visibility 0s linear .25s}" +
     ".panel.open{transform:none;visibility:visible;transition:transform .25s ease,visibility 0s}.panel.open+.launch{display:none}" +
-    ".bar{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 14px;background:" + accent + ";color:#fff;" +
+    ".bar{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 14px;background:" + accent + ";color:" + words + ";" +
     "font:600 15px/1.3 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}.t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-    ".bar a,.bar button{color:#fff;background:transparent;border:0;font:inherit;font-size:18px;line-height:1;cursor:pointer;" +
+    ".bar a,.bar button{color:inherit;background:transparent;border:0;font:inherit;font-size:18px;line-height:1;cursor:pointer;" +
     "text-decoration:none;padding:4px 7px;border-radius:6px}.bar a:hover,.bar button:hover{background:rgba(255,255,255,.2)}" +
     ".body{flex:1;min-height:0}iframe{width:100%;height:100%;border:0;display:block}@media (max-width:520px){.panel{width:100vw}}";
   var icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -4564,7 +4805,10 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   var D = JSON.parse(document.getElementById("dashdata").textContent);
   var root = document.getElementById("dash");
   var CLICK = C.cross_filter !== false || !!C.drill;  // chart clicks do something: cross-filter, or open the drill menu
-  var PALETTE = ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
+  var PALETTE = window.SITE_COLORS || ["#4f43dd", "#e2603f", "#1f9d8b", "#d4a017", "#8e44ad", "#2c7be5", "#c0392b", "#16a085", "#e67e22", "#34495e", "#7f8c8d", "#95a5a6"];
+  var RAMP = window.SITE_RAMP || ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"];  // light to dark, for heat maps
+  // black or white words, whichever can be read on that color
+  function wordsOn(c) { return [1, 3, 5].reduce(function (sum, at, n) { return sum + Math.pow(parseInt(c.substr(at, 2), 16) / 255, 2.2) * [0.2126, 0.7152, 0.0722][n]; }, 0) > 0.3 ? "#0b0b0b" : "#fff"; }
   var col, T, N, times, dataEpoch = 0;
   function setData(d) {  // the rows embedded in the page, or (live mode) the rows api/dash just returned
     D = d; col = {}; D.columns.forEach(function (c, i) { col[c] = i; });
@@ -5213,7 +5457,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
   function family(kind) { return CHARTJS[kind] ? "chartjs" : ECH[kind] ? "ec" : kind === "map" ? "map" : "html"; }
   function pathOf(s) { var p = listOf(s.path); return p.length ? p : s.source && s.target ? [s.source, s.target] : []; }
   // a color between the surface and the accent, for heat shading (t in 0..1)
-  function shade(t) { return "rgba(79,67,221," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
+  function shade(t) { return "rgba(" + [1, 3, 5].map(function (at) { return parseInt(PALETTE[0].substr(at, 2), 16); }).join(",") + "," + (0.08 + 0.82 * Math.max(0, Math.min(1, t))).toFixed(3) + ")"; }
 
   function makeTile(i) {
     var box = el("section", "dtile w" + (C.tiles[i].width || 2) + " h-" + (C.tiles[i].height || (C.tiles[i].kind === "number" ? "s" : isText(C.tiles[i].kind) ? "auto" : "m")));
@@ -5641,7 +5885,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
           var a = cells[r + "\u0002" + c], v = a ? result(a, agg) : null;
           var t = hi > lo ? (v - lo) / (hi - lo) : 1;
           var dim = !parts.every(function (p, l) { return picked(R[l], p); }) || !(c === "" ? [] : c.split(SEP)).every(function (p, l) { return picked(K[l], p); });
-          out.push('<td class="pc' + (dim ? " dim" : "") + '" data-r="' + rn + '" data-k="' + cn + '"' + (v != null ? ' style="background:' + shade(t) + (t > 0.6 ? ";color:#fff" : "") + '"' : "") + ">" + esc(v == null ? "" : fmtNum(v, s.format)) + "</td>");
+          out.push('<td class="pc' + (dim ? " dim" : "") + '" data-r="' + rn + '" data-k="' + cn + '"' + (v != null ? ' style="background:' + shade(t) + (t > 0.6 ? ";color:" + wordsOn(PALETTE[0]) : "") + '"' : "") + ">" + esc(v == null ? "" : fmtNum(v, s.format)) + "</td>");
         });
         if (totals && K.length) out.push('<td class="ptot">' + esc(fmtNum(result(rowT[r], agg), s.format)) + "</td>");
         return out.join("") + "</tr>";
@@ -5851,7 +6095,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
         xAxis: {type: "category", data: xs, splitArea: {show: true}, axisLabel: {hideOverlap: true}},
         yAxis: {type: "category", data: ys, splitArea: {show: true}},
         visualMap: {min: lo === Infinity ? 0 : lo, max: hi === -Infinity ? 1 : hi, calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
-                    inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 11}},
+                    inRange: {color: RAMP}, formatter: tipFmt(s), textStyle: {fontSize: 11}},
         series: [{type: "heatmap", data: data.map(function (d) {
           var off = (fx.length && fx.indexOf(xs[d[0]]) < 0) || (fy.length && fy.indexOf(ys[d[1]]) < 0);
           return off ? {value: d, itemStyle: {opacity: 0.25}} : d;
@@ -6085,7 +6329,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
           axisLabel: {formatter: function (v) { return ticks[Math.round(v / (360 / ticks.length)) % ticks.length]; }, fontSize: 10}, splitLine: {show: true, lineStyle: {opacity: 0.3}}},
         radiusAxis: {type: "value", min: 0, axisLabel: {show: false}, splitLine: {lineStyle: {opacity: 0.2}}},
         visualMap: {show: true, dimension: 2, min: lo, max: hi, orient: "horizontal", left: "center", bottom: 0, itemHeight: 110, itemWidth: 10, calculable: true,
-          inRange: {color: ["#ecebfb", "#a7a1ef", PALETTE[0], "#2a2190"]}, formatter: tipFmt(s), textStyle: {fontSize: 10}},
+          inRange: {color: RAMP}, formatter: tipFmt(s), textStyle: {fontSize: 10}},
         series: [{type: "line", coordinateSystem: "polar", showSymbol: false, lineStyle: {width: 1, opacity: 0.35, color: "#888"}, data: pts, silent: true},
                  {type: "scatter", coordinateSystem: "polar", symbolSize: Math.max(3, Math.min(10, 1400 / pts.length)), data: pts}]});
     }
@@ -6376,7 +6620,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
             var a = api.coord([api.value(0), api.value(3)]), b = api.coord([api.value(1), api.value(2)]), j = api.value(5), w = b[0] - a[0], h = b[1] - a[1];
             var lab = w > 40 && h > 14 ? (api.value(2) === 0 || h > 26 ? r.labels[j] + "" : "") : "";
             return {type: "rect", shape: {x: a[0] + 1, y: a[1] + 1, width: Math.max(0, w - 2), height: Math.max(0, h - 2)},
-                    style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: "#fff", fontSize: 10}};
+                    style: {fill: PALETTE[n % PALETTE.length], opacity: sel.length && sel.indexOf(String(r.keys[j])) < 0 ? 0.3 : 0.9, text: n === 0 ? lab : "", textFill: wordsOn(PALETTE[n % PALETTE.length]), fontSize: 10}};
           }}; })},
         function (q) { var j = q.value && q.value[5]; if (j != null && T[s.x] !== "time" && CLICK) toggleValue(s.x, String(r.keys[j])); });
     }
@@ -8418,7 +8662,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var root = document.getElementById("wb");
   var DUCKDB = "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
   var CHARTJS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
-  var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
+  var ROWH = 30, BLOCK = 200, MAXH = 9000000, PALETTE = window.SITE_COLORS || ["#4f46e5", "#e4572e", "#17a398", "#d4a72c", "#8e5bd8", "#2f80ed", "#e86fa6", "#6c8d2f", "#c06c3e", "#5f6b7a"];
   var UNITS = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
   var conn = null, DB = null, BASE = [], BASE0 = [], SRC = "base", TYPES = {}, SQL = {}, ERR = {}, epoch = 0, chart = null, RNG = {};
 
@@ -8537,10 +8781,10 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   // Conditional formatting: a cell's style from its column's rules (first matching op rule; a scale or bar over rng {lo, hi}).
   var TONE = {good: "#17803d", bad: "#b42318", warn: "#b45309", muted: "#6b7280", white: "#ffffff"};
   var TONEBG = {good: "#dcf5e3", bad: "#fde2e1", warn: "#fef3c7", muted: "rgba(127,127,127,.15)", white: "#ffffff"};
-  var STOPS = {white: "#ffffff", good: "#57bb8a", bad: "#e67c73", warn: "#f6c26b", muted: "#c3c7ce", accent: "#4f46e5"};
+  var STOPS = {white: "#ffffff", good: "#57bb8a", bad: "#e67c73", warn: "#f6c26b", muted: "#c3c7ce", accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4f46e5"};
   function cfColor(c, bg) {
     if (!c) return null;
-    if (c === "accent") return bg ? "color-mix(in srgb,var(--accent) 22%,transparent)" : "var(--accent)";
+    if (c === "accent") return bg ? "color-mix(in srgb,var(--accent) 22%,transparent)" : "var(--accent-text)";
     return (bg ? TONEBG : TONE)[c] || (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? c : null);
   }
   function cfHit(r, v) {
@@ -8857,7 +9101,7 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
   var css = el("style", null, [
     ".wbbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}",
     ".wbbtn{border:1px solid var(--border);background:var(--card,var(--bg));color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}",
-    ".wbbtn:hover{border-color:var(--accent)}.wbbtn.on{border-color:var(--accent);color:var(--accent)}",
+    ".wbbtn:hover{border-color:var(--accent)}.wbbtn.on{border-color:var(--accent);color:var(--accent-text)}",
     ".wbchip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;cursor:pointer}",
     ".wbchip b{font-weight:600}.wbchip i{font-style:normal;opacity:.6;padding:0 4px;border-radius:50%}.wbchip i:hover{opacity:1;background:var(--border)}",
     ".wbmeta{margin-left:auto;color:var(--muted);font-size:12.5px;white-space:nowrap}",
@@ -8868,13 +9112,13 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbgrid th{position:sticky;top:0;z-index:2;background:var(--card,var(--bg));text-align:left;font-weight:600;padding:0;border-bottom:1px solid var(--border);border-right:1px solid var(--border);height:34px}",
     ".wbgrid th .wbh{display:flex;align-items:center;gap:4px;padding:0 8px;height:34px;cursor:pointer;white-space:nowrap;overflow:hidden}",
     ".wbgrid th .wbh span{overflow:hidden;text-overflow:ellipsis;flex:1}.wbgrid th .wbh em{font-style:normal;color:var(--muted);font-size:11px}",
-    ".wbgrid th.fx .wbh span:before{content:'ƒ ';color:var(--accent)}.wbgrid th.bad .wbh{color:#c0392b}",
+    ".wbgrid th.fx .wbh span:before{content:'ƒ ';color:var(--accent-text)}.wbgrid th.bad .wbh{color:#c0392b}",
     ".wbgrid td{padding:0 8px;height:" + (ROWH - 1) + "px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);border-right:1px solid color-mix(in srgb,var(--border) 60%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".wbgrid td.n{text-align:right;font-variant-numeric:tabular-nums}.wbgrid td.rn,.wbgrid th.rn{color:var(--muted);text-align:right;width:56px;font-size:11.5px;position:sticky;left:0;background:var(--card,var(--bg));z-index:1}",
     ".wbgrid th.rn{z-index:3}.wbgrid tr.sp td{border:0;padding:0}.wbnull{color:var(--muted);opacity:.6}",
     ".wbgrid tr.g td{font-weight:600;background:color-mix(in srgb,var(--accent) 5%,transparent);cursor:pointer}.wbgrid tr.g.l1 td{background:color-mix(in srgb,var(--accent) 3%,transparent)}",
     ".wbgrid tr.tot td{font-weight:700;background:color-mix(in srgb,var(--accent) 9%,transparent)}",
-    ".wbgrid .tw{display:inline-block;width:14px;color:var(--muted)}.wbgrid a{color:var(--accent);text-decoration:none}.wbgrid a:hover{text-decoration:underline}",
+    ".wbgrid .tw{display:inline-block;width:14px;color:var(--muted)}.wbgrid a{color:var(--accent-text);text-decoration:none}.wbgrid a:hover{text-decoration:underline}",
     ".wbgrid tr.more td{color:var(--muted);font-style:italic}",
     ".wbpop{position:absolute;z-index:50;background:var(--card,var(--bg));color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;min-width:200px;font-size:13px}",
     ".wbpop button.it{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:7px 10px;border-radius:6px;cursor:pointer}",
@@ -8903,18 +9147,18 @@ WORKBOOK_JS = r"""// static_site workbook: a spreadsheet-style view of one datas
     ".wbfx .fxideas{display:grid;gap:4px;margin-top:4px}.wbfx .fxidea{display:block;text-align:left;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;padding:6px 8px;cursor:pointer;font:inherit;font-size:12.5px}",
     ".wbfx .fxidea:hover,.wbfx .fxit:hover{border-color:var(--accent)}.wbfx code{display:block;font:11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".wbfx .fxr{border-left:1px solid var(--border);padding-left:12px;display:flex;flex-direction:column;min-height:0;max-height:440px}",
-    ".wbfx .fxtabs{display:flex;gap:4px;margin-bottom:4px}.wbfx .fxtabs button{flex:1;border:1px solid var(--border);background:none;color:var(--muted);border-radius:6px;padding:4px;font:inherit;font-size:12.5px;cursor:pointer}.wbfx .fxtabs button.on{color:var(--accent);border-color:var(--accent)}",
+    ".wbfx .fxtabs{display:flex;gap:4px;margin-bottom:4px}.wbfx .fxtabs button{flex:1;border:1px solid var(--border);background:none;color:var(--muted);border-radius:6px;padding:4px;font:inherit;font-size:12.5px;cursor:pointer}.wbfx .fxtabs button.on{color:var(--accent-text);border-color:var(--accent)}",
     ".wbfx .fxlist{overflow:auto;flex:1;margin-top:4px}.wbfx .fxcat{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 2px 3px}",
     ".wbfx .fxit{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--text);border-radius:6px;padding:5px 6px;cursor:pointer;font:inherit;font-size:12.5px}",
     ".wbfx .fxit b{font:600 12px ui-monospace,Menlo,Consolas,monospace;display:block}.wbfx .fxit span{display:block;color:var(--muted);font-size:11.5px;line-height:1.35}.wbfx .fxops{font-size:11.5px;color:var(--muted);line-height:1.6;padding:0 4px}",
     ".wbseg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.wbseg button{border:0;border-right:1px solid var(--border);background:var(--card,var(--bg));color:var(--muted);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}",
-    ".wbseg button:last-child{border-right:0}.wbseg button.on{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:600}",
+    ".wbseg button:last-child{border-right:0}.wbseg button.on{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent-text);font-weight:600}",
     ".wbpiv{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:8px 10px;margin:0 0 10px;font-size:13px}",
     ".wbpiv .zone{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}.wbpiv .zl{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;margin-right:2px}",
-    ".wbpiv .add{border:1px dashed var(--border);background:none;color:var(--muted);border-radius:999px;padding:3px 9px;font:inherit;font-size:12.5px;cursor:pointer}.wbpiv .add:hover{border-color:var(--accent);color:var(--accent)}",
+    ".wbpiv .add{border:1px dashed var(--border);background:none;color:var(--muted);border-radius:999px;padding:3px 9px;font:inherit;font-size:12.5px;cursor:pointer}.wbpiv .add:hover{border-color:var(--accent);color:var(--accent-text)}",
     ".wbpiv label{display:inline-flex;gap:5px;align-items:center;color:var(--muted);font-size:12.5px;cursor:pointer}.wbpiv .note{color:var(--muted);font-size:12px;margin-left:auto}",
     ".wbgrid table.pv th{text-align:center}.wbgrid table.pv th.rl{text-align:left}.wbgrid table.pv th .wbh{justify-content:center}.wbgrid table.pv th.rl .wbh{justify-content:flex-start}",
-    ".wbgrid table.pv th.srt{cursor:pointer}.wbgrid table.pv th.srt:hover{color:var(--accent)}.wbgrid table.pv td.t,.wbgrid table.pv th.t{background:color-mix(in srgb,var(--accent) 5%,transparent)}",
+    ".wbgrid table.pv th.srt{cursor:pointer}.wbgrid table.pv th.srt:hover{color:var(--accent-text)}.wbgrid table.pv td.t,.wbgrid table.pv th.t{background:color-mix(in srgb,var(--accent) 5%,transparent)}",
     ".wbgrid table.pv tr.sub td{font-weight:600}.wbgrid table.pv tr.sub td.lab{cursor:pointer}.wbgrid table.pv tr.l0 td{background:color-mix(in srgb,var(--accent) 4%,transparent)}",
     ".wbsql{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:10px;border:1px solid var(--border);border-radius:10px;background:var(--card,var(--bg));padding:10px;margin:0 0 10px}",
     ".wbsql textarea{width:100%;box-sizing:border-box;min-height:150px;resize:vertical;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;tab-size:2}",

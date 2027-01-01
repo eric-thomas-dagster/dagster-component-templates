@@ -13,6 +13,7 @@
 {%- set other = "dark" if base == "light" else "light" -%}
 {%- set c = colors or {} -%}
 {%- set ac = alt_colors or {} -%}
+{%- set words = accent_text or {} -%}
 {%- set lay = layout if layout in ["grid", "columns", "stack"] else "grid" -%}
 {%- macro palette(p, o) -%}
 --bg:{{ o.bg or p.bg }};--panel:{{ o.panel or p.panel }};--panel2:{{ o.panel2 or p.panel2 }};--border:{{ o.border or p.border }};
@@ -34,19 +35,21 @@
 <script>try{var s=localStorage.getItem("dashboard-theme");if(s==="light"||s==="dark")document.documentElement.setAttribute("data-theme",s)}catch(e){}</script>
 {%- endif %}
 <style>
-:root{--accent:{{ accent or "#7c5cff" }};--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }};
+{{ (font_css or "")|safe }}
+:root{--accent:{{ accent or "#7c5cff" }};--accent-text:{{ words[base] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and base == "dark" else "transparent" }};--font:{{ (font_family or '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif')|safe }};
 {{ palette(themes[base], c) }}}
-html[data-theme="{{ base }}"]{ {{- palette(themes[base], c) -}} }
-html[data-theme="{{ other }}"]{ {{- palette(themes[other], ac) -}} }
-{% if theme == "auto" %}@media (prefers-color-scheme: light){html:not([data-theme]){ {{- palette(themes["light"], ac) -}} }}
+html[data-theme="{{ base }}"]{ {{- palette(themes[base], c) -}}--accent-text:{{ words[base] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and base == "dark" else "transparent" }}; }
+html[data-theme="{{ other }}"]{ {{- palette(themes[other], ac) -}}--accent-text:{{ words[other] or "var(--accent)" }};--plate:{{ "#fff" if logo_plate and other == "dark" else "transparent" }}; }
+{% if theme == "auto" %}@media (prefers-color-scheme: light){html:not([data-theme]){ {{- palette(themes["light"], ac) -}}--accent-text:{{ words["light"] or "var(--accent)" }};--plate:transparent; }}
 {% endif -%}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font)}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+a{color:var(--accent-text);text-decoration:none}a:hover{text-decoration:underline}
 .wrap{max-width:{{ max_width or 1200 }}px;margin:0 auto;padding:28px 20px 40px}
 .preview-banner{background:var(--warning);color:#111;text-align:center;font-size:12px;font-weight:600;padding:6px 10px}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:20px}
 h1{margin:0;font-size:24px;letter-spacing:-.01em}.sub{color:var(--muted);margin-top:2px}
 .stamp{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
+.logo{background:var(--plate);box-shadow:0 0 0 4px var(--plate);border-radius:2px;display:block;max-height:30px;max-width:min(260px,70vw);margin:0 0 10px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px}
 .summary{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:16px;font-size:15px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:20px}
@@ -88,7 +91,7 @@ footer .hist a{margin-right:10px}
 {% if preview_banner %}<div class="preview-banner">{{ preview_banner }}</div>{% endif %}
 <div class="wrap">
 <header>
-  <div><h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
+  <div>{% if logo_url %}<img class="logo" src="{{ logo_url }}" alt="">{% endif %}<h1>{{ title }}</h1>{% if subtitle %}<div class="sub">{{ subtitle }}</div>{% endif %}</div>
   <div class="stamp"><span class="dot"></span>Updated {{ generated_at }}{% if theme_toggle %}<button class="theme-btn" type="button" id="theme-btn" aria-label="Switch light or dark mode">&#9680; Theme</button>{% endif %}</div>
 </header>
 {% if summary %}<div class="summary">{{ summary|rich }}</div>{% endif %}
@@ -152,7 +155,7 @@ footer .hist a{margin-right:10px}
   charts = [];
   var css = getComputedStyle(document.documentElement);
   var v = function (n) { return css.getPropertyValue(n).trim(); };
-  var palette = [v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"];
+  var palette = {% if chart_colors %}[{% for c in chart_colors %}"{{ c }}"{% if not loop.last %}, {% endif %}{% endfor %}]{% else %}[v("--accent"), "#38bdf8", "#f59e0b", "#22c55e", "#f472b6", "#a3e635"]{% endif %};
   Chart.defaults.color = v("--muted");
   Chart.defaults.font.family = v("--font");
   document.querySelectorAll("canvas[data-series-id]").forEach(function (canvas) {

@@ -276,6 +276,213 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+# BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _brand_context(component, context):
+    """Where this step's branding is read: a branding that follows a Git repository keeps the newest copy it fetched, settings and
+    files, in the project's `.local_defs_state` folder. Without one it is the copy in the project, as for every other branding."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    if not component.branding_key:
+        return context
+    here = Path(context.path)
+    kept = Path(".local_defs_state") / re.sub(r"[^A-Za-z0-9._-]", "__", f"Branding_{component.branding_key}")
+    for root in (here, *here.parents):
+        try:
+            name = (root / kept / "state").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        at = root / kept / "copies" / name / "defs" / "branding"
+        if name and (at / "defs.yaml").is_file():
+            return SimpleNamespace(path=at, also=context.path)
+        break
+    return context
+
+
+def _project_file(path, context):
+    """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
+    one in the project's defs folder, wherever the project runs)."""
+    import os
+    from pathlib import Path
+
+    if not path or "://" in str(path):
+        return path
+    full = Path(os.path.expanduser(str(path)))
+    if full.is_absolute() or full.exists():
+        return str(full.absolute())
+    places = [p for at in (context.path, getattr(context, "also", None)) if at for p in (Path(at), *Path(at).parents)]
+    return next((str(p / full) for p in places if (p / full).is_file()), str(path))
+# END brand files
+
+
+# BEGIN brand settings (inlined per component; keep copies identical, see tests/test_branding.py)
+def _settle_brand(own, branded, context):
+    """The component with its look settled. Its own logo, whichever way it is given, goes before the one from the branding. Files are
+    found wherever the project runs; a logo from the branding that isn't there is left out, so it costs nobody their page or email."""
+    import logging
+    import os
+
+    update = {"logo_path": _project_file(branded.logo_path, context)}
+    if own.logo_path and not own.logo_url:
+        update["logo_url"] = None
+    elif branded.logo_url:
+        update["logo_path"] = None
+    elif not own.logo_path and update["logo_path"] and not os.path.isfile(update["logo_path"]):
+        logging.getLogger(__name__).warning("The logo %s of the branding %r isn't there; going on without it.", update["logo_path"], own.branding_key)
+        update["logo_path"] = None
+    fields = type(own).model_fields
+    if getattr(branded, "font_files", None):
+        update["font_files"] = [_project_file(path, context) for path in branded.font_files]
+    if own.branding_key and "chart_colors" in fields and not branded.chart_colors and branded.accent != fields["accent"].default:
+        update["chart_colors"] = [branded.accent]  # the other colors are made from it
+    return branded.model_copy(update=update)
+
+
+def _logo_data_url(path):
+    """A picture file as an address that travels inside the page, so nothing has to be online."""
+    import base64
+    import mimetypes
+    import os
+
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        raise ValueError(f"The logo {path!r} isn't there.")
+    kind = mimetypes.guess_type(path)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"The logo {path!r} isn't a picture.")
+    with open(path, "rb") as f:
+        return f"data:{kind};base64,{base64.b64encode(f.read()).decode()}"
+# END brand settings
+
+
+# BEGIN brand colors (inlined per component; keep copies identical, see tests/test_branding.py)
+def _hex6(value):
+    """'#d43' / 'd44333' -> '#dd4433'-style six digits; None for anything else."""
+    text = str(value or "").strip().lstrip("#").lower()
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    return "#" + text if len(text) == 6 and not text.strip("0123456789abcdef") else None
+
+
+def _linear(color):
+    parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+
+
+def _contrast(a, b):
+    lums = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b_ for r, g, b_ in (_linear(a), _linear(b)))
+    return (lums[1] + 0.05) / (lums[0] + 0.05)
+
+
+def _mix(a, b, share):
+    """`share` of color a over color b."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * share + int(b[i:i + 2], 16) * (1 - share)):02x}" for i in (1, 3, 5))
+
+
+def _text_on(fill):
+    return "#ffffff" if _contrast("#ffffff", fill) >= 3 else "#0b0b0b"
+
+
+def _readable(color, ground="#ffffff"):
+    """The color as text on that ground: darkened (or lightened, on a dark one) until it is easy to read."""
+    share, toward = 1.0, "#000000" if _contrast(ground, "#000000") > _contrast(ground, "#ffffff") else "#ffffff"
+    while _contrast(_mix(color, toward, share), ground) < 4.5 and share > 0:
+        share -= 0.05
+    return _mix(color, toward, max(share, 0))
+
+
+def _accent_words(accent, ground="#ffffff"):
+    """The accent color for links and other words on that ground: as it is where it can be read, else a darker or lighter one."""
+    color = _hex6(accent)
+    return accent if not color or _contrast(color, ground) >= 2.7 else _readable(color, ground)
+
+
+def _on_accent(accent):
+    """The color of words on a button or band in the accent color."""
+    color = _hex6(accent)
+    return _text_on(color) if color else "#ffffff"
+# END brand colors
+
+
+# BEGIN brand fonts (inlined per component; keep copies identical, see tests/test_branding.py)
+def _font_facts(path):
+    """(names, weight, italic, any weight) a font file says about itself. One that can't be read goes by its file name."""
+    import os
+    import struct
+
+    file = os.path.basename(path).lower()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        tables = {data[i:i + 4]: struct.unpack(">I", data[i + 8:i + 12])[0] for i in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16)}
+        at, os2 = tables[b"name"], tables[b"OS/2"]
+        count, strings = struct.unpack(">HH", data[at + 2:at + 6])
+        names = []
+        for i in range(count):
+            system, _, _, kind, size, start = struct.unpack(">6H", data[at + 6 + 12 * i:at + 18 + 12 * i])
+            if kind in (1, 16):
+                names.append(data[at + strings + start:at + strings + start + size].decode("latin-1" if system == 1 else "utf-16-be", "ignore"))
+        return names, struct.unpack(">H", data[os2 + 4:os2 + 6])[0], bool(struct.unpack(">H", data[os2 + 62:os2 + 64])[0] & 1), b"fvar" in tables
+    except (OSError, KeyError, struct.error):
+        return [], 700 if "bold" in file else 400, "italic" in file or "oblique" in file, False
+
+
+def _brand_fonts(family, files):
+    """The files that are this font's own, as (path, weight, italic, any weight)."""
+    import logging
+    import os
+
+    def plain(name):
+        return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+    wanted, found = plain(str(family or "").split(",")[0]), []
+    for path in files or []:
+        if not os.path.isfile(path):
+            logging.getLogger(__name__).warning("The font file %s isn't there; going on without it.", path)
+            continue
+        names, *facts = _font_facts(path)
+        if any(plain(n).startswith(wanted) for n in (os.path.basename(path), *names)):
+            found.append((path, *facts))
+        else:
+            logging.getLogger(__name__).warning("The font file %s is for %s, not for %s, so it isn't used.", path, names[0] if names else "another font", family)
+    return found
+
+
+def _font_stack(family):
+    """'DejaVu Serif' -> "DejaVu Serif, serif": a reader who doesn't have the font gets one of the same kind."""
+    import re
+
+    names = [n.strip() for n in str(family or "").split(",") if n.strip()]
+    if not names:
+        return None
+    generic = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit")
+    if names[-1].lower() not in generic and "(" not in names[-1]:
+        first = names[0].lower()
+        names.append("monospace" if re.search("mono|courier|code|consol", first) else "serif" if "sans" not in first and re.search(
+            "serif|times|georgia|garamond|palatino|baskerville|playfair|merriweather|lora|cambria|didot|bodoni|caslon|slab", first) else "sans-serif")
+    return ", ".join(n if re.fullmatch(r"[A-Za-z-]+( [A-Za-z-]+)*", n) or n[0] in "'\"" or "(" in n else "'" + n + "'" for n in names)
+
+
+def _font_face(family, files):
+    """Styles that carry the font's own files, so visitors see it without having it."""
+    import base64
+    import os
+
+    name = str(family or "").split(",")[0].strip().strip("'\"")
+    kinds = {".woff2": "woff2", ".woff": "woff", ".otf": "otf"}
+    out = []
+    for path, weight, italic, any_weight in _brand_fonts(family, files) if name else []:
+        kind = kinds.get(os.path.splitext(path)[1].lower(), "ttf")
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        out.append(f"@font-face{{font-family:'{name}';font-weight:{'100 900' if any_weight else weight};font-style:{'italic' if italic else 'normal'};"
+                   f"font-display:swap;src:url(data:font/{kind};base64,{data})}}")
+    return "\n".join(out)
+# END brand fonts
+
+
 class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     """Fivetran-style ingestion monitoring site for a Dagster+ deployment: overview, every ingestion asset with its schedule,
     status and next tick, a page per asset (runs, failures, metadata, lineage), a Run now button and a New pipeline tab that
@@ -307,9 +514,13 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     site_title: str = Field(default="Ingestion", description="Page title.")
     tagline: Optional[str] = Field(default=None, description="Line under the title, e.g. the deployment name.")
     accent: str = Field(default="#4f46e5", description="Accent color.")
+    logo_url: Optional[str] = Field(default=None, description="Web address of a logo, shown before the title.")
+    logo_path: Optional[str] = Field(default=None, description="Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first.")
+    font_family: Optional[str] = Field(default=None, description="Font for the page, such as 'Georgia, serif'.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it.")
     branding_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent.",
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files.",
     )
     theme: Literal["auto", "light", "dark"] = Field(default="auto", description="Color theme (auto follows the system; the page has a toggle).")
     links: Optional[List[NavLink]] = Field(default=None, description="Extra header links, e.g. to the check monitor site.")
@@ -383,7 +594,9 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def page_config(self) -> Dict[str, Any]:
         """What the page reads (embedded in index.html): no env var names, no repo internals beyond what it shows."""
         np = self.new_pipeline
-        return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "theme": self.theme,
+        return {"title": self.site_title, "tagline": self.tagline, "accent": self.accent, "on_accent": _on_accent(self.accent), "accent_text": {"light": _accent_words(self.accent), "dark": _accent_words(self.accent, "#161b26")},
+                "logo_plate": bool(self.branding_key),  # a brand's logo is made for white, so in the dark theme it gets a white plate
+                "logo": self.logo_url or _logo_data_url(self.logo_path), "font": _font_stack(self.font_family), "theme": self.theme,
                 "run_now": self.run_now, "refresh_seconds": self.refresh_seconds, "lookback_days": self.lookback_days,
                 "links": [link.model_dump() for link in (self.links or [])],
                 "show_previews": self.show_preview_metadata,
@@ -400,6 +613,7 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
     def site_files(self) -> Dict[str, str]:
         files = {
             "index.html": PAGE_HTML.replace("__TITLE__", _esc(self.site_title))
+                                   .replace("/*__FONTS__*/", _font_face(self.font_family, self.font_files))
                                    .replace("__PAGECFG__", json.dumps(self.page_config()).replace("</", "<\\/")),
             "api/_config.json": json.dumps(self.config(), indent=2) + "\n",
             "api/_dagster.js": DAGSTER_JS + FEATURES_JS + BAND_JS + "module.exports.expectedBand = expectedBand;\nmodule.exports.bandVerdict = bandVerdict;\n",
@@ -439,7 +653,9 @@ class IngestionMonitorSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 "files": written, "pages": 1, "snapshot": folder_snapshot(self.output_dir)}
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        component = _use_connection(self, context, {"accent": "accent_color"}, key="branding_key")
+        component = _use_connection(self, _brand_context(self, context), {"accent": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files"}, key="branding_key")
+        look = _brand_context(self, context)
+        component = _settle_brand(self, component, look)
 
         @dg.asset(name=self.asset_name, group_name=self.group_name, kinds={"html", "vercel"},
                   description=self.description or f"Ingestion monitor site for {self.graphql_url}, written to {self.output_dir}.")
@@ -1789,15 +2005,17 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <title>__TITLE__</title>
 <script type="application/json" id="cfg">__PAGECFG__</script>
 <style>
-:root{--accent:#4f46e5;--bg:#f7f8fa;--card:#fff;--border:#e4e7ec;--text:#101828;--muted:#667085;--soft:#f2f4f7;
+/*__FONTS__*/
+:root{--accent:#4f46e5;--on-accent:#fff;--accent-text:var(--accent);--font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--bg:#f7f8fa;--card:#fff;--border:#e4e7ec;--text:#101828;--muted:#667085;--soft:#f2f4f7;
 --ok:#12b76a;--okbg:#ecfdf3;--bad:#f04438;--badbg:#fef3f2;--warn:#f79009;--warnbg:#fffaeb;--run:#2e90fa;--runbg:#eff8ff;--none:#98a2b3}
 html[data-theme=dark]{--bg:#0c111d;--card:#161b26;--border:#2a3242;--text:#f5f5f6;--muted:#94969c;--soft:#1f242f;
 --okbg:#053321;--badbg:#55160c;--warnbg:#4e1d09;--runbg:#102a56}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--font)}
+a{color:var(--accent-text);text-decoration:none}a:hover{text-decoration:underline}
 header{background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
 .bar{max-width:1280px;margin:0 auto;padding:0 24px;display:flex;align-items:center;gap:22px;height:58px}
-.brand{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px}.brand i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}
+.brand{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px}.brand i{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block}.brand img{max-height:26px;max-width:min(240px,45vw)}
+html[data-theme=dark] .brand img.plate{background:#fff;box-shadow:0 0 0 4px #fff;border-radius:2px}
 .brand small{color:var(--muted);font-weight:500;font-size:13px}
 nav{display:flex;gap:4px;height:100%}nav a{display:flex;align-items:center;padding:0 12px;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
 nav a:hover{color:var(--text);text-decoration:none}nav a.on{color:var(--text);border-bottom-color:var(--accent)}
@@ -1822,13 +2040,13 @@ td{padding:10px;border-bottom:1px solid var(--border);vertical-align:middle}tr:l
 .tag{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:6px;background:var(--soft);color:var(--muted);margin:1px 3px 1px 0}
 .muted{color:var(--muted)}.small{font-size:12.5px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}.nowrap{white-space:nowrap}
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
-.btn:hover{border-color:var(--accent);text-decoration:none}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn:disabled{opacity:.6;cursor:default}
+.btn:hover{border-color:var(--accent);text-decoration:none}.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.btn:disabled{opacity:.6;cursor:default}
 .hist{display:inline-flex;gap:2px;align-items:flex-end;height:22px}.hist i{display:block;width:6px;border-radius:2px;background:var(--none);height:40%}
 .hist i.SUCCESS{background:var(--ok);height:100%}.hist i.FAILURE,.hist i.CANCELED{background:var(--bad);height:100%}.hist i.o{background:var(--run);height:70%}
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 input[type=search],input[type=text],input[type=number],select,textarea{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:7px 10px;font:inherit}
 input[type=search]{min-width:260px}textarea{width:100%;min-height:70px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
-.chip{border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip{border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .runlog{background:#0d1117;color:#c9d1d9;border-radius:10px;padding:10px 12px;max-height:340px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .runlog .l{white-space:pre-wrap;word-break:break-word}.runlog .ts{color:#6e7681}.runlog .st{color:#79c0ff}.runlog .ERROR,.runlog .CRITICAL{color:#ff7b72}.runlog .WARNING{color:#d29922}.runlog .ok{color:#3fb950}
 .err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap;word-break:break-word}
@@ -1842,7 +2060,7 @@ pre.code{background:var(--soft);border-radius:8px;padding:12px;overflow:auto;fon
 details summary{cursor:pointer;font-weight:600;margin:8px 0}.req{color:var(--bad)}
 .steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.steps a{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-weight:600;cursor:pointer}
 .steps a b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-size:12px}
-.steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:#fff}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
+.steps a.on{border-color:var(--accent);color:var(--text)}.steps a.on b{background:var(--accent);color:var(--on-accent)}.steps a.done b{background:var(--okbg);color:var(--ok)}.steps a.off{opacity:.5;cursor:default}.steps a:hover{text-decoration:none}
 .wiz{}.wiz h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}.wizhead{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .wizfoot{display:flex;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
 .choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}.choices.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.choices.grid .choice{min-width:0;height:100%;justify-content:flex-start}.choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;text-align:left;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:9px 13px;font:inherit;cursor:pointer}
@@ -1861,7 +2079,7 @@ svg text{fill:var(--muted);font-size:11px}
 .minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}.mini{border:1px solid var(--border);border-radius:10px;padding:8px 10px}.mini:hover{border-color:var(--accent)}
 </style></head>
 <body>
-<header><div class="bar"><div class="brand"><i></i><span id="title"></span><small id="tagline"></small></div>
+<header><div class="bar"><div class="brand"><i id="dot"></i><span id="title"></span><small id="tagline"></small></div>
 <nav id="nav"></nav><div class="right"><span id="updated"></span><span class="navx" id="navx"></span><button class="btn" id="refresh" title="Reload">&#8635;</button><button class="btn" id="theme" title="Theme">&#9680;</button></div></div></header>
 <main id="main"><div class="empty"><span class="spin"></span> Loading…</div></main>
 <script>
@@ -1965,10 +2183,14 @@ svg text{fill:var(--muted);font-size:11px}
   var S = { who: { github: (function () { try { return localStorage.getItem("who") || ""; } catch (e) { return ""; } })(), note: "" }, state: null, error: null, loading: false, detail: {}, catalog: null, schema: {}, filter: { q: "", status: "" }, runs: {}, form: null };
   var $ = function (id) { return document.getElementById(id); };
   document.documentElement.style.setProperty("--accent", CFG.accent);
+  document.documentElement.style.setProperty("--on-accent", CFG.on_accent);
+  if (CFG.font) document.documentElement.style.setProperty("--font", CFG.font);
+  if (CFG.logo) { var logo = document.createElement("img"); logo.src = CFG.logo; logo.alt = ""; if (CFG.logo_plate) logo.className = "plate"; $("dot").replaceWith(logo); }
   var theme = localStorage.getItem("monitor-theme") || CFG.theme;
   function applyTheme() {
     var dark = theme === "dark" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.documentElement.style.setProperty("--accent-text", CFG.accent_text[dark ? "dark" : "light"]);
   }
   applyTheme();
   $("theme").onclick = function () { theme = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"; localStorage.setItem("monitor-theme", theme); applyTheme(); };

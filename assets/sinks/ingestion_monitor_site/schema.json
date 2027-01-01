@@ -514,11 +514,38 @@
       "label": "Branding",
       "required": false,
       "default": null,
-      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent.",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent, logo_url, logo_path, font_family, font_files.",
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
         "BrandingResource"
       ]
+    },
+    "logo_url": {
+      "type": "string",
+      "label": "Logo Url",
+      "description": "Web address of a logo, shown before the title.",
+      "required": false
+    },
+    "logo_path": {
+      "type": "string",
+      "label": "Logo file",
+      "description": "Picture file for the logo, such as branding/logo.png in the project's defs folder. It is built into the page. logo_url goes first.",
+      "required": false
+    },
+    "font_family": {
+      "type": "string",
+      "label": "Font Family",
+      "description": "Font for the page, such as 'Georgia, serif'.",
+      "required": false
+    },
+    "font_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Font Files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so visitors see it without having it.",
+      "required": false
     }
   }
 }

@@ -62,7 +62,7 @@ try:
 except PackageNotFoundError:
     # Not installed (e.g. running straight out of a git checkout with no editable
     # install) -- fall back to a literal, kept roughly in sync by each version bump.
-    __version__ = "0.10.351"
+    __version__ = "0.10.352"
 
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 
@@ -2055,7 +2055,18 @@ class _LazyComponentMeta(type):
     def __call__(cls, *args, **kwargs):
         return cls._resolve_real()(*args, **kwargs)
 
+    def _never_loaded(cls):
+        """Nothing can be made of, or derived from, a class that isn't loaded yet. Python asks every stub that inherits from
+        StateBackedComponent when it wonders whether something else does: answering must not load them all."""
+        name = getattr(cls, "__dcc_stub_for__", cls.__name__)
+        import sys
+
+        module = "dagster_community_components." + _CLASS_PATHS.get(name, "")[:-3].replace("/", ".")
+        return name not in _loaded and module not in sys.modules
+
     def __instancecheck__(cls, instance):
+        if cls._never_loaded():
+            return type.__subclasscheck__(cls, type(instance))
         real = cls._resolve_real()
         # A missing/broken registry entry resolves to a non-class placeholder; nothing is an
         # instance of it. (Raising here would break every isinstance/issubclass against Component
@@ -2065,6 +2076,8 @@ class _LazyComponentMeta(type):
     def __subclasscheck__(cls, subclass):
         # `issubclass(SOMETHING, stub)` — answer True if SOMETHING is a
         # subclass of the real class this stub represents.
+        if cls._never_loaded():
+            return type.__subclasscheck__(cls, subclass)
         real = cls._resolve_real()
         return isinstance(real, type) and issubclass(subclass, real)
 
@@ -2091,6 +2104,19 @@ def _get_component_base():
 
 
 _COMPONENT_BASE = None
+
+
+def _get_stub_base(snapshot_entry):
+    """What a stub inherits from. `dg utils refresh-defs-state` (part of a deploy) and Dagster's own refresh pick the components to
+    fetch for with `issubclass(..., StateBackedComponent)`, so the stub of one that fetches has to say so, or its state is never fetched."""
+    if (snapshot_entry or {}).get("state_backed"):
+        try:
+            from dagster.components.component.state_backed_component import StateBackedComponent
+
+            return StateBackedComponent
+        except ImportError:  # a Dagster from before these
+            pass
+    return _get_component_base()
 
 
 # ── Precomputed library snapshot (import-tax fix, part 2) ────────────
@@ -2389,7 +2415,8 @@ def _make_stub(name: str) -> type:
         ns["__doc__"] = _snapshot_entry["doc"]
     # Dynamic metaclass composition to avoid conflict with Component's own
     # metaclass (typically pydantic's ModelMetaclass or ABCMeta).
-    _base_meta = type(_ComponentBase)
+    _stub_base = _get_stub_base(_snapshot_entry)
+    _base_meta = type(_stub_base)
     if issubclass(_LazyComponentMeta, _base_meta):
         composed = _LazyComponentMeta
     else:
@@ -2398,7 +2425,7 @@ def _make_stub(name: str) -> type:
             (_LazyComponentMeta, _base_meta),
             {},
         )
-    stub = composed(name, (_ComponentBase,), ns)
+    stub = composed(name, (_stub_base,), ns)
     # ABC / pydantic sets __abstractmethods__ automatically based on
     # inherited abstract methods; clear it post-creation so
     # inspect.isabstract() returns False (discovery filter).

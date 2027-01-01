@@ -89,6 +89,17 @@ attributes:
   `outlet_events`, `triggering_dataset_events`, ...), and one that names a context key as a
   parameter (`def f(ds, ti)`) gets that key. The return value is the step's value (keep it
   picklable: the IO manager stores it). `callable_path` and callbacks also accept `module.function`.
+  `resources: {argument: resource_key}` hands the callable a shared connection of the project:
+
+  ```yaml
+  - id: export_news
+    callable_path: my_project.news:export_news   # def export_news(redis, kafka): ...
+    resources: {redis: redis_resource, kafka: kafka_resource}
+  ```
+
+  The argument gets the resource object (`redis.get_client()`, `kafka.get_producer()`), so the
+  function needs no address or password of its own. A key that no resource of the project has is an
+  error when the project loads, and a command step takes `env` instead.
 
 ## Skipping
 
@@ -429,6 +440,12 @@ allows group edges that loop between two groups (`g1.a >> g2.b >> g1.c`), which 
 can't express; such a job is built flat instead, with step keys `g1__a`, `g2__b`, `g1__c` and the
 original ids in `task/id`.
 
+## The same step id in several jobs
+
+Two jobs can both have a `start` step. Dagster wants one definition per op name in a project, so
+each op is defined as `<job_name>__<step id>` and used under the step's own id: step keys, logs and
+run config keep saying `start`.
+
 ## Validated at load
 
 Unique ids, `depends_on` names existing steps, no cycles, a command step has exactly one of
@@ -520,7 +537,7 @@ to say which key to run.
 | Field | Type | Description |
 |---|---|---|
 | `job_name` | `str` | Dagster job name (e.g. the Airflow dag_id). |
-| `steps` | `List[Dict[str, Any]]` | The tasks. Each: id (dots = task groups), type command\|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs… _(full docs in schema.json + component README)_ |
+| `steps` | `List[Dict[str, Any]]` | The tasks. Each: id (dots = task groups), type command\|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key… _(full docs in schema.json + component README)_ |
 
 ### Execution
 

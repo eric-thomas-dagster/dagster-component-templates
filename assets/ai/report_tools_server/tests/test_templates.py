@@ -336,3 +336,38 @@ def test_words_too_long_for_a_plain_box_are_told(tmp_path):
     made = tools.call("make_pptx", {"slides": [{"use": "Cover", "fill": {"Title goes here": "A very long title that will never fit on the one line this box has"}}]})
     assert "has room for about" in made["warnings"][0]
     assert "warnings" not in tools.call("make_pptx", {"slides": [{"use": "Cover", "fill": {"Title goes here": "Spring in numbers"}}]})
+
+
+def test_headshots_go_in_their_round_spots_in_order(tmp_path):
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.util import Inches
+
+    def png(name, w, h):
+        import struct
+        import zlib
+
+        chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+        (tmp_path / name).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + bytes([w % 250, h % 250, 9]) * w) * h)) + chunk(b"IEND", b""))
+        return str(tmp_path / name)
+
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    for left in (5, 1):
+        s.shapes.add_picture(png("grey.png", 10, 10), Inches(left), Inches(2), Inches(2), Inches(2)).auto_shape_type = MSO_SHAPE.OVAL
+    prs.save(tmp_path / "t.pptx")
+    tools = mod.ReportTools(str(tmp_path), pptx_templates={"default": str(tmp_path / "t.pptx")}, pictures={"Ana": png("ana.png", 20, 40), "Bo": png("bo.png", 40, 20)})
+    assert tools.call("list_templates", {})["pptx"][0]["slides"][0]["picture_spots"] == 2
+
+    def made(**slide):
+        out = tools.call("make_pptx", {"slides": [{"use": 1, **slide}]})
+        return out, None if "error" in out else list(Presentation(mod.lookup_report_file(tools.files_dir, None, out["file_id"])["path"]).slides[0].shapes)
+
+    _, both = made(pictures=["Ana", "Bo"])
+    ana, bo = sorted(both, key=lambda p: p.left)
+    assert ana.image.size == (20, 40) and bo.image.size == (40, 20)
+    assert ana.auto_shape_type == MSO_SHAPE.OVAL
+    assert round(ana.crop_top + ana.crop_bottom, 3) == 0.5 and round(bo.crop_left, 3) == 0.25  # filled, not squashed
+    assert len(made(pictures=["Ana"])[1]) == 1  # no grey stand-in left
+    assert "room for 2 pictures" in made(pictures=["Ana", "Bo", "Ana"])[0]["error"]
+    assert "no headshot" in made()[0]["warnings"][0]

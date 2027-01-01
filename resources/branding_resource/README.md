@@ -51,6 +51,7 @@ It is an ordinary Dagster resource, so your own assets can read it too: `context
 | `logo_path` | Your logo as a PNG or JPG file, such as branding/logo.png in the project's defs folder. Files, pages and emails carry it with them. |
 | `logo_url` | Web address of the logo, for pages and emails that should load it from there instead. |
 | `font_family` | Font for pages and files, such as 'Georgia, serif'. Use one your readers have. |
+| `font_files` | The font's own files (.ttf), so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font. |
 | `footer` | Small line at the bottom of emails, pages and reports. |
 | `pptx_template_path` | Your PowerPoint template (.pptx or .potx). Its own slides can be picked and filled in. |
 | `pptx_templates` | More PowerPoint templates by name, {name: path}. |

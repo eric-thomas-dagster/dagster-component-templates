@@ -180,6 +180,8 @@ title, as often as needed, and the template's own slides never end up in the res
 
 - New words take the font, size and color of the words they replace. A chart or table on the slide stays a real PowerPoint chart or table.
 - Write in a slide's notes when it should be used: the agent reads it.
+- A template saved from Google Slides works as it is. Its slides are named by the first words of their notes ("KPI cards. Four at most."), its boxes by their example text.
+- Pictures on a slide are spots for yours: `"pictures": ["ana", "bo"]` fills them in reading order. Round ones (headshots) stay round and are filled; anywhere else the whole picture shows.
 - Name a text box by writing `{{client}}` in it. A box with `{{chart}}` takes a picture from `make_chart`.
 - Example text nobody replaced is left out, and the result says so. A chart without numbers is refused, so example numbers never reach an audience.
 
@@ -315,7 +317,8 @@ retention exists for the shared `files_dir` persisting across runs, not for clea
 | `logo_path` | `str` | — | Path to a PNG or JPG of your logo on the machine that runs the tools. Shown at the top of PDF and Word files and on slides (a PowerPoint template brings its own). |
 | `pptx_template_path` | `str` | — | make_pptx: path to your company's PowerPoint template (.pptx or .potx) on the machine that runs the tools. Slides are built on its masters and layouts, so they get your fonts, colours and logo, and its own slides can be… _(full docs in schema.json + component README)_ |
 | `pptx_templates` | `Dict[str, str]` | — | make_pptx: extra named templates, {name: path}. The model picks one with make_pptx's `template` argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, if set, is the 'default' entry. |
-| `font_family` | `str` | — | Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. PDF files keep their own. |
+| `font_family` | `str` | — | Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. Charts and PDF files take it from font_files. |
+| `font_files` | `List[str]` | — | The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font. |
 | `footer` | `str` | — | Small line at the bottom of PDF and Word files that say nothing else there, such as your company's name. |
 | `company_name` | `str` | — | Your company's name, on the built-in slides where there is no logo. |
 | `pictures` | `Dict[str, str]` | — | make_pptx: pictures the agent can put behind or on a ready-made slide, {name: path}, such as {workshop: branding/workshop.jpg}. |
@@ -325,7 +328,7 @@ retention exists for the shared `files_dir` persisting across runs, not for clea
 | `letterhead_path` | `str` | — | make_pdf: your letterhead, as a PNG, a JPG or a PDF (a PDF needs the pypdf package). Its first page goes under the first page, its last one under all others. |
 | `letterhead_top` | `float` | `1.6` | make_pdf: inches kept free at the top of a letterhead. |
 | `letterhead_bottom` | `float` | `1.0` | make_pdf: inches kept free at the bottom of a letterhead. |
-| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, footer, company_name, pictures, pptx… _(full docs in schema.json + component README)_ |
+| `branding_key` | `str` | — | Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, font_files, footer, company_name, pictures, pptx… _(full docs in schema.json + component README)_ |
 | `keep_template_slides` | `bool` | `false` | make_pptx: keep the template's own slides at the start of each deck. Off by default: most templates ship sample slides that should not appear in generated decks. |
 | `mcp_extra_env_vars` | `List[str]` | — | mcp_server_resource_key only. Extra env var NAMES to copy (read fresh every time a consumer resolves the resource) from this process into the spawned MCP server's env. |
 

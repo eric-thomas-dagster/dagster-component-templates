@@ -15,6 +15,7 @@ class BrandingResource(dg.ConfigurableResource):
     logo_path: Optional[str] = None
     logo_url: Optional[str] = None
     font_family: Optional[str] = None
+    font_files: Optional[List[str]] = None
     footer: Optional[str] = None
     pptx_template_path: Optional[str] = None
     pptx_templates: Optional[Dict[str, str]] = None
@@ -38,6 +39,7 @@ class BrandingResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     logo_path: Optional[str] = Field(default=None, description="Your logo as a PNG or JPG file, such as branding/logo.png in the project's defs folder. Files, pages and emails carry it with them.")
     logo_url: Optional[str] = Field(default=None, description="Web address of the logo, for pages and emails that should load it from there instead.")
     font_family: Optional[str] = Field(default=None, description="Font for pages and files, such as 'Georgia, serif'. Use one your readers have.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font.")
     footer: Optional[str] = Field(default=None, description="Small line at the bottom of emails, pages and reports.")
     pptx_template_path: Optional[str] = Field(default=None, description="Your PowerPoint template (.pptx or .potx). Its own slides can be picked and filled in.")
     pptx_templates: Optional[Dict[str, str]] = Field(default=None, description="More PowerPoint templates by name, {name: path}.")

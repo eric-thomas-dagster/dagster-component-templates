@@ -161,6 +161,7 @@ def sweep_old_report_runs(files_dir: str, retention_hours: float) -> int:
 # END report-manifest
 
 
+logger = logging.getLogger("report_tools")
 _AUDIT = logging.getLogger("report_tools.audit")
 
 ALL_TOOLS = ("make_chart", "make_infographic", "make_pdf", "make_docx", "make_xlsx", "make_pptx", "list_templates")
@@ -491,6 +492,49 @@ def _short_times(cats: List[str]) -> List[str]:
             return day
         return [f"{t:%H:%M}" if one_day else f"{d} {t:%H:%M}" for t, d in zip(times, day)]
     return cats
+
+
+# ── fonts that come with the project ──
+def _plain(name: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def _pdf_fonts(font: Optional[str], font_files: Optional[List[str]]) -> tuple:
+    """(regular, bold) names for a PDF: the company's own font when its files came along, otherwise the one every reader has."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFError, TTFont
+
+    mine = [p for p in font_files or [] if "italic" not in p.lower() and "oblique" not in p.lower() and os.path.isfile(p)
+            and (not font or _plain(os.path.basename(p)).startswith(_plain(font)))]
+    weight = lambda p: next((w for name, w in (("semibold", 600), ("demibold", 600), ("extrabold", 800), ("black", 900), ("bold", 700), ("medium", 500),  # noqa: E731
+                                               ("extralight", 200), ("thin", 100), ("light", 300)) if name in _plain(os.path.basename(p))), 400)
+    names = []
+    for want in (400, 700):
+        path = min(mine, key=lambda p: abs(weight(p) - want), default=None)
+        name = f"brand-{_plain(os.path.basename(path))}" if path else None
+        try:
+            if name and name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(name, path))
+        except TTFError as e:  # reportlab reads TrueType outlines only
+            logger.warning("%s can't be used in PDF files (%s); they keep the standard font", os.path.basename(path), e)
+            return "Helvetica", "Helvetica-Bold"
+        names.append(name)
+    if not all(names):
+        return "Helvetica", "Helvetica-Bold"
+    pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1], italic=names[0], boldItalic=names[1])
+    return names[0], names[1]
+
+
+def _load_chart_fonts(font_files: List[str]) -> None:
+    from matplotlib import font_manager
+
+    have = {f.fname for f in font_manager.fontManager.ttflist}
+    for path in font_files:
+        if path not in have:
+            try:
+                font_manager.fontManager.addfont(path)
+            except (OSError, RuntimeError) as e:
+                logger.warning("the font file %s could not be read: %s", os.path.basename(path), e)
 
 
 # ── the chart ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1111,7 +1155,7 @@ def _logo_size(path: str, max_w: float, max_h: float) -> tuple:
 
 
 def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, accent=DEFAULT_ACCENT, logo=None, letterhead=None,
-                      letterhead_top=1.6, letterhead_bottom=1.0):
+                      letterhead_top=1.6, letterhead_bottom=1.0, font=None, font_files=None):
     try:
         from reportlab.lib import colors
         from reportlab.lib.enums import TA_RIGHT
@@ -1128,13 +1172,14 @@ def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, acce
     from xml.sax.saxutils import escape
 
     ink, muted, strong = colors.HexColor(_INK), colors.HexColor(_MUTED), colors.HexColor(_readable(accent))
-    body = ParagraphStyle("body", fontName="Helvetica", fontSize=10, leading=15, textColor=ink, spaceAfter=6)
-    head = ParagraphStyle("head", fontName="Helvetica-Bold", fontSize=13.5, leading=18, textColor=ink, spaceBefore=14, spaceAfter=5, keepWithNext=1)
-    big = ParagraphStyle("big", fontName="Helvetica-Bold", fontSize=23, leading=28, textColor=ink, spaceAfter=3)
-    sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=12, leading=16, textColor=muted, spaceAfter=3)
-    cell = ParagraphStyle("cell", fontName="Helvetica", fontSize=9, leading=12, textColor=ink)
+    regular, bold = _pdf_fonts(font, font_files)
+    body = ParagraphStyle("body", fontName=regular, fontSize=10, leading=15, textColor=ink, spaceAfter=6)
+    head = ParagraphStyle("head", fontName=bold, fontSize=13.5, leading=18, textColor=ink, spaceBefore=14, spaceAfter=5, keepWithNext=1)
+    big = ParagraphStyle("big", fontName=bold, fontSize=23, leading=28, textColor=ink, spaceAfter=3)
+    sub = ParagraphStyle("sub", fontName=regular, fontSize=12, leading=16, textColor=muted, spaceAfter=3)
+    cell = ParagraphStyle("cell", fontName=regular, fontSize=9, leading=12, textColor=ink)
     cell_r = ParagraphStyle("cell_r", parent=cell, alignment=TA_RIGHT)
-    col = ParagraphStyle("col", parent=cell, fontName="Helvetica-Bold", textColor=strong)
+    col = ParagraphStyle("col", parent=cell, fontName=bold, textColor=strong)
     col_r = ParagraphStyle("col_r", parent=col, alignment=TA_RIGHT)
     size, scan, paper = _letterhead_pages(letterhead) if letterhead else (LETTER, None, None)
     margin = 0.8 * inch
@@ -1218,7 +1263,7 @@ def _render_pdf_bytes(title, subtitle, footer, sections, files_dir, run_id, acce
             counted["n"] = len(self.pages)
             for state in self.pages:
                 self.__dict__.update(state)
-                self.setFont("Helvetica", 8)
+                self.setFont(regular, 8)
                 self.setFillColor(muted)
                 if footer:
                     self.drawString(margin, foot, str(footer)[:110])
@@ -1756,7 +1801,8 @@ def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path
         if spec.get("use") is not None:  # one of the template's ready-made slides, filled in
             slide = _pptx_copy_slide(prs, originals[_pptx_find_slide(ready, spec["use"])])
             picture = picture_of(spec.get("chart_file_id") or spec.get("picture"))
-            warnings += _pptx_fill_slide(slide, spec, f"slides[{i}]", picture)
+            several = spec.get("pictures") or []
+            warnings += _pptx_fill_slide(slide, spec, f"slides[{i}]", picture, [picture_of(p) for p in ([several] if isinstance(several, str) else several)])
             if spec.get("background"):
                 _pptx_background(slide, picture_of(spec["background"]), (sw, sh))
             if spec.get("notes"):
@@ -1969,7 +2015,7 @@ _PPTX_FURNITURE = {13, 15, 16}  # slide number, footer, date
 _MADE_UP_NAME = re.compile(r"Google Shape;\d+;")  # what Google Slides calls every box: says nothing about what goes in it
 _EXAMPLE = re.compile(
     r"\blorem\b|\b(goes|go) here\b|\b(eyebrow|headline|surname|label)\b|^(card|section|milestone|stat|metric|slide) (title|name)$|^(feature|option [a-z])$"
-    r"|^\W*0{2,}\W*[a-z%]{0,5}( yoy)?$|\byour[ ._-](name|team|title|logo)\b|^month / year$|^team name\b|^call to action$|^insert |^replace |^click to (add|edit)", re.I)
+    r"|^\W*0{2,}\W*[a-z%]{0,5}( yoy)?$|\byour[ ._-](name|team|title|logo)\b|^title\s*·\s*(team|company)$|^@handle\b|^month / year$|^team name\b|^call to action$|^insert |^replace |^click to (add|edit)", re.I)
 
 
 def _pptx_fields(slide) -> List[Dict[str, Any]]:
@@ -2004,12 +2050,38 @@ def _pptx_fields(slide) -> List[Dict[str, Any]]:
     return out
 
 
-def _pptx_example_picture(slide) -> Any:
-    """The largest picture on the slide that isn't its background: where a template shows where yours goes."""
+def _pptx_picture_spots(slide) -> List[Any]:
+    """The pictures on a ready-made slide that show where yours go, in reading order: not its background, not a small logo."""
     prs = slide.part.package.presentation_part.presentation
     whole = prs.slide_width * prs.slide_height
-    size = lambda s: (s.width or 0) * (s.height or 0) / whole  # noqa: E731
-    return max((s for s in _pptx_shapes(slide.shapes) if s.shape_type == 13 and 0.04 < size(s) < 0.75), key=size, default=None)
+    spots = [s for s in _pptx_shapes(slide.shapes) if s.shape_type == 13 and 0.02 < (s.width or 0) * (s.height or 0) / whole < 0.75]
+    return sorted(spots, key=lambda s: ((s.top or 0) // 300000, s.left or 0))
+
+
+def _pptx_is_round(pic) -> bool:
+    shape = pic._element.spPr.prstGeom
+    return shape is not None and shape.get("prst") == "ellipse"
+
+
+def _pptx_place_picture(slide, spot, path: str) -> None:
+    """Puts a picture where the template shows one. A round spot (a headshot) stays round and is filled; anywhere else all of it shows."""
+    from pptx.oxml.ns import qn
+
+    if not _pptx_is_round(spot):
+        box = (spot.left, spot.top, spot.width, spot.height)
+        spot._element.getparent().remove(spot._element)
+        _pptx_add_picture(slide, path, box)
+        return
+    image, rel = slide.part.get_or_add_image_part(path)
+    blip = spot._element.blipFill.find(qn("a:blip"))
+    for child in list(blip):  # a second copy of the old picture, or its tint
+        blip.remove(child)
+    blip.set(qn("r:embed"), rel)
+    wide, high = image.image.size
+    have, want = wide / high, spot.width / spot.height
+    side, end = max(1 - want / have, 0), max(1 - have / want, 0)
+    spot.crop_left = spot.crop_right = side / 2
+    spot.crop_top, spot.crop_bottom = end * 0.25, end * 0.75  # in a tall photo the face is near the top
 
 
 def _pptx_visuals(slide) -> tuple:
@@ -2030,6 +2102,9 @@ def _pptx_ready_made(prs) -> List[Dict[str, Any]]:
         charts, tables = _pptx_visuals(slide)
         if charts:
             item["charts"] = [str(c.chart.chart_type).split(" ")[0].split(".")[-1].lower() for c in charts]
+        spots = len(_pptx_picture_spots(slide))
+        if spots:
+            item["picture_spots"] = spots
         if tables:
             item["tables"] = [[c.text for c in t.table.rows[0].cells] for t in tables]
         if said:
@@ -2274,7 +2349,7 @@ def _pptx_too_long(shape, value: Any) -> Optional[int]:
     return line * room if need(value) > room else None
 
 
-def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Optional[str]) -> List[str]:
+def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Optional[str], pictures: Optional[List[str]] = None) -> List[str]:
     """Fills in one copied slide and returns what a person should know."""
     from pptx.oxml.ns import qn
 
@@ -2313,13 +2388,26 @@ def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Option
             or next((f["shape"] for f in fields if f["marker"] and _marker_key(f["name"]) in ("chart", "picture", "image")), None) \
             or (charts[0] if charts and not spec.get("chart") else None) \
             or next((f["shape"] for f in fields if f["placeholder"] and f["name"] != "title" and _marker_key(f["name"]) not in values), None) \
-            or _pptx_example_picture(slide)
+            or max(_pptx_picture_spots(slide), key=lambda s: s.width * s.height, default=None)
         if spot is None:
             raise ToolError(f"{where}: this slide has no place for a picture; pick another slide")
-        box = (spot.left, spot.top, spot.width, spot.height)
         fields = [f for f in fields if f["shape"]._element is not spot._element]
-        spot._element.getparent().remove(spot._element)
-        _pptx_add_picture(slide, chart_path, box)
+        if spot.shape_type == 13:
+            _pptx_place_picture(slide, spot, chart_path)
+        else:
+            box = (spot.left, spot.top, spot.width, spot.height)
+            spot._element.getparent().remove(spot._element)
+            _pptx_add_picture(slide, chart_path, box)
+    if pictures:
+        spots = _pptx_picture_spots(slide)
+        if len(pictures) > len(spots):
+            raise ToolError(f"{where}: this slide has room for {len(spots)} picture{'' if len(spots) == 1 else 's'}, not {len(pictures)}")
+        for spot, path in zip(spots, pictures):
+            _pptx_place_picture(slide, spot, path)
+        for spot in spots[len(pictures):]:
+            spot._element.getparent().remove(spot._element)
+    elif not chart_path and any(_pptx_is_round(s) for s in _pptx_picture_spots(slide)):
+        notes.append(f"{where}: no headshot was given; the template's stand-in is still there. Use `pictures`, one for each person")
 
     empty: set = set()
     done: set = set()
@@ -2850,6 +2938,7 @@ class ReportTools:
         chart_colors: Optional[List[str]] = None,
         logo_path: Optional[str] = None,
         font_family: Optional[str] = None,
+        font_files: Optional[List[str]] = None,
         footer: Optional[str] = None,
         company_name: Optional[str] = None,
         pictures: Optional[Dict[str, str]] = None,
@@ -2877,6 +2966,7 @@ class ReportTools:
         self.chart_colors = [_hex_color(x, "chart_colors") for x in chart_colors or []]
         self.logo_path = os.path.expanduser(logo_path) if logo_path else None
         self.font = _first_font(font_family)
+        self.font_files = [str(p) for p in font_files or []]
         self.footer, self.company_name = footer, company_name
         self.pictures = {str(k): str(v) for k, v in (pictures or {}).items() if v}
         self.docx_templates = {str(k): str(v) for k, v in (docx_templates or {}).items() if v}
@@ -3004,6 +3094,7 @@ class ReportTools:
                 palette = _chart_palette(self.accent_color, [colors] if isinstance(colors, str) else list(colors))
             except ValueError as e:
                 raise ToolError(str(e).replace("chart_colors", "colors")) from None
+        _load_chart_fonts(self.font_files)
         png = _render_chart_png(resolved_kind, title, subtitle, x_label, y_label, unit, resolved_series, is_time_x, palette, font=self.font)
         entry = self._write_file("make_chart", "chart.png", "image/png", png)
         result = {
@@ -3019,6 +3110,7 @@ class ReportTools:
         subtitle: Optional[str] = None, unit: Optional[str] = None,
     ) -> Dict[str, Any]:
         items = _check_items(kind, items)
+        _load_chart_fonts(self.font_files)
         png = _render_infographic_png(kind, title, subtitle, items, unit, _chart_palette(self.accent_color, self.chart_colors), font=self.font)
         entry = self._write_file("make_infographic", f"{kind}.png", "image/png", png)
         return {"file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"], "bytes": entry["size_bytes"], "kind_used": kind}
@@ -3029,7 +3121,7 @@ class ReportTools:
     ) -> Dict[str, Any]:
         sections = _validate_sections(sections)
         pdf_bytes, pages = _render_pdf_bytes(title, subtitle, footer or self.footer, sections, self.files_dir, self.run_id,
-                                             accent=self.accent_color, logo=self._logo(), **self.letterhead)
+                                             accent=self.accent_color, logo=self._logo(), font=self.font, font_files=self.font_files, **self.letterhead)
         entry = self._write_file("make_pdf", "report.pdf", "application/pdf", pdf_bytes)
         return {
             "file_id": entry["file_id"], "name": entry["name"], "media_type": entry["media_type"],
@@ -3310,7 +3402,8 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
                     "argument (e.g. {board: /templates/board.potx, sales: /templates/sales.pptx}). pptx_template_path, "
                     "if set, is the 'default' entry.",
     )
-    font_family: Optional[str] = Field(default=None, description="Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. PDF files keep their own.")
+    font_family: Optional[str] = Field(default=None, description="Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. Charts and PDF files take it from font_files.")
+    font_files: Optional[List[str]] = Field(default=None, description="The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font.")
     footer: Optional[str] = Field(default=None, description="Small line at the bottom of PDF and Word files that say nothing else there, such as your company's name.")
     company_name: Optional[str] = Field(default=None, description="Your company's name, on the built-in slides where there is no logo.")
     pictures: Optional[Dict[str, str]] = Field(default=None, description="make_pptx: pictures the agent can put behind or on a ready-made slide, {name: path}, such as {workshop: branding/workshop.jpg}.")
@@ -3322,7 +3415,7 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
     letterhead_bottom: float = Field(default=1.0, description="make_pdf: inches kept free at the bottom of a letterhead.")
     branding_key: Optional[str] = Field(
         default=None,
-        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
+        description="Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, font_files, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
     )
     keep_template_slides: bool = Field(
         default=False,
@@ -3346,7 +3439,7 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Report Tools Server', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        self = _use_connection(self, context, {"accent_color": "accent_color", "chart_colors": "chart_colors", "logo_path": "logo_path", "font_family": "font_family", "footer": "footer", "company_name": "company_name", "pictures": "pictures", "pptx_template_path": "pptx_template_path", "pptx_templates": "pptx_templates", "docx_template_path": "docx_template_path", "docx_templates": "docx_templates", "xlsx_templates": "xlsx_templates", "letterhead_path": "letterhead_path", "letterhead_top": "letterhead_top", "letterhead_bottom": "letterhead_bottom"}, key="branding_key")
+        self = _use_connection(self, context, {"accent_color": "accent_color", "chart_colors": "chart_colors", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "footer": "footer", "company_name": "company_name", "pictures": "pictures", "pptx_template_path": "pptx_template_path", "pptx_templates": "pptx_templates", "docx_template_path": "docx_template_path", "docx_templates": "docx_templates", "xlsx_templates": "xlsx_templates", "letterhead_path": "letterhead_path", "letterhead_top": "letterhead_top", "letterhead_bottom": "letterhead_bottom"}, key="branding_key")
         allow = list(self.allow) if self.allow else None
         if allow is not None:
             bad = sorted(set(allow) - set(ALL_TOOLS))
@@ -3360,7 +3453,7 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
             return {name: _project_file(path, context) for name, path in {**(named or {}), **({"default": standard} if standard else {})}.items()}
 
         templates = files(self.pptx_templates, self.pptx_template_path)
-        style = {"font_family": self.font_family, "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
+        style = {"font_family": self.font_family, "font_files": [_project_file(p, context) for p in self.font_files or []], "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
                  "xlsx_templates": files(self.xlsx_templates), "letterhead_path": _project_file(self.letterhead_path, context),
                  "letterhead_top": self.letterhead_top, "letterhead_bottom": self.letterhead_bottom}
         keep_slides = bool(self.keep_template_slides)
@@ -3535,6 +3628,7 @@ def build_mcp_server(tools: ReportTools):
         designed, use ready-made slides (the company's, or the built-in ones in its colors): call list_templates
         first, vary them, give every chart a takeaway, and give a slide {use: its number or name, title, fill: {field:
         text or [lines]}, table, chart: {labels, series: [{name, values}]}, chart_file_id,
+        pictures: [names from list_templates, or file_ids: one for each of its picture spots, such as headshots],
         background: a picture's name from list_templates or a file_id, notes}. `chart` and
         `table` put your numbers in the slide's own chart and table. The same one may be used several times; leave
         out the top-level title if you use a ready-made title slide. Returns {file_id, name, media_type, bytes,

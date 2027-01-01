@@ -152,3 +152,29 @@ def test_the_settings_reach_the_tool_server(mod, tmp_path, monkeypatch):
 def test_schema_has_the_new_settings():
     attributes = json.loads((Path(__file__).parents[1] / "schema.json").read_text(encoding="utf-8"))["attributes"]
     assert {"accent_color", "chart_colors", "logo_path"} <= set(attributes)
+
+
+def test_the_companys_font_files_are_used_in_charts_and_pdfs(mod, tmp_path):
+    import re
+    import zlib
+
+    matplotlib = pytest.importorskip("matplotlib")
+    pytest.importorskip("reportlab")
+    from matplotlib import font_manager
+
+    for name in ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf"):
+        (tmp_path / name).write_bytes((Path(matplotlib.get_data_path()) / "fonts" / "ttf" / name).read_bytes())
+    files = [str(tmp_path / n) for n in ("DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf", "DejaVuSerif.ttf")]
+    tools = mod.ReportTools(str(tmp_path / "out"), font_family="DejaVu Serif", font_files=files)
+    made = tools.call("make_pdf", {"title": "Spring", "sections": [{"heading": "Sales", "text": "Up <b>a lot</b>."}]})
+    data = Path(mod.lookup_report_file(tools.files_dir, None, made["file_id"])["path"]).read_bytes()
+    assert b"DejaVuSerif-Bold" in data and re.search(rb"\+DejaVuSerif\b(?!-)", data) and b"DejaVuSerif-Italic" not in data
+    assert "error" not in tools.call("make_chart", {"labels": ["a", "b"], "values": [3, 2]})
+    assert files[2] in {f.fname for f in font_manager.fontManager.ttflist}
+
+
+def test_a_font_file_that_cannot_be_read_costs_nobody_their_pdf(mod, tmp_path):
+    pytest.importorskip("reportlab")
+    (tmp_path / "Brand.ttf").write_bytes(b"not a font")
+    made = mod.ReportTools(str(tmp_path / "out"), font_files=[str(tmp_path / "Brand.ttf"), str(tmp_path / "gone.ttf")]).call("make_pdf", {"title": "x", "sections": [{"text": "y"}]})
+    assert "error" not in made

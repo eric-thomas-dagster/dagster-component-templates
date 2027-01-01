@@ -120,7 +120,7 @@
       "label": "Branding",
       "required": false,
       "default": null,
-      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
+      "description": "Name (resource_key) of the Branding in this project (a branding_resource component). It fills in whichever of these are left empty: accent_color, chart_colors, logo_path, font_family, font_files, footer, company_name, pictures, pptx_template_path, pptx_templates, docx_template_path, docx_templates, xlsx_templates, letterhead_path, letterhead_top, letterhead_bottom.",
       "ui:widget": "resource-picker",
       "x-dagster-resource-type": [
         "BrandingResource"
@@ -129,8 +129,17 @@
     "font_family": {
       "type": "string",
       "label": "Font",
-      "description": "Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. PDF files keep their own.",
+      "description": "Font for Word, Excel, PowerPoint and charts, such as 'Georgia, serif'. The first name is used, and has to be on the reader's computer. Charts and PDF files take it from font_files.",
       "required": false
+    },
+    "font_files": {
+      "type": "array",
+      "label": "Font files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font.",
+      "required": false,
+      "items": {
+        "type": "string"
+      }
     },
     "footer": {
       "type": "string",

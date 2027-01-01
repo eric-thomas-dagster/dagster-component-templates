@@ -55,6 +55,15 @@
       "required": false,
       "description": "Font for pages and files, such as 'Georgia, serif'. Use one your readers have."
     },
+    "font_files": {
+      "type": "array",
+      "label": "Font files",
+      "description": "The font's own files (.ttf), such as [branding/Archivo-Regular.ttf, branding/Archivo-Bold.ttf], so charts and PDF files look right wherever the project runs. Word, Excel and PowerPoint only name the font.",
+      "required": false,
+      "items": {
+        "type": "string"
+      }
+    },
     "footer": {
       "type": "string",
       "label": "Footer",

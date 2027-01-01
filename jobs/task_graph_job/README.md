@@ -346,8 +346,10 @@ A step can update assets and read their events, as Airflow tasks do with dataset
   the callable, `outlet_events[asset].extra = {...}` (or `.extra["k"] = v`) becomes that
   materialization's metadata; `asset` can be the Airflow `Asset` / `Dataset` object, its URI or
   name, or the asset key. Each materialization also has `task/id` (and `task/outlet_uri` when
-  mapped). A step that fails or skips records nothing. To show the asset in the asset graph, also
-  declare it (an `AssetSpec` / external asset of that key).
+  mapped). A step that fails or skips records nothing. To show the assets in the asset graph, set
+  `outlets_as_assets: true` on the job: it defines one for each outlet, linked to the step's
+  `inlets` and the outlets of the steps before it. Leave it off when something else in the project
+  already defines an asset with one of those keys.
 - **`inlets`**: the same shapes. `inlet_events[asset]` is the list of the asset's materializations,
   oldest first (the newest 100), each with `.extra` (its metadata), `.timestamp`,
   `.source_run_id`, `.source_dag_id` (the job of that run), `.source_task_id` and
@@ -556,6 +558,7 @@ to say which key to run.
 | `dynamic_partition_name` | `str` | — | With partition_type 'dynamic': the name of the dynamic partition set, e.g. 'regions'. |
 | `on_success_callback` | `Union[str, List[str]]` | — | Job-level (DAG-level) callback(s), 'module.function' paths called with a context dict when the run succeeds; run in the run process after the last step. |
 | `on_failure_callback` | `Union[str, List[str]]` | — | Job-level (DAG-level) callback(s) called with a context dict when the run fails. |
+| `outlets_as_assets` | `bool` | `false` | Define each step's `outlets` as an asset of this project, so the tables and files the job writes show in the asset graph, linked to what they are made from: the step's `inlets` and the outlets of the steps before it. Lea… _(full docs in schema.json + component README)_ |
 | `show_loggers` | `List[str]` | `lambda: ['airflow.task']()` | Python loggers whose records (INFO and up) a python step writes to its stdout, the run's compute log, while it runs. Code ported from Airflow logs through `airflow.task`, which Dagster shows only when configured. An empty list shows none. |
 
 [//]: # (FIELDS:END)

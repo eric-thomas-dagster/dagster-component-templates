@@ -403,6 +403,12 @@
           }
         }
       }
+    },
+    "outlets_as_assets": {
+      "type": "boolean",
+      "label": "Outlets As Assets",
+      "description": "Define each step's `outlets` as an asset of this project, so the tables and files the job writes show in the asset graph, linked to what they are made from: the step's `inlets` and the outlets of the steps before it. Leave it off when another component already defines an asset with one of those keys.",
+      "required": false
     }
   }
 }

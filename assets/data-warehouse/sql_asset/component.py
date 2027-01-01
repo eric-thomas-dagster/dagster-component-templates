@@ -1805,7 +1805,8 @@ class SqlAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             # get_connection() is already a context manager (e.g. trino/starburst), others
             # return a raw driver connection object directly -- normalize both to `with ... as conn`.
             raw_or_cm = resource.get_connection()
-            return raw_or_cm if hasattr(raw_or_cm, "__enter__") else nullcontext(raw_or_cm)
+            # A raw connection (psycopg2's too) is closed here, and its own `with` can't end on a closed one.
+            return raw_or_cm if hasattr(raw_or_cm, "__enter__") and not hasattr(raw_or_cm, "cursor") else nullcontext(raw_or_cm)
 
         def _execute(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             commit_per_statement = component.commit_per_statement

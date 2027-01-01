@@ -20,19 +20,39 @@
     "condition": {
       "description": "'callable': callable_path() returns truthy. 'shell_exit_zero': command exits 0. 'file_exists': a path matching file_pattern exists. 'time_of_day': now (in timezone) has passed time_of_day. 'delay': delay_seconds have passed since the run's reference time. 'sftp_file_exists': sftp_path exists on the SFTP server. 's3_key_exists': s3_key exists in s3_bucket. 'gcs_object_exists': gcs_blob_name exists in gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status.",
       "type": "string",
-      "enum": ["callable", "shell_exit_zero", "file_exists", "time_of_day", "delay", "sftp_file_exists", "s3_key_exists", "gcs_object_exists", "http_ok"],
+      "enum": [
+        "callable",
+        "shell_exit_zero",
+        "file_exists",
+        "time_of_day",
+        "delay",
+        "sftp_file_exists",
+        "s3_key_exists",
+        "gcs_object_exists",
+        "http_ok"
+      ],
       "label": "Condition",
       "required": true
     },
     "callable_path": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["callable"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "callable"
+        ]
+      },
       "type": "string",
       "label": "Callable Path",
       "description": "condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute is judged by `is_done`.",
       "required": false
     },
     "return_check_value": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["callable"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "callable"
+        ]
+      },
       "type": "boolean",
       "label": "Return Check Value",
       "description": "condition='callable' only: when the condition is met, the callable's value becomes this asset's value, instead of None. The callable may return an object with `is_done` + `xcom_value` attributes, a dict {'is_done': ..., 'xcom_value': ...}, a 2-tuple (is_done, value), or any other value (truthy = done, and that value is the asset value). Default false: the asset value is None, as before.",
@@ -40,35 +60,60 @@
       "default": false
     },
     "command": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["shell_exit_zero"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "shell_exit_zero"
+        ]
+      },
       "type": "string",
       "label": "Command",
       "description": "condition='shell_exit_zero' only (required then): shell command run via bash -c each poll.",
       "required": false
     },
     "retry_exit_code": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["shell_exit_zero"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "shell_exit_zero"
+        ]
+      },
       "type": "integer",
       "label": "Retry Exit Code",
       "description": "condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling'. Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately.",
       "required": false
     },
     "file_pattern": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "file_exists"
+        ]
+      },
       "type": "string",
       "label": "File Pattern",
       "description": "condition='file_exists' only (required then): a glob pattern (e.g. '/data/inbox/*.csv') checked each poll.",
       "required": false
     },
     "time_of_day": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["time_of_day"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "time_of_day"
+        ]
+      },
       "type": "string",
       "label": "Time Of Day",
       "description": "condition='time_of_day' only (required then): 'HH:MM' (24h) in `timezone`. Met once today's wall-clock time has passed it.",
       "required": false
     },
     "delay_seconds": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["delay"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "delay"
+        ]
+      },
       "type": "number",
       "label": "Delay Seconds",
       "description": "condition='delay' only (required then): seconds after the run's reference time that must have passed.",
@@ -81,7 +126,12 @@
       "required": false
     },
     "sftp_host_env_var": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
       "label": "Sftp Host Env Var",
       "description": "condition='sftp_file_exists' only (required then): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var.",
@@ -89,7 +139,12 @@
       "ui:widget": "env_var"
     },
     "sftp_username_env_var": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
       "label": "Sftp Username Env Var",
       "description": "condition='sftp_file_exists' only (required then): env var with the SFTP username.",
@@ -97,7 +152,12 @@
       "ui:widget": "env_var"
     },
     "sftp_password_env_var": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
       "label": "Sftp Password Env Var",
       "description": "condition='sftp_file_exists': env var with the SFTP password. Set this OR sftp_private_key_env_var.",
@@ -105,7 +165,12 @@
       "ui:widget": "env_var"
     },
     "sftp_private_key_env_var": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
       "label": "Sftp Private Key Env Var",
       "description": "condition='sftp_file_exists': env var with a path to an SSH private key file. Set this OR sftp_password_env_var.",
@@ -113,80 +178,147 @@
       "ui:widget": "env_var"
     },
     "sftp_port": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "integer",
       "label": "Sftp Port",
       "description": "condition='sftp_file_exists': SFTP port.",
       "required": false
     },
     "sftp_path": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
       "label": "Sftp Path",
       "description": "condition='sftp_file_exists' only (required then): remote file path checked via SFTP each poll. Exact path for match_mode='exact'; for 'prefix'/'wildcard' this is the pattern matched against a directory listing (see sftp_match_mode).",
       "required": false
     },
     "sftp_match_mode": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["sftp_file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      },
       "type": "string",
-      "enum": ["exact", "prefix", "wildcard"],
+      "enum": [
+        "exact",
+        "prefix",
+        "wildcard"
+      ],
       "label": "Sftp Match Mode",
       "description": "condition='sftp_file_exists': 'exact' stats sftp_path directly. 'prefix' lists sftp_path's directory and succeeds if any entry's name starts with sftp_path's basename. 'wildcard' lists the same directory and succeeds if any entry matches sftp_path's basename as an fnmatch glob (e.g. '*.csv').",
       "required": false
     },
     "s3_bucket": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["s3_key_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "s3_key_exists"
+        ]
+      },
       "type": "string",
       "label": "S3 Bucket",
       "description": "condition='s3_key_exists' only (required then): S3 bucket name.",
       "required": false
     },
     "s3_key": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["s3_key_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "s3_key_exists"
+        ]
+      },
       "type": "string",
       "label": "S3 Key",
       "description": "condition='s3_key_exists' only (required then): checked each poll. Exact object key for match_mode='exact'; for 'prefix'/'wildcard' this is the pattern matched via list_objects_v2.",
       "required": false
     },
     "s3_match_mode": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["s3_key_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "s3_key_exists"
+        ]
+      },
       "type": "string",
-      "enum": ["exact", "prefix", "wildcard"],
+      "enum": [
+        "exact",
+        "prefix",
+        "wildcard"
+      ],
       "label": "S3 Match Mode",
       "description": "condition='s3_key_exists': 'exact' calls head_object on s3_key directly. 'prefix' lists objects under s3_key as a prefix and succeeds if at least one exists. 'wildcard' lists objects under the portion of s3_key before its first '*'/'?' and succeeds if any listed key matches the full s3_key pattern via fnmatch.",
       "required": false
     },
     "aws_region": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["s3_key_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "s3_key_exists"
+        ]
+      },
       "type": "string",
       "label": "Aws Region",
       "description": "condition='s3_key_exists': AWS region. Unset uses boto3's default credential/region chain.",
       "required": false
     },
     "gcs_bucket": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["gcs_object_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "gcs_object_exists"
+        ]
+      },
       "type": "string",
       "label": "Gcs Bucket",
       "description": "condition='gcs_object_exists' only (required then): GCS bucket name.",
       "required": false
     },
     "gcs_blob_name": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["gcs_object_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "gcs_object_exists"
+        ]
+      },
       "type": "string",
       "label": "Gcs Blob Name",
       "description": "condition='gcs_object_exists' only (required then): checked each poll. Exact object name for match_mode='exact'; for 'prefix'/'wildcard' this is the pattern matched via list_blobs.",
       "required": false
     },
     "gcs_match_mode": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["gcs_object_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "gcs_object_exists"
+        ]
+      },
       "type": "string",
-      "enum": ["exact", "prefix", "wildcard"],
+      "enum": [
+        "exact",
+        "prefix",
+        "wildcard"
+      ],
       "label": "Gcs Match Mode",
       "description": "condition='gcs_object_exists': 'exact' checks gcs_blob_name directly via blob.exists(). 'prefix' lists blobs under gcs_blob_name as a prefix and succeeds if at least one exists. 'wildcard' lists blobs under the portion of gcs_blob_name before its first '*'/'?' and succeeds if any listed name matches the full gcs_blob_name pattern via fnmatch.",
       "required": false
     },
     "gcs_credentials_env_var": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["gcs_object_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "gcs_object_exists"
+        ]
+      },
       "type": "string",
       "label": "Gcs Credentials Env Var",
       "description": "condition='gcs_object_exists': env var with a path to a GCP service account JSON key file. Unset uses application-default credentials. Same convention as gcs_to_database_asset's credentials_env_var.",
@@ -194,21 +326,36 @@
       "ui:widget": "env_var"
     },
     "http_url": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "type": "string",
       "label": "Http Url",
       "description": "condition='http_ok' only (required then): URL checked each poll. A response whose status is in http_success_status_codes (default 2xx) means met; anything else (including a connection error) means not yet met.",
       "required": false
     },
     "http_method": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "type": "string",
       "label": "Http Method",
       "description": "condition='http_ok': HTTP method used for each poll (GET, POST, HEAD, ...).",
       "required": false
     },
     "http_headers": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "description": "condition='http_ok': extra headers sent with each poll request, on top of any auth header from http_auth_type.",
       "label": "Http Headers",
       "required": false,
@@ -216,7 +363,12 @@
       "ui:widget": "key-value"
     },
     "http_success_status_codes": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "description": "condition='http_ok': explicit list of status codes that count as met (e.g. [200] if 202/404 should mean 'not yet' rather than success). Unset defaults to any 2xx status, matching prior behavior.",
       "items": {
         "type": "integer"
@@ -226,9 +378,18 @@
       "type": "array"
     },
     "http_auth_type": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "type": "string",
-      "enum": ["none", "basic", "bearer"],
+      "enum": [
+        "none",
+        "basic",
+        "bearer"
+      ],
       "label": "Http Auth Type",
       "description": "condition='http_ok': auth to attach to the request. Same convention as per_row_http_fetcher's auth_type (oauth2 not offered here -- a poll check has no use for a short-lived token refresh loop).",
       "required": false
@@ -255,7 +416,12 @@
       "ui:widget": "env_var"
     },
     "http_timeout_seconds": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["http_ok"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "http_ok"
+        ]
+      },
       "type": "number",
       "label": "Http Timeout Seconds",
       "description": "condition='http_ok': request timeout in seconds for each poll.",
@@ -448,14 +614,24 @@
       "required": false
     },
     "min_age_seconds": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "file_exists"
+        ]
+      },
       "type": "number",
       "label": "Min Age Seconds",
       "description": "condition='file_exists' only: a matching file only counts once its last modification is at least this many seconds ago (Control-M's MinimalAge) -- e.g. wait until a file being written has stopped changing. Unset: any age.",
       "required": false
     },
     "max_age_seconds": {
-      "x-dagster-visible-when": {"field": "condition", "values": ["file_exists"]},
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "file_exists"
+        ]
+      },
       "type": "number",
       "label": "Max Age Seconds",
       "description": "condition='file_exists' only: a matching file only counts if its last modification is at most this many seconds ago (Control-M's MaximalAge) -- an old file left over from a previous cycle is ignored. Unset: any age.",
@@ -534,6 +710,87 @@
       "required": false,
       "type": "string",
       "ui:widget": "select"
+    },
+    "partition_type": {
+      "default": null,
+      "description": "'daily' | 'weekly' | 'monthly' | 'hourly' | 'static' | 'dynamic' | 'cron' | None.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "multi",
+        "dynamic",
+        "cron"
+      ],
+      "label": "Partition Type",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "default": null,
+      "description": "ISO date string for the first partition, e.g. '2024-01-01'. Required for time-based and multi partition types.",
+      "label": "Partition Start Date",
+      "required": false,
+      "type": "string"
+    },
+    "partition_values": {
+      "default": null,
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'acme_corp,globex,initech'. Required for static and multi types.",
+      "label": "Partition Values",
+      "required": false,
+      "type": "string"
+    },
+    "dynamic_partition_name": {
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      },
+      "default": null,
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "type": "string"
+    },
+    "partition_dimensions": {
+      "default": null,
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "required": false,
+      "type": "array"
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "required": false,
+      "default": null
     }
   }
 }

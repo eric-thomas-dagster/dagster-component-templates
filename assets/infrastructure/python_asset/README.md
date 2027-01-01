@@ -121,6 +121,19 @@ execution namespace under its own name as well as under `inputs[name]`.
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Extra asset tags. |
 | `kinds` | `List[str]` | — | Asset kinds. Defaults to ['python']. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in params, args and kwargs. |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
@@ -145,6 +158,7 @@ execution namespace under its own name as well as under `inputs[name]`.
 | `loop_feedback_iteration_output` | `str` | `"iteration"` | loop_mode 'feedback' with dict returns: the key of the output fed back as the next input. |
 | `loop_feedback_output` | `str` | — | loop_mode 'feedback' with dict returns: the unioned output the asset returns. Unset: the only non-iteration output, or a dict {name: unioned DataFrame} when there are several. |
 | `loop_on_max_iterations` | `Literal['warn', 'fail', 'append_remaining']` | `"warn"` | loop_mode 'feedback': what happens when loop_max_iterations is reached with rows still in the iteration frame: warn (log a warning, drop them), fail (fail the step), append_remaining (union them into the returned output). |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 | `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name; slot counts are configured at the deployment level). |
 
 [//]: # (FIELDS:END)

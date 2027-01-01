@@ -48,7 +48,7 @@
     "if_exists": {
       "type": "string",
       "label": "If Exists",
-      "description": "One of: fail / replace / append.",
+      "description": "fail, replace, or append. append goes on after the last record an earlier run saved; the others read from shard_iterator_type each time.",
       "required": false,
       "default": "append",
       "enum": [

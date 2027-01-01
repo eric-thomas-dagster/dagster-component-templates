@@ -273,11 +273,13 @@ class AWSKinesisComponent(Component, Model, Resolvable):
         streams = []
 
         try:
-            paginator = firehose.get_paginator("list_delivery_streams")
-            for page in paginator.paginate():
-                for stream_name in page["DeliveryStreamNames"]:
-                    if self._matches_filters(stream_name):
-                        streams.append(stream_name)
+            start = {}
+            while True:  # boto3 has no paginator for this call
+                page = firehose.list_delivery_streams(Limit=100, **start)
+                streams.extend(n for n in page["DeliveryStreamNames"] if self._matches_filters(n))
+                if not page.get("HasMoreDeliveryStreams") or not page["DeliveryStreamNames"]:
+                    break
+                start = {"ExclusiveStartDeliveryStreamName": page["DeliveryStreamNames"][-1]}
         except ClientError as e:
             raise Exception(f"Failed to list Firehose delivery streams: {e}")
 

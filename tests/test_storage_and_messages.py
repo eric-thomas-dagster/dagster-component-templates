@@ -1,5 +1,6 @@
 """Faults found by running components against Azurite and the AWS Emulator, kept from coming back."""
 import importlib.util
+import re
 import sys
 import types
 from decimal import Decimal
@@ -138,3 +139,50 @@ def test_logs_query_asks_for_the_last_minutes_in_any_time_zone():
     """utcnow().timestamp() is hours off on a machine that isn't on UTC."""
     for path in ("assets/sources/aws_cloudwatch_logs_insights_query", "assets/sources/dataframe_from_prometheus", "integrations/aws_sagemaker"):
         assert "utcnow()" not in (ROOT / path / "component.py").read_text(encoding="utf-8")
+
+
+def test_every_aws_call_that_is_paged_can_be():
+    """boto3 refuses get_paginator for some calls, so those components could never load."""
+    boto3 = pytest.importorskip("boto3")
+    session = boto3.session.Session(region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="x")
+    services, clients, wrong = set(session.get_available_services()), {}, []
+    for path in sorted(ROOT.glob("**/component.py")):
+        text = path.read_text(encoding="utf-8")
+        paged = set(re.findall(r"get_paginator\(\s*[\"'](\w+)", text))
+        named = services & set(re.findall(r"(?:client|resource)\(\s*[\"']([a-z0-9-]+)[\"']", text)) if paged else ()
+        for name in named:
+            clients.setdefault(name, session.client(name))
+        for call in paged:
+            having = [n for n in named if hasattr(clients[n], call)]
+            if having and not any(clients[n].can_paginate(call) for n in having):
+                wrong.append(f"{path.parent.relative_to(ROOT).as_posix()}: {call}")
+    assert not wrong
+
+
+def test_kinesis_rows_are_saved_once(monkeypatch, tmp_path):
+    stream = [{"SequenceNumber": str(n), "Data": b'{"id": %d}' % n} for n in range(1, 6)]
+    asked = []
+
+    def get_records(ShardIterator, Limit):
+        after = int(ShardIterator)
+        found = [r for r in stream if int(r["SequenceNumber"]) > after][:Limit]
+        return {"Records": found, "NextShardIterator": found[-1]["SequenceNumber"] if found else ShardIterator, "MillisBehindLatest": 0}
+
+    def get_shard_iterator(**k):
+        asked.append(k["ShardIteratorType"])
+        return {"ShardIterator": k.get("StartingSequenceNumber", "0")}
+
+    _boto3(monkeypatch, describe_stream=lambda **k: {"StreamDescription": {"Shards": [{"ShardId": "s-0"}]}}, get_records=get_records, get_shard_iterator=get_shard_iterator)
+    monkeypatch.setenv("DB", f"sqlite:///{(tmp_path / 'a.db').as_posix()}")
+    module = _module("assets/ingestion/kinesis_to_database_asset")
+    component = next(v for v in vars(module).values() if isinstance(v, type) and issubclass(v, dg.Component) and v.__module__ == module.__name__)
+    assets = list(component(asset_name="a", stream_name="k", database_url_env_var="DB", table_name="t", region_name="us-east-1").build_defs(None).assets)
+    with dg.instance_for_test() as instance:
+        for new in ([], [], [{"SequenceNumber": "6", "Data": b'{"id": 6}'}]):
+            stream.extend(new)
+            assert dg.materialize(assets, instance=instance).success
+    import sqlalchemy as sa
+
+    got = pd.read_sql("select id from t", sa.create_engine(f"sqlite:///{(tmp_path / 'a.db').as_posix()}"))
+    assert got["id"].tolist() == [1, 2, 3, 4, 5, 6]
+    assert asked == ["TRIM_HORIZON", "AFTER_SEQUENCE_NUMBER", "AFTER_SEQUENCE_NUMBER"]

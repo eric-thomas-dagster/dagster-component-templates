@@ -38,6 +38,16 @@ except ImportError:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _pages(call):
+    """Every page of a call boto3 has no paginator for."""
+    page = call()
+    yield page
+    while page.get("NextToken"):
+        page = call(NextToken=page["NextToken"])
+        yield page
+
+
+
 def _sanitize(name: str) -> str:
     """Lowercase and replace non-alphanumeric characters with underscores."""
     return re.sub(r"[^a-zA-Z0-9_]", "_", name.lower())
@@ -1163,8 +1173,7 @@ if _HAS_STATE_BACKED:
             data_quality_rulesets: List[Dict[str, Any]] = []
             if self.import_data_quality_rulesets:
                 try:
-                    paginator = glue.get_paginator("list_data_quality_rulesets")
-                    for page in paginator.paginate():
+                    for page in _pages(glue.list_data_quality_rulesets):
                         for rs in page.get("Rulesets", []):
                             name = rs.get("Name")
                             if not name or not _should_include(name, None, **filter_kwargs):
@@ -1474,7 +1483,7 @@ else:
             data_quality_rulesets: List[Dict[str, Any]] = []
             if self.import_data_quality_rulesets:
                 try:
-                    for page in glue.get_paginator("list_data_quality_rulesets").paginate():
+                    for page in _pages(glue.list_data_quality_rulesets):
                         for rs in page.get("Rulesets", []):
                             name = rs.get("Name")
                             if name and _should_include(name, None, **filter_kwargs):

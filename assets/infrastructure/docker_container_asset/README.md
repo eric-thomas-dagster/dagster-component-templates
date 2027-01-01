@@ -23,6 +23,12 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | `asset_name` | `str` | Dagster asset name. |
 | `image` | `str` | Docker image. |
 
+### Execution
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `timeout_seconds` | `int` | — | Stop the container and fail the step when it runs longer than this many seconds. Empty: no limit. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -45,6 +51,14 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
 | `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
 | `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
+### Retry policy
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `retry_policy_max_retries` | `int` | — | Run the container again when it fails, up to this many times. |
+| `retry_policy_delay_seconds` | `int` | — | Seconds between tries (default 1). |
+| `retry_policy_backoff` | `str` | `"fixed"` | How the wait between tries grows: 'fixed' (default), 'linear' or 'exponential'. |
 
 ### Other
 

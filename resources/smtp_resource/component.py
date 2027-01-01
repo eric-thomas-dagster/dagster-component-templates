@@ -86,8 +86,9 @@ class SMTPResource(dg.ConfigurableResource):
             msg.set_type(f"multipart/{mime_subtype}")
 
         recipients = [a.strip() for a in to.split(",") if a.strip()] + list(cc or []) + list(bcc or [])
-        with smtplib.SMTP(self.host, self.port, timeout=timeout_seconds) as server:
-            if self.use_tls:
+        over_ssl = self.port == 465  # this port speaks SSL from the first byte; STARTTLS never answers there
+        with (smtplib.SMTP_SSL if over_ssl else smtplib.SMTP)(self.host, self.port, timeout=timeout_seconds) as server:
+            if self.use_tls and not over_ssl:
                 server.starttls()
             if self.username and self.password:
                 server.login(self.username, self.password)

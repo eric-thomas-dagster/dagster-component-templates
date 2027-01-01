@@ -829,6 +829,236 @@ def _resolve_callable(callable_path: str):
     return fn
 
 
+# BEGIN run-template vars (inlined per component; keep copies identical, see tests/test_run_template_vars.py)
+def _run_template_vars(context, partition_key=None):
+    """Run-time values a `template_vars: true` component substitutes into its text as `{name}`.
+
+    Written as single-brace `{name}` because Dagster renders every component string through Jinja
+    when the YAML loads: Airflow's `{{ ds }}` would be rendered (to an empty string) at LOAD time,
+    while `{ds}` survives to run time. Names (Airflow equivalent in brackets):
+      partition_key            the run's partition key (comma-joined for a key range) [-]
+      partition_date           YYYY-MM-DD start of the partition's time window
+      partition_start/_end     ISO datetimes of the partition's time window
+      partition_<dimension>    each dimension's key of a multi-partition
+      ds / ds_nodash           YYYY-MM-DD / YYYYMMDD of the logical date [{{ ds }} / {{ ds_nodash }}]
+      ts / ts_nodash           ISO logical datetime / YYYYMMDDTHHMMSS [{{ ts }} / {{ ts_nodash }}]
+      logical_date             ISO logical datetime, same as ts [{{ logical_date }}]
+      data_interval_start/_end ISO datetimes [{{ data_interval_start }} / {{ data_interval_end }}]
+      prev_ds / next_ds (+ _nodash)  the calendar day before / after ds [{{ prev_ds }} / {{ next_ds }}]
+      run_id                   the Dagster run id [{{ run_id }}]
+      retry_number / try_number  0-based retry of this step / 1-based attempt [{{ ti.try_number }}]
+    Any date/time name also takes a strftime format after a colon: `{ts:%H}`, `{logical_date:%Y/%m/%d}`,
+    `{data_interval_end:%Y%m%d%H}` (Airflow's `{{ logical_date.strftime("%H") }}`), and/or an offset
+    of days, hours or weeks: `{ds:-3d}`, `{ds_nodash:+1w}`, `{ts:-2h:%H}` (Airflow's `macros.ds_add`).
+    `{ts@America/New_York:%Y-%m-%d}` reads the moment in that time zone first (daylight saving included).
+    Logical date: the start of the partition's time window. A partition key that isn't time-based
+    but reads as a date ('2026-01-03', '20260103', '2026-01-03-05:00') is used as one. An
+    unpartitioned run uses, in order: the `template_vars/logical_date` run tag (ISO date or datetime,
+    to pin the business date of a manual rerun), its schedule tick (the dagster/scheduled_execution_time
+    tag), else the current UTC time, with data_interval_start == data_interval_end; it has no
+    partition_* names. With the run tag `template_vars/interval_cron` (and optionally
+    `template_vars/interval_timezone`, default UTC) an unpartitioned run reproduces Airflow 2's data
+    interval: data_interval_end = that time, data_interval_start = the cron's previous tick, and
+    ds / ts / logical_date = data_interval_start. Set it with cron_schedule's `tags`.
+
+    `partition_key` renders the values of ONE key of a backfill range (backfill_policy single_run)."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    try:
+        run_id = context.run.run_id
+    except Exception:
+        run_id = getattr(context, "run_id", "")
+    tokens = {"run_id": str(run_id or "")}
+    try:
+        retry = int(getattr(context, "retry_number", 0) or 0)
+    except Exception:
+        retry = 0
+    tokens["retry_number"] = str(retry)
+    tokens["try_number"] = str(retry + 1)
+    keys = []
+    try:
+        partitioned = bool(context.has_partition_key or context.has_partition_key_range)
+    except Exception:
+        partitioned = False
+    if partition_key is not None:
+        keys = [partition_key]
+    elif partitioned:  # also true for an unpartitioned asset inside a partitioned run
+        for read in (lambda: list(context.partition_keys), lambda: [context.partition_key],
+                     lambda: [context.run.tags["dagster/partition"]]):
+            try:
+                keys = [k for k in read() if k is not None]
+            except Exception:
+                continue
+            if keys:
+                break
+    start = end = None
+    if keys:
+        tokens["partition_key"] = ",".join(str(k) for k in keys)
+        try:
+            if partition_key is not None:
+                window = context.assets_def.partitions_def.time_window_for_partition_key(partition_key)
+            else:
+                window = context.partition_time_window
+            start, end = window.start, window.end
+        except Exception:
+            first = str(keys[0])
+            for fmt, step in (("%Y-%m-%d-%H:%M", _td(hours=1)), ("%Y-%m-%d", _td(days=1)), ("%Y%m%d", _td(days=1))):
+                try:
+                    start = _dt.strptime(first, fmt).replace(tzinfo=_tz.utc)
+                except ValueError:
+                    continue
+                end = start + step
+                break
+        if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+            for dimension, value in keys[0].keys_by_dimension.items():
+                tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+        if start is not None:
+            tokens["partition_start"] = start.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_end"] = end.strftime("%Y-%m-%dT%H:%M:%S")
+            tokens["partition_date"] = start.strftime("%Y-%m-%d")
+    if start is None:
+        tags = {}
+        try:
+            tags = dict(context.run.tags or {})
+        except Exception:
+            pass
+        for tag in ("template_vars/logical_date", "dagster/scheduled_execution_time"):
+            raw = tags.get(tag)
+            if not raw:
+                continue
+            try:
+                start = _dt.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+            except ValueError:
+                if tag == "template_vars/logical_date":
+                    raise ValueError(f"template_vars: run tag {tag}={raw!r} is not an ISO date or datetime.") from None
+                start = None
+                continue
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=_tz.utc)
+            break
+        if start is None:
+            start = _dt.now(_tz.utc).replace(microsecond=0)
+        end = start
+        cron = tags.get("template_vars/interval_cron")
+        if cron:
+            zone = tags.get("template_vars/interval_timezone") or "UTC"
+            try:
+                from dagster._utils.schedules import reverse_cron_string_iterator as _rev
+            except ImportError as exc:  # pragma: no cover - older/newer Dagster without the helper
+                raise ValueError("template_vars/interval_cron needs dagster._utils.schedules.reverse_cron_string_iterator") from exc
+            previous = next(_rev(end.timestamp() - 1, str(cron), str(zone)))
+            start = previous.astimezone(end.tzinfo) if end.tzinfo else previous
+    tokens.update({
+        "ds": start.strftime("%Y-%m-%d"),
+        "ds_nodash": start.strftime("%Y%m%d"),
+        "ts": start.isoformat(),
+        "ts_nodash": start.strftime("%Y%m%dT%H%M%S"),
+        "logical_date": start.isoformat(),
+        "data_interval_start": start.isoformat(),
+        "data_interval_end": end.isoformat(),
+        "prev_ds": (start - _td(days=1)).strftime("%Y-%m-%d"),
+        "prev_ds_nodash": (start - _td(days=1)).strftime("%Y%m%d"),
+        "next_ds": (start + _td(days=1)).strftime("%Y-%m-%d"),
+        "next_ds_nodash": (start + _td(days=1)).strftime("%Y%m%d"),
+    })
+    return tokens
+
+
+def _render_run_template(value, tokens):
+    """Replace known `{name}` tokens in strings, recursively through dicts and lists. Only names in
+    `tokens` are replaced, so other braces (JSON, awk '{print $1}', shell `${var}`) are left alone;
+    `${name}` is never touched. A `{partition_...}` name the run doesn't have (an unpartitioned run,
+    or a dimension the partition doesn't have) raises instead of silently running with it.
+    `{name:FORMAT}` formats a date/time name with strftime, e.g. `{ts:%H}` or `{ds:%Y/%m/%d}`;
+    `{name:+Nd}` / `{name:-Nh}` / `{name:+Nw}` shifts it by days, hours or weeks first, keeping the
+    name's own layout (`{ds_nodash:-3d}` is YYYYMMDD) unless a format follows: `{ds:-3d:%Y%m%d}`.
+    Using either on a name whose value isn't a date/time (run_id, a non-date partition key) raises.
+    `{name@Area/City}` converts the moment to that time zone before the offset and format:
+    `{ts@America/New_York:-1d:%Y%m%d}`. It needs a name with a time and a zone (ts, logical_date,
+    data_interval_start/_end); on others, and for an unknown zone, it raises."""
+    import re as _re
+    from datetime import datetime as _dt, timedelta as _td
+
+    def _parse(name, raw):
+        text = str(raw).replace("Z", "+00:00")
+        for layout in ("%Y%m%dT%H%M%S", "%Y%m%d"):
+            try:
+                return _dt.strptime(text, layout)
+            except ValueError:
+                pass
+        try:
+            return _dt.fromisoformat(text)
+        except ValueError:
+            return None
+
+    def _layout(name, raw):
+        text = str(raw)
+        if _re.fullmatch(r"\d{8}T\d{6}", text):
+            return "%Y%m%dT%H%M%S"
+        if _re.fullmatch(r"\d{8}", text):
+            return "%Y%m%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return "%Y-%m-%d"
+        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", text):
+            return "%Y-%m-%dT%H:%M:%S"
+        return None
+
+    if isinstance(value, str):
+        def _one(match):
+            name, zone, fmt = match.group(1), match.group(2), match.group(3)
+            if name in tokens:
+                if zone is not None:
+                    from zoneinfo import ZoneInfo as _Zone
+                    when = _parse(name, tokens[name])
+                    if when is None or when.tzinfo is None:
+                        raise ValueError(
+                            f"template_vars: {{{name}@{zone}}} -- {name} ({tokens[name]!r}) has no time zone to convert "
+                            "from; use ts, logical_date, data_interval_start or data_interval_end."
+                        )
+                    try:
+                        moved = when.astimezone(_Zone(zone)).isoformat()
+                    except Exception as exc:
+                        raise ValueError(f"template_vars: {{{name}@{zone}}} -- unknown time zone {zone!r}.") from exc
+                    if fmt is None:
+                        return moved
+                    return _render_run_template("{" + name + ":" + fmt + "}", {**tokens, name: moved})
+                if fmt is None:
+                    return tokens[name]
+                offset = _re.fullmatch(r"([+-]\d+)([dhw])(?::(.+))?", fmt)
+                when = _parse(name, tokens[name])
+                if when is None:
+                    raise ValueError(
+                        f"template_vars: {{{name}:{fmt}}} -- {name} is not a date/time in this run "
+                        f"({tokens[name]!r}); a :format or :offset applies to ds, ts, logical_date, "
+                        "data_interval_start/_end, prev_ds/next_ds (+ _nodash) and a time-based partition's "
+                        "partition_date/_start/_end."
+                    )
+                if offset is None:
+                    return when.strftime(fmt)
+                amount, unit, out = int(offset.group(1)), offset.group(2), offset.group(3)
+                when = when + {"d": _td(days=amount), "h": _td(hours=amount), "w": _td(weeks=amount)}[unit]
+                if out:
+                    return when.strftime(out)
+                layout = _layout(name, tokens[name])
+                return when.strftime(layout) if layout else when.isoformat()
+            if name.startswith("partition_"):
+                raise ValueError(
+                    f"template_vars: {{{name}}} has no value in this run ("
+                    + ("unpartitioned run" if "partition_key" not in tokens else "available: " + ", ".join(sorted(t for t in tokens if t.startswith("partition_"))))
+                    + ")."
+                )
+            return match.group(0)
+
+        return _re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)(?:@([A-Za-z][A-Za-z0-9_+/-]*))?(?::([^{}\n]+))?\}", _one, value)
+    if isinstance(value, dict):
+        return {k: _render_run_template(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_render_run_template(v, tokens) for v in value)
+    return value
+# END run-template vars
+
+
 class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / `@task` equivalent.
 
@@ -856,6 +1086,15 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     callable_path: str = Field(description="'module.path:function_name' (e.g. 'mypkg.tasks:extract').")
     args: Optional[List[Any]] = Field(default=None, description="Static positional arguments passed to the callable.")
     kwargs: Optional[Dict[str, Any]] = Field(default=None, description="Static keyword arguments passed to the callable.")
+    template_vars: bool = Field(
+        default=False,
+        description=(
+            "Fill run-time values written as `{name}` into `args` and `kwargs`, e.g. kwargs: {path: '/data/{ds}/raw.csv'}. The names: "
+            "{ds}, {ds_nodash}, {ts}, {logical_date}, {data_interval_start}, {data_interval_end}, {partition_key}, "
+            "{partition_<dimension>}, {run_id} and the others shell_command_asset's template_vars knows; a date or time also takes a "
+            "format, {ds:%Y/%m/%d}. Only these names are replaced. In YAML use this rather than `{{ ds }}`, which Dagster reads itself."
+        ),
+    )
     resources: Optional[Dict[str, str]] = Field(
         default=None,
         description=(
@@ -1161,6 +1400,8 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             call_kwargs: Dict[str, Any] = dict(component.kwargs or {})
             call_args: List[Any] = list(component.args or [])
+            if component.template_vars:
+                call_args, call_kwargs = _render_run_template([call_args, call_kwargs], _run_template_vars(context))
             airflow_ti = None
 
             # outlet_events / previous_metadata / asset_state_store: built only when the callable

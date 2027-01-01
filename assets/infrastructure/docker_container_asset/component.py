@@ -526,6 +526,14 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description='Dagster concurrency pool to take a slot from. The number of slots is set on the deployment, not here.',
     )
+    timeout_seconds: Optional[int] = Field(
+        default=None, gt=0,
+        description="Stop the container and fail the step when it runs longer than this many seconds. Empty: no limit.",
+    )
+    retry_policy_max_retries: Optional[int] = Field(default=None, description="Run the container again when it fails, up to this many times.")
+    retry_policy_delay_seconds: Optional[int] = Field(default=None, description="Seconds between tries (default 1).")
+    retry_policy_backoff: Optional[str] = Field(
+        default="fixed", description="How the wait between tries grows: 'fixed' (default), 'linear' or 'exponential'.")
     docker_base_url: Optional[str] = Field(
         default=None,
         description="Connect to a non-default Docker daemon (e.g. 'tcp://remote-host:2376') instead of the local daemon resolved by DOCKER_HOST/the default socket. Setting this switches to this component's own direct container-creation path, since dagster_docker.execute_docker_container always uses docker.client.from_env() with no override hook.",
@@ -577,7 +585,7 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     def _needs_direct_client(self) -> bool:
         return bool(
             self.container_name or self.docker_base_url or self.tls_ca_cert_path
-            or self.tls_client_cert_path or self.retrieve_output
+            or self.tls_client_cert_path or self.retrieve_output or self.timeout_seconds
         )
 
     def _make_docker_client(self):
@@ -636,7 +644,26 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 client.networks.get(network_name).connect(container)
 
         container.start()
+        import threading
 
+        stopped = threading.Event()
+
+        def _stop():
+            stopped.set()
+            container.kill()
+
+        timer = threading.Timer(self.timeout_seconds, _stop) if self.timeout_seconds else None
+        if timer:
+            timer.daemon = True
+            timer.start()
+        try:
+            return self._follow(container, stopped)
+        finally:
+            if timer:
+                timer.cancel()
+
+    def _follow(self, container, stopped):
+        """Show the container's log until it ends; raises when it failed or was stopped for running too long."""
         collected = [] if self.retrieve_output else None
         for line in container.logs(stdout=True, stderr=True, stream=True, follow=True):
             text = line.decode("utf-8", errors="replace") if isinstance(line, (bytes, bytearray)) else str(line)
@@ -644,7 +671,15 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if collected is not None:
                 collected.append(text)
 
-        exit_status = container.wait()["StatusCode"]
+        too_long = f"Docker container was stopped after {self.timeout_seconds} seconds (timeout_seconds)"
+        try:
+            exit_status = container.wait()["StatusCode"]
+        except Exception:
+            if stopped.is_set():  # with auto_remove a stopped container is gone at once
+                raise Exception(too_long) from None
+            raise
+        if stopped.is_set():
+            raise Exception(too_long)
         if exit_status != 0:
             raise Exception(f"Docker container returned exit code {exit_status}")
         return exit_status, ("".join(collected) if collected is not None else None)
@@ -663,6 +698,12 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # user-configured value. Same real bug class fixed in k8s_job_asset earlier this session.
         env_var_list = [f"{k}={v}" for k, v in env_vars.items()] if env_vars else None
         network_list = [network] if network else None
+        retry_policy = None
+        if self.retry_policy_max_retries is not None:
+            backoff = (self.retry_policy_backoff or "fixed").lower()
+            retry_policy = dg.RetryPolicy(
+                max_retries=self.retry_policy_max_retries, delay=self.retry_policy_delay_seconds or 1,
+                backoff=None if backoff == "fixed" else dg.Backoff[backoff.upper()])
 
         @dg.asset(
             partitions_def=_build_partitions_def(
@@ -677,6 +718,7 @@ class DockerContainerAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             tags=self.asset_tags or None,
             deps=deps_keys,
             pool=self.pool,
+            retry_policy=retry_policy,
         )
         def _docker_asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             metadata: Dict[str, Any] = {"image": dg.MetadataValue.text(image)}

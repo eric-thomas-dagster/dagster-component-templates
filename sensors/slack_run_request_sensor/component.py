@@ -79,6 +79,10 @@ def _build_sibling_defs(context, search_path):
     if not search_path.is_dir():
         return context.build_defs(search_path)
     own = _P(context.path).resolve()
+    # Components that look around them build each other. Dagster keeps what it has built, but not what it is still building, so
+    # those are left out; the list is on the project's own tree, where every component of this kind sees it.
+    tree = getattr(context, "component_tree", None)
+    building = vars(tree).setdefault("_looking_at_siblings", []) if hasattr(tree, "__dict__") else []
     parts = []
     for child in sorted(search_path.iterdir()):
         if child.name.startswith(("_", ".")) or child.name in ("defs.yaml", "component.yaml"):
@@ -86,13 +90,16 @@ def _build_sibling_defs(context, search_path):
         if not (child.is_dir() or child.suffix in (".py", ".yaml", ".yml")):
             continue
         r = child.resolve()
-        if r == own or r in own.parents:
+        if any(r == one or r in one.parents for one in (own, *building)):
             continue
+        building.append(own)
         try:
             d = context.build_defs(child)
         except Exception as _exc:  # one broken sibling must not hide the others
             _logging.getLogger(__name__).warning(f"Skipping sibling {child.name} during asset discovery ({type(_exc).__name__}: {_exc})")
             continue
+        finally:
+            building.pop()
         if d is not None:
             parts.append(d)
     return _dg.Definitions.merge(*parts) if parts else None

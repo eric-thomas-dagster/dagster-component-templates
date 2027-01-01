@@ -641,3 +641,28 @@ def test_run_window_only_on_today_runs(mod):
     result = dg.materialize([asset_def], resources={"db": RawConnectionResource(conn)})
     assert result.success
     assert conn.executed[0]["sql"] == "SELECT 1"
+
+
+def test_a_raw_connection_that_cannot_leave_its_own_with_once_closed():
+    """psycopg2's connection: a context manager that raises on leaving when it was closed inside."""
+    import importlib.util
+    import sqlite3
+    from pathlib import Path
+
+    import dagster as dg
+
+    spec = importlib.util.spec_from_file_location("sql_asset_raw_connection", Path(__file__).parents[1] / "component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    class Connection(sqlite3.Connection):
+        def __exit__(self, *exc):
+            self.execute("select 1")  # raises on a closed connection
+            return super().__exit__(*exc)
+
+    class Db(dg.ConfigurableResource):
+        def get_connection(self):
+            return sqlite3.connect(":memory:", factory=Connection)
+
+    defs = module.SqlAssetComponent(asset_key="t", resource_key="db", sql="create table t (a int); insert into t values (1);", split_statements=True).build_defs(None)
+    assert dg.materialize(list(defs.assets), resources={"db": Db()}).success

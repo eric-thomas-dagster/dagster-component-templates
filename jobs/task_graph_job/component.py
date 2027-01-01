@@ -2150,6 +2150,12 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Job-level (DAG-level) callback(s) called with a context dict when the run fails.",
     )
+    outlets_as_assets: bool = Field(
+        default=False,
+        description="Define each step's `outlets` as an asset of this project, so the tables and files the job writes show in the asset "
+        "graph, linked to what they are made from: the step's `inlets` and the outlets of the steps before it. Leave it off when another "
+        "component already defines an asset with one of those keys.",
+    )
     show_loggers: List[str] = Field(
         default_factory=lambda: ["airflow.task"],
         description=(
@@ -2524,4 +2530,38 @@ class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     self.execution_timezone, dg.DefaultScheduleStatus[self.default_schedule_status],
                 )
             ]
+        if self.outlets_as_assets:
+            defs_kwargs["assets"] = self.outlet_specs()
         return dg.Definitions(**defs_kwargs)
+
+    def outlet_specs(self) -> List["dg.AssetSpec"]:
+        """An asset for each outlet. A step that writes an asset an earlier step wrote adds nothing, so assets never form a circle."""
+        steps = {s["id"]: s for s in self.steps}
+        order: List[str] = []
+
+        def visit(sid: str) -> None:
+            if sid not in order:
+                for before in steps[sid]["depends_on"]:
+                    visit(before)
+                order.append(sid)
+
+        for sid in steps:
+            visit(sid)
+        ours = {k for s in self.steps for k in (s.get("outlets") or {}).values()}
+        made: Dict[str, dg.AssetSpec] = {}
+        nearest: Dict[str, List[str]] = {}                      # step -> the newest assets made up to and including it
+        for sid in order:
+            step = steps[sid]
+            above = [k for before in step["depends_on"] for k in nearest[before]]
+            own = list((step.get("outlets") or {}).values())
+            nearest[sid] = own or list(dict.fromkeys(above))
+            read = [k for k in (step.get("inlets") or {}).values() if k in made or k not in ours]
+            new = [k for k in own if k not in made]
+            for key in new:
+                made[key] = dg.AssetSpec(
+                    dg.AssetKey.from_user_string(key),
+                    deps=[dg.AssetKey.from_user_string(k) for k in dict.fromkeys(above + read) if k not in own],
+                    description=step.get("description") or f"Written by the step {sid} of the job {self.job_name}.",
+                    group_name=self.job_name,
+                )
+        return list(made.values())

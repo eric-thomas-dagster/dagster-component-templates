@@ -356,7 +356,8 @@ def _sql_connection_cm(resource: Any):
     that exposes only `get_engine()`."""
     if hasattr(resource, "get_connection"):
         raw_or_cm = resource.get_connection()
-        return raw_or_cm if hasattr(raw_or_cm, "__enter__") else nullcontext(raw_or_cm)
+        # A raw connection (psycopg2's too) is closed here, and its own `with` can't end on a closed one.
+        return raw_or_cm if hasattr(raw_or_cm, "__enter__") and not hasattr(raw_or_cm, "cursor") else nullcontext(raw_or_cm)
     if hasattr(resource, "get_engine"):
         return nullcontext(resource.get_engine().raw_connection())
     raise ContextSqlToolError(f"sql_resource_key resource {resource!r} must expose .get_connection() or .get_engine().")

@@ -808,6 +808,22 @@ def test_outlets_as_a_list_of_keys_and_mixed_mode():
         assert r.airflow_state("b") == "failed"
 
 
+def test_outlets_as_assets_are_linked_through_the_steps_and_never_in_a_circle():
+    steps = [
+        cmd("load", "true", outlets=["raw/orders"]), cmd("check", "true", ["load"]),
+        cmd("build", "true", ["check"], inlets=["prices", "raw/orders"], outlets=["sales"]),
+        cmd("fix", "true", ["build"], outlets=["raw/orders"]),
+        cmd("tell", "true", ["fix"]),
+    ]
+    assert not list(component(steps).build_defs(None).assets or [])
+    defs = component(steps, outlets_as_assets=True).build_defs(None)
+    specs = {s.key.to_user_string(): s for s in defs.resolve_all_asset_specs()}
+    assert {k: sorted(d.asset_key.to_user_string() for d in s.deps) for k, s in specs.items() if k != "prices"} == {"raw/orders": [], "sales": ["prices", "raw/orders"]}
+    with dg.instance_for_test() as instance:
+        assert defs.resolve_job_def("tg").execute_in_process(instance=instance).success
+        assert instance.get_latest_materialization_event(dg.AssetKey("sales"))
+
+
 def test_a_failed_step_records_no_outlet():
     with dg.instance_for_test() as instance:
         run([py("a", "boom", outlets=["x/never"])], instance=instance)

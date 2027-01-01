@@ -1894,7 +1894,8 @@ def _run_sql_step(step: dict, context: dg.AssetExecutionContext) -> dict:
         if not hasattr(resource, "get_connection"):
             raise _StepFailure(f"resource {resource_key!r} must expose .get_connection()")
         raw_or_cm = resource.get_connection()
-        acquire = raw_or_cm if hasattr(raw_or_cm, "__enter__") else nullcontext(raw_or_cm)
+        # A raw connection (psycopg2's too) is closed here, and its own `with` can't end on a closed one.
+        acquire = raw_or_cm if hasattr(raw_or_cm, "__enter__") and not hasattr(raw_or_cm, "cursor") else nullcontext(raw_or_cm)
     statement_count = 0
     try:
         with acquire as conn:

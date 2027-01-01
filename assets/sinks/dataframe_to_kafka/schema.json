@@ -247,6 +247,16 @@
       "label": "Topic Column",
       "description": "Column whose value is this row's destination topic, so different rows can publish to different topics (e.g. a StreamSets Kafka Producer 'topic expression' migrated from a per-record field). Set this OR topic, not both. A row whose column value is null/missing is skipped with a logged warning, not sent to a 'None' topic.",
       "required": false
+    },
+    "value_format": {
+      "type": "string",
+      "enum": [
+        "json",
+        "avro"
+      ],
+      "label": "Value Format",
+      "description": "How rows are written: 'json', or 'avro' with the newest schema of '<topic>-value' in the schema registry of the Kafka connection (needs resource_key)",
+      "required": false
     }
   }
 }

@@ -58,6 +58,12 @@
       "label": "Emit Materialization",
       "required": false,
       "type": "boolean"
+    },
+    "consumer_group": {
+      "type": "string",
+      "label": "Consumer Group",
+      "description": "Kafka consumer group to watch: each observation also says how many messages it still has to read (consumer_lag)",
+      "required": false
     }
   },
   "tags": [

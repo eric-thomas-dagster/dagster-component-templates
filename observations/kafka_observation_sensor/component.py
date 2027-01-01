@@ -31,6 +31,10 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     asset_key: str = Field(description="Asset key of the ExternalKafkaAsset to observe")
     bootstrap_servers: str = Field(default="", description="Comma-separated Kafka broker addresses (ignored when resource_key is set)")
     topic: str = Field(description="Kafka topic name")
+    consumer_group: Optional[str] = Field(
+        default=None,
+        description="Kafka consumer group to watch: each observation also says how many messages it still has to read (consumer_lag)",
+    )
     check_interval_seconds: int = Field(default=300, description="Seconds between health checks")
     resource_key: Optional[str] = Field(
         default=None,
@@ -85,7 +89,7 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 if client is None:
                     return SensorResult(skip_reason=f"resource '{resource_key}' not found on context")
                 try:
-                    observed: dict[str, Any] = dict(client.observe(_self.topic))
+                    observed: dict[str, Any] = dict(client.observe(_self.topic, **({"consumer_group": _self.consumer_group} if _self.consumer_group else {})))
                 except Exception as e:
                     context.log.error(f"resource '{resource_key}'.observe failed: {e}")
                     return SensorResult(skip_reason=f"resource observe failed: {e}")
@@ -103,11 +107,12 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 return SensorResult(skip_reason="kafka-python not installed")
 
             try:
-                consumer = KafkaConsumer(bootstrap_servers=_self.bootstrap_servers)
+                consumer = KafkaConsumer(bootstrap_servers=_self.bootstrap_servers, group_id=_self.consumer_group, enable_auto_commit=False)
                 partitions = consumer.partitions_for_topic(_self.topic) or set()
                 tps = [TopicPartition(_self.topic, p) for p in partitions]
                 end_offsets = consumer.end_offsets(tps) if tps else {}
                 total_messages = sum(end_offsets.values())
+                behind = _consumer_lag(consumer, tps, end_offsets, _self.consumer_group)
                 consumer.close()
             except Exception as e:
                 return SensorResult(skip_reason=f"Offset query failed: {e}")
@@ -121,6 +126,7 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
                 "total_end_offset": total_messages,
                 "topic": _self.topic,
                 "bootstrap_servers": _self.bootstrap_servers,
+                **behind,
             }
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),
@@ -129,3 +135,11 @@ class KafkaObservationSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             )])
 
         return dg.Definitions(sensors=[_kafka_obs])
+
+
+def _consumer_lag(consumer, tps, end_offsets, group) -> dict:
+    """How many messages the group still has to read. Nothing confirmed yet, or confirmed messages since deleted: from the first one there is."""
+    if not group:
+        return {}
+    first = consumer.beginning_offsets(tps) if tps else {}
+    return {"consumer_group": group, "consumer_lag": int(sum(end_offsets[t] - max(consumer.committed(t) or 0, first[t]) for t in tps))}

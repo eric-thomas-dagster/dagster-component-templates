@@ -82,6 +82,26 @@
       "label": "Ssl Key File",
       "description": "File with the private key of ssl_cert_file (PEM)",
       "required": false
+    },
+    "schema_registry_url": {
+      "type": "string",
+      "label": "Schema Registry Url",
+      "description": "Address of the schema registry, for topics with Avro messages, e.g. 'https://registry.example.com'",
+      "required": false
+    },
+    "schema_registry_username_env_var": {
+      "type": "string",
+      "label": "Schema Registry Username Env Var",
+      "description": "Environment variable holding the schema registry's user name or API key",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "schema_registry_password_env_var": {
+      "type": "string",
+      "label": "Schema Registry Password Env Var",
+      "description": "Environment variable holding the schema registry's password or API secret",
+      "required": false,
+      "ui:widget": "env_var"
     }
   },
   "tags": [

@@ -161,6 +161,11 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
         description="Maximum number of messages to consume per sensor evaluation"
     )
 
+    one_run_per_check: bool = Field(
+        default=False,
+        description="Start one run for everything a check finds, instead of one run per message. For busy topics, and for runs that read the topic themselves.",
+    )
+
     poll_timeout_seconds: float = Field(
         default=5.0,
         description="Seconds to wait for messages during each poll call"
@@ -257,6 +262,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
         default_status_str = self.default_status
         resource_key = self.resource_key
         op_name = self.op_name or "config"
+        one_run_per_check = self.one_run_per_check
         source_asset_key = self.source_asset_key
 
         default_status = (
@@ -284,6 +290,19 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                 )
             ]
 
+        def _together(run_requests, texts, last_id):
+            """One run for these messages: what it is given is the list of them."""
+            if not one_run_per_check or not run_requests:
+                return run_requests
+            return [_for_any_job(_message_run(
+                run_key=f"{topic}-up-to-{last_id}",
+                text=json.dumps(texts, ensure_ascii=False),
+                run_config={"ops": {op_name: {"config": {
+                    "topic": topic, "new_messages": len(texts), "last_event_id": str(last_id), "messages": texts,
+                }}}},
+                assets=run_assets, tag=message_tag, max_chars=max_payload_tag_chars,
+            ))]
+
         @sensor(
             name=sensor_name,
             minimum_interval_seconds=minimum_interval_seconds,
@@ -309,6 +328,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                     return SensorResult(skip_reason=f"resource poll failed: {e}")
 
                 run_requests = []
+                texts = []
                 last_id = context.cursor
                 last_ts = None
                 for event in events or []:
@@ -317,6 +337,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                     src = event.get("source", topic)
                     payload = event.get("payload")
                     payload_str = payload if isinstance(payload, str) else json.dumps(payload)
+                    texts.append(payload_str)
                     # Try to derive partition/offset from id if formatted "partition-offset"
                     partition_val, offset_val = 0, 0
                     if "-" in eid:
@@ -362,7 +383,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                         f"Found {len(run_requests)} new message(s) on topic '{topic}' (via resource '{resource_key}')"
                     )
                     return SensorResult(
-                        run_requests=run_requests,
+                        run_requests=_together(run_requests, texts, last_id),
                         cursor=last_id,
                         asset_events=_observation(len(run_requests), last_id, last_ts),
                     )
@@ -415,6 +436,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                     context.log.warning("Could not parse cursor, starting from stored offsets")
 
             run_requests = []
+            texts = []
             new_cursor_data = dict(cursor_data)
             last_event_id: Optional[str] = None
             last_event_ts = None
@@ -457,6 +479,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
                         key = message.key.decode("utf-8", errors="replace") if message.key else ""
                         value = message.value.decode("utf-8", errors="replace") if message.value else ""
                         timestamp_ms = message.timestamp
+                        texts.append(value)
 
                         run_requests.append(
                             _for_any_job(_message_run(
@@ -506,7 +529,7 @@ class KafkaMonitorSensorComponent(Component, Model, Resolvable):
             if run_requests:
                 context.log.info(f"Found {len(run_requests)} new message(s) on topic '{topic}'")
                 return SensorResult(
-                    run_requests=run_requests,
+                    run_requests=_together(run_requests, texts, "_".join(f"{p}-{o}" for p, o in sorted(new_cursor_data.items()))),
                     cursor=json.dumps(new_cursor_data),
                     asset_events=_observation(len(run_requests), last_event_id, last_event_ts),
                 )

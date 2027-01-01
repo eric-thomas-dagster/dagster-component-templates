@@ -53,6 +53,7 @@ Without `start_from_beginning`, the first look only notes the newest entry; from
 | `db` | `int` | `0` | Redis database index |
 | `use_tls` | `bool` | `false` | Whether to use TLS for the Redis connection |
 | `max_entries_per_poll` | `int` | `100` | Maximum number of stream entries to read per evaluation |
+| `one_run_per_check` | `bool` | `false` | Start one run for everything a check finds, instead of one run per entry. For busy streams, and for runs that read the stream themselves. |
 | `start_from_beginning` | `bool` | `false` | On first run, read from the beginning of the stream. If false, only reads entries that arrive after the sensor starts. |
 
 [//]: # (FIELDS:END)

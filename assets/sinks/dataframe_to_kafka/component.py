@@ -9,7 +9,7 @@ destination-side counterpart to kafka_monitor / kafka_to_database_asset
 
 import json
 import os
-from typing import Any, Dict, List, Optional, Union
+from typing import Literal, Any, Dict, List, Optional, Union
 
 import pandas as pd
 from dagster import (
@@ -131,6 +131,17 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+def _row_writer(value_format, connection):
+    """How a row becomes a message's bytes."""
+    if value_format == "avro":
+        from confluent_kafka.schema_registry.avro import AvroSerializer
+        from confluent_kafka.serialization import MessageField, SerializationContext
+
+        write = AvroSerializer(connection.schema_registry(), conf={"auto.register.schemas": False, "use.latest.version": True})
+        return lambda row, topic: write(row, SerializationContext(topic, MessageField.VALUE))
+    return lambda row, topic: json.dumps(row, default=str).encode("utf-8")
+
+
 class DataframeToKafkaComponent(Component, Model, Resolvable):
     """Send each DataFrame row to a Kafka topic as a JSON message.
 
@@ -236,6 +247,10 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
         ),
     )
 
+    value_format: Literal["json", "avro"] = Field(
+        default="json",
+        description="How rows are written: 'json', or 'avro' with the newest schema of '<topic>-value' in the schema registry of the Kafka connection (needs resource_key)",
+    )
     key_column: Optional[Union[str, int]] = Field(
         default=None,
         description=(
@@ -439,6 +454,7 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
         for k in kinds:
             tags[f"dagster/kind/{k}"] = ""
 
+        value_format = self.value_format
         required_resource_keys = {resource_key} if resource_key else set()
 
         @asset(
@@ -457,6 +473,9 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
         def kafka_producer_asset(
             context: AssetExecutionContext, upstream: pd.DataFrame
         ) -> MaterializeResult:
+            if value_format == "avro" and not resource_key:
+                raise ValueError("value_format 'avro' needs resource_key: a Kafka connection with a schema_registry_url.")
+            encode = _row_writer(value_format, getattr(context.resources, resource_key) if value_format == "avro" else None)
             if resource_key:
                 resource = getattr(context.resources, resource_key, None)
                 if resource is None:
@@ -538,7 +557,7 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
                         key = str(row[key_column]).encode("utf-8")
 
                     send_kwargs: Dict[str, Any] = {
-                        "value": json.dumps(row, default=str).encode("utf-8"),
+                        "value": encode({k: None if pd.api.types.is_scalar(v) and pd.isna(v) else v for k, v in row.items()}, row_topic),
                         "key": key,
                     }
                     if partition_strategy == "round_robin":

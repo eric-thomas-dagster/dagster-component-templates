@@ -37,6 +37,7 @@ Observations appear in the **Asset Activity** timeline, giving you a health hist
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `db` | `int` | `0` | Redis database index |
+| `consumer_group` | `str` | — | Consumer group to watch: each observation also says how many entries it still has to read or confirm (consumer_lag). Needs Redis 7. |
 | `check_interval_seconds` | `int` | `60` | Seconds between health checks |
 | `emit_materialization` | `bool` | `true` | When True (default), emit AssetMaterialization on the target asset key. External assets show healthy/green in the Dagster UI and downstream AutomationCondition.eager() fires naturally on parent updates. When False, emit… _(full docs in schema.json + component README)_ |
 

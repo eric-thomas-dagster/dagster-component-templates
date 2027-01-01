@@ -101,6 +101,9 @@ With a Kafka connection (`kafka_resource_key`), addresses, login and certificate
 | `schema_name` | `str` | — | Destination schema name |
 | `replace_partition` | `bool` | `false` | When true (and this asset is partitioned), delete the current partition's own rows (WHERE _partition_key = the run's partition key) before writing -- in the SAME transaction as the write, so a crash between the two can't… _(full docs in schema.json + component README)_ |
 | `asset_checks` | `List[Dict[str, Any]]` | — | Blocking (or non-blocking) SQL checks run against the just-landed partition: [{name: str, sql: str, blocking: bool}, ...]. Each `sql`'s first row's first column is a violation count (0 passes, any other value fails) -- s… _(full docs in schema.json + component README)_ |
+| `value_format` | `Literal['json', 'avro', 'text']` | `"json"` | What the messages are: 'json', 'avro' (read with the schema registry of the Kafka connection, so it needs kafka_resource_key) or 'text' (one column, value) |
+| `include_message_info` | `bool` | `false` | Add where each row came from: _topic, _partition, _offset, _key and _message_time. With if_exists append, messages read a second time then replace their own rows instead of adding them twice. |
+| `unreadable_table` | `str` | — | Table for messages that can't be read (not valid JSON or Avro): their text, place in the topic and the reason. Unset: they are left out, and counted in messages_skipped. |
 | `poll_timeout_seconds` | `float` | `5.0` | Seconds to wait for the next message. A run stops at the end of the topic, or after three waits without a message. |
 | `security_protocol` | `str` | `"PLAINTEXT"` | PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL |
 | `sasl_mechanism` | `str` | — | PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 |

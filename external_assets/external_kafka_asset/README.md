@@ -15,23 +15,59 @@ This component does not read from or write to Kafka. It is a **lineage declarati
 
 ## Fields
 
-### Required
+### Connection
 
-| Field | Type | Description |
-|---|---|---|
-| `bucket` | `str` | S3 bucket the Kafka Connect S3 sink connector writes to. |
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Kafka connection in this project. Its login is used instead of the connection settings here. A resource written in Python with .observe(source) -> {'data_version': ..., **metadata} also works, and is asked instead. |
+
+### Catalog metadata
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `asset_key` | `str` | — | Dagster asset key for a single topic. Mutually exclusive with `topics:` -- use this (with `topic:`) to declare exactly one topic, or `topics:` to declare several from one component instance sharing bootstrap_servers and… _(full docs in schema.json + component README)_ |
+| `group_name` | `str` | — | Dagster asset group name |
+| `description` | `str` | — | Human-readable description |
+| `kinds` | `List[str]` | — | Asset kinds badge, replacing the default. Default: ['kafka', 'streaming']. |
+
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Partition type: 'daily'\|'weekly'\|'monthly'\|'hourly'\|'static'\|'dynamic'\|'multi', or None for unpartitioned. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
+| `partition_start` | `str` | — | ISO start date for time-based partition types (e.g. '2024-01-01'). |
+| `partition_values` | `Union[str, List[str]]` | — | Comma-separated values for static / multi partition types. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec; overrides flat fields when set. |
+
+### Sensor configuration
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `sensor_name` | `str` | — | Unique sensor name. Defaults to '{topic}__observation_sensor' in single-topic mode (asset_key/topic). Required when using `topics:` (no single topic name to derive a default from). Only used when create_observation_sensor=True. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `topics_dir` | `str` | `"topics"` | S3 key prefix under which the sink connector organizes per-topic output (e.g. 'topics' for keys like 'topics/<topic>/...'). |
+| `topic` | `str` | — | Kafka topic name for a single topic. Mutually exclusive with `topics:`. |
+| `topics` | `List[Dict[str, Any]]` | — | Declare several Kafka topics as external assets from one component instance, instead of one ExternalKafkaAsset YAML block (and, with create_observation_sensor=true, one polling sensor and one Kafka connection) per topic… _(full docs in schema.json + component README)_ |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `region_name` | `str` | — | AWS region for the S3 client. Defaults to boto3's own region resolution. |
+| `bootstrap_servers` | `str` | — | Comma-separated Kafka broker addresses |
+| `create_observation_sensor` | `bool` | `false` | Also create the polling sensor that keeps this external asset's health/data-version current (same logic as the standalone KafkaObservationSensorComponent). When False (default), this component only declares the AssetSpec… _(full docs in schema.json + component README)_ |
+| `consumer_group` | `str` | — | Kafka consumer group to watch: the observation sensor also says how many messages it still has to read in each topic (consumer_lag) |
+| `check_interval_seconds` | `int` | `300` | Seconds between health checks. Only used when create_observation_sensor=True. |
+| `emit_materialization` | `bool` | `true` | When True (default), the sensor emits AssetMaterialization (asset shows healthy/green, downstream AutomationCondition.eager() fires on parent updates). When False, emits AssetObservation instead (no Dagster+ credit charg… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'). |
+| `s3_sink` | `KafkaS3SinkConfig` | — | Optional Kafka Connect S3 sink connector flushing this topic's data to S3. When set (and create_observation_sensor=true with a daily/weekly/monthly/hourly/cron partitions_def), the sensor also checks whether an object un… _(full docs in schema.json + component README)_ |
+| `s3_sink_max_partitions_per_tick` | `int` | `10` | Max not-yet-confirmed partitions (oldest first) to check against S3 per sensor tick, per topic. Bounds the catch-up cost on the first tick against a long-lived partitions_def; remaining partitions are picked up on later ticks. |
 
 [//]: # (FIELDS:END)
 

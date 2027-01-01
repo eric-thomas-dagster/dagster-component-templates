@@ -80798,7 +80798,8 @@
         "template",
         "letterhead",
         "style"
-      ]
+      ],
+      "first_added": "2027-01-01T12:00:00+00:00"
     },
     {
       "id": "site_hosting_resource",

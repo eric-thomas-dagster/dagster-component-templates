@@ -111,7 +111,7 @@ def test_the_logo_travels_in_the_email(project, monkeypatch):
 def test_report_tools_take_the_templates(project):
     mod = load("assets/ai/report_tools_server")
     yaml = project.path.parent / "branding" / "defs.yaml"
-    yaml.write_text(yaml.read_text() + "  docx_template_path: branding/letter.docx\n  letterhead_top: 2\n  chart_colors: ['#b4532a', '#226688']\n")
+    yaml.write_text(yaml.read_text(encoding="utf-8") + "  docx_template_path: branding/letter.docx\n  letterhead_top: 2\n  chart_colors: ['#b4532a', '#226688']\n", encoding="utf-8")
     (yaml.parent / "letter.docx").write_bytes(b"x")
     defs = mod.ReportToolsServerComponent(files_dir="f", branding_key="branding", mcp_server_resource_key="files", resource_key="tools").build_defs(project)
     env = defs.resources["files"].env

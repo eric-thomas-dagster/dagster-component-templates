@@ -46,6 +46,28 @@ Keep the files next to this component in the project's `defs` folder (`defs/bran
 they go along when the project is deployed. What each template can hold is in the
 [report tools' README](../../assets/ai/report_tools_server/README.md#your-own-templates).
 
+## From a Git repository
+
+Name a repository in `git_url` and this branding follows it, so a new logo reaches every project that uses it:
+
+```yaml
+type: dagster_community_components.BrandingResourceComponent
+attributes:
+  resource_key: branding
+  git_url: https://github.com/acme/brand.git
+  logo_path: branding/logo.png   # the copy in this project, until the repository has been reached once
+```
+
+- **When it is fetched.** `dagster dev` fetches the newest settings and files when it starts. For Dagster+ or your own servers, run
+  `dg utils refresh-defs-state` as part of the deploy. A running deployment keeps what it was deployed with until the next deploy.
+- **When the repository can't be reached**, the last copy that was fetched is used, and before there is one, the settings and files in
+  this project. The log says which. The same goes for a setting there that isn't right, such as a color that isn't one.
+- **What the repository holds.** A folder with the `defs.yaml` of a branding and its files: its settings then replace the ones here. Or
+  only files: those with the same names as here, such as `logo.png`, take the place of the ones in this project.
+- **A private repository** uses the Git sign-in of the computer. Where there is none, name an environment variable with a token that may
+  read it in `git_token_env_var`.
+- Settings there can't read this project's environment variables, and only files inside the repository are taken.
+
 It is an ordinary Dagster resource, so your own assets can read it too: `context.resources.branding.accent_color`.
 
 ## Fields
@@ -70,3 +92,7 @@ It is an ordinary Dagster resource, so your own assets can read it too: `context
 | `letterhead_path` | Your letterhead for PDF reports: a PNG, a JPG or a PDF. |
 | `letterhead_top` | Inches kept free at the top of the letterhead (1.6 when empty). |
 | `letterhead_bottom` | Inches kept free at the bottom of the letterhead (1.0 when empty). |
+| `git_url` | A Git repository this branding follows. |
+| `git_branch` | The repository's branch. Its main one when empty. |
+| `git_folder` | The folder in the repository that has the branding. Found by itself when empty. |
+| `git_token_env_var` | Environment variable with a token that may read the repository, for a private one. |

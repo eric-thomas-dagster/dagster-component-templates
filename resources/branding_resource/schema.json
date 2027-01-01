@@ -123,6 +123,30 @@
       "label": "Letterhead: room at the bottom",
       "required": false,
       "description": "Inches kept free at the bottom of the letterhead (1.0 when empty)."
+    },
+    "git_url": {
+      "type": "string",
+      "label": "Repository",
+      "required": false,
+      "description": "A Git repository this branding follows, such as https://github.com/acme/brand.git. Its newest settings and files are fetched when the project loads on your computer and when it is deployed. If it can't be reached, the last copy is used."
+    },
+    "git_branch": {
+      "type": "string",
+      "label": "Branch",
+      "required": false,
+      "description": "The repository's branch. Its main one when empty."
+    },
+    "git_folder": {
+      "type": "string",
+      "label": "Folder in the repository",
+      "required": false,
+      "description": "The folder in the repository that has the branding. Found by itself when empty."
+    },
+    "git_token_env_var": {
+      "type": "string",
+      "label": "Token variable",
+      "required": false,
+      "description": "Environment variable with a token that may read the repository, for a private one. Your computer's own Git sign-in is used when empty."
     }
   }
 }

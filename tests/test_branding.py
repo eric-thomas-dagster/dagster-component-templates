@@ -130,7 +130,7 @@ def test_the_branding_itself(project):
     assert defs.resources["branding"].accent_color == "#b4532a" and defs.resources["branding"].logo_path is None
     with pytest.raises(ValueError, match="isn't a color"):
         mod.BrandingResourceComponent(accent_color="brown")
-    assert set(mod.BrandingResourceComponent.model_fields) - {"resource_key"} == set(mod.BrandingResource.model_fields)
+    assert {k for k in mod.BrandingResourceComponent.model_fields if k != "resource_key" and not k.startswith("git_")} == set(mod.BrandingResource.model_fields)
 
 
 NORTH = """type: dagster_community_components.BrandingResourceComponent
@@ -312,6 +312,139 @@ def test_a_table_report_takes_it(project, tmp_path):
         assert dg.materialize([u, *mod.PdfReportComponent(asset_name="p", upstream_asset_key="u", file_path=str(file), **settings).build_defs(project).assets]).success
         return file.read_bytes()
     assert b"/Subtype /Image" in made(branding_key="branding") and b"/Subtype /Image" not in made()
+
+
+def _run_git(at, *args):
+    import subprocess
+
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args], cwd=at, check=True, capture_output=True)
+
+
+def _shared(tmp_path, yaml_text=None, logo=PNG + b"new"):
+    repo = tmp_path / "shared"
+    (repo / "brand").mkdir(parents=True)
+    (repo / "brand" / "logo.png").write_bytes(logo)
+    if yaml_text:
+        (repo / "brand" / "defs.yaml").write_text(yaml_text, encoding="utf-8")
+    _run_git(repo, "init", "-q", "-b", "main")
+    _commit(repo)
+    return repo
+
+
+def _commit(repo):
+    _run_git(repo, "add", "-A")
+    _run_git(repo, "commit", "-q", "-m", "brand")
+
+
+def _fetch(project, url, **settings):
+    """What `dg utils refresh-defs-state` does for the branding. Returns the component."""
+    mod = load("resources/branding_resource")
+    here = project.path.parent / "branding"
+    own = {"accent_color": "#b4532a", "logo_path": "branding/logo.png", **settings}
+    branding = mod.BrandingResourceComponent(git_url=str(url), **own)
+    branding._here = here
+    state = project.path.parent.parent / ".local_defs_state" / branding.defs_state_config.key / "state"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.unlink(missing_ok=True)  # Dagster clears it first
+    branding.write_state_to_path(state)
+    return branding, state
+
+
+THEIRS = """type: dagster_community_components.BrandingResourceComponent
+attributes:
+  resource_key: company
+  company_name: Kiln
+  accent_color: "#226688"
+  logo_path: branding/logo.png
+  footer: "{{ env.SECRET }}"
+"""
+
+
+def _step(project):
+    mod = load("assets/sinks/static_site")
+    step = mod.StaticSiteComponent(**STEPS["assets/sinks/static_site"][1], branding_key="branding")
+    look = mod._brand_context(step, project)
+    return mod._settle_brand(step, mod._use_connection(step, look, {"accent": "accent_color", "logo_path": "logo_path", "footer": "footer", "company_name": "company_name"}, key="branding_key"), look)
+
+
+def test_the_newest_branding_is_fetched(project, tmp_path):
+    repo = _shared(tmp_path, THEIRS)
+    before = _step(project)
+    branding, state = _fetch(project, repo)
+    now = _step(project)
+    assert before.accent == "#b4532a" and now.accent == "#226688" and now.company_name == "Kiln"
+    assert Path(now.logo_path).read_bytes() == PNG + b"new"
+    assert "SECRET" not in (now.footer or "")  # a file from elsewhere doesn't read this project's secrets
+    assert branding.build_defs_from_state(None, state).resources["branding"].company_name == "Kiln"
+    first = state.read_text()
+    _fetch(project, repo)
+    assert state.read_text() == first  # nothing new: nothing is fetched again
+    (repo / "brand" / "logo.png").write_bytes(PNG + b"newer")
+    _commit(repo)
+    _fetch(project, repo)
+    assert Path(_step(project).logo_path).read_bytes() == PNG + b"newer" and Path(now.logo_path).is_file()
+
+
+def test_the_last_copy_stays_when_the_repository_is_away(project, tmp_path, caplog):
+    repo = _shared(tmp_path, THEIRS)
+    branding, state = _fetch(project, tmp_path / "nowhere")
+    assert state.read_text() == "" and "the one in this project" in caplog.text
+    assert Path(_step(project).logo_path).read_bytes() == PNG  # never fetched: the project's own
+    assert branding.build_defs_from_state(None, state).resources["branding"].accent_color == "#b4532a"
+    _fetch(project, repo)
+    repo.rename(tmp_path / "moved")
+    _fetch(project, repo)
+    assert "the last copy" in caplog.text and _step(project).accent == "#226688"
+
+
+def test_a_setting_that_is_wrong_there_changes_nothing(project, tmp_path):
+    repo = _shared(tmp_path, THEIRS)
+    _fetch(project, repo)
+    (repo / "brand" / "defs.yaml").write_text(THEIRS.replace("#226688", "blue"), encoding="utf-8")
+    _commit(repo)
+    _fetch(project, repo)
+    assert _step(project).accent == "#226688"
+
+
+def test_a_repository_with_only_a_logo(project, tmp_path):
+    _fetch(project, _shared(tmp_path))
+    now = _step(project)
+    assert now.accent == "#b4532a" and Path(now.logo_path).read_bytes() == PNG + b"new"
+
+
+def test_files_outside_the_repository_are_not_taken(project, tmp_path):
+    repo = _shared(tmp_path, THEIRS.replace("branding/logo.png", "../../secret.png"))
+    (tmp_path / "secret.png").write_bytes(b"secret")
+    (repo / "brand" / "secret.png").symlink_to(tmp_path / "secret.png")
+    _commit(repo)
+    _fetch(project, repo)
+    assert _step(project).logo_path is None
+
+
+def test_dagster_fetches_it(tmp_path):
+    """As `dg utils refresh-defs-state` does it: where Dagster puts the copy is where the steps look, and Dagster clears its own file first."""
+    import asyncio
+
+    pytest.importorskip("dagster.components.utils.project_paths")
+    mod = load("resources/branding_resource")
+    repo, root = _shared(tmp_path, THEIRS), tmp_path / "project"
+    defs = root / "src" / "proj" / "defs"
+    (defs / "branding").mkdir(parents=True)
+    (defs / "step").mkdir()
+    (defs / "branding" / "defs.yaml").write_text("type: x.BrandingResourceComponent\nattributes: {resource_key: branding}\n", encoding="utf-8")
+    (root / "src" / "proj" / "__init__.py").write_text("")
+    (root / "pyproject.toml").write_text('[tool.dg]\ndirectory_type = "project"\n[tool.dg.project]\nroot_module = "proj"\n')
+    branding = mod.BrandingResourceComponent(git_url=str(repo))
+    try:
+        asyncio.run(branding.refresh_state(root))
+    except ImportError:
+        pytest.skip("this Dagster looks for the project another way")
+    assert _step(SimpleNamespace(path=defs / "step")).accent == "#226688"
+    repo.rename(tmp_path / "moved")
+    asyncio.run(branding.refresh_state(root))
+    assert _step(SimpleNamespace(path=defs / "step")).accent == "#226688"
+    asyncio.run(mod.BrandingResourceComponent().refresh_state(root))  # one that follows nothing has nothing to fetch
+    assert _step(SimpleNamespace(path=defs / "step")).accent != "#226688"
 
 
 def test_copies_are_identical():

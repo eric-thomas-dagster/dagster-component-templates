@@ -159,3 +159,18 @@ def test_missing_deps_placeholder_in_live_cache_wins_over_a_stale_snapshot_answe
     # Permissive (extra="allow") -- accepts arbitrary kwargs without raising.
     instance = model_cls(asset_name="pages", sitemap_url="https://example.com/sitemap.xml")
     assert instance.asset_name == "pages"
+
+
+def test_dagster_sees_which_components_fetch_state(fresh_stub_state, monkeypatch):
+    """`dg utils refresh-defs-state` picks them with issubclass(component_type, StateBackedComponent), and the type it has is the stub."""
+    pytest.importorskip("dagster.components.component.state_backed_component")
+    from dagster.components.component.state_backed_component import StateBackedComponent
+
+    before = _dcc_submodule_names()
+    fetching = ["HexWorkspaceComponent", "PrefectWorkspaceComponent", "AzureDataFactoryComponent", "BrandingResourceComponent"]
+    assert [n for n in fetching if not issubclass(getattr(dcc, n), StateBackedComponent)] == []
+    loaded = []
+    monkeypatch.setattr(dcc, "_load_real_class", lambda name: loaded.append(name))
+    assert not issubclass(dcc.StaticSiteComponent, StateBackedComponent)
+    assert not isinstance("text", StateBackedComponent)
+    assert loaded == [] and _dcc_submodule_names() == before

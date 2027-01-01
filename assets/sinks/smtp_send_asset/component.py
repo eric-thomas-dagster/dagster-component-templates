@@ -369,6 +369,29 @@ def _use_connection(component, context, settings, required=(), service=None, key
 
 
 # BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _brand_context(component, context):
+    """Where this step's branding is read: a branding that follows a Git repository keeps the newest copy it fetched, settings and
+    files, in the project's `.local_defs_state` folder. Without one it is the copy in the project, as for every other branding."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    if not component.branding_key:
+        return context
+    here = Path(context.path)
+    kept = Path(".local_defs_state") / re.sub(r"[^A-Za-z0-9._-]", "__", f"Branding_{component.branding_key}")
+    for root in (here, *here.parents):
+        try:
+            name = (root / kept / "state").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        at = root / kept / "copies" / name / "defs" / "branding"
+        if name and (at / "defs.yaml").is_file():
+            return SimpleNamespace(path=at, also=context.path)
+        break
+    return context
+
+
 def _project_file(path, context):
     """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
     one in the project's defs folder, wherever the project runs)."""
@@ -380,8 +403,8 @@ def _project_file(path, context):
     full = Path(os.path.expanduser(str(path)))
     if full.is_absolute() or full.exists():
         return str(full.absolute())
-    here = Path(context.path)
-    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+    places = [p for at in (context.path, getattr(context, "also", None)) if at for p in (Path(at), *Path(at).parents)]
+    return next((str(p / full) for p in places if (p / full).is_file()), str(path))
 # END brand files
 
 
@@ -828,8 +851,9 @@ class SmtpSendAssetComponent(Component, Model, Resolvable):
 
     def build_defs(self, context: ComponentLoadContext) -> Definitions:
         self = _use_connection(self, context, {"host": "host", "port": "port", "username": "username", "password_env_var": "password_env_var"})
-        branded = _use_connection(self, context, {"accent_color": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "company_name": "company_name", "font_family": "font_family", "footer_template": "footer"}, key="branding_key")
-        self = _settle_brand(self, branded, context)
+        branded = _use_connection(self, _brand_context(self, context), {"accent_color": "accent_color", "logo_url": "logo_url", "logo_path": "logo_path", "company_name": "company_name", "font_family": "font_family", "footer_template": "footer"}, key="branding_key")
+        look = _brand_context(self, context)
+        self = _settle_brand(self, branded, look)
         partitions_def = None
         partition_date_column = self.partition_date_column
         partition_static_column = self.partition_static_column

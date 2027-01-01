@@ -3450,6 +3450,29 @@ def _use_connection(component, context, settings, required=(), service=None, key
 
 
 # BEGIN brand files (inlined per component; keep copies identical, see tests/test_branding.py)
+def _brand_context(component, context):
+    """Where this step's branding is read: a branding that follows a Git repository keeps the newest copy it fetched, settings and
+    files, in the project's `.local_defs_state` folder. Without one it is the copy in the project, as for every other branding."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    if not component.branding_key:
+        return context
+    here = Path(context.path)
+    kept = Path(".local_defs_state") / re.sub(r"[^A-Za-z0-9._-]", "__", f"Branding_{component.branding_key}")
+    for root in (here, *here.parents):
+        try:
+            name = (root / kept / "state").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        at = root / kept / "copies" / name / "defs" / "branding"
+        if name and (at / "defs.yaml").is_file():
+            return SimpleNamespace(path=at, also=context.path)
+        break
+    return context
+
+
 def _project_file(path, context):
     """A file named in the settings: as it is, or looked up from this component's folder upwards (so `branding/logo.png` is the
     one in the project's defs folder, wherever the project runs)."""
@@ -3461,8 +3484,8 @@ def _project_file(path, context):
     full = Path(os.path.expanduser(str(path)))
     if full.is_absolute() or full.exists():
         return str(full.absolute())
-    here = Path(context.path)
-    return next((str(p / full) for p in (here, *here.parents) if (p / full).is_file()), str(path))
+    places = [p for at in (context.path, getattr(context, "also", None)) if at for p in (Path(at), *Path(at).parents)]
+    return next((str(p / full) for p in places if (p / full).is_file()), str(path))
 # END brand files
 
 
@@ -3575,7 +3598,8 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         return ComponentFormConfig(label='Report Tools Server', editable=True)
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
-        self = _use_connection(self, context, {"accent_color": "accent_color", "chart_colors": "chart_colors", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "footer": "footer", "company_name": "company_name", "pictures": "pictures", "pptx_template_path": "pptx_template_path", "pptx_templates": "pptx_templates", "docx_template_path": "docx_template_path", "docx_templates": "docx_templates", "xlsx_templates": "xlsx_templates", "letterhead_path": "letterhead_path", "letterhead_top": "letterhead_top", "letterhead_bottom": "letterhead_bottom"}, key="branding_key")
+        self = _use_connection(self, _brand_context(self, context), {"accent_color": "accent_color", "chart_colors": "chart_colors", "logo_path": "logo_path", "font_family": "font_family", "font_files": "font_files", "footer": "footer", "company_name": "company_name", "pictures": "pictures", "pptx_template_path": "pptx_template_path", "pptx_templates": "pptx_templates", "docx_template_path": "docx_template_path", "docx_templates": "docx_templates", "xlsx_templates": "xlsx_templates", "letterhead_path": "letterhead_path", "letterhead_top": "letterhead_top", "letterhead_bottom": "letterhead_bottom"}, key="branding_key")
+        look = _brand_context(self, context)
         allow = list(self.allow) if self.allow else None
         if allow is not None:
             bad = sorted(set(allow) - set(ALL_TOOLS))
@@ -3586,18 +3610,18 @@ class ReportToolsServerComponent(dg.Component, dg.Model, dg.Resolvable):
         retention = float(self.file_retention_hours)
 
         def files(named, standard=None):
-            return {name: _project_file(path, context) for name, path in {**(named or {}), **({"default": standard} if standard else {})}.items()}
+            return {name: _project_file(path, look) for name, path in {**(named or {}), **({"default": standard} if standard else {})}.items()}
 
         templates = files(self.pptx_templates, self.pptx_template_path)
-        style = {"font_family": self.font_family, "font_files": [_project_file(p, context) for p in self.font_files or []], "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
-                 "xlsx_templates": files(self.xlsx_templates), "letterhead_path": _project_file(self.letterhead_path, context),
+        style = {"font_family": self.font_family, "font_files": [_project_file(p, look) for p in self.font_files or []], "footer": self.footer, "company_name": self.company_name, "pictures": files(self.pictures), "docx_templates": files(self.docx_templates, self.docx_template_path),
+                 "xlsx_templates": files(self.xlsx_templates), "letterhead_path": _project_file(self.letterhead_path, look),
                  "letterhead_top": self.letterhead_top, "letterhead_bottom": self.letterhead_bottom}
         if self.branding_key and (self.chart_colors or self.accent_color):
             style["branded"] = True
         keep_slides = bool(self.keep_template_slides)
         accent = _hex_color(self.accent_color or DEFAULT_ACCENT)  # a typo shows when the project loads, not in a run
         chart_colors = [_hex_color(x, "chart_colors") for x in self.chart_colors or []]
-        logo = _project_file(self.logo_path, context)
+        logo = _project_file(self.logo_path, look)
 
         def _init(init_context):
             # Always run_id=None in-process -- there is no live Dagster run context this server-facing resource

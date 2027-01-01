@@ -95,6 +95,23 @@ def _docstring_via_ast(path: Path, class_name: str) -> str | None:
     return None
 
 
+def _state_backed(path: Path, class_name: str, cls: Any = None) -> bool:
+    """Whether Dagster fetches state for it. Read from the file too, for a component whose packages aren't installed here."""
+    try:
+        from dagster.components.component.state_backed_component import StateBackedComponent
+
+        if isinstance(cls, type) and issubclass(cls, StateBackedComponent):
+            return True
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"))
+    except Exception:  # noqa: BLE001 -- best-effort only
+        return False
+    bases = {n.name: [getattr(b, "id", getattr(b, "attr", "")) for b in n.bases] for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+    look = [class_name]
+    for name in look:
+        look.extend(b for b in bases.get(name, []) if b not in look)
+    return "StateBackedComponent" in look
+
+
 def _normalize_doc(doc: str | None) -> str | None:
     """Some auto-generated docstrings (default-repr'd dataclass-style signatures) embed a
     Python object's own memory address (e.g. a Resolver instance's default repr) -- different
@@ -131,6 +148,8 @@ def build_snapshot(class_paths: dict[str, str]) -> dict[str, dict]:
             out[name] = entry
             n_other_err += 1
             continue
+        if _state_backed(path, name):  # only written when true
+            entry["state_backed"] = True
         _ensure_namespace_packages(mod_name)
         try:
             spec_obj = importlib.util.spec_from_file_location(mod_name, path)
@@ -160,6 +179,8 @@ def build_snapshot(class_paths: dict[str, str]) -> dict[str, dict]:
             continue
 
         entry["doc"] = _normalize_doc(cls.__doc__)
+        if _state_backed(path, name, cls):
+            entry["state_backed"] = True
         get_model_cls = getattr(cls, "get_model_cls", None)
         if callable(get_model_cls):
             try:

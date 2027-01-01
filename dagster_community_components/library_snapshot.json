@@ -77472,6 +77472,24 @@
           "default": null,
           "title": "Docx Templates"
         },
+        "file_links": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Links"
+        },
         "font_family": {
           "anyOf": [
             {
@@ -77628,6 +77646,18 @@
           "default": null,
           "title": "Logo Url"
         },
+        "notion_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion Token Env Var"
+        },
         "pictures": {
           "anyOf": [
             {
@@ -77724,7 +77754,9 @@
         "git_url",
         "git_branch",
         "git_folder",
-        "git_token_env_var"
+        "git_token_env_var",
+        "file_links",
+        "notion_token_env_var"
       ]
     },
     "spec": {

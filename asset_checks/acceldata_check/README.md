@@ -56,6 +56,7 @@ In the Acceldata UI: **Rules → Select Rule → Rule Details → ID**
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `api_url_env_var` | `str` | — | Env var with Acceldata API base URL (e.g. https://mycompany.acceldata.io) |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'acceldata_check'). Set it to put two of these checks on one asset. |
 

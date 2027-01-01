@@ -69,6 +69,10 @@ class GreatExpectationsCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     datasource_name: str = Field(description="GE datasource name")
     data_asset_name: str = Field(description="GE data asset name")
     expectation_suite_name: str = Field(description="GE expectation suite name")
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     severity_override: Optional[str] = Field(
         default=None,
         description=(
@@ -205,6 +209,7 @@ class GreatExpectationsCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             suite_name=self.expectation_suite_name,
             asset_key=asset_key,
         )
+        suite_specs = [spec._replace(blocking=self.blocking) for spec in suite_specs or []]
 
         if suite_specs:
             @multi_asset_check(
@@ -282,6 +287,7 @@ class GreatExpectationsCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         # Fallback path: suite not parseable at build_defs time.
         @asset_check(
             asset=asset_key,
+            blocking=self.blocking,
             description=f"Run GE suite: {self.expectation_suite_name} (aggregate)",
         )
         def ge_check_aggregate(context):
@@ -513,6 +519,7 @@ def _build_defs_v1(cfg: "GreatExpectationsCheckComponent") -> dg.Definitions:
                 asset=target_asset_key,
                 additional_deps=[upstream_asset_key] if upstream_asset_key != target_asset_key else None,
                 description=f"GX 1.x: {entry.get('type', 'expectation')}",
+                blocking=cfg.blocking,
             )
             for entry in cfg.v1_expectations
         ]
@@ -585,6 +592,7 @@ def _build_defs_v1(cfg: "GreatExpectationsCheckComponent") -> dg.Definitions:
 
     @asset_check(
         asset=target_asset_key,
+        blocking=cfg.blocking,
         additional_ins={"df": AssetIn(key=upstream_asset_key)},
         description=f"Run GX 1.x suite: {cfg.v1_expectation_suite_name} (aggregate)",
     )

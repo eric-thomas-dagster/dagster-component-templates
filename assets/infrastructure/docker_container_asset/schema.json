@@ -113,6 +113,19 @@
       "description": "Container->host port publishing, as the real Docker SDK 'ports' dict, e.g. {'8080/tcp': 8080}. Incompatible with network_mode='host' and, per the Docker SDK, with the single `network` field already set here when publishing requires default bridge networking -- test your specific combination.",
       "required": false
     },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Fill in run-time values written as `{name}` in entrypoint, command, env_vars, mounts and container_kwargs: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {ds}, {ds_nodash}, {ts}, {data_interval_start}, {data_interval_end}, {run_id}. A date also takes a format or an offset: {ts:%H}, {ds:-1d}. Write `{ds}`, not `{{ ds }}`: double braces are filled in when the project loads, not when it runs. Off: only the {partition_...} values are filled in, on a partitioned run.",
+      "required": false,
+      "default": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster concurrency pool to take a slot from. The number of slots is set on the deployment, not here.",
+      "required": false
+    },
     "docker_base_url": {
       "type": "string",
       "label": "Docker Base Url",

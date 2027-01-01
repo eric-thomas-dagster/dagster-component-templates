@@ -18,8 +18,13 @@ Useful for catching tenant misconfig, schema drift, or auth failures BEFORE the 
 | Field | Type | Description |
 |---|---|---|
 | `asset_key` | `str` | Asset key to attach this check to |
-| `service_url` | `str` | Base OData service URL |
 | `entity_set` | `str` | Entity collection to probe |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 
 ### Execution
 
@@ -39,16 +44,17 @@ Useful for catching tenant misconfig, schema drift, or auth failures BEFORE the 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `check_name` | `str` | — | Check name. Defaults to 'odata_reachable_<entity_set>'. |
+| `service_url` | `str` | — | Base OData service URL |
 | `odata_version` | `str` | `"v2"` | 'v2' or 'v4' |
 | `min_rows` | `int` | `1` | Fail if fewer than this many rows match. |
 | `expect_columns` | `list[str]` | — | If set, the response's first row must contain all these columns; otherwise WARN/FAIL. |
 | `auth_type` | `str` | `"basic"` | 'basic' \| 'bearer' \| 'none' |
-| `resource_key` | `str` | — | Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var. |
 | `auth_username_env_var` | `str` | — | — |
 | `auth_password_env_var` | `str` | — | — |
 | `auth_token_env_var` | `str` | — | — |
 | `extra_headers` | `Dict[str, str]` | — | — |
 | `verify_ssl` | `bool` | `true` | — |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity` | `str` | `"ERROR"` | 'ERROR' (default) or 'WARN' on failure |
 
 [//]: # (FIELDS:END)

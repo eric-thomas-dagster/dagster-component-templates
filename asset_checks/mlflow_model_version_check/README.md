@@ -36,6 +36,7 @@ Validates:
 | `required_stage` | `str` | — | If set, the model must have at least one version at this stage. |
 | `required_version` | `str` | — | If set, this specific version must exist in the registry. |
 | `max_age_days` | `int` | — | If set, the latest version at required_stage (or overall) must have been created within this many days. Freshness gate — useful to catch stale production models. |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity` | `str` | `"ERROR"` | ERROR blocks downstream materialization; WARN just flags in the UI. |
 
 [//]: # (FIELDS:END)

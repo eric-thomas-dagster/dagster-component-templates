@@ -317,7 +317,7 @@ def _make_glue_job_asset(spec, job_name, creds, poll_interval_seconds, arguments
 
         execution_time = job_run.get("ExecutionTime")
         if state_val != "SUCCEEDED":
-            raise Exception(f"Glue job '{job_name}' run {run_id} ended with state: {state_val}")
+            raise Exception(f"Glue job '{job_name}' run {run_id} ended with state: {state_val}" + (f" - {job_run['ErrorMessage']}" if job_run.get("ErrorMessage") else ""))
 
         return _dg.MaterializeResult(
             metadata={
@@ -377,7 +377,7 @@ def _make_glue_job_multi_asset(specs, job_name, safe_name, creds, poll_interval_
 
         execution_time = job_run.get("ExecutionTime")
         if state_val != "SUCCEEDED":
-            raise Exception(f"Glue job '{job_name}' run {run_id} ended with state: {state_val}")
+            raise Exception(f"Glue job '{job_name}' run {run_id} ended with state: {state_val}" + (f" - {job_run['ErrorMessage']}" if job_run.get("ErrorMessage") else ""))
 
         for spec in specs:
             yield _dg.MaterializeResult(

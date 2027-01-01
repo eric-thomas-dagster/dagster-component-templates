@@ -1,0 +1,9 @@
+type: dagster_community_components.MessageQueueComponent
+attributes:
+  service: azure_queue
+  queue_name: orders
+  # A saved connection (adls_resource, sqs_resource or rabbitmq_resource), or connection_env_var.
+  resource_key: adls_resource
+  # Save messages into a table. A sensor starts the step when messages are waiting.
+  table_name: raw_orders
+  database_url_env_var: DATABASE_URL

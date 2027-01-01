@@ -5,7 +5,7 @@ result as a DataFrame asset. Logs Insights uses its own SQL-like query
 language; works with structured + unstructured logs across log groups.
 """
 import os, time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Literal
 
 import pandas as pd
@@ -252,7 +252,7 @@ class AwsCloudwatchLogsInsightsQueryComponent(Component, Model, Resolvable):
             client = boto3.client("logs", **kwargs)
 
             end = int(time.time())
-            start = int((datetime.utcnow() - timedelta(minutes=cfg.range_minutes)).timestamp())
+            start = int((datetime.now(timezone.utc) - timedelta(minutes=cfg.range_minutes)).timestamp())
 
             start_resp = client.start_query(
                 logGroupNames=cfg.log_group_names,

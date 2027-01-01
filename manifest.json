@@ -991,9 +991,9 @@
     },
     {
       "id": "adls_resource",
-      "name": "Azure Data Lake Connection",
+      "name": "Azure Storage Connection",
       "category": "resource",
-      "description": "Register an AdlsResource (a saved ADLS Gen2 connection, DataLakeServiceClient) for use by other components via resource_key -- e.g. adls_ingestion's own resource_key field.",
+      "description": "One saved Azure storage connection, for files, blobs, tables and queues. Other components use it through their connection setting.",
       "path": "resources/adls_resource",
       "tags": [
         "resource",
@@ -1048,7 +1048,7 @@
         "adls gen2"
       ],
       "first_added": "2026-12-01T00:20:15+00:00",
-      "summary": "Share a saved Azure Data Lake Storage Gen2 connection with other components."
+      "summary": "One saved Azure storage connection for files, blobs, tables and queues."
     },
     {
       "id": "adls_to_database_asset",
@@ -98137,6 +98137,87 @@
       ],
       "summary": "Write the rows of a table as a short text to send or read, without AI.",
       "first_added": "2026-12-29T01:00:00+00:00"
+    },
+    {
+      "id": "message_queue",
+      "component_type": "dagster_community_components.MessageQueueComponent",
+      "name": "Message Queue",
+      "category": "integration",
+      "description": "Work with one message queue (Azure Storage, Amazon SQS or RabbitMQ): save its messages into a table, start a job or agent for each message, or send rows to it.",
+      "version": "1.0.0",
+      "author": "Eric Thomas",
+      "path": "integrations/message_queue",
+      "tags": [
+        "queue",
+        "messages",
+        "azure",
+        "aws",
+        "sqs",
+        "rabbitmq",
+        "sensor"
+      ],
+      "dependencies": {
+        "pip": [
+          "pandas>=1.3.0",
+          "sqlalchemy>=2.0.0",
+          "tabulate",
+          "azure-storage-queue",
+          "boto3>=1.26.0",
+          "pika>=1.3.0"
+        ]
+      },
+      "readme_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/message_queue/README.md",
+      "component_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/message_queue/component.py",
+      "schema_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/message_queue/schema.json",
+      "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/message_queue/example.yaml",
+      "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/integrations/message_queue/requirements.txt",
+      "icon": "MessageSquare",
+      "validation": {
+        "level": "code",
+        "last_validated": "2027-01-01"
+      },
+      "produces": [
+        "asset",
+        "sensor"
+      ],
+      "agent_hints": {
+        "when_to_use": "Anything with an Azure Storage queue, an Amazon SQS queue or a RabbitMQ queue: saving messages, starting a job or agent per message, sending rows. One component instead of separate monitor, ingestion and sink ones.",
+        "inputs": "Optional: a DataFrame whose rows are sent.",
+        "outputs": "A step that saves messages, a step that sends rows, and a sensor, depending on the fields filled in.",
+        "side_effects": "Messages leave the queue once saved or once their run is asked for.",
+        "anti_uses": "Azure Service Bus, Kafka, Redis, Pub/Sub, NATS and MQTT have their own components.",
+        "requires_pip": [
+          "pandas>=1.3.0",
+          "sqlalchemy>=2.0.0",
+          "tabulate",
+          "azure-storage-queue",
+          "boto3>=1.26.0",
+          "pika>=1.3.0"
+        ]
+      },
+      "consumes": [
+        "resource:adls",
+        "resource:sqs",
+        "resource:rabbitmq"
+      ],
+      "keywords": [
+        "message queue",
+        "azure queue",
+        "azure queue storage",
+        "storage queue",
+        "amazon sqs",
+        "aws sqs",
+        "simple queue",
+        "rabbitmq",
+        "amqp",
+        "queue trigger",
+        "watch",
+        "send messages",
+        "write to",
+        "read from"
+      ],
+      "first_added": "2027-01-01T20:00:00+00:00",
+      "summary": "One queue: save its messages, start runs from them, or send rows to it."
     }
   ],
   "schema_spec": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/schema-spec.json",

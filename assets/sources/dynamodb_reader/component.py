@@ -810,7 +810,19 @@ group_name=group_name,
                 response = table.scan(**scan_kwargs)
                 items.extend(response.get("Items", []))
 
-            df = pd.DataFrame(items)
+            from decimal import Decimal
+
+            def _plain(v):
+                """DynamoDB hands out every number as a Decimal, which most steps can't calculate with."""
+                if isinstance(v, Decimal):
+                    return int(v) if v == v.to_integral_value() else float(v)
+                if isinstance(v, dict):
+                    return {k: _plain(x) for k, x in v.items()}
+                if isinstance(v, (list, set)):
+                    return [_plain(x) for x in v]
+                return v
+
+            df = pd.DataFrame([_plain(item) for item in items])
             context.log.info(f"Retrieved {len(df)} items from DynamoDB table {table_name}")
 
             # Build column schema metadata

@@ -1450,6 +1450,7 @@ _CLASS_PATHS: dict[str, str] = {
     "SQLToDatabaseAssetComponent": "assets/ingestion/sql_to_database_asset/component.py",
     "SQLUrlResourceComponent": "resources/sql_url_resource/component.py",
     "SQSMonitorSensorComponent": "sensors/sqs_monitor/component.py",
+    "MessageQueueComponent": "integrations/message_queue/component.py",
     "SQSResource": "resources/sqs_resource/component.py",
     "SQSResourceComponent": "resources/sqs_resource/component.py",
     "SQSToDatabaseAssetComponent": "assets/ingestion/sqs_to_database_asset/component.py",

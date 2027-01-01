@@ -715,10 +715,19 @@ group_name=group_name,
             records = upstream.to_dict(orient="records")
 
             def convert(v):
-                if isinstance(v, float):
-                    return Decimal(str(v))
+                """What DynamoDB can hold: no empty numbers, no dates, and numbers with decimals as Decimal."""
                 if isinstance(v, dict):
                     return {k: convert(val) for k, val in v.items()}
+                if isinstance(v, (list, tuple)):
+                    return [convert(val) for val in v]
+                if not isinstance(v, (str, bytes, set)) and pd.isna(v):
+                    return None
+                if hasattr(v, "isoformat"):
+                    return v.isoformat()
+                if hasattr(v, "item"):  # a numpy number
+                    v = v.item()
+                if isinstance(v, float):
+                    return Decimal(str(v))
                 return v
 
             context.log.info(

@@ -48,47 +48,55 @@ class AdlsResource(dg.ConfigurableResource):
     client_id_env_var: str = ""
     client_secret_env_var: str = ""
 
-    def get_client(self):
-        """Build a DataLakeServiceClient from the configured auth fields, trying each
-        in order: connection_string_env_var > account_key_env_var > sas_token_env_var >
-        service-principal > DefaultAzureCredential fallback."""
-        from azure.storage.filedatalake import DataLakeServiceClient
-
+    def _connect(self, client_class, service: str):
+        """A client of one storage service, from the first login that is filled in: connection string, account key,
+        SAS token, service principal, else the machine's own Azure login."""
         if self.connection_string_env_var:
-            conn_str = _require_env(self.connection_string_env_var)
-            return DataLakeServiceClient.from_connection_string(conn_str)
-
-        account_url = f"https://{self.storage_account_name}.dfs.core.windows.net"
+            return client_class.from_connection_string(_require_env(self.connection_string_env_var))
 
         if self.account_key_env_var:
             from azure.core.credentials import AzureNamedKeyCredential
-            key = _require_env(self.account_key_env_var)
-            return DataLakeServiceClient(
-                account_url=account_url,
-                credential=AzureNamedKeyCredential(self.storage_account_name, key),
-            )
-
-        if self.sas_token_env_var:
+            credential = AzureNamedKeyCredential(self.storage_account_name, _require_env(self.account_key_env_var))
+        elif self.sas_token_env_var:
             from azure.core.credentials import AzureSasCredential
-            sas = _require_env(self.sas_token_env_var)
-            return DataLakeServiceClient(account_url=account_url, credential=AzureSasCredential(sas))
-
-        if self.tenant_id_env_var and self.client_id_env_var and self.client_secret_env_var:
+            credential = AzureSasCredential(_require_env(self.sas_token_env_var))
+        elif self.tenant_id_env_var and self.client_id_env_var and self.client_secret_env_var:
             from azure.identity import ClientSecretCredential
             credential = ClientSecretCredential(
                 tenant_id=_require_env(self.tenant_id_env_var),
                 client_id=_require_env(self.client_id_env_var),
                 client_secret=_require_env(self.client_secret_env_var),
             )
-            return DataLakeServiceClient(account_url=account_url, credential=credential)
+        else:
+            from azure.identity import DefaultAzureCredential
+            credential = DefaultAzureCredential()
+        address = "endpoint" if service == "table" else "account_url"  # the tables library has its own name for it
+        return client_class(**{address: f"https://{self.storage_account_name}.{service}.core.windows.net"}, credential=credential)
 
-        from azure.identity import DefaultAzureCredential
-        return DataLakeServiceClient(account_url=account_url, credential=DefaultAzureCredential())
+    def get_client(self):
+        """Files and folders (Data Lake Storage Gen2): a DataLakeServiceClient."""
+        from azure.storage.filedatalake import DataLakeServiceClient
+        return self._connect(DataLakeServiceClient, "dfs")
+
+    def get_blob_client(self):
+        """Blobs: a BlobServiceClient."""
+        from azure.storage.blob import BlobServiceClient
+        return self._connect(BlobServiceClient, "blob")
+
+    def get_table_client(self):
+        """Tables: a TableServiceClient (needs azure-data-tables)."""
+        from azure.data.tables import TableServiceClient
+        return self._connect(TableServiceClient, "table")
+
+    def get_queue_client(self):
+        """Queues: a QueueServiceClient (needs azure-storage-queue)."""
+        from azure.storage.queue import QueueServiceClient
+        return self._connect(QueueServiceClient, "queue")
 
 
 class AdlsResourceComponent(dg.Component, dg.Model, dg.Resolvable):
-    """Register an AdlsResource (a saved ADLS Gen2 connection) for use by other
-    components via `resource_key` -- e.g. `adls_ingestion`'s own `resource_key` field.
+    """Register an AdlsResource (one saved Azure storage connection, for files, blobs, tables and
+    queues) for use by other components via `resource_key` -- e.g. `adls_ingestion`'s own `resource_key` field.
 
     ```yaml
     type: dagster_community_components.AdlsResourceComponent

@@ -82,6 +82,10 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name")
 
     account_name_env_var: str = Field(default="AZURE_STORAGE_ACCOUNT", json_schema_extra={"ui:widget": "env_var"})
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here.",
+    )
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite).",
@@ -264,6 +268,7 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
             backfill_policy=backfill_policy,
             freshness_policy=freshness_policy,
             partitions_def=partitions_def,
+            required_resource_keys={cfg.resource_key} if cfg.resource_key else None,
         )
         def reader(context: AssetExecutionContext) -> MaterializeResult:
             try:
@@ -275,7 +280,9 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
                     "pip install azure-data-tables azure-identity"
                 ) from e
 
-            if cfg.connection_string_env_var:
+            if cfg.resource_key:
+                service = getattr(context.resources, cfg.resource_key).get_table_client()
+            elif cfg.connection_string_env_var:
                 connection_string = os.environ.get(cfg.connection_string_env_var)
                 if not connection_string:
                     raise KeyError(f"Environment variable {cfg.connection_string_env_var!r} is not set.")

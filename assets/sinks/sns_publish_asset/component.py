@@ -444,13 +444,17 @@ class SnsPublishAssetComponent(Component, Model, Resolvable):
             errors: List[Optional[str]] = [None] * len(df)
 
             rows = list(df.iterrows())
-            for start in range(0, len(rows), batch_size):
-                chunk = rows[start:start + batch_size]
+            chunks = [rows[start:start + batch_size] for start in range(0, len(rows), batch_size)]
+            while chunks:
+                chunk = chunks.pop(0)
                 entries = [_build_entry(i, row) for i, (_, row) in enumerate(chunk)]
                 try:
                     resp = sns.publish_batch(TopicArn=topic_arn, PublishBatchRequestEntries=entries)
                 except Exception as e:
-                    for local_i, (df_i, _) in enumerate(chunk):
+                    if len(chunk) > 1 and "InvalidParameter" in str(e):  # one bad row refuses the whole batch: send them singly
+                        chunks = [[one] for one in chunk] + chunks
+                        continue
+                    for df_i, _ in chunk:
                         errors[df_i] = str(e)
                     continue
                 for ok in resp.get("Successful", []):
@@ -467,6 +471,11 @@ class SnsPublishAssetComponent(Component, Model, Resolvable):
                 df["_error"] = errors
 
             sent = sum(1 for m in message_ids if m is not None)
+            first_error = next((e for e in errors if e), None)
+            if not sent:
+                raise Exception(f"None of the {len(df)} messages could be sent to {topic_arn}: {first_error}")
+            if first_error:
+                context.log.warning(f"{len(df) - sent} of {len(df)} messages were not sent (see the _error column). First problem: {first_error}")
             return Output(
                 value=df,
                 metadata={

@@ -268,7 +268,7 @@ def _make_single_asset(
                 break
 
         if status != "SUCCEEDED":
-            raise Exception(f"Step Functions execution {execution_arn} ended with status: {status}")
+            raise Exception(f"Step Functions execution {execution_arn} ended with status: {status}" + "".join(f" - {desc[k]}" for k in ("error", "cause") if desc.get(k)))
 
         return _dg.MaterializeResult(
             metadata={
@@ -329,7 +329,7 @@ def _make_multi_asset(
                 break
 
         if status != "SUCCEEDED":
-            raise Exception(f"Step Functions execution {execution_arn} ended with status: {status}")
+            raise Exception(f"Step Functions execution {execution_arn} ended with status: {status}" + "".join(f" - {desc[k]}" for k in ("error", "cause") if desc.get(k)))
 
         for spec in specs:
             yield _dg.MaterializeResult(

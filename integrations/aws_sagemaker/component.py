@@ -24,7 +24,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import ClientError
@@ -431,7 +431,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
         try:
             # Get recent training jobs (last 30 days)
-            creation_time_after = datetime.utcnow() - timedelta(days=30)
+            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
 
             paginator = sagemaker.get_paginator("list_training_jobs")
             for page in paginator.paginate(
@@ -458,7 +458,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         job_names = []
 
         try:
-            creation_time_after = datetime.utcnow() - timedelta(days=30)
+            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
 
             paginator = sagemaker.get_paginator("list_transform_jobs")
             for page in paginator.paginate(
@@ -483,7 +483,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
         job_names = []
 
         try:
-            creation_time_after = datetime.utcnow() - timedelta(days=30)
+            creation_time_after = datetime.now(timezone.utc) - timedelta(days=30)
 
             paginator = sagemaker.get_paginator("list_processing_jobs")
             for page in paginator.paginate(
@@ -569,7 +569,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_training_job(TrainingJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
 
                 create_kwargs = _clone_create_kwargs(orig_job, _TRAINING_JOB_CLONE_FIELDS)
                 create_kwargs["TrainingJobName"] = new_job_name
@@ -640,7 +640,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_transform_job(TransformJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
 
                 # CreateTransformJob has no RoleArn param -- self.role_arn is
                 # deliberately not applied here (see the field's own docstring).
@@ -710,7 +710,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
 
             try:
                 orig_job = sagemaker.describe_processing_job(ProcessingJobName=job_name)
-                new_job_name = f"{job_name}-{int(datetime.utcnow().timestamp())}"
+                new_job_name = f"{job_name}-{int(datetime.now(timezone.utc).timestamp())}"
 
                 create_kwargs = _clone_create_kwargs(orig_job, _PROCESSING_JOB_CLONE_FIELDS)
                 create_kwargs["ProcessingJobName"] = new_job_name
@@ -783,7 +783,7 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
                 # Start pipeline execution
                 response = sagemaker.start_pipeline_execution(
                     PipelineName=pipeline_name,
-                    PipelineExecutionDisplayName=f"execution-{int(datetime.utcnow().timestamp())}"
+                    PipelineExecutionDisplayName=f"execution-{int(datetime.now(timezone.utc).timestamp())}"
                 )
 
                 execution_arn = response["PipelineExecutionArn"]
@@ -824,9 +824,9 @@ class AWSSageMakerComponent(Component, Model, Resolvable):
             if cursor:
                 last_check = datetime.fromisoformat(cursor)
             else:
-                last_check = datetime.utcnow() - timedelta(hours=1)
+                last_check = datetime.now(timezone.utc) - timedelta(hours=1)
 
-            now = datetime.utcnow()
+            now = datetime.now(timezone.utc)
 
             asset_events: List[AssetMaterialization] = []
             # Observe completed training jobs

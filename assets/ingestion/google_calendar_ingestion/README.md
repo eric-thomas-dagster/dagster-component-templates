@@ -75,6 +75,8 @@ google-api-python-client>=2.0.0
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -85,13 +87,14 @@ google-api-python-client>=2.0.0
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
+| `credentials_json_env_var` | `str` | — | Name of the environment variable that holds the service account's JSON key itself, so no file is needed. That is how it works on Dagster+. |
 | `credentials_path` | `str` | — | Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
 | `calendar_id` | `str` | `"primary"` | Calendar ID. Use 'primary' for the SA's own (empty) calendar, OR a user's email address (the SA must be shared on that user's calendar). Note: the SA can't see a user's `primary` calendar without delegation; use the user… _(full docs in schema.json + component README)_ |
 | `time_min` | `str` | — | RFC3339 lower bound (e.g. '2026-05-01T00:00:00Z'). Defaults to now. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-partitions) are substituted. |

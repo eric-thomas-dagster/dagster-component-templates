@@ -195,6 +195,10 @@ class GoogleCalendarIngestionComponent(Component, Model, Resolvable):
 
     # Auth
     credentials: Optional[Dict[str, Any]] = Field(default=None)
+    credentials_json_env_var: Optional[str] = Field(
+        default=None,
+        description="Name of the environment variable that holds the service account's JSON key itself, so no file is needed. That is how it works on Dagster+.",
+    )
     credentials_path: Optional[str] = Field(
         default=None,
         description="Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS.",
@@ -340,6 +344,17 @@ class GoogleCalendarIngestionComponent(Component, Model, Resolvable):
         # Read when it runs: a missing key must not stop the whole project from loading.
         def login() -> Dict[str, Any]:
             creds_dict = self.credentials
+            if creds_dict is None and self.credentials_json_env_var:
+                text = (os.environ.get(self.credentials_json_env_var) or "").strip()
+                if not text:
+                    raise ValueError(f"The Google key isn't there: {self.credentials_json_env_var} has no value")
+                try:
+                    creds_dict = json.loads(text)
+                except ValueError:
+                    creds_dict = None
+                if not isinstance(creds_dict, dict):
+                    # Never the text itself: it is a key.
+                    raise ValueError(f"{self.credentials_json_env_var} should hold the whole JSON key of a Google service account")
             if creds_dict is None:
                 cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
                 if cred_path:
@@ -350,7 +365,7 @@ class GoogleCalendarIngestionComponent(Component, Model, Resolvable):
             if creds_dict is None:
                 raise ValueError(
                     "GoogleCalendarIngestionComponent: provide one of `credentials`, "
-                    "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
+                    "`credentials_json_env_var`, `credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
                 )
             return creds_dict
 

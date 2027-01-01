@@ -1,6 +1,6 @@
 # Filesystem Monitor Sensor
 
-Monitor local filesystem directories for new files and trigger jobs automatically.
+Monitor a folder, on this machine or in cloud storage, for new files and trigger jobs automatically.
 
 ## Purpose
 
@@ -11,6 +11,19 @@ Perfect for:
 - ETL pipelines that start with file ingestion
 - Event-driven workflows based on file system events
 - Automated data processing pipelines
+
+## A folder in cloud storage
+
+`directory_path` can be a folder in S3 (and what speaks S3), Google Cloud Storage or Azure. Everything else works the same: one run for each file, one for all that is new, or a partition of its own. That is also how it works on Dagster+ Serverless, where no folder outlives a run.
+
+```yaml
+directory_path: s3://my-bucket/incoming
+bucket_resource_key: my_bucket   # a storage connection of this project; leave it out to use the machine's own sign-in
+file_pattern: "\\.csv$"
+track_each_file: true
+```
+
+To move a file once its job has finished, end the job with an `object_store_copy_asset` that has `after_transfer: delete`: `move_after_processing` is only for folders on this machine.
 
 ## Recording arrival vs. triggering a run (`emit`)
 
@@ -104,7 +117,7 @@ earlier file or raising an error.
 | Field | Type | Description |
 |---|---|---|
 | `sensor_name` | `str` | Unique name for this sensor |
-| `directory_path` | `str` | Path to the directory to monitor for new files |
+| `directory_path` | `str` | The folder to monitor for new files: a path on this machine, or a folder in cloud storage, such as s3://my-bucket/incoming, gs://my-bucket/incoming or az://container/incoming |
 
 ### Catalog metadata
 
@@ -127,6 +140,12 @@ earlier file or raising an error.
 | `job_name` | `str` | — | Required when emit='run_request'. Name of the job to trigger when files are detected. |
 | `minimum_interval_seconds` | `int` | `30` | Minimum time (in seconds) between sensor evaluations |
 | `default_status` | `str` | `"running"` | Default status of the sensor (running or stopped) |
+
+### Source / target
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `bucket_resource_key` | `str` | — | Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. directory_path is in a bucket of that kind. Default: the machine's own sign-in. |
 
 ### Other
 

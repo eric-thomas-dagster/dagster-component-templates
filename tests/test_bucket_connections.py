@@ -15,7 +15,7 @@ ROOT = Path(__file__).parents[1]
 BLOCK = re.compile(r"# BEGIN bucket login.*?# END bucket login", re.S)
 DIR = "s3://calls/approvals"
 # These read or write files, and are run for real in test_file_steps_bucket_connection.py.
-FILE_STEPS = {"file_ingestion", "file_lister", "dataframe_to_excel", "dataframe_to_csv", "data_enricher", "object_store_copy_asset"}
+FILE_STEPS = {"filesystem_monitor", "dataframe_from_csv", "file_ingestion", "file_lister", "dataframe_to_excel", "dataframe_to_csv", "data_enricher", "object_store_copy_asset"}
 UP = {"upstream_asset_key": "draft"}
 SLACK = {"slack_channel": "C1", "approver_allowlist": ["U1"]}
 TEAMS = {"teams_team_id": "t", "teams_channel_id": "c", "approver_allowlist": ["U1"]}
@@ -46,7 +46,7 @@ def load(path):
 
 
 def users():
-    return sorted(p for p in (ROOT / "assets").glob("*/*/component.py") if "# BEGIN bucket login" in p.read_text(encoding="utf-8"))
+    return sorted(p for p in [*(ROOT / "assets").glob("*/*/component.py"), *(ROOT / "sensors").glob("*/component.py")] if "# BEGIN bucket login" in p.read_text(encoding="utf-8"))
 
 
 def test_the_copies_are_the_same():

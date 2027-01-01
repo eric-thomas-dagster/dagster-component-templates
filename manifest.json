@@ -80754,6 +80754,7 @@
       "name": "Branding",
       "category": "resource",
       "description": "Your colors, logo, font and templates, set once and shared by every email, page, report, chart and slide deck in the project.",
+      "summary": "Your colors, logo, font and templates, set once for every email, page and report.",
       "version": "1.0.0",
       "author": "Eric Thomas",
       "path": "resources/branding_resource",

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("pptx")
+
 spec = importlib.util.spec_from_file_location("report_tools_templates", Path(__file__).resolve().parent.parent / "component.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

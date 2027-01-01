@@ -45645,6 +45645,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "description": {
           "anyOf": [
             {
@@ -45941,6 +45953,7 @@
         "site_title",
         "tagline",
         "accent",
+        "branding_key",
         "theme",
         "links",
         "new_check",
@@ -77255,6 +77268,290 @@
         "column_lineage"
       ],
       "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "BrandingResource": {
+    "deps_missing": false,
+    "doc": "What the branding says, for your own assets too: context.resources.branding.accent_color.",
+    "module": "dagster_community_components.resources.branding_resource.component",
+    "schema": null,
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "BrandingResourceComponent": {
+    "deps_missing": false,
+    "doc": "Your colors, logo, font and templates, set once and shared by every email, page, report, chart and slide deck in the project.\n    A step uses it through branding_key, and its own settings go first.",
+    "module": "dagster_community_components.resources.branding_resource.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "accent_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accent Color"
+        },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
+        "docx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Template Path"
+        },
+        "docx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Templates"
+        },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
+        "letterhead_bottom": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Bottom"
+        },
+        "letterhead_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Path"
+        },
+        "letterhead_top": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Top"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
+        },
+        "pictures": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pictures"
+        },
+        "pptx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pptx Template Path"
+        },
+        "pptx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pptx Templates"
+        },
+        "resource_key": {
+          "default": "branding",
+          "title": "Resource Key",
+          "type": "string"
+        },
+        "xlsx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xlsx Templates"
+        }
+      },
+      "title": "Branding Resource Component",
+      "type": "object",
+      "ui:order": [
+        "resource_key",
+        "company_name",
+        "accent_color",
+        "chart_colors",
+        "logo_path",
+        "logo_url",
+        "font_family",
+        "footer",
+        "pptx_template_path",
+        "pptx_templates",
+        "pictures",
+        "docx_template_path",
+        "docx_templates",
+        "xlsx_templates",
+        "letterhead_path",
+        "letterhead_top",
+        "letterhead_bottom"
+      ]
     },
     "spec": {
       "description": null,
@@ -317725,6 +318022,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "card_min_width": {
           "anyOf": [
             {
@@ -318067,6 +318376,7 @@
         "alt_colors",
         "layout",
         "accent",
+        "branding_key",
         "colors",
         "font_family",
         "custom_css",
@@ -335408,6 +335718,18 @@
           "title": "Asset Name",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "description": {
           "anyOf": [
             {
@@ -335740,6 +336062,7 @@
         "site_title",
         "tagline",
         "accent",
+        "branding_key",
         "theme",
         "links",
         "subscriptions",
@@ -353528,6 +353851,42 @@
           ],
           "default": "PLAINTEXT",
           "title": "Security Protocol"
+        },
+        "ssl_ca_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Ca File"
+        },
+        "ssl_cert_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Cert File"
+        },
+        "ssl_key_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Key File"
         }
       },
       "required": [
@@ -353541,7 +353900,10 @@
         "security_protocol",
         "sasl_mechanism",
         "sasl_username_env_var",
-        "sasl_password_env_var"
+        "sasl_password_env_var",
+        "ssl_ca_file",
+        "ssl_cert_file",
+        "ssl_key_file"
       ],
       "x-app-managed": true
     },
@@ -468613,6 +468975,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "colors": {
           "anyOf": [
             {
@@ -468809,6 +469183,18 @@
           ],
           "default": null,
           "title": "Kinds"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -469149,6 +469535,8 @@
         "font_family",
         "custom_css",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "timezone",
         "template_url",
         "template_token_env_var",
@@ -504672,6 +505060,24 @@
           "default": null,
           "title": "Pool"
         },
+        "resources": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resources"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -504742,6 +505148,7 @@
         "callable_path",
         "args",
         "kwargs",
+        "resources",
         "inputs",
         "input_defaults",
         "deps",
@@ -504973,6 +505380,24 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resources": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resources"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -505077,6 +505502,7 @@
         "tags",
         "callable_path",
         "kwargs",
+        "resources",
         "op_name",
         "params",
         "retry_policy_max_retries",
@@ -526276,6 +526702,18 @@
           "default": null,
           "title": "Allow"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "chart_colors": {
           "anyOf": [
             {
@@ -526294,6 +526732,48 @@
           "default": null,
           "title": "Chart Colors"
         },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
+        "docx_template_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Template Path"
+        },
+        "docx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docx Templates"
+        },
         "file_retention_hours": {
           "anyOf": [
             {
@@ -526311,6 +526791,30 @@
           "title": "Files Dir",
           "type": "string"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
         "keep_template_slides": {
           "anyOf": [
             {
@@ -526322,6 +526826,42 @@
           ],
           "default": false,
           "title": "Keep Template Slides"
+        },
+        "letterhead_bottom": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.0,
+          "title": "Letterhead Bottom"
+        },
+        "letterhead_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterhead Path"
+        },
+        "letterhead_top": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 1.6,
+          "title": "Letterhead Top"
         },
         "logo_path": {
           "anyOf": [
@@ -526389,6 +526929,24 @@
           "default": null,
           "title": "Mcp Server Resource Key"
         },
+        "pictures": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pictures"
+        },
         "pptx_template_path": {
           "anyOf": [
             {
@@ -526435,6 +526993,24 @@
           ],
           "default": "{run_id}",
           "title": "Run Id Template"
+        },
+        "xlsx_templates": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xlsx Templates"
         }
       },
       "required": [
@@ -526456,6 +527032,17 @@
         "logo_path",
         "pptx_template_path",
         "pptx_templates",
+        "font_family",
+        "footer",
+        "company_name",
+        "pictures",
+        "docx_template_path",
+        "docx_templates",
+        "xlsx_templates",
+        "letterhead_path",
+        "letterhead_top",
+        "letterhead_bottom",
+        "branding_key",
         "keep_template_slides",
         "mcp_extra_env_vars"
       ],
@@ -582559,6 +583146,18 @@
           "title": "Body Template",
           "type": "string"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "cc_template": {
           "anyOf": [
             {
@@ -582748,6 +583347,18 @@
           ],
           "default": false,
           "title": "Include Run Link"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -583149,6 +583760,8 @@
         "text_format",
         "heading_template",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "accent_color",
         "footer_template",
         "include_run_link",
@@ -615418,6 +616031,18 @@
           "default": null,
           "title": "Base Url"
         },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
+        },
         "chat": {
           "anyOf": [
             {
@@ -615654,6 +616279,18 @@
           ],
           "default": true,
           "title": "Keep Posts"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -615968,6 +616605,8 @@
         "nav",
         "footer",
         "logo_url",
+        "logo_path",
+        "branding_key",
         "base_url",
         "noun",
         "filters",
@@ -638665,7 +639304,7 @@
               "type": "string"
             }
           ],
-          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
+          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
           "title": "Steps"
         },
         "tags": {

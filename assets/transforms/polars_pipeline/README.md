@@ -663,8 +663,10 @@ inside a string (`out/@{item().region}.csv`); `@@` escapes a literal `@`. They s
 `activity('x').output` / `.status` / `.error.message`, `variables('v')`, `item()` and `env('NAME')` (or `env('NAME', 'default')`, for unset or empty), with `.prop`,
 `?.prop` and `[i]` access (case-insensitive), and about 80 functions: logic and comparison, math,
 string, collection, conversion (`json`, `base64`, `uriComponent`, `dataUri` and inverses) and date (`utcNow`,
-`formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, ...). Not
-supported yet: time-zone conversions, xml/xpath and `trigger().outputs`.
+`formatDateTime` with .NET formats, `addDays`…`addToTime`, `startOfDay/Hour/Month`, `dayOfWeek`, `ticks`, `convertFromUtc`, `convertToUtc`, `convertTimeZone` with Windows or IANA
+names, ...), plus `xml` and `xpath` (`xpath` needs the `lxml` package). The answers were compared with Microsoft's own
+expression engine: text of a boolean is `True`/`False`, `div(-7, 2)` is `-3`, `concat` always gives text (`union` joins
+arrays), and `int('5.5')` or `substring` past the end fail the step, as they do there. Not supported yet: `trigger().outputs`.
 
 In SQL text (a `filter` predicate, `with_columns.expressions`, `op: sql`, `route` predicates, a lookup `query`) each `@{...}` becomes a
 **SQL literal** (strings quoted, arrays as a comma list for `IN (...)`), so a run-config value cannot inject SQL.

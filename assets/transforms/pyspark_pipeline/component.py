@@ -952,12 +952,20 @@ def _split_interp(s: str):
 
 
 def _px_string(v) -> str:
+    """Text of a value as Data Factory writes it: True / False, 1.0 as 1, arrays and objects as compact JSON, null as nothing."""
     if isinstance(v, bool):
-        return "true" if v else "false"
+        return "True" if v else "False"
     if v is None:
         return ""
+    if isinstance(v, dict) and "$content" in v and "$content-type" in v:
+        try:
+            return _b64.b64decode(v["$content"]).decode("utf-8")
+        except ValueError:
+            pass
     if isinstance(v, (dict, list)):
-        return _json.dumps(v, default=str)
+        return _json.dumps(v, default=str, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() and abs(v) < 1e15 else str(float(v)).upper().replace("NAN", "NaN")
     return str(v)
 
 
@@ -993,44 +1001,134 @@ def _px_get(obj, key, optional: bool):
     raise PipelineExprError(f"cannot read {key!r} of {type(obj).__name__}")
 
 
-_DT_INPUTS = ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
-_NET_TOKEN = re.compile(r"y{1,5}|M{1,4}|d{1,4}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|f{1,7}|t{1,2}|K|'[^']*'|\\.|.", re.S)
+_DT_INPUTS = ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%B %d, %Y", "%d %B %Y %H:%M", "%d %B %Y",
+              "%d %b %Y", "%b %d, %Y")
+_NET_TOKEN = re.compile(r"%.|y{1,5}|M{1,4}|d{1,4}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|\.F{1,7}|F{1,7}|f{1,7}|t{1,2}|z{1,3}|g{1,2}|K|'[^']*'|\"[^\"]*\"|\\.|.", re.S)
+# One letter on its own is a .NET standard format, not a part of the date: 'd' is 3/5/2026, 'dd' is 05.
+_NET_STANDARD = {
+    "d": "M/d/yyyy", "D": "dddd, MMMM d, yyyy", "f": "dddd, MMMM d, yyyy h:mm tt", "F": "dddd, MMMM d, yyyy h:mm:ss tt",
+    "g": "M/d/yyyy h:mm tt", "G": "M/d/yyyy h:mm:ss tt", "M": "MMMM d", "m": "MMMM d", "o": "yyyy-MM-ddTHH:mm:ss.fffffffK",
+    "O": "yyyy-MM-ddTHH:mm:ss.fffffffK", "R": "ddd, dd MMM yyyy HH:mm:ss 'GMT'", "r": "ddd, dd MMM yyyy HH:mm:ss 'GMT'",
+    "s": "yyyy-MM-ddTHH:mm:ss", "t": "h:mm tt", "T": "h:mm:ss tt", "u": "yyyy-MM-dd HH:mm:ss'Z'",
+    "U": "dddd, MMMM d, yyyy h:mm:ss tt", "Y": "MMMM yyyy", "y": "MMMM yyyy",
+}
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_WINDOWS_ZONES = (                                     # Windows time zone name -> IANA name; '*' is ' Standard Time'
+    'AUS Central*=Australia/Darwin;AUS Eastern*=Australia/Sydney;Afghanistan*=Asia/Kabul;Alaskan*=America/Anchorage;'
+    'Alberta*=America/Edmonton;Aleutian*=America/Adak;Altai*=Asia/Barnaul;Arab*=Asia/Riyadh;Arabian*=Asia/Dubai;'
+    'Arabic*=Asia/Baghdad;Argentina*=America/Buenos_Aires;Astrakhan*=Europe/Astrakhan;Atlantic*=America/Halifax;'
+    'Aus Central W.*=Australia/Eucla;Azerbaijan*=Asia/Baku;Azores*=Atlantic/Azores;Bahia*=America/Bahia;'
+    'Bangladesh*=Asia/Dhaka;Belarus*=Europe/Minsk;Bougainville*=Pacific/Bougainville;'
+    'British Columbia*=America/Vancouver;Canada Central*=America/Regina;Cape Verde*=Atlantic/Cape_Verde;'
+    'Caucasus*=Asia/Yerevan;Cen. Australia*=Australia/Adelaide;Central America*=America/Guatemala;'
+    'Central Asia*=Asia/Bishkek;Central Brazilian*=America/Cuiaba;Central Europe*=Europe/Budapest;'
+    'Central European*=Europe/Warsaw;Central Pacific*=Pacific/Guadalcanal;Central*=America/Chicago;'
+    'Central* (Mexico)=America/Mexico_City;Chatham Islands*=Pacific/Chatham;China*=Asia/Shanghai;Cuba*=America/Havana;'
+    'Dateline*=Etc/GMT+12;E. Africa*=Africa/Nairobi;E. Australia*=Australia/Brisbane;E. Europe*=Europe/Chisinau;'
+    'E. South America*=America/Sao_Paulo;Easter Island*=Pacific/Easter;Eastern*=America/New_York;'
+    'Eastern* (Mexico)=America/Cancun;Egypt*=Africa/Cairo;Ekaterinburg*=Asia/Yekaterinburg;FLE*=Europe/Kiev;'
+    'Fiji*=Pacific/Fiji;GMT*=Europe/London;GTB*=Europe/Bucharest;Georgian*=Asia/Tbilisi;Greenland*=America/Godthab;'
+    'Greenwich*=Atlantic/Reykjavik;Haiti*=America/Port-au-Prince;Hawaiian*=Pacific/Honolulu;India*=Asia/Calcutta;'
+    'Iran*=Asia/Tehran;Israel*=Asia/Jerusalem;Jordan*=Asia/Amman;Kaliningrad*=Europe/Kaliningrad;Korea*=Asia/Seoul;'
+    'Libya*=Africa/Tripoli;Line Islands*=Pacific/Kiritimati;Lord Howe*=Australia/Lord_Howe;Magadan*=Asia/Magadan;'
+    'Magallanes*=America/Punta_Arenas;Manitoba*=America/Winnipeg;Marquesas*=Pacific/Marquesas;'
+    'Mauritius*=Indian/Mauritius;Middle East*=Asia/Beirut;Montevideo*=America/Montevideo;Morocco*=Africa/Casablanca;'
+    'Mountain*=America/Denver;Mountain* (Mexico)=America/Mazatlan;Myanmar*=Asia/Rangoon;'
+    'N. Central Asia*=Asia/Novosibirsk;Namibia*=Africa/Windhoek;Nepal*=Asia/Katmandu;New Zealand*=Pacific/Auckland;'
+    'Newfoundland*=America/St_Johns;Norfolk*=Pacific/Norfolk;North Asia East*=Asia/Irkutsk;'
+    'North Asia*=Asia/Krasnoyarsk;North Korea*=Asia/Pyongyang;Omsk*=Asia/Omsk;Pacific SA*=America/Santiago;'
+    'Pacific*=America/Los_Angeles;Pacific* (Mexico)=America/Tijuana;Pakistan*=Asia/Karachi;Paraguay*=America/Asuncion;'
+    'Qyzylorda*=Asia/Qyzylorda;Romance*=Europe/Paris;Russia Time Zone 10=Asia/Srednekolymsk;'
+    'Russia Time Zone 11=Asia/Kamchatka;Russia Time Zone 3=Europe/Samara;Russian*=Europe/Moscow;'
+    'SA Eastern*=America/Cayenne;SA Pacific*=America/Bogota;SA Western*=America/La_Paz;SE Asia*=Asia/Bangkok;'
+    'Saint Pierre*=America/Miquelon;Sakhalin*=Asia/Sakhalin;Samoa*=Pacific/Apia;Sao Tome*=Africa/Sao_Tome;'
+    'Saratov*=Europe/Saratov;Singapore*=Asia/Singapore;South Africa*=Africa/Johannesburg;South Sudan*=Africa/Juba;'
+    'Sri Lanka*=Asia/Colombo;Sudan*=Africa/Khartoum;Syria*=Asia/Damascus;Taipei*=Asia/Taipei;'
+    'Tasmania*=Australia/Hobart;Tocantins*=America/Araguaina;Tokyo*=Asia/Tokyo;Tomsk*=Asia/Tomsk;'
+    'Tonga*=Pacific/Tongatapu;Transbaikal*=Asia/Chita;Turkey*=Europe/Istanbul;Turks And Caicos*=America/Grand_Turk;'
+    'US Eastern*=America/Indianapolis;US Mountain*=America/Phoenix;UTC=Etc/UTC;UTC+12=Etc/GMT-12;UTC+13=Etc/GMT-13;'
+    'UTC-02=Etc/GMT+2;UTC-08=Etc/GMT+8;UTC-09=Etc/GMT+9;UTC-11=Etc/GMT+11;Ulaanbaatar*=Asia/Ulaanbaatar;'
+    'Venezuela*=America/Caracas;Vladivostok*=Asia/Vladivostok;Volgograd*=Europe/Volgograd;'
+    'W. Australia*=Australia/Perth;W. Central Africa*=Africa/Lagos;W. Europe*=Europe/Berlin;W. Mongolia*=Asia/Hovd;'
+    'West Asia*=Asia/Tashkent;West Bank*=Asia/Hebron;West Pacific*=Pacific/Port_Moresby;Yakutsk*=Asia/Yakutsk;'
+    'Yukon*=America/Whitehorse'
+)
 
 
-def _parse_dt(s) -> datetime:
+class _Moment:
+    """A timestamp as Data Factory holds it: `d` (a datetime without a zone), the seventh digit of its second, and the zone
+    text it writes back: 'Z', '+00:00' (the input had an offset, and was moved to UTC) or '' (the input had none)."""
+
+    def __init__(self, d: datetime, digit: int = 0, zone: str = "Z"):
+        self.d, self.digit, self.zone = d, digit, zone
+
+    def at(self, d: datetime) -> "_Moment":
+        return _Moment(d, self.digit, self.zone)
+
+    def start(self, **parts) -> "_Moment":
+        return _Moment(self.d.replace(minute=0, second=0, microsecond=0, **parts), 0, self.zone)
+
+
+def _parse_dt(s) -> _Moment:
+    if isinstance(s, _Moment):
+        return s
+    digit, zone = 0, "Z"
     if isinstance(s, datetime):
-        return s if s.tzinfo else s.replace(tzinfo=timezone.utc)
-    t = re.sub(r"(\.\d{6})\d+", r"\1", str(s).strip().replace("Z", "+00:00"))
-    try:
-        d = datetime.fromisoformat(t)
-    except ValueError:
-        for f in _DT_INPUTS:
-            try:
-                d = datetime.strptime(str(s).strip(), f)
-                break
-            except ValueError:
-                continue
+        d = s
+    else:
+        t = str(s).strip()
+        fraction = re.search(r":\d\d\.(\d+)", t)
+        if fraction:
+            digits = (fraction[1] + "0000000")[:7]
+            digit = int(digits[6])
+            t = t[:fraction.start(1)] + digits[:6] + t[fraction.end(1):]
+        if t[-1:] in ("Z", "z"):
+            t = t[:-1] + "+00:00"
         else:
-            raise PipelineExprError(f"cannot read {s!r} as a timestamp")
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+            zone = "+00:00" if re.search(r":\d\d(\.\d+)?\s*[+-]\d\d:?\d\d$", t) else ""
+        try:
+            d = datetime.fromisoformat(t)
+        except ValueError:
+            for f in _DT_INPUTS:
+                try:
+                    d = datetime.strptime(str(s).strip(), f)
+                    break
+                except ValueError:
+                    continue
+            else:
+                raise PipelineExprError(f"cannot read {s!r} as a timestamp")
+    if d.tzinfo:
+        d = d.astimezone(timezone.utc).replace(tzinfo=None)
+    return _Moment(d, digit, zone)
 
 
-def _net_format(d: datetime, fmt: Optional[str]) -> str:
-    """The common .NET custom format tokens formatDateTime uses (yyyy, MM, dd, HH, mm, ss, fff, tt, K); default is ISO 8601."""
-    fmt = fmt or "yyyy-MM-ddTHH:mm:ss.fffffffK"
+def _net_format(v, fmt: Optional[str]) -> str:
+    """.NET date formats, as formatDateTime uses them: the custom ones (yyyy, MM, dd, HH, mm, ss, fff, tt, K, %d ...) and the
+    one-letter standard ones (d, D, g, s, u ...); the default is 'o', ISO 8601 with seven digits."""
+    m = _parse_dt(v)
+    d, fmt = m.d, fmt or "o"
+    if len(fmt) == 1:
+        if fmt not in _NET_STANDARD:
+            raise PipelineExprError(f"{fmt!r} on its own is not a date format; write '%{fmt}' for that part of the date alone")
+        fmt = _NET_STANDARD[fmt]
+    fraction = f"{d.microsecond:06d}{m.digit}"
     out = []
-    for m in _NET_TOKEN.finditer(fmt):
-        t, c = m.group(0), m.group(0)[0]
-        if c == "'":
+    for found in _NET_TOKEN.finditer(fmt):
+        t = found.group(0)
+        if t[0] == "%" and len(t) == 2:
+            t = t[1]
+        c = t[0]
+        if c in "'\"" and len(t) > 1:
             out.append(t[1:-1])
         elif c == "\\" and len(t) == 2:
             out.append(t[1])
         elif c == "y":
-            out.append(f"{d.year:04d}" if len(t) >= 4 else f"{d.year % 100:02d}")
+            out.append(str(d.year % 100) if len(t) == 1 else f"{d.year % 100:02d}" if len(t) == 2 else str(d.year).zfill(len(t)))
         elif c == "M":
-            out.append({1: str(d.month), 2: f"{d.month:02d}", 3: d.strftime("%b"), 4: d.strftime("%B")}[len(t)])
+            out.append({1: str(d.month), 2: f"{d.month:02d}", 3: _MONTHS[d.month - 1][:3], 4: _MONTHS[d.month - 1]}[len(t)])
         elif c == "d":
-            out.append({1: str(d.day), 2: f"{d.day:02d}", 3: d.strftime("%a"), 4: d.strftime("%A")}[len(t)])
+            out.append({1: str(d.day), 2: f"{d.day:02d}", 3: _WEEKDAYS[d.weekday()][:3], 4: _WEEKDAYS[d.weekday()]}[len(t)])
         elif c in "Hh":
             h = d.hour if c == "H" else (d.hour % 12 or 12)
             out.append(f"{h:02d}" if len(t) == 2 else str(h))
@@ -1039,19 +1137,26 @@ def _net_format(d: datetime, fmt: Optional[str]) -> str:
         elif c == "s":
             out.append(f"{d.second:02d}" if len(t) == 2 else str(d.second))
         elif c == "f":
-            out.append(f"{d.microsecond:06d}0"[:len(t)])
+            out.append(fraction[:len(t)])
+        elif c == "F" or t.startswith(".F"):              # like f, without the zeros at the end; the point goes with them
+            shown = fraction[:len(t.lstrip("."))].rstrip("0")
+            out.append(("." if c == "." and shown else "") + shown)
         elif c == "t":
             out.append(("AM" if d.hour < 12 else "PM")[:len(t)])
+        elif c == "z":
+            out.append({1: "+0", 2: "+00", 3: "+00:00"}[len(t)])
+        elif c == "g":
+            out.append("AD")
         elif c == "K":
-            off = d.utcoffset()
-            out.append("" if off is None else ("Z" if off == timedelta(0) else d.strftime("%z")[:3] + ":" + d.strftime("%z")[3:]))
+            out.append(m.zone)
         else:
             out.append(t)
     return "".join(out)
 
 
 def _shift_dt(v, delta: timedelta, fmt=None) -> str:
-    return _net_format(_parse_dt(v) + delta, fmt)
+    m = _parse_dt(v)
+    return _net_format(m.at(m.d + delta), fmt)
 
 
 def _add_months(d: datetime, n: int) -> datetime:
@@ -1061,19 +1166,45 @@ def _add_months(d: datetime, n: int) -> datetime:
     return d.replace(year=y, month=m, day=min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def _shift_unit(d: datetime, n, unit) -> datetime:
-    u = str(unit).lower().rstrip("s")
+def _shift_unit(v, n, unit) -> _Moment:
+    m, u = _parse_dt(v), str(unit).lower().rstrip("s")
     if u in ("second", "minute", "hour", "day", "week"):
-        return d + timedelta(**{u + "s": n})
+        return m.at(m.d + timedelta(**{u + "s": n}))
     if u in ("month", "year"):
-        return _add_months(d, int(n) * (12 if u == "year" else 1))
+        return m.at(_add_months(m.d, int(n) * (12 if u == "year" else 1)))
     raise PipelineExprError(f"time unit {unit!r} is not supported")
 
 
 def _ticks(v) -> int:
-    d = _parse_dt(v).astimezone(timezone.utc).replace(tzinfo=None)
-    delta = d - datetime(1, 1, 1)
-    return (delta.days * 86400 + delta.seconds) * 10_000_000 + delta.microseconds * 10
+    m = _parse_dt(v)
+    delta = m.d - datetime(1, 1, 1)
+    return (delta.days * 86400 + delta.seconds) * 10_000_000 + delta.microseconds * 10 + m.digit
+
+
+def _zone(name):
+    """A Windows time zone name ('Eastern Standard Time') or an IANA one ('America/New_York')."""
+    from zoneinfo import ZoneInfo
+    known = dict(pair.split("=", 1) for pair in _WINDOWS_ZONES.replace("*", " Standard Time").split(";"))
+    try:
+        return ZoneInfo({k.lower(): z for k, z in known.items()}.get(str(name).lower(), str(name)))
+    except Exception:                                     # noqa: BLE001 - zoneinfo raises several kinds for a bad name
+        raise PipelineExprError(f"{name!r} is not a time zone") from None
+
+
+def _from_utc(v, zone, fmt=None) -> str:
+    m, z = _parse_dt(v), _zone(zone)
+    there = m.d.replace(tzinfo=timezone.utc).astimezone(z).replace(tzinfo=None)
+    return _net_format(_Moment(there, m.digit, "Z" if str(z) in ("UTC", "Etc/UTC") else ""), fmt)
+
+
+def _to_utc(v, zone, fmt=None) -> str:
+    m, z = _parse_dt(v), _zone(zone)
+    if m.zone and str(z) not in ("UTC", "Etc/UTC"):
+        raise PipelineExprError(f"{v!r} says its own time zone, so it can't be read as a time in {zone!r}")
+    here = [m.d.replace(tzinfo=z, fold=fold).astimezone(timezone.utc).replace(tzinfo=None) for fold in (0, 1)]
+    if here[0] != here[1]:
+        raise PipelineExprError(f"{v!r} happens twice or not at all in {zone!r}, on the day its clocks change")
+    return _net_format(_Moment(here[0], m.digit), fmt)
 
 
 def _px_union(*a):
@@ -1090,30 +1221,153 @@ def _px_union(*a):
     return out_l
 
 
-def _px_div(a, b):
-    return a // b if isinstance(a, int) and isinstance(b, int) else a / b
+def _px_numbers(name, *values):
+    import numbers
+    for v in values:
+        if isinstance(v, bool) or not isinstance(v, numbers.Number):
+            raise PipelineExprError(f"{name}() works on numbers, not on {v!r}; use int() or float() first")
+
+
+def _px_math(name, a, b):
+    import numbers
+    _px_numbers(name, a, b)
+    if name == "add":
+        return a + b
+    if name == "sub":
+        return a - b
+    if name == "mul":
+        return a * b
+    if isinstance(a, numbers.Integral) and isinstance(b, numbers.Integral):   # cut off towards zero: div(-7, 2) is -3
+        whole = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
+        return whole if name == "div" else a - b * whole
+    if name == "div":
+        return a / b
+    import math
+    return math.fmod(a, b)
 
 
 def _px_int(v):
-    return int(float(v)) if isinstance(v, str) and "." in v else int(v)
+    if isinstance(v, str):
+        try:
+            return int(v)
+        except ValueError:
+            v = float(v)
+    if v != int(v):
+        raise PipelineExprError(f"int() can't make a whole number of {v!r}")
+    return int(v)
+
+
+def _px_bool(v):
+    if isinstance(v, str) and v.strip().lower() in ("true", "false"):
+        return v.strip().lower() == "true"
+    if v is None or isinstance(v, str):
+        raise PipelineExprError(f"bool() can't read {v!r}; text must be 'true' or 'false'")
+    return bool(v)
+
+
+def _px_order(v):
+    """What greater() and less() compare: text goes by letter first, then accent, then lower case before upper case."""
+    if not isinstance(v, str):
+        return v
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", v).lower()
+    return ("".join(c for c in plain if not unicodedata.combining(c)), plain, v.swapcase())
+
+
+def _px_case(s, upper: bool) -> str:
+    """Letter by letter, as .NET does: a letter with no one-letter counterpart stays ('\u00df')."""
+    made = ((c, c.upper() if upper else c.lower()) for c in str(s))
+    return "".join(new if len(new) == 1 and c not in "\u0131\u0130" else c for c, new in made)
+
+
+def _px_substring(s, start, n=None) -> str:
+    s = str(s)
+    end = len(s) if n is None else start + n
+    if start < 0 or start >= len(s) or end < start or end > len(s):
+        raise PipelineExprError(f"substring() from {start} to {end} is outside a text of {len(s)} characters")
+    return s[start:end]
+
+
+def _px_binary(data, kind: str = "application/octet-stream") -> dict:
+    return {"$content-type": kind, "$content": _b64.b64encode(data if isinstance(data, bytes) else str(data).encode()).decode()}
+
+
+_XML_TYPE = "application/xml;charset=utf-8"
+
+
+def _px_xml(v) -> dict:
+    import xml.etree.ElementTree as ET
+    if isinstance(v, dict) and "$content" not in v:       # json -> xml: {"r": {"@id": 1, "n": [1, 2]}}
+        if len(v) != 1:
+            raise PipelineExprError("xml() needs an object with exactly one property, the root element")
+
+        def build(name, value):
+            el = ET.Element(name)
+            for k, x in (value.items() if isinstance(value, dict) else [("#text", value)]):
+                if k.startswith("@"):
+                    el.set(k[1:], _px_string(x))
+                elif k == "#text":
+                    el.text = _px_string(x) or None
+                else:
+                    el.extend(build(k, one) for one in (x if isinstance(x, list) else [x]))
+            return el
+        (root, value), = v.items()
+        return _px_binary(ET.tostring(build(root, value), encoding="unicode"), _XML_TYPE)
+    text = _px_string(v)
+    ET.fromstring(text)                                   # raises when it isn't XML
+    return _px_binary(text, _XML_TYPE)
+
+
+def _px_json(v):
+    if isinstance(v, dict) and str(v.get("$content-type", "")).startswith("application/xml"):
+        import xml.etree.ElementTree as ET
+
+        def read(el):
+            out: dict = {"@" + k: x for k, x in el.attrib.items()}
+            for child in el:
+                value = read(child)
+                if child.tag in out:
+                    out[child.tag] = (out[child.tag] if isinstance(out[child.tag], list) else [out[child.tag]]) + [value]
+                else:
+                    out[child.tag] = value
+            text = (el.text or "").strip()
+            if not out:
+                return text or None
+            return {**out, "#text": text} if text else out
+        root = ET.fromstring(_px_string(v))
+        return {root.tag: read(root)}
+    return _json.loads(v) if isinstance(v, str) else v
+
+
+def _px_xpath(v, path):
+    try:
+        from lxml import etree
+    except ImportError:
+        raise PipelineExprError("xpath() needs the lxml package (pip install lxml)") from None
+    if not isinstance(v, dict):
+        raise PipelineExprError("xpath() reads the result of xml(), e.g. xpath(xml(...), '/a/b')")
+    found = etree.fromstring(_px_string(v).encode(), etree.XMLParser(resolve_entities=False, no_network=True)).getroottree().xpath(path)
+    if not isinstance(found, list):
+        return str(found) if isinstance(found, str) else found
+    return [str(x) if isinstance(x, str) else _px_binary(etree.tostring(x, with_tail=False, encoding="unicode"), _XML_TYPE) for x in found]
 
 
 # ADF function names (lower-cased) -> implementation. pipeline(), activity(), variables(), item() and env() are
 # handled by the evaluator because they read run state.
 _PX_FUNCS = {
     "equals": lambda a, b: a == b, "not": lambda a: not _truthy(a), "and": lambda *a: all(_truthy(x) for x in a),
-    "or": lambda *a: any(_truthy(x) for x in a), "greater": lambda a, b: a > b, "greaterorequals": lambda a, b: a >= b,
-    "less": lambda a, b: a < b, "lessorequals": lambda a, b: a <= b,
-    "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b, "div": _px_div, "mod": lambda a, b: a % b,
-    "concat": lambda *a: [i for x in a for i in x] if a and all(isinstance(x, list) for x in a) else "".join(_px_string(x) for x in a),
-    "string": _px_string, "int": _px_int, "float": float, "bool": _truthy,
-    "json": lambda v: _json.loads(v) if isinstance(v, str) else v,
+    "or": lambda *a: any(_truthy(x) for x in a), "greater": lambda a, b: _px_order(a) > _px_order(b), "greaterorequals": lambda a, b: _px_order(a) >= _px_order(b),
+    "less": lambda a, b: _px_order(a) < _px_order(b), "lessorequals": lambda a, b: _px_order(a) <= _px_order(b),
+    **{n: (lambda a, b, n=n: _px_math(n, a, b)) for n in ("add", "sub", "mul", "div", "mod")},
+    "concat": lambda *a: "".join(_px_string(x) for x in a),   # always text; union() joins arrays
+    "string": _px_string, "int": _px_int, "float": float, "bool": _px_bool,
+    "json": _px_json, "xml": _px_xml, "xpath": _px_xpath,
     "length": len, "empty": lambda c: c is None or len(c) == 0, "first": lambda c: c[0] if len(c) else None,
-    "last": lambda c: c[-1] if len(c) else None, "contains": lambda c, v: (str(v) in c) if isinstance(c, str) else (v in c),
+    "last": lambda c: c[-1] if len(c) else None, "contains": lambda c, v: (str(v) in c) if isinstance(c, str) else (_ci_key(c, v) in c) if isinstance(c, dict) else (v in c),
     "startswith": lambda s, p: str(s).lower().startswith(str(p).lower()), "endswith": lambda s, p: str(s).lower().endswith(str(p).lower()),
-    "tolower": lambda s: str(s).lower(), "toupper": lambda s: str(s).upper(), "trim": lambda s: str(s).strip(),
-    "substring": lambda s, start, n=None: str(s)[start:] if n is None else str(s)[start:start + n],
-    "replace": lambda s, a, b: str(s).replace(a, b), "split": lambda s, sep: str(s).split(sep),
+    "tolower": lambda s: _px_case(s, False), "toupper": lambda s: _px_case(s, True), "trim": lambda s: str(s).strip(),
+    "substring": _px_substring,
+    "replace": lambda s, a, b: str(s).replace(a, b), "split": lambda s, sep: str(s).split(sep) if sep else [str(s)],
     "join": lambda a, sep: sep.join(_px_string(x) for x in a), "indexof": lambda s, v: str(s).lower().find(str(v).lower()),
     "lastindexof": lambda s, v: str(s).lower().rfind(str(v).lower()), "coalesce": lambda *a: next((x for x in a if x is not None), None),
     "createarray": lambda *a: list(a), "array": lambda v: [v], "union": _px_union,
@@ -1127,21 +1381,27 @@ _PX_FUNCS = {
     "addhours": lambda v, n, fmt=None: _shift_dt(v, timedelta(hours=n), fmt),
     "addminutes": lambda v, n, fmt=None: _shift_dt(v, timedelta(minutes=n), fmt),
     "addseconds": lambda v, n, fmt=None: _shift_dt(v, timedelta(seconds=n), fmt),
-    "startofday": lambda v, fmt=None: _net_format(_parse_dt(v).replace(hour=0, minute=0, second=0, microsecond=0), fmt),
-    "addtotime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(_parse_dt(v), n, unit), fmt),
-    "subtractfromtime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(_parse_dt(v), -n, unit), fmt),
+    "startofday": lambda v, fmt=None: _net_format(_parse_dt(v).start(hour=0), fmt),
+    "addtotime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(v, n, unit), fmt),
+    "subtractfromtime": lambda v, n, unit, fmt=None: _net_format(_shift_unit(v, -n, unit), fmt),
     "getfuturetime": lambda n, unit, fmt=None: _net_format(_shift_unit(datetime.now(timezone.utc), n, unit), fmt),
     "getpasttime": lambda n, unit, fmt=None: _net_format(_shift_unit(datetime.now(timezone.utc), -n, unit), fmt),
-    "startofhour": lambda v, fmt=None: _net_format(_parse_dt(v).replace(minute=0, second=0, microsecond=0), fmt),
-    "startofmonth": lambda v, fmt=None: _net_format(_parse_dt(v).replace(day=1, hour=0, minute=0, second=0, microsecond=0), fmt),
-    "dayofyear": lambda v: _parse_dt(v).timetuple().tm_yday, "ticks": _ticks,
+    "startofhour": lambda v, fmt=None: _net_format(_parse_dt(v).start(), fmt),
+    "startofmonth": lambda v, fmt=None: _net_format(_parse_dt(v).start(day=1, hour=0), fmt),
+    "dayofyear": lambda v: _parse_dt(v).d.timetuple().tm_yday, "ticks": _ticks,
     "rand": lambda lo, hi: __import__("random").randrange(int(lo), int(hi)),
     "datauri": lambda s: "data:text/plain;charset=utf-8;base64," + _b64.b64encode(str(s).encode()).decode(),
     "datauritostring": lambda s: _b64.b64decode(str(s).split(",", 1)[1]).decode(),
-    "dayofmonth": lambda v: _parse_dt(v).day, "dayofweek": lambda v: (_parse_dt(v).weekday() + 1) % 7,
+    "dayofmonth": lambda v: _parse_dt(v).d.day, "dayofweek": lambda v: (_parse_dt(v).d.weekday() + 1) % 7,
     "guid": lambda fmt="D": uuid.uuid4().hex if str(fmt).upper() == "N" else str(uuid.uuid4()),
     "base64": lambda s: _b64.b64encode(str(s).encode()).decode(), "base64tostring": lambda s: _b64.b64decode(s).decode(),
-    "uricomponent": lambda s: urllib.parse.quote(str(s), safe=""), "uricomponenttostring": lambda s: urllib.parse.unquote(str(s)),
+    **dict.fromkeys(("uricomponent", "encodeuricomponent"), lambda s: urllib.parse.quote(str(s), safe="")),
+    **dict.fromkeys(("uricomponenttostring", "decodeuricomponent"), lambda s: urllib.parse.unquote(str(s))),
+    "decodebase64": lambda s: _b64.b64decode(s).decode(), "decodedatauri": lambda s: _b64.b64decode(str(s).split(",", 1)[1]).decode(),
+    "binary": _px_binary, "base64tobinary": lambda s: _px_binary(_b64.b64decode(s)),
+    "datauritobinary": lambda s: _px_binary(_b64.b64decode(str(s).split(",", 1)[1]), str(s)[5:].split(";", 1)[0]),
+    "uricomponenttobinary": lambda s: _px_binary(urllib.parse.unquote(str(s))),
+    "convertfromutc": _from_utc, "converttoutc": _to_utc, "converttimezone": lambda v, a, b, fmt=None: _from_utc(v if _parse_dt(v).zone else _to_utc(v, a), b, fmt),
 }
 _PX_STATEFUL = {"pipeline", "trigger", "activity", "variables", "item", "env", "if"}
 
@@ -1700,9 +1960,11 @@ def _op_if(run, scope, st):
 
 
 def _op_switch(run, scope, st):
-    key = _px_string(_resolve(st["expression"], run, scope))
-    case = next((c for c in st["cases"] if c["value"] == key), None)
-    steps, label = (case["steps"], key) if case else (st.get("default") or [], "default")
+    value = _resolve(st["expression"], run, scope)
+    key = _px_string(value)
+    same = (lambda text: text.lower() == key.lower()) if isinstance(value, bool) else key.__eq__   # a case for true may be written 'true'
+    case = next((c for c in st["cases"] if same(c["value"])), None)
+    steps, label = (case["steps"], case["value"]) if case else (st.get("default") or [], "default")
     run_steps(run, Scope(scope, path=f"{scope.path}{st['name']}[{label}]/", share_datasets=True), steps)
     return {"case": label}
 

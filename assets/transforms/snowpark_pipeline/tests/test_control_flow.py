@@ -142,4 +142,4 @@ def test_expression_functions(mod):
     }}])
     out = metadata(run(c))["variables"]["out"]
     assert out == {"concat": "a1b", "if": "empty", "json": 2, "split": ["a", "b", "c"], "union": [1, 2, 3], "date": "2026-03-05",
-                   "add_days": "20260404", "coalesce": "x", "optional": None, "interp": "n=3 ok=true", "escaped": "@not-an-expression", "div": 3}
+                   "add_days": "20260404", "coalesce": "x", "optional": None, "interp": "n=3 ok=True", "escaped": "@not-an-expression", "div": 3}

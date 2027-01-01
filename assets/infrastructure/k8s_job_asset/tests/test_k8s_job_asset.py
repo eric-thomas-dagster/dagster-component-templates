@@ -568,3 +568,39 @@ def test_description_defaults_to_the_image_name_when_unset(mod):
     asset_def = component.build_defs(context=None).assets[0]
     spec = next(iter(asset_def.specs))
     assert spec.description == "Kubernetes Job: img:v1"
+
+
+def test_template_vars_and_raw_settings_reach_the_job(mod, monkeypatch):
+    """The Airflow KubernetesPodOperator case: templated arguments, one secret key, a GPU, annotations."""
+    captured = {}
+    import dagster as dg
+    import dagster_k8s
+    monkeypatch.setattr(dagster_k8s, "execute_k8s_job", lambda **kwargs: captured.update(kwargs))
+    component = mod.K8sJobAssetComponent(
+        asset_name="scores", image="scorer:1", args=["--day", "{ds}", "--out", "s3://b/{ds_nodash}/"], env_vars={"DAY": "{ds}", "JSON": '{"a": 1}'},
+        env_from_secret_keys={"DB_PASSWORD": {"secret": "creds", "key": "password"}}, memory_limit="1Gi", resource_limits={"nvidia.com/gpu": "1"},
+        annotations={"day": "{ds}"}, container_config={"env": [{"name": "X", "value": "{ds}"}], "working_dir": "/app"},
+        pod_spec_config={"security_context": {"run_as_user": 1}}, pool="gpu", template_vars=True, partition_type="daily", partition_start="2026-01-01",
+    )
+    asset = component.build_defs(None).assets[0]
+    assert dg.materialize([asset], partition_key="2026-01-05").success
+    assert captured["args"] == ["--day", "2026-01-05", "--out", "s3://b/20260105/"]
+    assert sorted(captured["env_vars"]) == ["DAY=2026-01-05", 'JSON={"a": 1}']
+    assert captured["container_config"] == {
+        "env": [{"name": "DB_PASSWORD", "value_from": {"secret_key_ref": {"name": "creds", "key": "password"}}}, {"name": "X", "value": "2026-01-05"}],
+        "working_dir": "/app",
+    }
+    assert captured["resources"] == {"limits": {"memory": "1Gi", "nvidia.com/gpu": "1"}}
+    assert captured["pod_template_spec_metadata"] == {"annotations": {"day": "2026-01-05"}}
+    assert captured["pod_spec_config"] == {"security_context": {"run_as_user": 1}}
+    assert asset.op.pool == "gpu"
+
+
+def test_without_template_vars_only_the_partition_key_is_filled_in(mod, monkeypatch):
+    captured = {}
+    import dagster as dg
+    import dagster_k8s
+    monkeypatch.setattr(dagster_k8s, "execute_k8s_job", lambda **kwargs: captured.update(kwargs))
+    component = mod.K8sJobAssetComponent(asset_name="a", image="i", args=["{partition_key}", "{ds}"], partition_type="daily", partition_start="2026-01-01")
+    assert dg.materialize(component.build_defs(None).assets, partition_key="2026-01-05").success
+    assert captured["args"] == ["2026-01-05", "{ds}"]

@@ -7353,6 +7353,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "anyOf": [
             {
@@ -7434,6 +7446,7 @@
         "rule_id",
         "poll_interval_seconds",
         "timeout_seconds",
+        "blocking",
         "severity_override",
         "check_name"
       ],
@@ -46094,6 +46107,18 @@
           "default": null,
           "title": "Asset Keys"
         },
+        "asset_selection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Selection"
+        },
         "dbt_selection": {
           "anyOf": [
             {
@@ -46177,6 +46202,7 @@
         "job_name",
         "asset_keys",
         "asset_check_keys",
+        "asset_selection",
         "description",
         "tags",
         "tags_from_env",
@@ -58787,6 +58813,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "environment": {
           "anyOf": [
             {
@@ -58928,6 +58966,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "poll_interval_seconds": {
           "anyOf": [
@@ -59073,6 +59220,15 @@
         "dry_run",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "kinds"
@@ -60831,6 +60987,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "experiment_name": {
           "description": "Experiment the run is recorded under.",
           "title": "Experiment Name",
@@ -60915,6 +61083,115 @@
           ],
           "default": null,
           "title": "Parameters"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "pipeline_endpoint_id": {
           "anyOf": [
@@ -61125,6 +61402,15 @@
         "dry_run",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "kinds"
@@ -101863,6 +102149,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "function_url": {
           "description": "HTTPS URL of the function. For gen 2 / Cloud Run-deployed: `https://<region>-<project>.cloudfunctions.net/<name>` or the Cloud Run service URL. For private functions, OIDC-auth happens automatically.",
           "title": "Function Url",
@@ -101932,6 +102230,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "payload": {
           "anyOf": [
@@ -102063,6 +102470,15 @@
         "max_retries",
         "rate_limit_delay",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "deps",
         "tags",
@@ -102934,6 +103350,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -102973,6 +103401,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "poll_interval_seconds": {
           "anyOf": [
@@ -103082,6 +103619,15 @@
         "poll_interval_seconds",
         "timeout_seconds",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "deps",
         "tags",
@@ -191857,6 +192403,18 @@
           "default": null,
           "title": "Docker Base Url"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "entrypoint": {
           "anyOf": [
             {
@@ -191964,6 +192522,127 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
         "ports": {
           "anyOf": [
             {
@@ -192009,6 +192688,18 @@
           ],
           "default": false,
           "title": "Retrieve Output"
+        },
+        "template_vars": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Template Vars"
         },
         "tls_ca_cert_path": {
           "anyOf": [
@@ -192079,6 +192770,8 @@
         "auto_remove",
         "mounts",
         "ports",
+        "template_vars",
+        "pool",
         "docker_base_url",
         "tls_ca_cert_path",
         "tls_client_cert_path",
@@ -192087,6 +192780,15 @@
         "retrieve_output",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "asset_tags",
         "deps"
@@ -274538,6 +275240,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "fail_if_missing": {
           "anyOf": [
             {
@@ -274614,6 +275328,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "path": {
           "description": "fsspec URL of one file or a folder, e.g. 'abfss://container@account.dfs.core.windows.net/landing', 's3://bucket/tmp', 'sftp://host/outbound', 'memory://dir' or a local path. A file (and no wildcard) deletes just that file; a folder deletes the files in it matching wildcard (every file when unset).",
@@ -274861,6 +275684,15 @@
         "s3_session_token_env_var",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "asset_tags",
@@ -274956,6 +275788,18 @@
           ],
           "default": false,
           "title": "Dry Run"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
         },
         "fail_if_no_files": {
           "anyOf": [
@@ -275079,6 +275923,115 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "pool": {
           "anyOf": [
             {
@@ -275200,6 +276153,15 @@
         "dry_run",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "asset_tags",
@@ -304770,6 +305732,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "data_asset_name": {
           "description": "GE data asset name",
           "title": "Data Asset Name",
@@ -304956,6 +305930,7 @@
         "datasource_name",
         "data_asset_name",
         "expectation_suite_name",
+        "blocking",
         "severity_override",
         "data_connector_name",
         "gx_version",
@@ -320853,6 +321828,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "default": "infrastructure",
           "title": "Group Name",
@@ -320959,6 +321946,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "pool": {
           "anyOf": [
@@ -321131,6 +322227,15 @@
         "dry_run",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "asset_tags",
@@ -351831,6 +352936,24 @@
           "default": null,
           "title": "Affinity"
         },
+        "annotations": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Annotations"
+        },
         "args": {
           "anyOf": [
             {
@@ -351927,6 +353050,22 @@
           ],
           "default": null,
           "title": "Command"
+        },
+        "container_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Container Config"
         },
         "cpu_limit": {
           "anyOf": [
@@ -352034,6 +353173,27 @@
           ],
           "default": null,
           "title": "Env From Config Maps"
+        },
+        "env_from_secret_keys": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env From Secret Keys"
         },
         "env_from_secrets": {
           "anyOf": [
@@ -352423,6 +353583,70 @@
           "default": null,
           "title": "Pipes Extras"
         },
+        "pod_spec_config": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pod Spec Config"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
+        "resource_limits": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Limits"
+        },
+        "resource_requests": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Requests"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -352476,6 +353700,18 @@
           ],
           "default": null,
           "title": "Service Account Name"
+        },
+        "template_vars": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Template Vars"
         },
         "timeout_seconds": {
           "anyOf": [
@@ -352606,6 +353842,14 @@
         "affinity",
         "env_from_config_maps",
         "env_from_secrets",
+        "annotations",
+        "env_from_secret_keys",
+        "resource_limits",
+        "resource_requests",
+        "pod_spec_config",
+        "container_config",
+        "template_vars",
+        "pool",
         "kubeconfig_file",
         "in_cluster",
         "kube_context",
@@ -393670,6 +394914,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "description": "Unique name for this asset check.",
           "title": "Check Name",
@@ -393786,6 +395042,7 @@
         "required_stage",
         "required_version",
         "max_age_days",
+        "blocking",
         "severity",
         "resource_key",
         "username_env_var",
@@ -421803,6 +423060,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "anyOf": [
             {
@@ -421910,6 +423179,7 @@
         "rule_uuid",
         "poll_interval_seconds",
         "timeout_seconds",
+        "blocking",
         "severity_override",
         "check_name"
       ],
@@ -439201,6 +440471,18 @@
           "title": "Auth Username Env Var",
           "ui:widget": "env_var"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "anyOf": [
             {
@@ -439377,6 +440659,7 @@
         "extra_headers",
         "verify_ssl",
         "timeout_seconds",
+        "blocking",
         "severity"
       ],
       "x-app-managed": true
@@ -492314,6 +493597,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -492391,6 +493686,115 @@
           "default": null,
           "title": "Parameters"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "resource_key": {
           "anyOf": [
             {
@@ -492434,6 +493838,15 @@
         "timeout_seconds",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "asset_tags",
         "kinds",
@@ -492460,6 +493873,18 @@
           "description": "Dagster asset key the checks attach to (e.g. 'warehouse/orders'). Use '/' separators for nested keys.",
           "title": "Asset Key",
           "type": "string"
+        },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
         },
         "client_id_env_var": {
           "default": "PRECISELY_DIS_CLIENT_ID",
@@ -492567,6 +493992,7 @@
         "dq_base_url",
         "poll_interval_seconds",
         "timeout_seconds",
+        "blocking",
         "severity"
       ],
       "x-app-managed": true
@@ -505610,6 +507036,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -505797,6 +507235,115 @@
           "default": null,
           "title": "Params"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "pool": {
           "anyOf": [
             {
@@ -505891,6 +507438,15 @@
         "loop_on_max_iterations",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "asset_tags",
         "kinds",
@@ -538870,6 +540426,18 @@
           "default": null,
           "title": "Dest S3 Url"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "default": "infrastructure",
           "title": "Group Name",
@@ -538922,6 +540490,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "pool": {
           "anyOf": [
@@ -539047,6 +540724,15 @@
         "resource_key",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "asset_tags",
@@ -574418,6 +576104,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "anyOf": [
             {
@@ -574512,6 +576210,7 @@
         "monitor_id",
         "poll_interval_seconds",
         "timeout_seconds",
+        "blocking",
         "severity_override",
         "check_name"
       ],
@@ -594139,6 +595838,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -594186,6 +595897,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "password_env_var": {
           "anyOf": [
@@ -594375,6 +596195,15 @@
         "resource_key",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "asset_tags",
         "kinds",
@@ -599261,6 +601090,18 @@
           "default": null,
           "title": "Deps"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "description": "Dagster asset group.",
           "title": "Group Name",
@@ -599300,6 +601141,115 @@
           "description": "k8s namespace where the SparkApplication is submitted.",
           "title": "Namespace",
           "type": "string"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "poll_interval_seconds": {
           "anyOf": [
@@ -599366,7 +601316,16 @@
         "annotations",
         "kube_context",
         "delete_on_success",
-        "deps"
+        "deps",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone"
       ],
       "x-app-managed": true
     },
@@ -606793,6 +608752,18 @@
           "title": "Asset Key",
           "type": "string"
         },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Blocking"
+        },
         "check_name": {
           "anyOf": [
             {
@@ -606860,6 +608831,7 @@
         "connection_string_env_var",
         "resource_key",
         "severity_override",
+        "blocking",
         "check_name"
       ],
       "x-app-managed": true
@@ -628112,6 +630084,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "function_name": {
           "description": "Edge Function name (the slug deployed to /functions/v1/<function-name>).",
           "title": "Function Name",
@@ -628183,6 +630167,115 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "payload": {
           "anyOf": [
             {
@@ -628253,6 +630346,15 @@
         "wait_for_result",
         "headers",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "deps",
         "tags",
@@ -646565,6 +648667,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -646617,6 +648731,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "query_arg": {
           "anyOf": [
@@ -646775,6 +648998,15 @@
         "tls_server_root_ca_env_var",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "tags",
         "kinds",
@@ -646845,6 +649077,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -646897,6 +649141,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "resource_key": {
           "anyOf": [
@@ -647039,6 +649392,15 @@
         "tls_server_root_ca_env_var",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "tags",
         "kinds",
@@ -647293,6 +649655,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "execution_timeout_seconds": {
           "anyOf": [
             {
@@ -647360,6 +649734,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "resource_key": {
           "anyOf": [
@@ -647571,6 +650054,15 @@
         "result_wait_timeout_seconds",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "owners",
         "tags",
         "kinds",
@@ -688524,6 +691016,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "file_pattern": {
           "anyOf": [
             {
@@ -688855,6 +691359,115 @@
           ],
           "default": null,
           "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
         },
         "poll_seconds": {
           "anyOf": [
@@ -689299,6 +691912,15 @@
         "retry_policy_backoff",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "freshness_max_lag_minutes",
@@ -698361,6 +700983,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "group_name": {
           "anyOf": [
             {
@@ -698491,6 +701125,115 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "poll_interval_seconds": {
           "anyOf": [
             {
@@ -698585,6 +701328,15 @@
         "dry_run",
         "group_name",
         "description",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "owners",
         "kinds"

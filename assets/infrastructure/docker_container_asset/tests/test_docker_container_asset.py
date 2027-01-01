@@ -358,3 +358,20 @@ def test_description_defaults_to_the_image_name_when_unset(mod):
     asset_def = component.build_defs(context=None).assets[0]
     spec = next(iter(asset_def.specs))
     assert spec.description == "Docker container: img:v1"
+
+
+def test_template_vars_fill_command_env_mounts_and_kwargs(mod, monkeypatch):
+    import dagster as dg
+    import dagster_docker
+    captured = {}
+    monkeypatch.setattr(dagster_docker, "execute_docker_container", lambda **kwargs: captured.update(kwargs))
+    component = mod.DockerContainerAssetComponent(
+        asset_name="published", image="publisher:1", command=["publish", "--week", "{ds}"], env_vars={"WEEK": "{ds_nodash}"}, pool="crm",
+        container_kwargs={"network_mode": "host", "working_dir": "/work/{ds}"}, template_vars=True, partition_type="daily", partition_start="2026-01-01",
+    )
+    asset = component.build_defs(None).assets[0]
+    assert dg.materialize([asset], partition_key="2026-01-05").success
+    assert captured["command"] == ["publish", "--week", "2026-01-05"]
+    assert "WEEK=20260105" in captured["env_vars"]
+    assert captured["container_kwargs"] == {"network_mode": "host", "working_dir": "/work/2026-01-05"}
+    assert asset.op.pool == "crm"

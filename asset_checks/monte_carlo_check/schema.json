@@ -84,6 +84,13 @@
       "label": "Check Name",
       "description": "Name of the asset check (default 'monte_carlo_check'). Set it to put two of these checks on one asset.",
       "required": false
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "description": "Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

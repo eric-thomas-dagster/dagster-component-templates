@@ -33,6 +33,19 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | `asset_tags` | `Union[Dict[str, Any], List[str]]` | — | Additional key-value tags applied to the asset in the Dagster catalog. |
 | `deps` | `List[str]` | — | Upstream asset keys. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in entrypoint, comm… _(full docs in schema.json + component README)_ |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -48,12 +61,15 @@ never exposes. `force_pull`/`auto_remove`/`mounts`/`ports` work in either path.
 | `auto_remove` | `bool` | `false` | Remove the container automatically once it exits (the real Docker auto_remove flag), instead of leaving a stopped container behind for later inspection. |
 | `mounts` | `List[Dict[str, Any]]` | — | Docker volume/bind mounts, as a list of docker.types.Mount constructor kwargs, e.g. [{target: '/data', source: 'my-vol', type: 'volume'}] or [{target: '/host-dir', source: '/local/path', type: 'bind', read_only: true}]. |
 | `ports` | `Dict[str, Any]` | — | Container->host port publishing, as the real Docker SDK 'ports' dict, e.g. {'8080/tcp': 8080}. Incompatible with network_mode='host' and, per the Docker SDK, with the single `network` field already set here when publishi… _(full docs in schema.json + component README)_ |
+| `template_vars` | `bool` | `false` | Fill in run-time values written as `{name}` in entrypoint, command, env_vars, mounts and container_kwargs: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {ds}, {ds_nodash}, {ts}, {data_interval_st… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster concurrency pool to take a slot from. The number of slots is set on the deployment, not here. |
 | `docker_base_url` | `str` | — | Connect to a non-default Docker daemon (e.g. 'tcp://remote-host:2376') instead of the local daemon resolved by DOCKER_HOST/the default socket. Setting this switches to this component's own direct container-creation path… _(full docs in schema.json + component README)_ |
 | `tls_ca_cert_path` | `str` | — | Path to a CA cert file, for connecting to a TLS-secured Docker daemon (usually set together with docker_base_url). Setting this switches to the direct path. |
 | `tls_client_cert_path` | `str` | — | Path to a client cert file for TLS client auth. Requires tls_client_key_path too. |
 | `tls_client_key_path` | `str` | — | Path to a client key file for TLS client auth. Requires tls_client_cert_path too. |
 | `tls_verify` | `bool` | `true` | Verify the Docker daemon's TLS certificate. Only meaningful when docker_base_url/tls_ca_cert_path/tls_client_cert_path are set. |
 | `retrieve_output` | `bool` | `false` | Capture the container's combined stdout/stderr and attach it as asset metadata ('container_output', truncated to the last 4000 characters). The delegate path only prints container output to the run log, with no way to al… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)
 

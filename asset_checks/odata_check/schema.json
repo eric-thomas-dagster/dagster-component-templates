@@ -18,7 +18,9 @@
       "required": false
     },
     "service_url": {
-      "x-dagster-required-unless": ["resource_key"],
+      "x-dagster-required-unless": [
+        "resource_key"
+      ],
       "description": "Base OData service URL",
       "type": "string",
       "label": "Service URL",
@@ -86,7 +88,9 @@
       "ui:widget": "select"
     },
     "resource_key": {
-      "x-dagster-resource-type": ["ODataResource"],
+      "x-dagster-resource-type": [
+        "ODataResource"
+      ],
       "type": "string",
       "label": "Connection",
       "description": "Name (resource_key) of a OData connection in this project (a odata_resource component). It fills in whichever of these are left empty: service_url, auth_type, auth_username_env_var, auth_password_env_var, auth_token_env_var.",
@@ -142,6 +146,13 @@
         "WARN"
       ],
       "ui:widget": "select"
+    },
+    "blocking": {
+      "type": "boolean",
+      "label": "Blocking",
+      "description": "Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+      "required": false,
+      "default": false
     }
   },
   "tags": [

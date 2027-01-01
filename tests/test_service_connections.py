@@ -140,7 +140,7 @@ def test_load_from_aws(service, tmp_path, monkeypatch):
         if operation == "DeleteMessageBatch":
             deleted.extend(given["Entries"])
         return {"DescribeStream": {"StreamDescription": {"Shards": [{"ShardId": "0"}]}}, "GetShardIterator": {"ShardIterator": "i"},
-                "GetRecords": {"Records": [{"Data": json.dumps(r).encode()} for r in ROWS]}}.get(operation, {})
+                "GetRecords": {"Records": [{"Data": json.dumps(r).encode(), "SequenceNumber": "1"} for r in ROWS]}}.get(operation, {})
 
     monkeypatch.setattr(botocore.BaseClient, "_make_api_call", call)
     assert sorted(_load(service, tmp_path)["id"]) == [1, 2]

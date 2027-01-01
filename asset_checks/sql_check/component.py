@@ -202,6 +202,10 @@ class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
     )
 
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     check_name: Optional[str] = Field(
         default=None,
         description="Name of the asset check (default 'sql_check'). Set it to put two of these checks on one asset.",
@@ -232,6 +236,7 @@ class SqlCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             asset=asset_key,
             description=f"Run SQL and fail if the first row isn't all-truthy: {self.sql}",
             required_resource_keys=required_resource_keys,
+            blocking=self.blocking,
         )
         def sql_check(context) -> AssetCheckResult:
             import os

@@ -19,6 +19,12 @@ Creates a job over the configured asset and/or asset check selection so it shows
 | `description` | `str` | — | Description shown in the UI. |
 | `tags` | `Union[Dict[str, Any], List[str]]` | — | Tags applied to runs of this job. |
 
+### Sensor configuration
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `asset_selection` | `str` | — | Which assets the job runs, in Dagster's selection language, instead of a fixed list of keys: 'group:"sales"' for a whole group, '+key:"orders"' for an asset and everything before it. An asset added to the group later joi… _(full docs in schema.json + component README)_ |
+
 ### Other
 
 | Field | Type | Default | Description |

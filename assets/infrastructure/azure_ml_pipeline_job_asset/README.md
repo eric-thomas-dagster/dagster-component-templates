@@ -67,6 +67,19 @@ keeps the ones you already have running.
 | `owners` | `List[str]` | — | Asset owners. |
 | `kinds` | `List[str]` | — | Asset kinds (default azure, azureml). |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in parameters, data… _(full docs in schema.json + component README)_ |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Other
 
 | Field | Type | Default | Description |
@@ -83,6 +96,7 @@ keeps the ones you already have running.
 | `token_scope` | `str` | `"https://management.azure.com/.default"` | Entra ID scope of the token sent to the endpoint. |
 | `tenant_id_env_var` | `str` | — | Env var with the tenant ID (service principal). With the two below; else DefaultAzureCredential. |
 | `dry_run` | `bool` | `false` | Log the request; nothing is sent and no credential is built. |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)
 

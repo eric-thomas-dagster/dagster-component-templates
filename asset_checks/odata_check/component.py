@@ -178,6 +178,10 @@ class ODataCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     verify_ssl: bool = Field(default=True)
     timeout_seconds: int = Field(default=60)
 
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     severity: str = Field(
         default="ERROR", description="'ERROR' (default) or 'WARN' on failure"
     )
@@ -216,7 +220,7 @@ class ODataCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             else AssetCheckSeverity.ERROR
         )
 
-        @asset_check(asset=asset_key, name=check_name)
+        @asset_check(asset=asset_key, name=check_name, blocking=self.blocking)
         def _check(context) -> AssetCheckResult:
             auth, extra = component._resolve_auth()
             headers = {"Accept": "application/json"}

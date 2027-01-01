@@ -128,6 +128,10 @@ class SiffletCheckComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     poll_interval_seconds: float = Field(default=5.0, description="Seconds between status polls")
     timeout_seconds: int = Field(default=300, description="Max seconds to wait for monitor run")
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     severity_override: Optional[str] = Field(
         default=None,
         description="Optional — 'WARN' or 'ERROR'. Defaults to ERROR.",
@@ -154,6 +158,7 @@ class SiffletCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         )
 
         @asset_check(
+            blocking=self.blocking,
             name=self.check_name or "sifflet_check",
             asset=asset_key,
             description=f"Run Sifflet monitor {self.monitor_id} and surface results",

@@ -109,14 +109,18 @@
       "label": "Volumes",
       "description": "Raw Kubernetes Volume specs for the Job's Pod. Passed straight through -- not simplified, since volume types vary too much (hostPath, configMap, secret, PVC, ...).",
       "required": false,
-      "items": {"type": "object"}
+      "items": {
+        "type": "object"
+      }
     },
     "volume_mounts": {
       "type": "array",
       "label": "Volume Mounts",
       "description": "Raw Kubernetes VolumeMount specs for the Job's container. Passed straight through.",
       "required": false,
-      "items": {"type": "object"}
+      "items": {
+        "type": "object"
+      }
     },
     "timeout_seconds": {
       "type": "integer",
@@ -206,7 +210,12 @@
       "required": false
     },
     "backfill_policy_max_partitions_per_run": {
-      "x-dagster-visible-when": {"field": "backfill_policy", "values": ["multi_run"]},
+      "x-dagster-visible-when": {
+        "field": "backfill_policy",
+        "values": [
+          "multi_run"
+        ]
+      },
       "type": "integer",
       "label": "Backfill Policy Max Partitions Per Run",
       "description": "For backfill_policy='multi_run' only.",
@@ -333,6 +342,55 @@
       },
       "label": "Env From Secrets",
       "description": "Kubernetes Secrets whose contents are injected as env vars into the container. Same shape as env_from_config_maps (plain name, or {name, prefix, optional}).",
+      "required": false
+    },
+    "annotations": {
+      "type": "object",
+      "label": "Annotations",
+      "description": "Kubernetes annotations on the Job's Pod, e.g. {'iam.amazonaws.com/role': 'ml-runner'}.",
+      "required": false
+    },
+    "env_from_secret_keys": {
+      "type": "object",
+      "label": "Env From Secret Keys",
+      "description": "Variables filled from ONE key of a Kubernetes Secret: {DB_PASSWORD: {secret: 'warehouse-creds', key: 'password'}}. Use env_from_secrets to load a whole Secret.",
+      "required": false
+    },
+    "resource_limits": {
+      "type": "object",
+      "label": "Resource Limits",
+      "description": "Any other resource limits, e.g. {'nvidia.com/gpu': '1', 'ephemeral-storage': '10Gi'}. Added to cpu_limit and memory_limit.",
+      "required": false
+    },
+    "resource_requests": {
+      "type": "object",
+      "label": "Resource Requests",
+      "description": "Any other resource requests, e.g. {'ephemeral-storage': '5Gi'}. Added to cpu_request and memory_request.",
+      "required": false
+    },
+    "pod_spec_config": {
+      "type": "object",
+      "label": "Pod Spec Config",
+      "description": "Raw Kubernetes PodSpec settings this component has no field for, e.g. {init_containers: [...], security_context: {...}}. They win over the fields here.",
+      "required": false
+    },
+    "container_config": {
+      "type": "object",
+      "label": "Container Config",
+      "description": "Raw Kubernetes Container settings this component has no field for, e.g. {security_context: {...}, working_dir: '/app'}. They win over the fields here; env and env_from are added to them.",
+      "required": false
+    },
+    "template_vars": {
+      "type": "boolean",
+      "label": "Template Vars",
+      "description": "Fill in run-time values written as `{name}` in image, command, args, env_vars, labels, annotations, volumes, volume_mounts and the raw configs: {partition_key}, {partition_date}, {partition_start}, {partition_end}, {ds}, {ds_nodash}, {ts}, {data_interval_start}, {data_interval_end}, {run_id}. A date also takes a format or an offset: {ts:%H}, {ds:-1d}. Write `{ds}`, not `{{ ds }}`: double braces are filled in when the project loads, not when it runs. Off: only {partition_key} is filled in, on a partitioned run.",
+      "required": false,
+      "default": false
+    },
+    "pool": {
+      "type": "string",
+      "label": "Pool",
+      "description": "Dagster concurrency pool to take a slot from. The number of slots is set on the deployment, not here.",
       "required": false
     },
     "kubeconfig_file": {

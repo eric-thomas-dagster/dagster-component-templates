@@ -429,7 +429,6 @@ def test_create_directory_validation(mod, kwargs, message):
 @pytest.mark.parametrize("kwargs, message", [
     (dict(dest_url="b", dtype_mapping={"a": "str"}), "only apply when the files are read"),
     (dict(dest_url="b", json_lines=True), "only apply when the files are read"),
-    (dict(dest_url="b", include_preview_metadata=True), "only apply when the files are read"),
     (dict(dest_url="b", dest_format="csv", row_delimiter="\r\n"), "one character"),
     (dict(dest_url="b", dest_format="csv", partition_date_column="d"), "time-partitioned"),
     (dict(dest_url="b", dest_format="csv", dtype_mapping="{not json"), "not a mapping or valid JSON"),
@@ -466,3 +465,12 @@ def test_run_config_dest_url_replaces_the_destination(tmp_path):
         assert dg.materialize(list(defs.assets), run_config={"ops": {"copy": {"config": config}}}).success
         assert (tmp_path / dest).read_text(encoding="utf-8") == text
     assert not (tmp_path / "x.txt").exists()
+
+
+def test_a_plain_copy_loads_with_the_preview_on(mod, tmp_path):
+    """Tools switch the preview on for every step; a copy that doesn't open the files has nothing to show, and still copies."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a/x.bin").write_bytes(b"1")
+    made = mod.ObjectStoreCopyAssetComponent(asset_name="c", source_url=str(tmp_path / "a"), dest_url=str(tmp_path / "b"), wildcard="*", include_preview_metadata=True)
+    defs = made.build_defs(None)
+    assert dg.materialize(list(defs.assets)).success and (tmp_path / "b/x.bin").read_bytes() == b"1"

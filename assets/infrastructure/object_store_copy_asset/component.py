@@ -2675,7 +2675,6 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     ("read_as_text", False), ("json_path_mappings", None), ("collection_reference", None),
                     ("source_compression", None), ("row_delimiter", None), ("dtype_mapping", None), ("json_orient", None),
                     ("json_lines", False), ("json_native_types", False), ("sheet_name", None),
-                    ("include_preview_metadata", False),
                 ) if getattr(self, f) != default
             ]
             if read_write:

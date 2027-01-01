@@ -53,6 +53,21 @@ use for new entries): `tested` and `unit_tested` mean `unit`.
 When you're building a component, default to omitting `validation`
 (unverified). Only set it when you genuinely meet the bar.
 
+## Keeping `live` up to date
+
+Dagster already records what ran, so read it from there after testing in
+a real project, instead of editing entries by hand:
+
+```bash
+python tools/live_from_runs.py ~/projects/my_project          # shows what would change
+python tools/live_from_runs.py ~/projects/my_project --write  # changes manifest.json
+```
+
+For a deployment, pass its code and `--made` (when each asset was last
+made; see the tool's help). It never lowers a level. Resources, tool
+servers and checks aren't proven by an asset run, so set those by hand
+once you have seen them work.
+
 ## Evidence URL
 
 Point at a walkthrough doc (`examples/<demo>.md`) or a README section
@@ -107,9 +122,8 @@ the producer side.
 
 ## Counts at last update
 
-As of 2026-12-14 (1,618 entries): `live` 688, `code` 680, `unit` 21,
-`component_only` 11, `infra` 11, `tested` 6, `unverified` 4,
-`unit_tested` 1, no `validation` block (unverified) 196. Regenerate
+As of 2027-01-01 (1,682 entries): `live` 762, `code` 673, `unit` 43,
+`component_only` 11, `infra` 2, no `validation` block (unverified) 191. Regenerate
 these counts with:
 
 ```bash

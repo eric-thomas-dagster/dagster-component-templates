@@ -23,6 +23,11 @@ from pydantic import Field
 
 
 # BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
+def _text(value):
+    """Redis answers in bytes, unless its connection asks for text. Either way, text."""
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+
 def _for_any_job(request):
     """The run request, with settings any job can take.
 
@@ -163,9 +168,9 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
             """Sensor that reads new entries from a Redis Stream."""
             import os
 
-            # cursor stores the last-seen entry ID
-            # "0-0" reads from beginning; "$" reads only new entries
-            last_id = context.cursor or ("0-0" if start_from_beginning else "$")
+            # The cursor is the last entry seen. "$" is an older version's "only new ones", which never found any: it means
+            # "from this moment", and each look was a new moment.
+            last_id = context.cursor if context.cursor != "$" else None
 
             if resource_key:
                 # Credentials/host/port come from the registered RedisResource;
@@ -199,21 +204,31 @@ class RedisStreamsMonitorSensorComponent(Component, Model, Resolvable):
                     return SensorResult(skip_reason=f"Failed to connect to Redis: {e}")
 
             run_requests = []
-            new_last_id = last_id
 
             try:
+                if not last_id:
+                    newest = [] if start_from_beginning else r.xrevrange(stream_name, count=1)
+                    last_id = _text(newest[0][0]) if newest else "0-0"
+                    if newest:
+                        return SensorResult(skip_reason=f"Watching '{stream_name}' for entries after {last_id}", cursor=last_id)
                 results = r.xread(
                     streams={stream_name: last_id},
                     count=max_entries_per_poll,
-                    block=0,  # non-blocking
+                    block=None,  # don't wait; 0 would wait forever
                 )
             except Exception as e:
                 context.log.error(f"Error reading Redis Stream '{stream_name}': {e}")
                 return SensorResult(skip_reason=f"Error reading Redis Stream: {e}")
 
+            new_last_id = last_id
             if results:
-                for _stream, entries in results:
+                # redis-py gives a list of pairs, or a dict of (nested) lists with the newer protocol.
+                for _stream, entries in results.items() if isinstance(results, dict) else results:
+                    if entries and isinstance(entries[0], list):
+                        entries = [e for chunk in entries for e in chunk]
                     for entry_id, fields in entries:
+                        entry_id = _text(entry_id)
+                        fields = {_text(k): _text(v) for k, v in fields.items()}
                         run_requests.append(
                             _for_any_job(RunRequest(
                                 run_key=f"{stream_name}-{entry_id}",

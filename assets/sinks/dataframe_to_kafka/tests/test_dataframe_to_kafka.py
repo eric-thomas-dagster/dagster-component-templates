@@ -318,3 +318,18 @@ def test_expression_strategy_raises_on_missing_value(monkeypatch):
     )
     with pytest.raises(Exception, match="requires column 'shard_id'"):
         _materialize(sink, [{"id": 1, "shard_id": None}])
+
+
+def test_a_message_kafka_refuses_fails_the_run(monkeypatch):
+    """send() only queues a message. A refusal is in what it returns, and used to go unseen: the run said 'sent'."""
+    _install_fake_kafka(monkeypatch)
+
+    class _Answer:
+        def __init__(self, exception=None):
+            self.exception = exception
+
+    answers = iter([_Answer(), _Answer(ValueError("message too large")), _Answer()])
+    monkeypatch.setattr(_FakeKafkaProducer, "send", lambda self, topic, **k: next(answers))
+    component = DataframeToKafkaComponent(asset_name="out", upstream_asset_key="orders_raw", topic="t", bootstrap_servers="b:9092")
+    with pytest.raises(Exception, match=r"did not take 1 of 3 message\(s\); 2 were sent.*row 1.*message too large"):
+        dg.materialize([_upstream([{"a": 1}, {"a": 2}, {"a": 3}]), *component.build_defs(None).assets], resources={"io_manager": dg.InMemoryIOManager()})

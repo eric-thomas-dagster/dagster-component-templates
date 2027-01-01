@@ -24,6 +24,9 @@ class _FakeMessage:
     def error(self):
         return None
 
+    def partition(self):
+        return 0
+
 
 class _FakeKafkaError(Exception):
     _PARTITION_EOF = "PARTITION_EOF_SENTINEL"
@@ -33,14 +36,22 @@ class _FakeConsumer:
     """next_batch is set per-test on the CLASS before materializing -- a real instance attribute
     can't be injected ahead of construction since the component builds the Consumer itself."""
     next_batch: list = []
+    unreachable = False
 
     def __init__(self, config):
         self.config = config
         self._messages = list(_FakeConsumer.next_batch)
         self._idx = 0
+        _FakeConsumer.last = self
+        self.commits = 0
+        self.closed = False
 
-    def subscribe(self, topics):
-        pass
+    def list_topics(self, topic, timeout):
+        if _FakeConsumer.unreachable:
+            raise _FakeKafkaError("Broker transport failure")
+
+    def subscribe(self, topics, on_assign=None):
+        on_assign(self, [types.SimpleNamespace(partition=0)])
 
     def assign(self, partitions):
         pass
@@ -52,11 +63,11 @@ class _FakeConsumer:
         self._idx += 1
         return msg
 
-    def commit(self):
-        pass
+    def commit(self, asynchronous=True):
+        self.commits += 1
 
     def close(self):
-        pass
+        self.closed = True
 
 
 @pytest.fixture(autouse=True)
@@ -68,6 +79,7 @@ def _fake_confluent_kafka(monkeypatch):
     monkeypatch.setitem(sys.modules, "confluent_kafka", fake_mod)
     yield
     _FakeConsumer.next_batch = []
+    _FakeConsumer.unreachable = False
 
 
 @pytest.fixture()
@@ -233,3 +245,36 @@ def test_blocking_asset_check_failure_halts_the_run(mod, tmp_path):
     _FakeConsumer.next_batch = [_FakeMessage({"id": 1, "amount": -5.0})]
     with pytest.raises(Exception, match="blocking asset check"):
         dg.materialize([asset, *checks])
+
+
+def test_messages_are_confirmed_only_after_the_write(mod, tmp_path):
+    _FakeConsumer.next_batch = [_FakeMessage({"id": 1})]
+    asset = list(_component(mod, tmp_path / "no" / "such" / "db.sqlite").build_defs(None).assets)[0]
+    assert not dg.materialize([asset], raise_on_error=False).success
+    assert _FakeConsumer.last.commits == 0 and _FakeConsumer.last.closed  # the next run reads them again
+    asset = list(_component(mod, tmp_path / "db.sqlite").build_defs(None).assets)[0]
+    assert dg.materialize([asset]).success
+    assert _FakeConsumer.last.commits == 1
+
+
+def test_kafka_out_of_reach_is_not_an_empty_topic(mod, tmp_path):
+    _FakeConsumer.unreachable = True
+    asset = list(_component(mod, tmp_path / "db.sqlite").build_defs(None).assets)[0]
+    with pytest.raises(Exception, match="Could not read from Kafka: Broker transport failure"):
+        dg.materialize([asset])
+
+
+def test_kafka_connection_next_to_a_database_and_nested_values(mod, tmp_path):
+    class Kafka(dg.ConfigurableResource):
+        def confluent_settings(self):
+            return {"bootstrap.servers": "shared:9093", "security.protocol": "SASL_SSL", "sasl.password": "p", "ssl.ca.location": "ca.pem"}
+
+    _FakeConsumer.next_batch = [_FakeMessage({"id": 1, "tags": ["ä"], "who": {"a": 1}})]
+    db = tmp_path / "db.sqlite"
+    asset = list(_component(mod, db, bootstrap_servers=None, kafka_resource_key="kafka").build_defs(None).assets)[0]
+    assert dg.materialize([asset], resources={"kafka": Kafka()}).success
+    used = _FakeConsumer.last.config
+    assert (used["bootstrap.servers"], used["security.protocol"], used["ssl.ca.location"]) == ("shared:9093", "SASL_SSL", "ca.pem")
+    assert used["group.id"] == "dagster-ingestion" and used["enable.auto.commit"] is False
+    with sqlalchemy.create_engine(f"sqlite:///{db}").connect() as c:
+        assert c.execute(sqlalchemy.text("select id, tags, who from orders")).fetchall() == [(1, '["ä"]', '{"a": 1}')]

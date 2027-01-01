@@ -54,3 +54,26 @@ def test_resource_key_set_but_not_registered_fails_loudly(mod, fake):
     source = _component(mod, resource_key="missing_key").build_defs(None).assets[0]
     with pytest.raises(Exception, match="missing_key"):
         dg.materialize([source])
+
+
+def test_reads_every_type_from_a_connection_that_answers_in_text(mod, fake):
+    fake.store.clear()
+    fake.store.update({
+        "session:h": {"type": "hash", "value": {"a": "1"}}, "session:s": {"type": "string", "value": "x"},
+        "session:l": {"type": "list", "value": ["p", "q"]}, "session:z": {"type": "zset", "value": ["n"]},
+        "session:x": {"type": "stream", "value": None},
+    })
+    fake.type = lambda self, key: fake.store[key]["type"]
+    try:
+        source = _component(mod, resource_key="redis_shared").build_defs(None).assets[0]
+        df = dg.materialize([source], resources={"redis_shared": FakeRedisResource(FakeRedis())}).output_for_node("redis_sessions")
+    finally:
+        fake.type = lambda self, key: fake.store[key]["type"].encode()
+    assert sorted(df["key"]) == ["session:h", "session:l", "session:s", "session:z"]  # each once; no reader for a stream
+    assert df.set_index("key").loc["session:l", "value"] == "['p', 'q']"
+
+
+def test_limit(mod, fake):
+    fake.store.update({f"session:{n}".encode(): {"type": "string", "value": b"v"} for n in range(10)})
+    source = _component(mod, limit=4).build_defs(None).assets[0]
+    assert len(dg.materialize([source]).output_for_node("redis_sessions")) == 4

@@ -48,6 +48,18 @@ from pydantic import Field
 # ── Queue dispatchers ─────────────────────────────────────────────────
 
 
+def _reach_kafka(consumer, topic, said):
+    """Fail now when Kafka can't be reached or refuses the login, with its own reason.
+
+    A consumer itself only keeps trying, which looks the same as a topic without messages. `said` is filled by the
+    consumer's error_cb."""
+    try:
+        consumer.list_topics(topic, timeout=20)
+    except Exception as e:
+        consumer.poll(1)  # hands over what error_cb was told
+        raise RuntimeError(f"Could not read from Kafka: {'; '.join(dict.fromkeys(said)) or e}") from e
+
+
 class _KafkaConsumer:
     """Thin wrapper over confluent-kafka's Consumer.
 
@@ -61,23 +73,27 @@ class _KafkaConsumer:
       extra_config: {any librdkafka config}
     """
 
-    def __init__(self, cfg: Dict[str, Any], log):
+    def __init__(self, cfg: Dict[str, Any], log, connection=None):
         try:
             from confluent_kafka import Consumer
         except ImportError:
             raise ImportError("streaming_consumer with kind=kafka needs: pip install confluent-kafka")
         import os as _os
 
-        bootstrap = cfg.get("bootstrap_servers")
+        if connection is not None and not hasattr(connection, "confluent_settings"):
+            raise ValueError(f"kafka_resource_key names a {type(connection).__name__}, not a Kafka connection (KafkaResourceComponent).")
+        shared = dict(connection.confluent_settings()) if connection is not None else {}
+        bootstrap = cfg.get("bootstrap_servers") or shared.get("bootstrap.servers")
         if not bootstrap and cfg.get("bootstrap_servers_env_var"):
             bootstrap = _os.environ.get(cfg["bootstrap_servers_env_var"])
         if not bootstrap:
-            raise ValueError("kafka queue requires `bootstrap_servers` or `bootstrap_servers_env_var`.")
+            raise ValueError("kafka queue requires a connection (`kafka_resource_key`), `bootstrap_servers` or `bootstrap_servers_env_var`.")
         group_id = cfg.get("group_id")
         if not group_id:
             raise ValueError("kafka queue requires `group_id`.")
 
         conf: Dict[str, Any] = {
+            **shared,
             "bootstrap.servers": bootstrap,
             "group.id": group_id,
             "auto.offset.reset": cfg.get("auto_offset_reset", "latest"),
@@ -112,8 +128,11 @@ class _KafkaConsumer:
             else:
                 conf[k] = v
 
+        said: list = []
+        conf.setdefault("error_cb", lambda e: said.append(str(e.str())))
         self._consumer = Consumer(conf)
         self._topic = cfg["topic"]
+        _reach_kafka(self._consumer, self._topic, said)
         self._consumer.subscribe([self._topic])
         self._log = log
         self._value_deserializer = (cfg.get("value_deserializer") or "json").lower()
@@ -416,10 +435,15 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
     queue: Dict[str, Any] = Field(
         description=(
             "Queue config. `{kind: kafka, topic, bootstrap_servers OR "
-            "bootstrap_servers_env_var, group_id, auto_offset_reset?, "
+            "bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, "
             "value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. "
             "v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats."
         ),
+    )
+    kafka_resource_key: Optional[str] = Field(
+        default=None,
+        description="Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, sasl_* and ssl_* settings in queue. Distinct from sink.resource_key, which is where the rows go.",
+        json_schema_extra={"x-dagster-resource-type": ["KafkaResource"], "ui:widget": "resource-picker"},
     )
     batch_size: int = Field(
         default=100, ge=1,
@@ -509,7 +533,8 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
         for k in _kinds:
             all_tags[f"dagster/kind/{k}"] = ""
 
-        required_resource_keys = {sink_cfg["resource_key"]}
+        kafka_resource_key = self.kafka_resource_key
+        required_resource_keys = {k for k in (sink_cfg["resource_key"], kafka_resource_key) if k}
 
         @asset(
             key=AssetKey.from_user_string(asset_name),
@@ -528,7 +553,9 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                 raise ImportError("streaming_consumer requires polars: pip install polars")
 
             consumer_cls = _QUEUE_DISPATCHERS[kind]
-            consumer = consumer_cls(queue_cfg, context.log)
+            consumer = consumer_cls(
+                queue_cfg, context.log, getattr(context.resources, kafka_resource_key) if kafka_resource_key else None
+            )
 
             context.log.info(
                 f"streaming_consumer[{kind}] topic={queue_cfg.get('topic')!r} "
@@ -559,7 +586,7 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                     if not batch_rows:
                         continue
 
-                    df = pl.DataFrame(batch_rows).lazy()
+                    df = pl.DataFrame(batch_rows, infer_schema_length=None).lazy()
                     df = _apply_ops(pl, df, transform_ops)
                     materialized = df.collect()
                     rows_written = 0

@@ -70,9 +70,14 @@ class CacheInvalidationJobComponent(dg.Component, dg.Model, dg.Resolvable):
     default_status: str = Field(default="STOPPED", description="STOPPED | RUNNING")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Dagster job tags")
 
-    redis_url_env: str = Field(default="REDIS_URL", description="redis://[user:pass@]host:port[/db]")
+    redis_url_env: str = Field(default="REDIS_URL", description="Env var with the Redis address, redis://[user:pass@]host:port[/db]. Not used with resource_key.")
+    resource_key: Optional[str] = Field(
+        default=None,
+        description="Key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of redis_url_env.",
+        json_schema_extra={"x-dagster-resource-type": ["RedisResource"], "ui:widget": "resource-picker"},
+    )
     pattern: Optional[str] = Field(default=None, description="Key glob pattern (e.g. 'session:*'). If None, FLUSHDB.")
-    db: int = Field(default=0)
+    db: Optional[int] = Field(default=None, description="Redis database number to clear. Unset: the one in the address or connection.")
     batch_size: int = Field(default=500)
 
     @model_validator(mode="before")
@@ -89,11 +94,19 @@ class CacheInvalidationJobComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         _self = self
 
-        @dg.op(name=f"{self.job_name}_op")
+        @dg.op(name=f"{self.job_name}_op", required_resource_keys={self.resource_key} if self.resource_key else set())
         def _the_op(context: dg.OpExecutionContext):
             self = _self  # so body can use `self.<field>`
-            import redis, os
-            client = redis.from_url(_require_env(self.redis_url_env), db=self.db)
+            if self.resource_key:
+                client = getattr(context.resources, self.resource_key).get_client()
+            else:
+                import redis
+
+                client = redis.from_url(_require_env(self.redis_url_env))
+            # Not from_url(db=...): a number in the address would win, and the wrong database would be cleared.
+            settings = client.connection_pool.connection_kwargs
+            if self.db is not None:
+                settings["db"] = self.db
             if self.pattern:
                 deleted = 0
                 cursor, batch = 0, []
@@ -105,9 +118,12 @@ class CacheInvalidationJobComponent(dg.Component, dg.Model, dg.Resolvable):
                     if cursor == 0:
                         break
                 context.log.info(f"deleted {deleted} keys matching {self.pattern}")
+                context.add_output_metadata({"keys_deleted": deleted})
             else:
+                count = client.dbsize()
                 client.flushdb()
-                context.log.info(f"flushed db {self.db}")
+                context.log.info(f"flushed db {settings.get('db') or 0}: {count} keys")
+                context.add_output_metadata({"keys_deleted": count})
 
         @dg.job(name=self.job_name, tags=self.tags or None)
         def _the_job():

@@ -673,7 +673,8 @@ group_name=group_name,
                 f"Writing {len(records)} rows to Redis (mode: {write_mode}, key_column: {key_column})"
             )
 
-            for row in records:
+            pipe = r.pipeline(transaction=False)  # 1,000 rows in one trip to the server
+            for n, row in enumerate(records, 1):
                 # A missing value (NaN, NaT) is None: left out of a hash, null in JSON.
                 row = {k: None if pd.api.types.is_scalar(v) and pd.isna(v) else v for k, v in row.items()}
                 if row[key_column] is None:
@@ -684,21 +685,24 @@ group_name=group_name,
                     mapping = {
                         str(k): str(v) for k, v in row.items() if v is not None
                     }
-                    r.hset(key, mapping=mapping)
+                    pipe.hset(key, mapping=mapping)
                 elif write_mode == "string":
                     # Serialize entire row as JSON string
-                    r.set(key, json.dumps(row, default=str))
+                    pipe.set(key, json.dumps(row, default=str))
                 elif write_mode == "list":
                     # Append value (all fields except key as JSON) to a list
                     value = {k: v for k, v in row.items() if k != key_column}
-                    r.rpush(key, json.dumps(value, default=str))
+                    pipe.rpush(key, json.dumps(value, default=str))
                 else:
                     raise ValueError(
                         f"Invalid write_mode='{write_mode}'. Use 'hash', 'string', or 'list'."
                     )
 
                 if expire_seconds:
-                    r.expire(key, expire_seconds)
+                    pipe.expire(key, expire_seconds)
+                if n % 1000 == 0:
+                    pipe.execute()
+            pipe.execute()
 
             context.log.info(f"Successfully wrote {len(records)} keys to Redis")
             return MaterializeResult(

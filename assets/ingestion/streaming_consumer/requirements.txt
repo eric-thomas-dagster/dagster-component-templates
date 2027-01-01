@@ -1,4 +1,5 @@
 polars>=1.0.0
+pyarrow  # a DuckDB sink reads the batches through it
 
 # Install ONE queue backend depending on which you use:
 #   confluent-kafka>=2.0.0     # for queue.kind: kafka

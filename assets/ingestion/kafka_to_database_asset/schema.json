@@ -401,6 +401,14 @@
       "description": "Blocking (or non-blocking) SQL checks run against the just-landed partition: [{name: str, sql: str, blocking: bool}, ...]. Each `sql`'s first row's first column is a violation count (0 passes, any other value fails) -- same convention as sql_transform's own `checks:` field. `{partition_key}` in `sql` is substituted with the run's partition key (same token substitution table_name already uses), so a check can scope itself to the partition just written, e.g. \"SELECT COUNT(*) FROM orders WHERE _partition_key = '{partition_key}' AND amount < 0\".",
       "required": false,
       "default": null
+    },
+    "kafka_resource_key": {
+      "x-dagster-resource-type": ["KafkaResource"],
+      "ui:widget": "resource-picker",
+      "type": "string",
+      "label": "Kafka Resource Key",
+      "description": "Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, security and sasl fields. Distinct from resource_key, which is where the rows go.",
+      "required": false
     }
   },
   "tags": [

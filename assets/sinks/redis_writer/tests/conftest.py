@@ -68,6 +68,20 @@ def materialize_upstream_days(upstream_def, instance, io_manager, days):
         assert r.success
 
 
+class FakePipeline:
+    """Keeps the commands until execute(), like redis-py's."""
+
+    def __init__(self, client):
+        self.client, self.commands = client, []
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self.commands.append((name, a, k))
+
+    def execute(self):
+        done, self.commands = [getattr(self.client, n)(*a, **k) for n, a, k in self.commands], []
+        return done
+
+
 class FakeRedis:
     """In-memory redis. The 'server' state is class-level so the inline client and a
     resource-provided client see the same data; `constructed` records inline constructions."""
@@ -79,6 +93,9 @@ class FakeRedis:
     def __init__(self, host=None, port=None, password=None, db=None, ssl=None, **kw):
         self.cfg = {"host": host, "port": port, "password": password, "db": db, "ssl": ssl}
         FakeRedis.constructed.append(self)
+
+    def pipeline(self, transaction=True):
+        return FakePipeline(self)
 
     def hset(self, key, mapping=None):
         FakeRedis.store.setdefault(key, {}).update(mapping)

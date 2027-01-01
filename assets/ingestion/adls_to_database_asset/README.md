@@ -230,6 +230,7 @@ component turns those back into the path text before using them.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `azure_account_url_env_var` | `str` | — | Env var with a full, already-authenticated Azure Blob service account URL -- 'https://<account>.blob.core.windows.net' with a SAS token appended as its query string (e.g. '...core.windows.net/?sv=2023-01-03&sp=rwdlacx&se… _(full docs in schema.json + component README)_ |
+| `adls_resource_key` | `str` | — | Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here. |
 | `azure_account_name_env_var` | `str` | — | Env var with the storage account name. Only used when connection_string_env_var is not set; must be paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var. |
 | `azure_account_key_env_var` | `str` | — | Env var with the storage account key. Only used when connection_string_env_var and azure_sas_token_env_var are both not set; must be paired with azure_account_name_env_var. |
 | `azure_sas_token_env_var` | `str` | — | Env var with a SAS (Shared Access Signature) token. Alternative to azure_account_key_env_var for when the storage account's full key shouldn't be handed out -- set this instead of (not in addition to) azure_account_key_e… _(full docs in schema.json + component README)_ |

@@ -18,7 +18,7 @@ or the existing `prometheus_resource` (pushgateway).
 """
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Literal
 
 import pandas as pd
@@ -402,7 +402,7 @@ class DataframeFromPrometheusComponent(Component, Model, Resolvable):
 
             base = cfg.server_url.rstrip("/")
             if cfg.range_query:
-                end = datetime.utcnow()
+                end = datetime.now(timezone.utc)
                 start = end - timedelta(seconds=cfg.range_seconds)
                 params = {
                     "query": _substitute_partition(cfg.query, _partition_vars(context)),

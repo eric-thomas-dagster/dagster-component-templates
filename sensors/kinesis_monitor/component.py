@@ -6,6 +6,7 @@ Per-shard sequence numbers are tracked in the sensor cursor.
 """
 
 import json
+from datetime import datetime, timezone
 from typing import Optional
 
 from dagster import (
@@ -180,7 +181,11 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                 return SensorResult(skip_reason=f"Error listing Kinesis shards: {e}")
 
             run_requests = []
-            new_cursor_data = dict(cursor_data)
+            unreadable = []
+            # "LATEST" means "what arrives after the sensor started". Kinesis forgets that place between two looks, so
+            # the first look writes down the time and later ones read on from there.
+            started_at = cursor_data.get("started_at") or datetime.now(timezone.utc).isoformat()
+            new_cursor_data = {**cursor_data, "started_at": started_at}
 
             for shard in shards:
                 shard_id = shard["ShardId"]
@@ -194,6 +199,13 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                             ShardIteratorType="AFTER_SEQUENCE_NUMBER",
                             StartingSequenceNumber=cursor_data[shard_id],
                         )
+                    elif initial_position == "LATEST":
+                        iterator_response = client.get_shard_iterator(
+                            StreamName=stream_name,
+                            ShardId=shard_id,
+                            ShardIteratorType="AT_TIMESTAMP",
+                            Timestamp=datetime.fromisoformat(started_at),
+                        )
                     else:
                         iterator_response = client.get_shard_iterator(
                             StreamName=stream_name,
@@ -206,6 +218,12 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                         ShardIterator=shard_iterator,
                         Limit=max_records_per_shard,
                     )
+                    for _ in range(10):  # an empty answer can also mean "not there yet": read on
+                        if records_response.get("Records") or not records_response.get("MillisBehindLatest") or not records_response.get("NextShardIterator"):
+                            break
+                        records_response = client.get_records(
+                            ShardIterator=records_response["NextShardIterator"], Limit=max_records_per_shard
+                        )
 
                     for record in records_response.get("Records", []):
                         sequence_number = record["SequenceNumber"]
@@ -239,6 +257,7 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
 
                 except Exception as e:
                     context.log.error(f"Error reading shard {shard_id}: {e}")
+                    unreadable.append(f"{shard_id}: {e}")
                     continue
 
             if run_requests:
@@ -252,7 +271,7 @@ class KinesisMonitorSensorComponent(Component, Model, Resolvable):
                 )
 
             return SensorResult(
-                skip_reason=f"No new records in Kinesis stream '{stream_name}'",
+                skip_reason="Could not read " + "; ".join(unreadable) if unreadable else f"No new records in Kinesis stream '{stream_name}'",
                 cursor=json.dumps(new_cursor_data),
             )
 

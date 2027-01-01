@@ -30,6 +30,7 @@ category eq 'Electronics' and price gt 100.0
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here. |
 | `connection_string_env_var` | `str` | — | Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite). |
 
 ### Execution

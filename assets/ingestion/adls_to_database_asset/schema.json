@@ -292,7 +292,12 @@
       "x-dagster-widget": "column"
     },
     "dynamic_partition_name": {
-      "x-dagster-visible-when": {"field": "partition_type", "values": ["dynamic"]},
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      },
       "x-dagster-group": "partitions",
       "type": "string",
       "label": "Dynamic Partition Name",
@@ -336,7 +341,18 @@
       "default": null
     },
     "resource_key": {
-      "x-dagster-resource-type": ["ClickHouseResource", "Db2Resource", "DorisResource", "MongoDBResource", "MssqlResource", "OracleResource", "PostgresResource", "StarRocksResource", "TeradataResource", "TimescaleDBResource"],
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "Db2Resource",
+        "DorisResource",
+        "MongoDBResource",
+        "MssqlResource",
+        "OracleResource",
+        "PostgresResource",
+        "StarRocksResource",
+        "TeradataResource",
+        "TimescaleDBResource"
+      ],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
@@ -535,6 +551,16 @@
       "label": "Collection Reference",
       "description": "JSON only, with json_path_mappings: the array iterated for rows (ADF's collectionReference, e.g. \"$['orders']\"): one row per element, a document whose array is missing or empty gives no row. Unset: one row per document (a file holding a top-level array is one document per element).",
       "required": false
+    },
+    "adls_resource_key": {
+      "type": "string",
+      "label": "Azure Storage Connection",
+      "description": "Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "AdlsResource"
+      ]
     }
   },
   "tags": [

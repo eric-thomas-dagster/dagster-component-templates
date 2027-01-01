@@ -267,6 +267,16 @@
       "label": "Connection String Env Var",
       "description": "Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite).",
       "required": false
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Azure Storage Connection",
+      "description": "Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "AdlsResource"
+      ]
     }
   }
 }

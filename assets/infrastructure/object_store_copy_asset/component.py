@@ -2641,6 +2641,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="after")
     def _validate_destination_and_options(self):
         name = "ObjectStoreCopyAssetComponent"
+        if self.operation == "copy" and self.mode == "copy" and (self.source_url or "").endswith("/") and not self.source_url.startswith("http") and not _wildcard_mode(self):
+            self.wildcard, self.recursive = "*", True  # a folder: everything in it, not one file with that name
         wildcard_mode = _wildcard_mode(self)
         if not self.dest_url and not self.dest_table:
             raise ValueError(f"{name}: dest_url is required (or dest_table, to load the files into a table instead).")

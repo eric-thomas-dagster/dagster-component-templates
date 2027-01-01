@@ -594,6 +594,10 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "embedded SAS token this way (confirmed live against the installed azure-storage-blob SDK).",
                     json_schema_extra={"ui:widget": "env_var"},
     )
+    adls_resource_key: Optional[str] = Field(
+        default=None,
+        description="Name (resource_key) of an Azure storage connection in this project. Its login is used instead of the connection settings here.",
+    )
     connection_string_env_var: Optional[str] = Field(
         default=None,
         description="Env var with an ADLS connection string. Set this OR azure_account_name_env_var paired with "
@@ -981,9 +985,9 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         has_conn_str = bool(self.connection_string_env_var)
         has_key_pair = bool(self.azure_account_name_env_var and self.azure_account_key_env_var)
         has_sas_pair = bool(self.azure_account_name_env_var and self.azure_sas_token_env_var)
-        if not (has_account_url or has_conn_str or has_key_pair or has_sas_pair):
+        if not (self.adls_resource_key or has_account_url or has_conn_str or has_key_pair or has_sas_pair):
             raise ValueError(
-                "ADLSToDatabaseAssetComponent: set azure_account_url_env_var, OR connection_string_env_var, OR "
+                "ADLSToDatabaseAssetComponent: choose a connection (adls_resource_key), OR set azure_account_url_env_var, OR connection_string_env_var, OR "
                 "azure_account_name_env_var paired with EITHER azure_account_key_env_var OR azure_sas_token_env_var."
             )
         return self
@@ -1075,7 +1079,7 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
             backfill_policy=backfill_policy,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.adls_resource_key) if k},
         )
         def adls_to_database_asset(context: AssetExecutionContext, config: ADLSFileConfig):
             if _column_lineage_md:
@@ -1165,7 +1169,9 @@ class ADLSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     "file_format": _self.file_format,
                 })
 
-            if _self.azure_account_url_env_var:
+            if _self.adls_resource_key:
+                client = getattr(context.resources, _self.adls_resource_key).get_blob_client()
+            elif _self.azure_account_url_env_var:
                 # A full, already-authenticated account URL (e.g. a SAS URL with the token in its own
                 # query string) -- credential=None here is deliberate: BlobServiceClient parses the SAS
                 # token straight out of account_url's query string itself (confirmed live against the

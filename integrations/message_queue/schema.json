@@ -1,0 +1,479 @@
+{
+  "component_type": "dagster_community_components.MessageQueueComponent",
+  "description": "Work with one message queue (Azure Storage, Amazon SQS or RabbitMQ): save its messages into a table, start a job or agent for each message, or send rows to it.",
+  "summary": "One queue: save its messages, start runs from them, or send rows to it.",
+  "category": "integration",
+  "icon": "MessageSquare",
+  "x-dagster-io": {
+    "inputs": {
+      "type": "DataFrame",
+      "description": "Optional: the rows to send to the queue"
+    },
+    "outputs": {
+      "type": "MaterializeResult",
+      "description": "Messages saved to a table, runs started, or rows sent"
+    }
+  },
+  "attributes": {
+    "service": {
+      "type": "string",
+      "enum": [
+        "azure_queue",
+        "sqs",
+        "rabbitmq"
+      ],
+      "label": "Service",
+      "description": "Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.",
+      "required": true
+    },
+    "queue_name": {
+      "type": "string",
+      "label": "Queue",
+      "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
+      "required": true
+    },
+    "resource_key": {
+      "type": "string",
+      "label": "Connection",
+      "description": "Name (resource_key) of a connection in this project: an Azure storage, Amazon SQS or RabbitMQ one. Its login is used instead of the connection settings here.",
+      "required": false,
+      "x-dagster-resource-type": [
+        "AdlsResource",
+        "SQSResource",
+        "RabbitMQResource"
+      ],
+      "ui:widget": "resource-picker"
+    },
+    "connection_env_var": {
+      "type": "string",
+      "label": "Connection Setting",
+      "description": "Environment variable holding the storage account's connection string (azure_queue) or the address with login, amqp://… (rabbitmq). Set this or resource_key. Amazon SQS uses the machine's own AWS login.",
+      "required": false,
+      "ui:widget": "env_var",
+      "x-dagster-visible-when": {
+        "field": "service",
+        "values": [
+          "azure_queue",
+          "rabbitmq"
+        ]
+      }
+    },
+    "region_name": {
+      "type": "string",
+      "label": "AWS Region",
+      "description": "Amazon SQS only: the AWS region.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "service",
+        "values": [
+          "sqs"
+        ]
+      }
+    },
+    "table_name": {
+      "type": "string",
+      "label": "Save Messages To Table",
+      "description": "Save messages into this table. Leave empty to not save them.",
+      "required": false
+    },
+    "asset_name": {
+      "type": "string",
+      "label": "Name Of The Saving Step",
+      "description": "Name of the step that saves messages. The table's name unless set.",
+      "required": false
+    },
+    "database_url_env_var": {
+      "type": "string",
+      "label": "Database Address",
+      "description": "Environment variable holding the database address. Set this or database_resource_key.",
+      "required": false,
+      "ui:widget": "env_var"
+    },
+    "database_resource_key": {
+      "type": "string",
+      "label": "Database Connection",
+      "description": "Name (resource_key) of a database connection in this project, instead of database_url_env_var.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "ClickHouseResource",
+        "Db2Resource",
+        "DorisResource",
+        "MongoDBResource",
+        "MssqlResource",
+        "OracleResource",
+        "PostgresResource",
+        "StarRocksResource",
+        "TeradataResource",
+        "TimescaleDBResource"
+      ]
+    },
+    "schema_name": {
+      "type": "string",
+      "label": "Schema Name",
+      "description": "Schema of the table.",
+      "required": false
+    },
+    "if_exists": {
+      "type": "string",
+      "enum": [
+        "append",
+        "replace",
+        "fail"
+      ],
+      "label": "If Exists",
+      "description": "When the table is already there: 'append' adds the rows, 'replace' starts it over, 'fail' stops.",
+      "required": false,
+      "default": "append"
+    },
+    "max_messages": {
+      "type": "integer",
+      "label": "Most Messages Per Run",
+      "description": "Most messages to save in one run.",
+      "required": false,
+      "default": 10000
+    },
+    "hide_seconds": {
+      "type": "integer",
+      "label": "Hide Seconds",
+      "description": "Seconds other readers don't see the messages while a run saves them (not for rabbitmq).",
+      "required": false,
+      "default": 300,
+      "x-dagster-visible-when": {
+        "field": "service",
+        "values": [
+          "azure_queue",
+          "sqs"
+        ]
+      }
+    },
+    "job_name": {
+      "type": "string",
+      "label": "Start A Job Per Message",
+      "description": "Start this job once per message. The message is in the run's tag sensor/event.",
+      "required": false
+    },
+    "asset_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Run Steps Per Message",
+      "description": "Run these assets, such as an agent, once per message. The message is in the run's tag agentic/input, which agentic_pipeline reads as {input}.",
+      "required": false
+    },
+    "event_payload_tag": {
+      "type": "string",
+      "label": "Event Payload Tag",
+      "description": "Another name for the run tag that holds the message as text.",
+      "required": false
+    },
+    "max_payload_tag_chars": {
+      "type": "integer",
+      "label": "Max Payload Tag Chars",
+      "description": "Longest message text in the run tag. A longer one is cut, with a note saying so.",
+      "required": false,
+      "default": 4000
+    },
+    "watch": {
+      "type": "boolean",
+      "label": "Save As Messages Arrive",
+      "description": "When saving to a table: look in the queue and start the step when messages are waiting. Off: run it yourself or on a schedule.",
+      "required": false,
+      "default": true
+    },
+    "sensor_name": {
+      "type": "string",
+      "label": "Sensor Name",
+      "description": "Name of the sensor that looks in the queue. '<queue>_messages' unless set.",
+      "required": false
+    },
+    "minimum_interval_seconds": {
+      "type": "integer",
+      "label": "Seconds Between Looks",
+      "description": "Seconds between two looks in the queue.",
+      "required": false,
+      "default": 30
+    },
+    "max_runs_per_look": {
+      "type": "integer",
+      "label": "Most Runs Per Look",
+      "description": "With job_name or asset_keys: most messages to take in one look.",
+      "required": false,
+      "default": 10
+    },
+    "default_status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "stopped"
+      ],
+      "label": "Default Status",
+      "description": "Whether the sensor is on from the start.",
+      "required": false,
+      "default": "running"
+    },
+    "upstream_asset_key": {
+      "type": "string",
+      "label": "Send Rows Of This Step",
+      "description": "Send each row of this step's table to the queue, as JSON. Leave empty to not send anything.",
+      "required": false
+    },
+    "send_asset_name": {
+      "type": "string",
+      "label": "Name Of The Sending Step",
+      "description": "Name of the step that sends. 'send_to_<queue>' unless set.",
+      "required": false
+    },
+    "create_if_missing": {
+      "type": "boolean",
+      "label": "Create If Missing",
+      "description": "When sending: make the queue if it does not exist yet.",
+      "required": false,
+      "default": true
+    },
+    "base64_messages": {
+      "type": "boolean",
+      "label": "Base64 Messages",
+      "description": "azure_queue only: write messages as base64. Turn on when Azure Functions reads the queue: it expects that by default.",
+      "required": false,
+      "default": false,
+      "x-dagster-visible-when": {
+        "field": "service",
+        "values": [
+          "azure_queue"
+        ]
+      }
+    },
+    "partition_type": {
+      "type": "string",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "cron",
+        "static",
+        "dynamic"
+      ],
+      "label": "Partition Type",
+      "description": "When sending: work in partitions, and send only the rows of the partition being run.",
+      "required": false
+    },
+    "partition_start": {
+      "type": "string",
+      "label": "Partition Start",
+      "description": "First partition, as an ISO date such as '2026-01-01'. Needed for partitions by time.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "daily",
+          "weekly",
+          "monthly",
+          "hourly",
+          "cron"
+        ]
+      }
+    },
+    "partition_date_column": {
+      "type": "string",
+      "label": "Partition Date Column",
+      "description": "Column with the date or time that says which partition a row belongs to.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "daily",
+          "weekly",
+          "monthly",
+          "hourly",
+          "cron"
+        ]
+      }
+    },
+    "partition_values": {
+      "type": "string",
+      "label": "Partition Values",
+      "description": "Values for static partitions, e.g. 'north,south'.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "static"
+        ]
+      }
+    },
+    "partition_static_column": {
+      "type": "string",
+      "label": "Partition Static Column",
+      "description": "Column with the value that says which static or dynamic partition a row belongs to.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "static",
+          "dynamic"
+        ]
+      }
+    },
+    "dynamic_partition_name": {
+      "type": "string",
+      "label": "Dynamic Partition Name",
+      "description": "Name of the dynamic partition set, when partition_type is 'dynamic'.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      }
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Cron expression, when partition_type is 'cron'.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "cron"
+        ]
+      }
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "Format of the partition names, when partition_type is 'cron'.",
+      "required": false,
+      "default": "%Y-%m-%d",
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "cron"
+        ]
+      }
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "1 also offers the day (week, hour…) that is still going on.",
+      "required": false,
+      "default": 0,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "daily",
+          "weekly",
+          "monthly",
+          "hourly",
+          "cron"
+        ]
+      }
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "Time zone of the partitions, e.g. 'America/New_York'. UTC unless set.",
+      "required": false,
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "daily",
+          "weekly",
+          "monthly",
+          "hourly",
+          "cron"
+        ]
+      }
+    },
+    "include_preview_metadata": {
+      "type": "boolean",
+      "label": "Include Preview Metadata",
+      "description": "Show a few of the rows on the run.",
+      "required": false,
+      "default": true
+    },
+    "preview_rows": {
+      "type": "integer",
+      "label": "Preview Rows",
+      "description": "How many rows to show.",
+      "required": false,
+      "default": 10
+    },
+    "group_name": {
+      "type": "string",
+      "label": "Group Name",
+      "description": "Group of the steps on the map.",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "label": "Description",
+      "description": "Description of the step that saves messages (or sends them, when only sending).",
+      "required": false
+    },
+    "deps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Deps",
+      "description": "Steps that must run before the one that saves messages.",
+      "required": false
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Owners",
+      "description": "Owners: 'team:name' or email addresses.",
+      "required": false
+    },
+    "asset_tags": {
+      "type": "object",
+      "label": "Asset Tags",
+      "description": "Tags for the steps.",
+      "required": false
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "label": "Kinds",
+      "description": "Kinds shown on the steps. The service and 'sql' unless set.",
+      "required": false
+    },
+    "retry_policy_max_retries": {
+      "type": "integer",
+      "label": "Retry Policy Max Retries",
+      "description": "Times to try again when a step fails.",
+      "required": false
+    },
+    "retry_policy_delay_seconds": {
+      "type": "integer",
+      "label": "Retry Policy Delay Seconds",
+      "description": "Seconds between two tries.",
+      "required": false
+    },
+    "retry_policy_backoff": {
+      "type": "string",
+      "label": "Retry Policy Backoff",
+      "description": "'fixed', 'linear' or 'exponential' waiting between tries.",
+      "required": false,
+      "default": "fixed"
+    }
+  },
+  "tags": [
+    "queue",
+    "messages",
+    "azure",
+    "aws",
+    "sqs",
+    "rabbitmq",
+    "sensor"
+  ],
+  "name": "Message Queue"
+}

@@ -47,10 +47,43 @@ def _row(rec) -> Dict[str, Any]:
         "job_name": (getattr(de, "job_name", None) if de else None) or e.job_name,
         "event_type": de.event_type_value if de else None,
         "step_key": e.step_key,
-        "asset_key": e.asset_key.to_user_string() if e.asset_key else None,
+        "asset_key": de.asset_key.to_user_string() if de and de.asset_key else None,
         "message": e.message[:2000] if e.message else None,
     }
 
+
+
+# BEGIN event log reader (inlined per component; keep copies identical, see tests/test_event_log_jobs.py)
+def _new_events(context, job_name, cursor_tag, event_types, lookback_hours, limit):
+    """What happened since this job's last good run, oldest first, and the tags that tell the next run where to go on.
+
+    The place is the event's number. Dagster's own log on a laptop keeps one file per run, where that number means
+    nothing and can't be searched by: there the place is a time."""
+    import time
+
+    import dagster as dg
+
+    by_time = bool(getattr(context.instance.event_log_storage, "is_run_sharded", False))
+    tag = cursor_tag.rsplit("/", 1)[0] + "/last_event_time" if by_time else cursor_tag
+    place = None
+    for run in context.instance.get_runs(filters=dg.RunsFilter(job_name=job_name, statuses=[dg.DagsterRunStatus.SUCCESS]), limit=5):
+        if run.run_id != context.run_id and (run.tags or {}).get(tag):
+            place = float(run.tags[tag]) if by_time else int(run.tags[tag])
+            break
+    if by_time or place is None:
+        since = {"after_timestamp": place if place is not None else time.time() - lookback_hours * 3600.0}
+    else:
+        since = {"after_cursor": place}
+    records = []
+    for event_type in event_types:  # a failure stops the run: going on would skip events that were never sent
+        records.extend(context.instance.get_event_records(
+            dg.EventRecordsFilter(event_type=event_type, **since), limit=None if by_time else limit, ascending=True,
+        ))
+    where = (lambda r: r.event_log_entry.timestamp) if by_time else (lambda r: r.storage_id)
+    records = sorted(records, key=where)[:limit]
+    last = where(records[-1]) if records else place
+    return records, ({tag: repr(last)} if last is not None else {})
+# END event log reader
 
 
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
@@ -125,47 +158,13 @@ class EventLogToBigQueryJobComponent(dg.Component, dg.Model, dg.Resolvable):
             client = bigquery.Client(project=_self.gcp_project)
             table_ref = f"{_self.gcp_project}.{_self.dataset}.{_self.table}"
 
-            last_storage_id = None
-            try:
-                prior = context.instance.get_runs(
-                    filters=dg.RunsFilter(job_name=_self.job_name, statuses=[dg.DagsterRunStatus.SUCCESS]),
-                    limit=2,
-                )
-                for r in prior:
-                    if r.run_id == context.run_id:
-                        continue
-                    v = (r.tags or {}).get(CURSOR_TAG)
-                    if v:
-                        last_storage_id = int(v)
-                        break
-            except Exception as _exc:
-                context.log.warning(f"Could not read the previous cursor from run tags; falling back to the initial lookback window ({type(_exc).__name__}: {_exc})")
-
-            filter_kwargs: Dict[str, Any] = {}
-            if last_storage_id is not None:
-                filter_kwargs["after_cursor"] = last_storage_id
-            else:
-                filter_kwargs["after_timestamp"] = time.time() - _self.initial_lookback_hours * 3600.0
-
-            records: List[Any] = []
-            for et in DEFAULT_EVENT_TYPES:
-                try:
-                    batch = context.instance.get_event_records(
-                        event_records_filter=dg.EventRecordsFilter(event_type=et, **filter_kwargs),
-                        limit=_self.batch_limit,
-                        ascending=True,
-                    )
-                    records.extend(batch)
-                except Exception as exc:  # noqa: BLE001
-                    context.log.warning(f"Failed to query {et}: {exc}")
-
-            records.sort(key=lambda r: r.storage_id)
-            records = records[:_self.batch_limit]
+            records, place = _new_events(context, _self.job_name, CURSOR_TAG, DEFAULT_EVENT_TYPES, _self.initial_lookback_hours, _self.batch_limit)
 
             if not records:
                 context.log.info("No new events since last run.")
-                context.instance.add_run_tags(context.run_id, {CURSOR_TAG: str(last_storage_id or 0)})
-                return {"inserted": 0, "last_storage_id": last_storage_id}
+                if place:
+                    context.instance.add_run_tags(context.run_id, place)
+                return {"inserted": 0, "last_storage_id": None}
 
             rows = [_row(r) for r in records]
             errors = client.insert_rows_json(table_ref, rows)
@@ -173,7 +172,7 @@ class EventLogToBigQueryJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise RuntimeError(f"BigQuery insert errors: {errors[:3]}")
 
             new_cursor = records[-1].storage_id
-            context.instance.add_run_tags(context.run_id, {CURSOR_TAG: str(new_cursor)})
+            context.instance.add_run_tags(context.run_id, place)
             context.log.info(f"Inserted {len(rows)} rows into {table_ref}")
             return {"inserted": len(rows), "last_storage_id": new_cursor, "table": table_ref}
 

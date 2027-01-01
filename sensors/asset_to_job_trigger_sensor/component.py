@@ -203,6 +203,65 @@ def _eval_condition(tree, updated) -> bool:
     return _eval_condition(tree[1], updated) or _eval_condition(tree[2], updated)
 
 
+def _partitions_of_job(context, job_name: str):
+    """The target job's partitions, or None for a job without (or when the sensor runs without a repository)."""
+    repository = getattr(context, "repository_def", None)
+    if repository is None or not repository.has_job(job_name):
+        return None
+    return repository.get_job(job_name).partitions_def
+
+
+def _start_per_partition(context, sensor_name: str, job_name: str, job_partitions, met):
+    """One run per partition. Materializations only count together when they are of the same partition, and a partition
+    whose other assets aren't there yet stays in the queue. An asset without partitions counts for every partition."""
+    by_partition: dict = {}
+    for_all: dict = {}
+    partitioned = False
+    for key in context.asset_keys:
+        assets_def = context.assets_defs_by_key.get(key)
+        spec = assets_def.specs_by_key.get(key) if assets_def is not None else None
+        if spec is not None and spec.partitions_def is not None:
+            partitioned = True
+            for partition, record in context.latest_materialization_records_by_partition(key).items():
+                by_partition.setdefault(partition, {})[key] = record
+        else:
+            record = context.latest_materialization_records_by_key([key]).get(key)
+            if record is not None:
+                for_all[key] = record
+    if not partitioned:
+        yield dg.SkipReason(
+            f"{job_name} is partitioned but no monitored asset is, so there is no telling which partition to run."
+        )
+        return
+    started, waiting, unknown = 0, [], []
+    runnable = set(job_partitions.get_partition_keys(dynamic_partitions_store=context.instance))
+    for partition, records in sorted(by_partition.items()):
+        if partition not in runnable:
+            context.advance_cursor(records)
+            unknown.append(partition)
+            continue
+        records = {**for_all, **records}
+        updated = {key.to_user_string() for key in records}
+        if not met(updated):
+            waiting.append(f"{partition} has only {', '.join(sorted(updated))}")
+            continue
+        ids = sorted(record.storage_id for record in records.values())
+        context.advance_cursor(records)
+        events = json.dumps({key.to_user_string(): [r.storage_id] for key, r in sorted(records.items(), key=lambda kv: kv[1].storage_id)})
+        started += 1
+        yield dg.RunRequest(
+            run_key=f"{sensor_name}:{partition}:" + ",".join(map(str, ids)),
+            job_name=job_name,
+            partition_key=partition,
+            tags={TRIGGERING_EVENTS_TAG: events, LEGACY_TRIGGERING_EVENTS_TAG: events},
+        )
+    if not started and (waiting or unknown):
+        said = [f"waiting: {'; '.join(waiting)}"] if waiting else []
+        if unknown:
+            said.append(f"{job_name} has no partition {', '.join(unknown)}")
+        yield dg.SkipReason(". ".join(said))
+
+
 class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
     """Monitor an asset selection; fire a `RunRequest` at a named job when
     any matched asset gets a new materialization.
@@ -324,6 +383,14 @@ class AssetToJobTriggerSensorComponent(dg.Component, dg.Model, dg.Resolvable):
             default_status=default_status,
         )
         def _sensor(context: dg.MultiAssetSensorEvaluationContext):
+            job_partitions = _partitions_of_job(context, job_name)
+            if job_partitions is not None:
+                yield from _start_per_partition(
+                    context, sensor_name, job_name, job_partitions,
+                    (lambda updated: _eval_condition(condition_tree, updated)) if condition_tree is not None
+                    else (lambda updated: updated >= set(resolved_keys)) if require_all else bool,
+                )
+                return
             asset_events = context.latest_materialization_records_by_key()
             new_records = {key: record for key, record in asset_events.items() if record is not None}
             if not new_records:

@@ -64,6 +64,24 @@
       "required": false,
       "default": null,
       "ui:widget": "env_var"
+    },
+    "ssl_ca_file": {
+      "type": "string",
+      "label": "Ssl Ca File",
+      "description": "File with the certificate authority that signed the brokers' certificate (PEM), for SSL and SASL_SSL with a private one. Unset: the system's own list.",
+      "required": false
+    },
+    "ssl_cert_file": {
+      "type": "string",
+      "label": "Ssl Cert File",
+      "description": "File with this client's certificate (PEM), for brokers that identify clients by certificate",
+      "required": false
+    },
+    "ssl_key_file": {
+      "type": "string",
+      "label": "Ssl Key File",
+      "description": "File with the private key of ssl_cert_file (PEM)",
+      "required": false
     }
   },
   "tags": [

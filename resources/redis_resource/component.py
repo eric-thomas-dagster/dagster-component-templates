@@ -26,6 +26,19 @@ class RedisResource(ConfigurableResource):
             ssl=self.ssl,
         )
 
+    def client_settings(self) -> dict:
+        """Everything redis-py needs to connect: address, login and TLS, also when they come from a URL.
+
+        For code that opens its own client: `redis.StrictRedis(**store.client_settings())`.
+        It holds the password, so don't log it."""
+        pool = self.get_client().connection_pool
+        settings = {k: pool.connection_kwargs[k] for k in ("host", "port", "db", "username", "password", "path") if pool.connection_kwargs.get(k) is not None}
+        if "path" in settings:  # a unix:// URL
+            settings["unix_socket_path"] = settings.pop("path")
+        if issubclass(pool.connection_class, redis.SSLConnection):
+            settings.update({k: v for k, v in pool.connection_kwargs.items() if k.startswith("ssl_") and v is not None}, ssl=True)
+        return settings
+
 
 class RedisResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a Redis resource for use by other components."""

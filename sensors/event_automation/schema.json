@@ -1595,6 +1595,16 @@
               "type": {
                 "const": "slack"
               },
+              "resource_key": {
+                "type": "string",
+                "label": "Connection",
+                "description": "Name of a Slack connection in this project. Set this or webhook_url_env_var.",
+                "ui:widget": "resource-picker",
+                "x-dagster-resource-type": [
+                  "SlackPostResource",
+                  "SlackResource"
+                ]
+              },
               "webhook_url_env_var": {
                 "type": "string",
                 "description": "Env var holding the Slack webhook URL."
@@ -1614,8 +1624,7 @@
               }
             },
             "required": [
-              "type",
-              "webhook_url_env_var"
+              "type"
             ]
           },
           {
@@ -1744,6 +1753,15 @@
               "type": {
                 "const": "email"
               },
+              "resource_key": {
+                "type": "string",
+                "label": "Connection",
+                "description": "Name of an email connection in this project. Set this or smtp_host_env_var.",
+                "ui:widget": "resource-picker",
+                "x-dagster-resource-type": [
+                  "SMTPResource"
+                ]
+              },
               "smtp_host_env_var": {
                 "type": "string"
               },
@@ -1780,7 +1798,6 @@
             },
             "required": [
               "type",
-              "smtp_host_env_var",
               "from_addr",
               "to"
             ]

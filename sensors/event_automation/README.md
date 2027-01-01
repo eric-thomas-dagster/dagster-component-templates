@@ -948,7 +948,7 @@ run_queue:
 
 ### Alerts
 
-**`slack`** — Slack incoming-webhook.
+**`slack`** — a Slack message. Set `resource_key` to post through the project's Slack connection (`slack_resource`, with a bot token or a webhook), or `webhook_url_env_var` for a webhook on its own. `email` takes `resource_key` too, for an `smtp_resource` connection, in place of the `smtp_*` settings.
 
 ```yaml
 - type: slack

@@ -3297,6 +3297,18 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "adls_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adls Resource Key"
+        },
         "asset_name": {
           "description": "Dagster asset name",
           "title": "Asset Name",
@@ -4130,6 +4142,7 @@
       "ui:order": [
         "asset_name",
         "azure_account_url_env_var",
+        "adls_resource_key",
         "connection_string_env_var",
         "azure_account_name_env_var",
         "azure_account_key_env_var",
@@ -11366,7 +11379,7 @@
   },
   "AdlsResourceComponent": {
     "deps_missing": false,
-    "doc": "Register an AdlsResource (a saved ADLS Gen2 connection) for use by other\n    components via `resource_key` -- e.g. `adls_ingestion`'s own `resource_key` field.\n\n    ```yaml\n    type: dagster_community_components.AdlsResourceComponent\n    attributes:\n      resource_key: adls_resource\n      storage_account_name: mydatalake\n      connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING\n    ```\n    ",
+    "doc": "Register an AdlsResource (one saved Azure storage connection, for files, blobs, tables and\n    queues) for use by other components via `resource_key` -- e.g. `adls_ingestion`'s own `resource_key` field.\n\n    ```yaml\n    type: dagster_community_components.AdlsResourceComponent\n    attributes:\n      resource_key: adls_resource\n      storage_account_name: mydatalake\n      connection_string_env_var: AZURE_STORAGE_CONNECTION_STRING\n    ```\n    ",
     "module": "dagster_community_components.resources.adls_resource.component",
     "schema": {
       "additionalProperties": false,
@@ -45699,6 +45712,36 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Flaky"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "graphql_url": {
           "description": "Dagster+ GraphQL endpoint of the deployment, e.g. https://my-org.dagster.cloud/prod/graphql.",
           "title": "Graphql Url",
@@ -45764,6 +45807,30 @@
           ],
           "default": null,
           "title": "Links"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "lookback_days": {
           "anyOf": [
@@ -45953,6 +46020,10 @@
         "site_title",
         "tagline",
         "accent",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "font_files",
         "branding_key",
         "theme",
         "links",
@@ -62711,6 +62782,19 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection String Env Var",
+          "ui:widget": "env_var"
+        },
         "deps": {
           "anyOf": [
             {
@@ -62897,6 +62981,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -62965,6 +63061,8 @@
       "ui:order": [
         "asset_name",
         "account_name_env_var",
+        "resource_key",
+        "connection_string_env_var",
         "account_key_env_var",
         "table_name",
         "filter_query",
@@ -157375,6 +157473,19 @@
           "le": 100,
           "title": "Batch Size"
         },
+        "connection_string_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection String Env Var",
+          "ui:widget": "env_var"
+        },
         "create_if_missing": {
           "anyOf": [
             {
@@ -157600,6 +157711,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -157693,6 +157816,8 @@
         "asset_name",
         "upstream_asset_key",
         "account_name_env_var",
+        "resource_key",
+        "connection_string_env_var",
         "account_key_env_var",
         "table",
         "partition_key_column",
@@ -274661,7 +274786,7 @@
   },
   "FtpTransferAssetComponent": {
     "deps_missing": false,
-    "doc": "Send / receive / delete files over FTP or FTPS (via ftp_resource) as a Dagster asset.",
+    "doc": "Send / receive / delete files over FTP, FTPS or SFTP as a Dagster asset.",
     "module": "dagster_community_components.assets.infrastructure.ftp_transfer_asset.component",
     "schema": {
       "additionalProperties": false,
@@ -318128,6 +318253,24 @@
           "default": 380,
           "title": "Card Min Width"
         },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
         "colors": {
           "anyOf": [
             {
@@ -318193,6 +318336,24 @@
           ],
           "default": null,
           "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
         },
         "footer": {
           "anyOf": [
@@ -318288,6 +318449,30 @@
           ],
           "default": "grid",
           "title": "Layout"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "max_sources": {
           "anyOf": [
@@ -318458,9 +318643,13 @@
         "alt_colors",
         "layout",
         "accent",
+        "chart_colors",
+        "logo_url",
+        "logo_path",
         "branding_key",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "max_width",
         "card_min_width",
@@ -335839,6 +336028,36 @@
           "default": "__DAGSTER_UNSET_DEFAULT__",
           "title": "Expected Band"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "freshness": {
           "anyOf": [
             {
@@ -335903,6 +336122,30 @@
           ],
           "default": null,
           "title": "Links"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "lookback_days": {
           "anyOf": [
@@ -336144,6 +336387,10 @@
         "site_title",
         "tagline",
         "accent",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "font_files",
         "branding_key",
         "theme",
         "links",
@@ -395627,6 +395874,18 @@
           "default": 1883,
           "title": "Broker Port"
         },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Id"
+        },
         "collect_seconds": {
           "anyOf": [
             {
@@ -396173,6 +396432,7 @@
         "collect_seconds",
         "max_messages",
         "qos",
+        "client_id",
         "column_mapping",
         "group_name",
         "description",
@@ -407919,6 +408179,724 @@
         "host",
         "port",
         "timeout_seconds"
+      ],
+      "x-app-managed": true
+    },
+    "spec": {
+      "description": null,
+      "metadata": {},
+      "owners": [],
+      "produces": [],
+      "tags": []
+    }
+  },
+  "MessageQueueComponent": {
+    "deps_missing": false,
+    "doc": "Work with one message queue: save its messages to a table, start runs from them, or send rows to it.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.MessageQueueComponent\n        attributes:\n          service: azure_queue\n          queue_name: orders\n          resource_key: adls_resource\n          table_name: raw_orders\n          database_url_env_var: DATABASE_URL\n        ```\n    ",
+    "module": "dagster_community_components.integrations.message_queue.component",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Keys"
+        },
+        "asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Name"
+        },
+        "asset_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Tags"
+        },
+        "base64_messages": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Base64 Messages"
+        },
+        "connection_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Env Var",
+          "ui:widget": "env_var"
+        },
+        "create_if_missing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Create If Missing"
+        },
+        "database_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database Resource Key"
+        },
+        "database_url_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database Url Env Var",
+          "ui:widget": "env_var"
+        },
+        "default_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "running",
+                "stopped"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "running",
+          "title": "Default Status"
+        },
+        "deps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deps"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "event_payload_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Payload Tag"
+        },
+        "group_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group Name"
+        },
+        "hide_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 300,
+          "ge": 1,
+          "title": "Hide Seconds"
+        },
+        "if_exists": {
+          "anyOf": [
+            {
+              "enum": [
+                "append",
+                "replace",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "append",
+          "title": "If Exists"
+        },
+        "include_preview_metadata": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Include Preview Metadata"
+        },
+        "job_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Name"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        },
+        "max_messages": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10000,
+          "ge": 1,
+          "title": "Max Messages"
+        },
+        "max_payload_tag_chars": {
+          "anyOf": [
+            {
+              "minimum": 256,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 4000,
+          "ge": 256,
+          "title": "Max Payload Tag Chars"
+        },
+        "max_runs_per_look": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "ge": 1,
+          "le": 100,
+          "title": "Max Runs Per Look"
+        },
+        "minimum_interval_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 30,
+          "ge": 1,
+          "title": "Minimum Interval Seconds"
+        },
+        "owners": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owners"
+        },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_date_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Date Column"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_static_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Static Column"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "hourly",
+                "cron",
+                "static",
+                "dynamic"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "preview_rows": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 10,
+          "ge": 1,
+          "title": "Preview Rows"
+        },
+        "queue_name": {
+          "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
+          "title": "Queue Name",
+          "type": "string"
+        },
+        "region_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region Name"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key"
+        },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
+        "schema_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Name"
+        },
+        "send_asset_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Send Asset Name"
+        },
+        "sensor_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sensor Name"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "enum": [
+                "azure_queue",
+                "sqs",
+                "rabbitmq"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.",
+          "title": "Service"
+        },
+        "table_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Name"
+        },
+        "upstream_asset_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream Asset Key"
+        },
+        "watch": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Watch"
+        }
+      },
+      "required": [
+        "service",
+        "queue_name"
+      ],
+      "title": "Message Queue",
+      "type": "object",
+      "ui:order": [
+        "service",
+        "queue_name",
+        "resource_key",
+        "connection_env_var",
+        "region_name",
+        "table_name",
+        "asset_name",
+        "database_url_env_var",
+        "database_resource_key",
+        "schema_name",
+        "if_exists",
+        "max_messages",
+        "hide_seconds",
+        "job_name",
+        "asset_keys",
+        "event_payload_tag",
+        "max_payload_tag_chars",
+        "watch",
+        "sensor_name",
+        "minimum_interval_seconds",
+        "max_runs_per_look",
+        "default_status",
+        "upstream_asset_key",
+        "send_asset_name",
+        "create_if_missing",
+        "base64_messages",
+        "partition_type",
+        "partition_start",
+        "partition_date_column",
+        "partition_values",
+        "partition_static_column",
+        "dynamic_partition_name",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
+        "include_preview_metadata",
+        "preview_rows",
+        "group_name",
+        "description",
+        "deps",
+        "owners",
+        "asset_tags",
+        "kinds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff"
       ],
       "x-app-managed": true
     },
@@ -469316,6 +470294,24 @@
           "default": null,
           "title": "Font Family"
         },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
+        },
         "footer": {
           "anyOf": [
             {
@@ -469743,6 +470739,7 @@
         "accent",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "logo_url",
         "logo_path",
@@ -555081,6 +556078,11 @@
       },
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4f43dd",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "anchor": {
           "anyOf": [
             {
@@ -555101,6 +556103,18 @@
           "description": "Name of the delivery asset (one materialization per send).",
           "title": "Asset Name",
           "type": "string"
+        },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
         },
         "color_scheme": {
           "anyOf": [
@@ -555280,6 +556294,30 @@
           "default": null,
           "title": "Filters"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footer"
+        },
         "full_page": {
           "anyOf": [
             {
@@ -555356,6 +556394,30 @@
           "default": "Open the live page",
           "title": "Link Label",
           "type": "string"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "output_dir": {
           "default": "out/report_delivery",
@@ -555778,6 +556840,12 @@
         "snapshot_base_url",
         "email",
         "slack",
+        "accent_color",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "footer",
+        "branding_key",
         "slack_resource_key",
         "teams",
         "teams_resource_key",
@@ -583484,6 +584552,18 @@
           "default": null,
           "title": "Cc Template"
         },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
+        },
         "description": {
           "anyOf": [
             {
@@ -583519,6 +584599,18 @@
           ],
           "default": null,
           "title": "Dynamic Partition Name"
+        },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
         },
         "footer_template": {
           "anyOf": [
@@ -584075,6 +585167,8 @@
         "heading_template",
         "logo_url",
         "logo_path",
+        "company_name",
+        "font_family",
         "branding_key",
         "accent_color",
         "footer_template",
@@ -616357,6 +617451,24 @@
           "default": null,
           "title": "Branding Key"
         },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
+        },
         "chat": {
           "anyOf": [
             {
@@ -616407,6 +617519,18 @@
           ],
           "default": null,
           "title": "Columns"
+        },
+        "company_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company Name"
         },
         "content_asset_key": {
           "anyOf": [
@@ -616518,6 +617642,24 @@
           ],
           "default": null,
           "title": "Font Family"
+        },
+        "font_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Files"
         },
         "footer": {
           "anyOf": [
@@ -616920,6 +618062,7 @@
         "footer",
         "logo_url",
         "logo_path",
+        "company_name",
         "branding_key",
         "base_url",
         "noun",
@@ -616933,8 +618076,10 @@
         "theme",
         "theme_toggle",
         "accent",
+        "chart_colors",
         "colors",
         "font_family",
+        "font_files",
         "custom_css",
         "template_url",
         "template_token_env_var",
@@ -617190,6 +618335,11 @@
       },
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4f46e5",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "asset_name": {
           "description": "Name of the asset this component creates (one row per published file).",
           "title": "Asset Name",
@@ -617262,6 +618412,18 @@
           "default": "gh-pages",
           "title": "Branch",
           "type": "string"
+        },
+        "branding_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branding Key"
         },
         "bucket": {
           "anyOf": [
@@ -617420,6 +618582,18 @@
           "default": false,
           "title": "Dry Run"
         },
+        "font_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Family"
+        },
         "function_env": {
           "anyOf": [
             {
@@ -617520,6 +618694,30 @@
           "default": "nodejs22.x",
           "title": "Lambda Runtime",
           "type": "string"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Url"
         },
         "netlify_token_env_var": {
           "default": "NETLIFY_AUTH_TOKEN",
@@ -617821,6 +619019,11 @@
       "type": "object",
       "ui:order": [
         "asset_name",
+        "accent_color",
+        "logo_url",
+        "logo_path",
+        "font_family",
+        "branding_key",
         "hosting_resource_key",
         "target",
         "upstream_asset_key",

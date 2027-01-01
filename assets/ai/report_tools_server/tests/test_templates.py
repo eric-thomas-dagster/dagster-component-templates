@@ -288,3 +288,51 @@ def test_the_settings_reach_the_server(tmp_path, monkeypatch):
     monkeypatch.setenv("REPORT_TOOLS_STYLE", json.dumps({"font_family": "'Georgia', serif", "footer": "Hi", "docx_templates": {"default": "a.docx"}, "letterhead_top": 2}))
     mod.main([])
     assert seen["tools"].font == "Georgia" and seen["tools"].docx_templates == {"default": "a.docx"} and seen["tools"].letterhead["letterhead_top"] == 2.0
+
+
+def google_template(path):
+    """A template the way Google Slides saves one: plain boxes with made-up names, no layouts, notes saying what each slide is for."""
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    blank = prs.slide_layouts[6]
+    for layout in prs.slide_layouts:
+        for ph in list(layout.placeholders):
+            ph._element.getparent().remove(ph._element)
+    for about, boxes in (("Cover. Use it once.", [("Title goes here", 8, 44)]),
+                         ("KPI cards. Two at most.", [("Headline title", 4, 24), ("METRIC LABEL", 3, 10), ("00%", 2, 30), ("Lorem ipsum dolor sit amet", 3, 10), ("METRIC LABEL", 3, 10), ("→", 1, 10), ("Our address", 3, 10)])):
+        s = prs.slides.add_slide(blank)
+        for n, (words, width, size) in enumerate(boxes):
+            box = s.shapes.add_textbox(Inches(0.5), Inches(0.5 + n), Inches(width), Inches(0.6))
+            box.name = f"Google Shape;{n + 20};p1"
+            run = box.text_frame.paragraphs[0].add_run()
+            run.text, run.font.size = words, Pt(size)
+        s.notes_slide.notes_text_frame.text = about
+    prs.save(path)
+    return str(path)
+
+
+def test_a_google_slides_template_is_named_by_what_it_says(tmp_path):
+    tools = mod.ReportTools(str(tmp_path), pptx_templates={"default": google_template(tmp_path / "g.pptx")})
+    slides = tools.call("list_templates", {})["pptx"][0]["slides"]
+    assert [s["name"] for s in slides] == ["Cover", "KPI cards"]
+    assert list(slides[1]["fields"]) == ["Headline title", "METRIC LABEL", "00%", "text", "METRIC LABEL 2", "Our address"]  # the arrow isn't for filling in
+
+
+def test_example_words_nobody_replaced_leave_a_google_slides_template(tmp_path):
+    from pptx import Presentation
+
+    tools = mod.ReportTools(str(tmp_path), pptx_templates={"default": google_template(tmp_path / "g.pptx")})
+    made = tools.call("make_pptx", {"title": "Spring", "slides": [{"use": "KPI cards", "fill": {"Headline title": "Spring in numbers", "METRIC LABEL": "ORDERS", "00%": "12%"}}]})
+    prs = Presentation(mod.lookup_report_file(tools.files_dir, None, made["file_id"])["path"])
+    assert len(prs.slides) == 1 and prs.core_properties.title == "Spring"  # no empty opening slide
+    assert [s.text_frame.text for s in prs.slides[0].shapes] == ["Spring in numbers", "ORDERS", "12%", "→", "Our address"]
+    assert len(made["warnings"]) == 2
+
+
+def test_words_too_long_for_a_plain_box_are_told(tmp_path):
+    tools = mod.ReportTools(str(tmp_path), pptx_templates={"default": google_template(tmp_path / "g.pptx")})
+    made = tools.call("make_pptx", {"slides": [{"use": "Cover", "fill": {"Title goes here": "A very long title that will never fit on the one line this box has"}}]})
+    assert "has room for about" in made["warnings"][0]
+    assert "warnings" not in tools.call("make_pptx", {"slides": [{"use": "Cover", "fill": {"Title goes here": "Spring in numbers"}}]})

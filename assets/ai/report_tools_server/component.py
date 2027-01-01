@@ -1727,8 +1727,12 @@ def _render_pptx_bytes(title, subtitle, slides, files_dir, run_id, template_path
             raise ToolError(f"no picture {name!r}; use the file_id of one made in this run, or one of {sorted(pictures or {}) or 'none'}")
         return path or _resolve_chart_image_path(files_dir, run_id, str(name))
 
-    if title:
-        s = prs.slides.add_slide(_pptx_layout(prs, "title", "title"))
+    opening = _pptx_layout(prs, "title", "title") if title else None
+    if opening is not None and ready and not any(p.placeholder_format.type in (PH.TITLE, PH.CENTER_TITLE) for p in opening.placeholders):
+        opening = None  # a Google Slides template has no opening layout, only ready-made slides: this one would be empty
+        prs.core_properties.title = str(title)
+    if opening is not None:
+        s = prs.slides.add_slide(opening)
         if s.shapes.title is not None:
             s.shapes.title.text = str(title)
         for ph in list(s.placeholders):
@@ -1962,6 +1966,10 @@ def _pptx_shapes(shapes) -> List[Any]:
 
 
 _PPTX_FURNITURE = {13, 15, 16}  # slide number, footer, date
+_MADE_UP_NAME = re.compile(r"Google Shape;\d+;")  # what Google Slides calls every box: says nothing about what goes in it
+_EXAMPLE = re.compile(
+    r"\blorem\b|\b(goes|go) here\b|\b(eyebrow|headline|surname|label)\b|^(card|section|milestone|stat|metric|slide) (title|name)$|^(feature|option [a-z])$"
+    r"|^\W*0{2,}\W*[a-z%]{0,5}( yoy)?$|\byour[ ._-](name|team|title|logo)\b|^month / year$|^team name\b|^call to action$|^insert |^replace |^click to (add|edit)", re.I)
 
 
 def _pptx_fields(slide) -> List[Dict[str, Any]]:
@@ -1988,9 +1996,20 @@ def _pptx_fields(slide) -> List[Dict[str, Any]]:
                     add(m, sample="", shape=sh, marker=True, placeholder=False)
         elif kind in (1, 3):
             add("title", sample=text, shape=sh, marker=False, placeholder=True)
+        elif kind is None and _MADE_UP_NAME.match(sh.name):  # named by what it says; arrows, dashes and the like aren't for filling in
+            if re.search(r"\w", text):
+                add("text" if re.search(r"\blorem\b", text, re.I) else " ".join(text.split()[:5])[:40], sample=text, shape=sh, marker=False, placeholder=False, example=bool(_EXAMPLE.search(text)))
         elif kind is not None or text:
             add(sh.name, sample=text, shape=sh, marker=False, placeholder=kind is not None)
     return out
+
+
+def _pptx_example_picture(slide) -> Any:
+    """The largest picture on the slide that isn't its background: where a template shows where yours goes."""
+    prs = slide.part.package.presentation_part.presentation
+    whole = prs.slide_width * prs.slide_height
+    size = lambda s: (s.width or 0) * (s.height or 0) / whole  # noqa: E731
+    return max((s for s in _pptx_shapes(slide.shapes) if s.shape_type == 13 and 0.04 < size(s) < 0.75), key=size, default=None)
 
 
 def _pptx_visuals(slide) -> tuple:
@@ -2003,7 +2022,9 @@ def _pptx_ready_made(prs) -> List[Dict[str, Any]]:
     out = []
     for n, slide in enumerate(prs.slides, 1):
         fields = _pptx_fields(slide)
-        name = slide.name or next((f["sample"] for f in fields if f["name"] == "title" and f["sample"]), "") or slide.slide_layout.name
+        about = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+        said = " ".join(about.text.split()) if about is not None else ""
+        name = slide.name or next((f["sample"] for f in fields if f["name"] == "title" and f["sample"]), "") or re.split(r"(?<=\w)[.:!?](?:\s|$)", said)[0] or slide.slide_layout.name
         item: Dict[str, Any] = {"slide": n, "name": " ".join(name.split())[:80], "layout": slide.slide_layout.name,
                                 "fields": {f["name"]: " ".join(f["sample"].split())[:80] for f in fields}}
         charts, tables = _pptx_visuals(slide)
@@ -2011,9 +2032,8 @@ def _pptx_ready_made(prs) -> List[Dict[str, Any]]:
             item["charts"] = [str(c.chart.chart_type).split(" ")[0].split(".")[-1].lower() for c in charts]
         if tables:
             item["tables"] = [[c.text for c in t.table.rows[0].cells] for t in tables]
-        about = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
-        if about is not None and about.text.strip():
-            item["about"] = " ".join(about.text.split())[:300]
+        if said:
+            item["about"] = said[:300]
         out.append(item)
     return out
 
@@ -2242,6 +2262,18 @@ def _pptx_background(slide, path: str, size: tuple) -> None:
     c_sld.insert(0, bg)
 
 
+def _pptx_too_long(shape, value: Any) -> Optional[int]:
+    """How many characters fit, when these words need more lines than the box has room for (a rough measure: no fonts here)."""
+    sizes = [r.font.size.pt for p in shape.text_frame.paragraphs for r in p.runs if r.font.size]
+    if not sizes or not shape.width or not shape.height or isinstance(value, (list, tuple)):
+        return None
+    frame = shape.text_frame
+    line = max(int((shape.width - (frame.margin_left or 0) - (frame.margin_right or 0)) / 12700 / (0.53 * max(sizes))), 1)
+    need = lambda text: sum(max(-(-len(x) // line), 1) for x in str(text).split("\n"))  # noqa: E731
+    room = max(int(shape.height / 12700 / (1.15 * max(sizes))), need(shape.text_frame.text), 1)
+    return line * room if need(value) > room else None
+
+
 def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Optional[str]) -> List[str]:
     """Fills in one copied slide and returns what a person should know."""
     from pptx.oxml.ns import qn
@@ -2280,7 +2312,8 @@ def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Option
         spot = next((s for s in _pptx_shapes(slide.shapes) if s.is_placeholder and s.placeholder_format.type == 18), None) \
             or next((f["shape"] for f in fields if f["marker"] and _marker_key(f["name"]) in ("chart", "picture", "image")), None) \
             or (charts[0] if charts and not spec.get("chart") else None) \
-            or next((f["shape"] for f in fields if f["placeholder"] and f["name"] != "title" and _marker_key(f["name"]) not in values), None)
+            or next((f["shape"] for f in fields if f["placeholder"] and f["name"] != "title" and _marker_key(f["name"]) not in values), None) \
+            or _pptx_example_picture(slide)
         if spot is None:
             raise ToolError(f"{where}: this slide has no place for a picture; pick another slide")
         box = (spot.left, spot.top, spot.width, spot.height)
@@ -2306,8 +2339,11 @@ def _pptx_fill_slide(slide, spec: Dict[str, Any], where: str, chart_path: Option
                 for p in shape.text_frame._txBody.findall(qn("a:p")):
                     _fill_markers(list(p.iter(qn("a:t"))), values, empty)
         elif key in values:
+            fits = None if f["placeholder"] else _pptx_too_long(shape, values[key])  # a plain box doesn't shrink its words
+            if fits:
+                notes.append(f"{where}: {f['name']!r} has room for about {fits} characters and was given {len(str(values[key]))}; shorten it, or it runs into what's below")
             _pptx_retext(shape.text_frame, values[key])
-        elif f["placeholder"]:  # example text nobody replaced must not reach an audience
+        elif f["placeholder"] or f.get("example"):  # example text nobody replaced must not reach an audience
             if f["sample"]:
                 notes.append(f"{where}: {f['name']!r} was left out, nothing was given for it (the template says {f['sample'][:40]!r})")
             shape._element.getparent().remove(shape._element)

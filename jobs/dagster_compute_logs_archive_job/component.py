@@ -253,7 +253,7 @@ def _make_uploader(cfg, source_root):
         s3 = boto3.client("s3")
 
         def _upload(local_path, relpath):
-            key = f"{prefix}/{relpath}.gz"
+            key = f"{prefix}/{relpath.as_posix()}.gz"
             s3.upload_file(str(local_path), cfg.archive_bucket, key)
         return _upload
 
@@ -265,7 +265,7 @@ def _make_uploader(cfg, source_root):
         bucket = client.bucket(cfg.archive_bucket)
 
         def _upload(local_path, relpath):
-            blob = bucket.blob(f"{prefix}/{relpath}.gz")
+            blob = bucket.blob(f"{prefix}/{relpath.as_posix()}.gz")
             blob.upload_from_filename(str(local_path))
         return _upload
 

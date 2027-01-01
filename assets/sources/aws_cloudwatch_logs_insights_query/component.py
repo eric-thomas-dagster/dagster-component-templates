@@ -253,6 +253,12 @@ class AwsCloudwatchLogsInsightsQueryComponent(Component, Model, Resolvable):
 
             end = int(time.time())
             start = int((datetime.now(timezone.utc) - timedelta(minutes=cfg.range_minutes)).timestamp())
+            if context.has_partition_key:
+                try:  # a day, week, hour… asks for exactly its own time
+                    window = context.partition_time_window
+                    start, end = int(window.start.timestamp()), int(window.end.timestamp()) - 1  # both ends count
+                except Exception:
+                    pass  # partitions that aren't times use range_minutes
 
             start_resp = client.start_query(
                 logGroupNames=cfg.log_group_names,

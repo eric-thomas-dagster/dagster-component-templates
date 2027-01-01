@@ -83,7 +83,7 @@ sqlalchemy>=2.0.0
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `if_exists` | `str` | `"append"` | fail, replace, or append |
+| `if_exists` | `str` | `"append"` | fail, replace, or append. append goes on after the last record an earlier run saved; the others read from shard_iterator_type each time. |
 
 ### Other
 

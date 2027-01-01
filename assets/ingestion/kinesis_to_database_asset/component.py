@@ -286,7 +286,7 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     table_name: str = Field(description="Destination table name")
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
-    if_exists: str = Field(default="append", description="fail, replace, or append")
+    if_exists: str = Field(default="append", description="fail, replace, or append. append goes on after the last record an earlier run saved; the others read from shard_iterator_type each time.")
     max_records: int = Field(default=10000, description="Max records to consume per run")
     shard_iterator_type: str = Field(default="TRIM_HORIZON", description="TRIM_HORIZON, LATEST, AT_SEQUENCE_NUMBER, AFTER_SEQUENCE_NUMBER")
     kinesis_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Kinesis connection in this project. Its login is used instead of the connection settings here.")
@@ -498,7 +498,9 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         def kinesis_to_database_asset(context: AssetExecutionContext, config: KinesisRunConfig):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
-            import os, json
+            import json
+            import time
+
             import boto3
             import pandas as pd
 
@@ -522,7 +524,14 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             context.log.info(f"Reading up to {max_recs} records from {_self.stream_name} ({len(shard_ids)} shards)")
 
-            records = []
+            # Appending goes on after the last record a run saved: reading from the start again would save everything twice.
+            places = {}
+            if _self.if_exists == "append":
+                last = context.instance.get_latest_materialization_event(context.asset_key)
+                saved = last.asset_materialization.metadata.get("read_up_to") if last and last.asset_materialization else None
+                places = dict(saved.value) if saved is not None and isinstance(saved.value, dict) else {}
+
+            records, skipped = [], 0
 
             for shard_id in shard_ids:
                 if len(records) >= max_recs:
@@ -535,10 +544,21 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if config.sequence_number and config.shard_id == shard_id:
                     iter_kwargs["ShardIteratorType"] = "AT_SEQUENCE_NUMBER"
                     iter_kwargs["StartingSequenceNumber"] = config.sequence_number
+                elif shard_id in places:
+                    iter_kwargs["ShardIteratorType"] = "AFTER_SEQUENCE_NUMBER"
+                    iter_kwargs["StartingSequenceNumber"] = places[shard_id]
                 else:
                     iter_kwargs["ShardIteratorType"] = _self.shard_iterator_type
 
-                shard_iter = kinesis.get_shard_iterator(**iter_kwargs)["ShardIterator"]
+                try:
+                    shard_iter = kinesis.get_shard_iterator(**iter_kwargs)["ShardIterator"]
+                except Exception as e:
+                    if shard_id not in places or "InvalidArgument" not in str(e):
+                        raise
+                    context.log.warning(f"{shard_id} doesn't know the place the last run stopped at (was the stream made anew?): reading it from {_self.shard_iterator_type}.")
+                    iter_kwargs.pop("StartingSequenceNumber", None)
+                    iter_kwargs["ShardIteratorType"] = _self.shard_iterator_type
+                    shard_iter = kinesis.get_shard_iterator(**iter_kwargs)["ShardIterator"]
                 empty_count = 0
 
                 while len(records) < max_recs and empty_count < 3:
@@ -547,9 +567,11 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     shard_iter = resp.get("NextShardIterator")
 
                     if not kinesis_records:
-                        empty_count += 1
+                        # an empty answer can also mean "not there yet"
+                        empty_count = empty_count + 1 if not resp.get("MillisBehindLatest") else 0
                         if not shard_iter:
                             break
+                        time.sleep(0.2)  # a shard takes five reads a second
                         continue
 
                     empty_count = 0
@@ -560,15 +582,19 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 records.append(parsed)
                             elif isinstance(parsed, list):
                                 records.extend(parsed)
+                            else:
+                                skipped += 1
                         except Exception as e:
+                            skipped += 1
                             context.log.warning(f"Skipping unparseable record: {e}")
+                    places[shard_id] = str(max(int(kinesis_records[-1]["SequenceNumber"]), int(places.get(shard_id, 0))))
 
                     if not shard_iter:
                         break
 
             if not records:
                 context.log.info("No records in stream.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "stream": _self.stream_name})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "stream": _self.stream_name, "records_skipped": skipped, "read_up_to": dg.MetadataValue.json(places)})
 
             df = pd.DataFrame(records)
             context.log.info(f"Read {len(records)} records → {len(df)} rows, {len(df.columns)} columns")
@@ -603,6 +629,8 @@ class KinesisToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),
                 "records_consumed": len(records),
+                "records_skipped": skipped,
+                "read_up_to": dg.MetadataValue.json(places),
                 "stream": _self.stream_name,
                 "shards_read": len(shard_ids),
                 "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",

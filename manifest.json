@@ -56196,9 +56196,10 @@
         "job"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-community-components-cli/main/examples/memcached.md",
-        "last_validated": "2026-07-24"
+        "last_validated": "2026-07-24",
+        "notes": "Against a real server in a local container, not a hosted one."
       },
       "produces": [
         "job"
@@ -56248,9 +56249,10 @@
         "memcached_resource"
       ],
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-community-components-cli/main/examples/memcached.md",
-        "last_validated": "2026-07-24"
+        "last_validated": "2026-07-24",
+        "notes": "Against a real server in a local container, not a hosted one."
       },
       "produces": [
         "resource"
@@ -83571,7 +83573,7 @@
       "example_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/example.yaml",
       "requirements_url": "https://raw.githubusercontent.com/eric-thomas-dagster/dagster-component-templates/main/asset_checks/sql_check/requirements.txt",
       "validation": {
-        "level": "infra",
+        "level": "live",
         "evidence": "Ran against a real local database (SQLite): passed on good rows and failed on a bad one.",
         "last_validated": "2027-01-01"
       },

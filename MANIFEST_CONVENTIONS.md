@@ -89,14 +89,13 @@ The `pattern` field is the primary human-readable + agent-readable doc. `source_
 
 | Level | Meaning |
 |---|---|
-| `live` | End-to-end validated against the REAL external system with real credentials. |
-| `infra` | End-to-end validated against a real self-hosted / local instance of the same kind of system (a Docker container of the server, a local FTP or HTTP server); real client library and wire protocol, nothing mocked at the library boundary. |
+| `live` | End-to-end validated against the REAL system: a real account, or the real software running locally (such as its Docker container), nothing mocked at the library boundary. |
 | `unit` | The component's own tests run it (`dg.materialize` / `build_defs`) with the external service faked. |
 | `component_only` | Built and its own tests pass (usually against a local fake of the documented API); nothing beyond the component exercised. |
 | `code` | Passes `dg check defs` / L1 manifest validation, follows the SDK/API spec; never run end-to-end. |
 | `unverified` | Explicitly flagged as not validated (tests mock the external library so heavily they prove little). Omitting `validation` also means unverified. |
 
-Legacy aliases still in the manifest: `tested` and `unit_tested` mean `unit`. Full definitions, evidence expectations and consumers (the catalog UI, `dagster-component search --json`'s `validation_level`, the migration skills' coverage reports) are in [VALIDATION.md](VALIDATION.md).
+Legacy aliases still in the manifest: `tested` and `unit_tested` mean `unit`; `infra` means `live`. Full definitions, evidence expectations and consumers (the catalog UI, `dagster-component search --json`'s `validation_level`, the migration skills' coverage reports) are in [VALIDATION.md](VALIDATION.md).
 
 The catalog UI's "Trust & feedback" badges read from this field. Bump the level as you gain evidence.
 

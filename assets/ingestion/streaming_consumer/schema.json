@@ -29,7 +29,15 @@
     "asset_tags": {"description": "Additional key-value tags applied to the asset in the Dagster catalog.", "type": "object", "label": "Tags"},
     "kinds": {"description": "Asset kinds for the Dagster catalog.", "type": "array", "items": {"type": "string"}, "label": "Kinds"},
     "owners": {"description": "Asset owners.", "type": "array", "items": {"type": "string"}, "label": "Owners"},
-    "deps": {"description": "Lineage-only upstream asset keys (no data passed at runtime).", "type": "array", "items": {"type": "string"}, "label": "Lineage Deps"}
+    "deps": {"description": "Lineage-only upstream asset keys (no data passed at runtime).", "type": "array", "items": {"type": "string"}, "label": "Lineage Deps"},
+    "kafka_resource_key": {
+      "x-dagster-resource-type": ["KafkaResource"],
+      "ui:widget": "resource-picker",
+      "type": "string",
+      "label": "Kafka Resource Key",
+      "description": "Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, sasl_* and ssl_* settings in queue. Distinct from sink.resource_key, which is where the rows go.",
+      "required": false
+    }
   },
   "tags": ["ingestion", "streaming", "kafka", "polars", "queue", "consumer", "long-running"],
   "name": "Streaming Consumer"

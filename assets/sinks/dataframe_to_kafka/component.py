@@ -489,6 +489,20 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
 
             sent = 0
             skipped = 0
+            waiting: list = []  # what Kafka hasn't answered yet
+            refused: list = []
+
+            def _settle() -> None:
+                """Wait for the messages so far. send() only queues a message: whether Kafka took it is known here."""
+                nonlocal sent
+                producer.flush()
+                for n, future in waiting:
+                    if getattr(future, "exception", None) is not None:
+                        refused.append((n, future.exception))
+                    else:
+                        sent += 1
+                waiting.clear()
+
             topics_used: set = set()
             partitions_cache: Dict[str, List[int]] = {}
             rr_counters: Dict[str, int] = {}
@@ -544,15 +558,19 @@ class DataframeToKafkaComponent(Component, Model, Resolvable):
                             )
                         send_kwargs["partition"] = int(row[partition_column])
 
-                    producer.send(row_topic, **send_kwargs)
-                    sent += 1
+                    waiting.append((i, producer.send(row_topic, **send_kwargs)))
                     if (i + 1) % batch_size == 0:
-                        producer.flush()
-                producer.flush()
+                        _settle()
+                _settle()
             finally:
                 if hasattr(producer, "close"):
                     producer.close()
 
+            if refused:
+                raise RuntimeError(
+                    f"Kafka did not take {len(refused)} of {len(records)} message(s); {sent} were sent. "
+                    f"First one, row {refused[0][0]}: {type(refused[0][1]).__name__}: {refused[0][1]}"
+                )
             context.log.info(f"Sent {sent}/{len(records)} message(s) across {len(topics_used)} topic(s); skipped {skipped}")
             return MaterializeResult(
                 metadata={

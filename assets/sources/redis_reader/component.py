@@ -251,6 +251,11 @@ def _substitute_partition(value, tokens):
 # END partition-vars helper
 
 
+def _text(value):
+    """Redis answers in bytes, unless its connection asks for text. Either way, text."""
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+
 class RedisReaderComponent(Component, Model, Resolvable):
     """Component for reading keys from a Redis instance.
 
@@ -666,38 +671,39 @@ group_name=group_name,
                 )
 
             context.log.info(f"Fetching Redis keys matching pattern: {key_pattern}")
-            keys = r.keys(key_pattern)
-            if limit:
-                keys = keys[:limit]
+            # SCAN, not KEYS: KEYS makes every other user of the server wait until it is done. SCAN can name a key twice.
+            found: dict = {}
+            for key in r.scan_iter(match=key_pattern, count=1000):
+                found[key] = None
+                if limit and len(found) >= limit:
+                    break
+            keys = list(found)
+
+            def _together(commands):
+                """Many small questions in one trip to the server."""
+                answers = []
+                for n in range(0, len(commands), 500):
+                    pipe = r.pipeline(transaction=False)
+                    for name, *args in commands[n:n + 500]:
+                        getattr(pipe, name)(*args)
+                    answers += pipe.execute()
+                return answers
+
+            kinds_found = [_text(t) for t in _together([("type", k) for k in keys])] if data_type == "auto" else [data_type] * len(keys)
+            read = {"string": ("get",), "hash": ("hgetall",), "list": ("lrange", 0, -1), "set": ("smembers",), "zset": ("zrange", 0, -1)}
+            known = [(k, t) for k, t in zip(keys, kinds_found) if t in read]
+            other = sorted({t for t in kinds_found if t not in read and t != "none"})
+            if other:
+                context.log.warning(f"Left out {len([t for t in kinds_found if t in other])} key(s) of a type this step doesn't read: {', '.join(other)}")
 
             rows = []
-            for key in keys:
-                key_str = key.decode() if isinstance(key, bytes) else key
-                dtype = r.type(key).decode() if data_type == "auto" else data_type
-
+            for (key, dtype), val in zip(known, _together([(read[t][0], k, *read[t][1:]) for k, t in known])):
                 if dtype == "string":
-                    val = r.get(key)
-                    rows.append({
-                        "key": key_str,
-                        "value": val.decode() if val else None,
-                        "type": dtype,
-                    })
+                    rows.append({"key": _text(key), "value": _text(val), "type": dtype})
                 elif dtype == "hash":
-                    val = {k.decode(): v.decode() for k, v in r.hgetall(key).items()}
-                    rows.append({"key": key_str, **val, "type": dtype})
-                elif dtype == "list":
-                    val = [v.decode() for v in r.lrange(key, 0, -1)]
-                    rows.append({"key": key_str, "value": str(val), "type": dtype})
-                elif dtype in ("set", "zset"):
-                    val = [
-                        v.decode()
-                        for v in (
-                            r.smembers(key)
-                            if dtype == "set"
-                            else [m for m, _ in r.zscan_iter(key)]
-                        )
-                    ]
-                    rows.append({"key": key_str, "value": str(val), "type": dtype})
+                    rows.append({"key": _text(key), **{_text(k): _text(v) for k, v in val.items()}, "type": dtype})
+                else:
+                    rows.append({"key": _text(key), "value": str([_text(v) for v in val]), "type": dtype})
 
             df = pd.DataFrame(rows)
             context.log.info(f"Retrieved {len(df)} keys from Redis matching {key_pattern}")

@@ -23,6 +23,20 @@ def load_component_module() -> ModuleType:
     return mod
 
 
+class FakePipeline:
+    """Keeps the commands until execute(), like redis-py's."""
+
+    def __init__(self, client):
+        self.client, self.commands = client, []
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self.commands.append((name, a, k))
+
+    def execute(self):
+        done, self.commands = [getattr(self.client, n)(*a, **k) for n, a, k in self.commands], []
+        return done
+
+
 class FakeRedis:
     """In-memory redis mimicking the raw-bytes (decode_responses=False) client the
     component's inline path constructs. Server state is class-level so the inline
@@ -36,9 +50,14 @@ class FakeRedis:
         self.cfg = {"host": host, "port": port, "password": password, "db": db, "ssl": ssl}
         FakeRedis.constructed.append(self)
 
-    def keys(self, pattern):
-        pat = pattern.decode() if isinstance(pattern, bytes) else pattern
-        return [k for k in FakeRedis.store if fnmatch.fnmatch(k.decode(), pat)]
+    def scan_iter(self, match=None, count=None):
+        for k in FakeRedis.store:
+            if fnmatch.fnmatch(k.decode() if isinstance(k, bytes) else k, match):
+                yield k
+                yield k  # SCAN can name a key twice
+
+    def pipeline(self, transaction=True):
+        return FakePipeline(self)
 
     def type(self, key):
         return FakeRedis.store[key]["type"].encode()
@@ -55,8 +74,8 @@ class FakeRedis:
     def smembers(self, key):
         return FakeRedis.store[key]["value"]
 
-    def zscan_iter(self, key):
-        return iter(FakeRedis.store[key]["value"])
+    def zrange(self, key, start, end):
+        return FakeRedis.store[key]["value"]
 
 
 def install_fake_redis(monkeypatch):

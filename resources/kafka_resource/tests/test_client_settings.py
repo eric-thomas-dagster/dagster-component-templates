@@ -32,3 +32,12 @@ def test_login_and_tls_reach_own_clients_and_the_producer(monkeypatch):
 
 def test_it_is_a_resource():
     assert isinstance(mod.KafkaResource(bootstrap_servers="a:1"), dg.ConfigurableResource)
+
+
+def test_the_same_connection_in_confluent_kafkas_names(monkeypatch):
+    kafka = _resource(monkeypatch, security_protocol="SASL_SSL", sasl_mechanism="PLAIN", sasl_username_env_var="KUSER",
+                      sasl_password_env_var="KPASS", ssl_ca_file="ca.pem")
+    assert kafka.confluent_settings() == {
+        "bootstrap.servers": "a:1,b:2", "security.protocol": "SASL_SSL", "sasl.mechanism": "PLAIN",
+        "sasl.username": "me", "sasl.password": "secret", "ssl.ca.location": "ca.pem",
+    }

@@ -33,6 +33,16 @@ class KafkaResource(dg.ConfigurableResource):
                 cfg[name] = path
         return cfg
 
+    def confluent_settings(self) -> dict:
+        """The same as client_settings(), in the names confluent-kafka uses: `Consumer({**kafka.confluent_settings(), "group.id": ...})`."""
+        names = {
+            "security_protocol": "security.protocol", "sasl_mechanism": "sasl.mechanism",
+            "sasl_plain_username": "sasl.username", "sasl_plain_password": "sasl.password",
+            "ssl_cafile": "ssl.ca.location", "ssl_certfile": "ssl.certificate.location", "ssl_keyfile": "ssl.key.location",
+        }
+        settings = self.client_settings()
+        return {"bootstrap.servers": ",".join(settings.pop("bootstrap_servers")), **{names[k]: v for k, v in settings.items()}}
+
     def get_producer(self, **kwargs):
         from kafka import KafkaProducer
         return KafkaProducer(**{**self.client_settings(), **kwargs})

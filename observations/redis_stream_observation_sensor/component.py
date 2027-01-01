@@ -107,7 +107,7 @@ class RedisStreamObservationSensorComponent(dg.Component, dg.Model, dg.Resolvabl
                 "consumer_groups_count": groups_count,
                 "total_pending_messages": total_pending,
                 "stream_name": _self.stream_name,
-                "host": getattr(connection, "host", _self.host),
+                "host": r.connection_pool.connection_kwargs.get("host", _self.host) if hasattr(r, "connection_pool") else _self.host,
             }
             return SensorResult(asset_events=[_event_cls(
                 asset_key=AssetKey.from_user_string(_self.asset_key),

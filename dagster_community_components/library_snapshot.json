@@ -150799,6 +150799,18 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "column_lineage": {
           "anyOf": [
             {
@@ -150920,7 +150932,7 @@
           "title": "File Name Format"
         },
         "file_path": {
-          "description": "Path to CSV file. Supports env var substitution, e.g. ${DATA_DIR}/file.csv",
+          "description": "Path to CSV file, on this machine or in cloud storage (s3://, gs://, az://). A wildcard reads every file it matches, e.g. s3://my-bucket/orders/*.csv. Supports env var substitution, e.g. ${DATA_DIR}/file.csv",
           "title": "File Path",
           "type": "string"
         },
@@ -151382,6 +151394,7 @@
       "ui:order": [
         "asset_name",
         "file_path",
+        "bucket_resource_key",
         "delimiter",
         "encoding",
         "parse_dates",
@@ -257710,7 +257723,7 @@
   },
   "FilesystemMonitorSensorComponent": {
     "deps_missing": false,
-    "doc": "Component for monitoring filesystem directories for new files.\n\n    This sensor monitors a local directory for new files matching a pattern and triggers\n    jobs when files are detected. Set run_config_template to pass the file to the job.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.FilesystemMonitorSensorComponent\n        attributes:\n          sensor_name: data_files_sensor\n          directory_path: /data/incoming\n          file_pattern: \".*\\.csv$\"\n          job_name: process_files_job\n          minimum_interval_seconds: 30\n        ```\n    ",
+    "doc": "Component for monitoring a folder for new files, on this machine or in cloud storage.\n\n    This sensor monitors a directory, or a folder in a bucket (s3://, gs://, az://), for new files matching a pattern and triggers\n    jobs when files are detected. Set run_config_template to pass the file to the job.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.FilesystemMonitorSensorComponent\n        attributes:\n          sensor_name: data_files_sensor\n          directory_path: /data/incoming\n          file_pattern: \".*\\.csv$\"\n          job_name: process_files_job\n          minimum_interval_seconds: 30\n        ```\n    ",
     "module": "dagster_community_components.sensors.filesystem_monitor.component",
     "schema": {
       "additionalProperties": false,
@@ -257751,13 +257764,25 @@
           "default": false,
           "title": "Batch Into One Run"
         },
+        "bucket_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bucket Resource Key"
+        },
         "default_status": {
           "default": "running",
           "title": "Default Status",
           "type": "string"
         },
         "directory_path": {
-          "description": "Path to the directory to monitor for new files",
+          "description": "The folder to monitor for new files: a path on this machine, or a folder in cloud storage, such as s3://my-bucket/incoming, gs://my-bucket/incoming or az://container/incoming",
           "title": "Directory Path",
           "type": "string"
         },
@@ -257981,6 +258006,7 @@
       "ui:order": [
         "sensor_name",
         "directory_path",
+        "bucket_resource_key",
         "file_pattern",
         "job_name",
         "emit",
@@ -297481,6 +297507,18 @@
           "default": null,
           "title": "Credentials"
         },
+        "credentials_json_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Credentials Json Env Var"
+        },
         "credentials_path": {
           "anyOf": [
             {
@@ -297863,6 +297901,7 @@
       "ui:order": [
         "asset_name",
         "credentials",
+        "credentials_json_env_var",
         "credentials_path",
         "calendar_id",
         "time_min",

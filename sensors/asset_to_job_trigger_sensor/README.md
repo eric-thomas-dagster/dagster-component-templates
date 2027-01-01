@@ -45,6 +45,10 @@ attributes:
 
 The sensor keeps one queue of the monitored assets that updated since the last run request. Each tick it checks the condition over that queue: if true it requests a run and starts over for every monitored asset; if not, it skips (naming what has updated so far) and keeps the queue. The expression is checked when the component loads: bad syntax, or a key that isn't one of the monitored assets, is an error. `condition` and `require_all` can't be combined.
 
+## Partitioned jobs
+
+When the target job is partitioned, the sensor starts one run per partition, for that partition. Materializations only count together when they are of the same partition: with `require_all: true` over two daily tables, the run for 2 January starts once both tables have 2 January (Airflow's `ExternalTaskSensor` on the same logical date). A day that misses a table keeps waiting while other days go ahead. `condition` is checked per partition too. An asset without partitions counts for every partition. If none of the monitored assets is partitioned, or the job has no such partition, the tick is skipped and says so.
+
 ## Run keys
 
 Each run request's `run_key` names the materializations it consumes (`<sensor_name>:<storage ids>`). The run also gets the tag `trigger/asset_events`, JSON `{asset key: [storage id]}` of those materializations, so the job can read what triggered it: `task_graph_job` gives its steps that as `triggering_asset_events` / `triggering_dataset_events`. The same value is still written under the older tag name `airflow/triggering_asset_events` for compatibility, and `task_graph_job` reads either. Before, the key came from the cursor as it was before the tick, so the first run was always `<sensor_name>_None`; after a cursor reset, or a sensor recreated with the same name, that key repeated and Dagster silently dropped the run.

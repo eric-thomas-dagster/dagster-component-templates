@@ -8,11 +8,10 @@ Two modes:
   - `asset_keys=[...]` — prune check results for specific assets
   - `asset_keys=[]` — prune check results across ALL assets
 
-Filter to only prune entries older than `max_age_days`. Defaults to
-dry_run=True on the first invocation.
+Only results older than `max_age_days` go, and the newest result of every
+check always stays. Defaults to dry_run=True.
 """
 
-import time
 from typing import Any, Dict, List, Optional
 
 import dagster as dg
@@ -56,6 +55,48 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
             out[k] = {str(a): (("true" if b is True else "false") if isinstance(b, bool) else (str(b) if isinstance(b, (int, float)) else b)) for a, b in v.items()}
     return out
 # END field-shape normalization
+
+
+def prune_check_results(instance, asset_keys, max_age_days, limit, dry_run) -> Dict[str, int]:
+    """Delete old results, oldest first, and say how many per asset. The newest result of every check is always kept, so
+    no check goes back to "never ran". Dagster has no call for this, so it is done in the instance's own database."""
+    import datetime
+
+    import sqlalchemy as db
+    from dagster._core.storage.event_log.schema import AssetCheckExecutionsTable as Results
+    from dagster._core.storage.event_log.schema import SqlEventLogStorageTable as Events
+    from dagster._core.storage.event_log.sql_event_log import SqlEventLogStorage
+
+    storage = instance.event_log_storage
+    if not isinstance(storage, SqlEventLogStorage):
+        raise dg.Failure(
+            "This Dagster instance doesn't keep its history in a database this job can reach (Dagster+ keeps its own), "
+            "so old check results can't be deleted here."
+        )
+    before = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(days=max_age_days)
+    newest = db.select(db.func.max(Results.c.id)).group_by(Results.c.asset_key, Results.c.check_name, Results.c.partition)
+    old = (
+        db.select(Results.c.id, Results.c.asset_key, Results.c.evaluation_event_storage_id)
+        .where(Results.c.create_timestamp < before, Results.c.id.not_in(newest))
+        .order_by(Results.c.id)
+        .limit(limit)
+    )
+    if asset_keys:
+        old = old.where(Results.c.asset_key.in_([dg.AssetKey.from_user_string(k).to_string() for k in asset_keys]))
+    found: Dict[str, int] = {}
+    with storage.index_connection() as conn:
+        rows = conn.execute(old).fetchall()
+        for _, key, _event in rows:
+            name = dg.AssetKey.from_db_string(key).to_user_string()
+            found[name] = found.get(name, 0) + 1
+        if not dry_run:
+            for i in range(0, len(rows), 500):
+                part = rows[i : i + 500]
+                conn.execute(Results.delete().where(Results.c.id.in_([r[0] for r in part])))
+                events = [r[2] for r in part if r[2] is not None]
+                if events:
+                    conn.execute(Events.delete().where(Events.c.id.in_(events)))
+    return found
 
 
 class DagsterCheckResultsPruneJobComponent(dg.Component, dg.Model, dg.Resolvable):
@@ -103,72 +144,18 @@ class DagsterCheckResultsPruneJobComponent(dg.Component, dg.Model, dg.Resolvable
 
         @dg.op(name=f"{self.job_name}_op")
         def _prune(context: dg.OpExecutionContext):
-            age_threshold = time.time() - (_self.max_age_days * 86400.0)
-
-            keys = (
-                [dg.AssetKey.from_user_string(k) for k in _self.asset_keys]
-                if _self.asset_keys else [None]  # None = "all assets"
+            per_asset = prune_check_results(
+                context.instance, _self.asset_keys, _self.max_age_days, _self.max_deletes_per_run, _self.dry_run
             )
-            total_deleted = 0
-            per_asset: Dict[str, int] = {}
-
-            for key in keys:
-                key_str = key.to_user_string() if key else "*"
-
-                # Query old check-evaluation events for this key (or all).
-                filter_kwargs = {
-                    "event_type": dg.DagsterEventType.ASSET_CHECK_EVALUATION,
-                    "before_timestamp": age_threshold,
-                }
-                if key is not None:
-                    filter_kwargs["asset_key"] = key
-                try:
-                    old_records = context.instance.get_event_records(
-                        event_records_filter=dg.EventRecordsFilter(**filter_kwargs),
-                        limit=_self.max_deletes_per_run,
-                        ascending=True,
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    context.log.warning(f"{key_str}: query failed: {exc}")
-                    per_asset[key_str] = 0
-                    continue
-
-                records = list(old_records)
-                context.log.info(
-                    f"{key_str}: {len(records)} check-evaluation events older than "
-                    f"{_self.max_age_days} days"
-                )
-
-                if _self.dry_run or not records:
-                    per_asset[key_str] = 0
-                    continue
-
-                # Delete by storage_id. Not all storages expose a per-event
-                # delete API, so this attempts the underlying event_log_storage.
-                deleted_here = 0
-                storage = context.instance.event_log_storage
-                for rec in records:
-                    storage_id = rec.storage_id
-                    try:
-                        if hasattr(storage, "delete_events"):
-                            storage.delete_events([storage_id])
-                            deleted_here += 1
-                        else:
-                            context.log.warning(
-                                "event_log_storage doesn't expose delete_events; "
-                                "cannot prune individual check-evaluation events on this backend"
-                            )
-                            break
-                    except Exception as exc:  # noqa: BLE001
-                        context.log.warning(f"{key_str}: delete failed for storage_id={storage_id}: {exc}")
-
-                per_asset[key_str] = deleted_here
-                total_deleted += deleted_here
-
+            total = sum(per_asset.values())
+            context.log.info(
+                f"{'Would delete' if _self.dry_run else 'Deleted'} {total} check results older than {_self.max_age_days} days"
+            )
             return {
                 "dry_run": _self.dry_run,
                 "max_age_days": _self.max_age_days,
-                "total_deleted": total_deleted,
+                "total_deleted": 0 if _self.dry_run else total,
+                "total_found": total,
                 "per_asset": per_asset,
             }
 

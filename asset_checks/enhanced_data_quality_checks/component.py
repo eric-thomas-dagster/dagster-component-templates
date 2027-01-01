@@ -164,6 +164,11 @@ def _is_polars(df) -> bool:
     return isinstance(df, pl.DataFrame)
 
 
+def _said(what: str, description: str) -> str:
+    """`what: description`, unless the description already begins with it."""
+    return description if description.lower().startswith(what.lower()) else f"{what}: {description}"
+
+
 def _get_unique_values(df, column: str) -> list:
     """Get unique values from a column, works with both Pandas and Polars."""
     # Get actual column name with case-insensitive matching
@@ -4191,7 +4196,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Benford's Law check: {result['description']}",
+                description=_said("Benford's Law check", result['description']),
                 metadata=build_metadata(
                     query="benford_law",
                     query_result=result["max_deviation"],
@@ -4226,7 +4231,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Benford's Law check: {result['description']}",
+                description=_said("Benford's Law check", result['description']),
                 metadata=build_metadata(
                     query="benford_law",
                     query_result=result["max_deviation"],
@@ -4486,7 +4491,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
 
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Correlation analysis: {result['description']}",
+                description=_said("Correlation analysis", result['description']),
                 metadata={
                     # _analyze_correlation returns "correlation", not
                     # "correlation_value" -- this read the wrong key and
@@ -4530,7 +4535,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Correlation check: {result['description']}",
+                description=_said("Correlation check", result['description']),
                 metadata=build_metadata(
                     query="correlation_analysis",
                     query_result=result["correlation"],
@@ -4617,7 +4622,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
                 
                 return AssetCheckResult(
                     passed=bool(result["passed"]),
-                    description=f"Value set validation: {result['description']}",
+                    description=_said("Value set validation", result['description']),
                     metadata={
                         "valid_percentage": MetadataValue.float(result["valid_percentage"]),
                         "required_percentage": MetadataValue.float(self._get_check_config_value('value_set_min_pct', 95.0)),
@@ -4652,7 +4657,7 @@ class EnhancedDataQualityChecks(dg.Component, dg.Model, dg.Resolvable):
             
             return AssetCheckResult(
                 passed=bool(result["passed"]),
-                description=f"Value set validation: {result['description']}",
+                description=_said("Value set validation", result['description']),
                 metadata={
                     "valid_percentage": MetadataValue.float(float(result["valid_percentage"])),
                     "required_percentage": MetadataValue.float(self._get_check_config_value('value_set_min_pct', 95.0)),
@@ -4795,7 +4800,7 @@ result['match_percentage']
 
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Predicted range check: {result['description']}",
+                description=_said("Predicted range check", result['description']),
                 metadata={
                     "failed_groups": MetadataValue.json(result["failed_groups"]),
                     "total_groups": MetadataValue.int(int(result["total_groups"])),
@@ -4827,7 +4832,7 @@ result['match_percentage']
             
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Percent delta check: {result['description']}",
+                description=_said("Percent delta check", result['description']),
                 metadata={
                     "failed_groups": MetadataValue.json(result["failed_groups"] if isinstance(result["failed_groups"], (list, dict)) else []),
                     "total_groups": MetadataValue.int(int(result["total_groups"])),
@@ -4872,7 +4877,7 @@ result['match_percentage']
 
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Distribution change check: {result['description']}",
+                description=_said("Distribution change check", result['description']),
                 metadata={
                     "failed_groups": MetadataValue.json(result["failed_groups"]),
                     "total_groups": MetadataValue.int(result["total_groups"]),
@@ -4913,7 +4918,7 @@ result['match_percentage']
             
             return AssetCheckResult(
                 passed=result["passed"],
-                description=f"Anomaly detection: {result['description']}",
+                description=_said("Anomaly detection", result['description']),
                 metadata={
                     "anomalous_groups": MetadataValue.json(result["anomalous_groups"] if isinstance(result["anomalous_groups"], (list, dict)) else []),
                     "total_groups": MetadataValue.int(result["total_groups"]),
@@ -5105,7 +5110,7 @@ len(result['failed_column_names'])
 
             return AssetCheckResult(
                 passed=bool(result["passed"]),
-                description=f"Uniqueness validation: {result['description']}",
+                description=_said("Uniqueness validation", result['description']),
                 metadata={
                     "failed_checks": MetadataValue.json(result["failed_check_names"]),
                     "total_checks": MetadataValue.int(int(result["total_checks"])),
@@ -8059,7 +8064,7 @@ len(result['failed_column_names'])
             
             return AssetCheckResult(
                 passed=bool(result["passed"]),
-                description=f"Pattern matching: {result['description']}",
+                description=_said("Pattern matching", result['description']),
                 metadata={
                     "match_percentage": MetadataValue.float(float(result["match_percentage"])),
                     "required_percentage": MetadataValue.float(self._get_check_config_value('pattern_min_pct', 95.0)),

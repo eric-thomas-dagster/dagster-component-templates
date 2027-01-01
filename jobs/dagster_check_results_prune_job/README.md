@@ -6,15 +6,12 @@ targets asset check evaluations.
 
 ## Behavior
 
-1. For each `asset_keys[]` entry (or all assets when empty):
-   - Queries `ASSET_CHECK_EVALUATION` events older than `max_age_days`.
-   - Calls `event_log_storage.delete_events([storage_id, ...])` per record.
-2. Hard-capped by `max_deletes_per_run` per tick.
+1. Finds the results older than `max_age_days`, for the listed `asset_keys` or for every asset when the list is empty.
+2. Always keeps the newest result of every check, so no check goes back to "never ran".
+3. Deletes at most `max_deletes_per_run` per run, oldest first. With `dry_run` it only says how many it would delete.
 
-**Backend caveat:** the `delete_events` API isn't uniformly implemented
-across all event log backends. Sqlite / Postgres event log storage
-supports it; some custom or older backends may not. If your backend
-doesn't expose `delete_events`, this job logs a warning and no-ops.
+It works where Dagster keeps its history in a database: SQLite, Postgres or MySQL. Dagster+ keeps its own history, and
+there the job fails with a message that says so.
 
 ## YAML example
 

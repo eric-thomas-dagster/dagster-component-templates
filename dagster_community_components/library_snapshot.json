@@ -81715,9 +81715,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": 0,
+          "default": null,
           "title": "Db"
         },
         "default_status": {
@@ -81746,6 +81749,22 @@
           "default": "REDIS_URL",
           "title": "Redis Url Env",
           "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
         },
         "schedule": {
           "anyOf": [
@@ -81793,6 +81812,7 @@
         "default_status",
         "tags",
         "redis_url_env",
+        "resource_key",
         "pattern",
         "db",
         "batch_size"
@@ -353528,6 +353548,42 @@
           ],
           "default": "PLAINTEXT",
           "title": "Security Protocol"
+        },
+        "ssl_ca_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Ca File"
+        },
+        "ssl_cert_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Cert File"
+        },
+        "ssl_key_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ssl Key File"
         }
       },
       "required": [
@@ -353541,7 +353597,10 @@
         "security_protocol",
         "sasl_mechanism",
         "sasl_username_env_var",
-        "sasl_password_env_var"
+        "sasl_password_env_var",
+        "ssl_ca_file",
+        "ssl_cert_file",
+        "ssl_key_file"
       ],
       "x-app-managed": true
     },
@@ -353795,6 +353854,22 @@
           ],
           "default": false,
           "title": "Include Preview Metadata"
+        },
+        "kafka_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kafka Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "KafkaResource"
+          ]
         },
         "kinds": {
           "anyOf": [
@@ -354160,6 +354235,7 @@
         "asset_name",
         "bootstrap_servers",
         "bootstrap_servers_env_var",
+        "kafka_resource_key",
         "database_url",
         "database_url_env_var",
         "topic",
@@ -504672,6 +504748,24 @@
           "default": null,
           "title": "Pool"
         },
+        "resources": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resources"
+        },
         "retry_policy_backoff": {
           "anyOf": [
             {
@@ -504742,6 +504836,7 @@
         "callable_path",
         "args",
         "kwargs",
+        "resources",
         "inputs",
         "input_defaults",
         "deps",
@@ -504973,6 +505068,24 @@
           "default": null,
           "title": "Partition Values"
         },
+        "resources": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resources"
+        },
         "retry_policy_backoff": {
           "default": "fixed",
           "title": "Retry Policy Backoff",
@@ -505077,6 +505190,7 @@
         "tags",
         "callable_path",
         "kwargs",
+        "resources",
         "op_name",
         "params",
         "retry_policy_max_retries",
@@ -524506,10 +524620,33 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "redis_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redis Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
+        },
         "redis_url_env_var": {
-          "description": "Env var with Redis URL (redis://host:6379/0)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Redis Url Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "resource_key": {
@@ -524584,7 +524721,6 @@
       },
       "required": [
         "asset_name",
-        "redis_url_env_var",
         "stream_name",
         "table_name"
       ],
@@ -524593,6 +524729,7 @@
       "ui:order": [
         "asset_name",
         "redis_url_env_var",
+        "redis_resource_key",
         "stream_name",
         "consumer_group",
         "consumer_name",
@@ -620819,6 +620956,22 @@
           "default": null,
           "title": "Group Name"
         },
+        "kafka_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kafka Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "KafkaResource"
+          ]
+        },
         "kinds": {
           "anyOf": [
             {
@@ -620895,7 +621048,7 @@
               "type": "string"
             }
           ],
-          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var, group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats.",
+          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats.",
           "title": "Queue"
         },
         "sink": {
@@ -620941,6 +621094,7 @@
       "ui:order": [
         "asset_name",
         "queue",
+        "kafka_resource_key",
         "batch_size",
         "batch_timeout_ms",
         "max_seconds",
@@ -638627,7 +638781,7 @@
               "type": "string"
             }
           ],
-          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
+          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
           "title": "Steps"
         },
         "tags": {

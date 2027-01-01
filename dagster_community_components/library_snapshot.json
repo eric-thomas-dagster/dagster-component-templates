@@ -77866,6 +77866,30 @@
           "default": null,
           "title": "Git Url"
         },
+        "google_oauth_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Google Oauth Dir"
+        },
+        "google_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Google State Key"
+        },
         "letterhead_bottom": {
           "anyOf": [
             {
@@ -77931,6 +77955,30 @@
           ],
           "default": null,
           "title": "Logo Url"
+        },
+        "notion_oauth_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion Oauth Dir"
+        },
+        "notion_state_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notion State Key"
         },
         "notion_token_env_var": {
           "anyOf": [
@@ -78042,7 +78090,11 @@
         "git_folder",
         "git_token_env_var",
         "file_links",
-        "notion_token_env_var"
+        "notion_token_env_var",
+        "notion_oauth_dir",
+        "notion_state_key",
+        "google_oauth_dir",
+        "google_state_key"
       ]
     },
     "spec": {

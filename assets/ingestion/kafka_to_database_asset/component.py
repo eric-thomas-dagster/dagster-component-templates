@@ -5,7 +5,7 @@ table via SQLAlchemy. Designed to be triggered by kafka_monitor.
 
 Each message body is expected to be JSON. The batch size is configurable.
 """
-from typing import Any, Dict, List, Optional, Union
+from typing import Literal, Any, Dict, List, Optional, Union
 import dagster as dg
 from dagster import AssetCheckExecutionContext, AssetExecutionContext, Config
 from pydantic import Field
@@ -147,6 +147,78 @@ def _build_partitions_def(
         })
     raise ValueError(f"unknown partition_type: {partition_type!r}")
 
+
+
+def _reach_kafka(consumer, topic, said):
+    """Fail now when Kafka can't be reached or refuses the login, with its own reason.
+
+    A consumer itself only keeps trying, which looks the same as a topic without messages. `said` is filled by the
+    consumer's error_cb."""
+    try:
+        consumer.list_topics(topic, timeout=20)
+    except Exception as e:
+        consumer.poll(1)  # hands over what error_cb was told
+        raise RuntimeError(f"Could not read from Kafka: {'; '.join(dict.fromkeys(said)) or e}") from e
+
+
+def _reader(value_format, connection):
+    """How a message's bytes become a record."""
+    import json
+
+    if value_format == "avro":
+        from confluent_kafka.schema_registry.avro import AvroDeserializer
+        from confluent_kafka.serialization import MessageField, SerializationContext
+
+        read = AvroDeserializer(connection.schema_registry())
+        return lambda value, topic: read(value, SerializationContext(topic, MessageField.VALUE))
+    if value_format == "text":
+        return lambda value, topic: {"value": value.decode("utf-8", errors="replace")}
+    # A schema registry puts a 0 and the schema's number (4 bytes) in front of its JSON.
+    return lambda value, topic: json.loads((value[5:] if value[:1] == b"\x00" else value).decode("utf-8"))
+
+
+def _registry_trouble(error):
+    """Whether the schema registry didn't answer, rather than the message being unreadable."""
+    while error is not None:
+        status = getattr(error, "http_status_code", None)
+        if status is not None:
+            return status != 404  # 404: it has no such schema
+        if isinstance(error, OSError) or type(error).__module__.split(".")[0] in ("httpx", "httpcore", "requests", "urllib3"):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def _origin(msg, topic):
+    import datetime
+
+    kind, at = msg.timestamp()
+    key = msg.key()
+    return {
+        "_topic": topic, "_partition": msg.partition(), "_offset": msg.offset(),
+        "_key": key.decode("utf-8", errors="replace") if key is not None else None,
+        "_message_time": datetime.datetime.fromtimestamp(at / 1000, datetime.timezone.utc).replace(tzinfo=None) if kind else None,
+    }
+
+
+def _remove_same_messages(conn, schema, table, df):
+    """Take out the rows of these very messages, left by a run that stopped after writing and before confirming."""
+    import sqlalchemy as sa
+
+    if not sa.inspect(conn).has_table(table, schema=schema):
+        return
+    there = {c["name"] for c in sa.inspect(conn).get_columns(table, schema=schema)}
+    if not {"_topic", "_partition", "_offset"} <= there:
+        raise ValueError(f"Table {table!r} was made without include_message_info: it has no _topic, _partition and _offset columns. Add them, or use another table.")
+    t = sa.table(table, sa.column("_topic"), sa.column("_partition"), sa.column("_offset"), schema=schema)
+    for (topic, partition), rows in df.groupby(["_topic", "_partition"]):
+        conn.execute(sa.delete(t).where(t.c._topic == topic, t.c._partition == int(partition), t.c._offset.between(int(rows["_offset"].min()), int(rows["_offset"].max()))))
+
+
+def _rows_at_once(engine, df):
+    """Rows per INSERT: every value is a parameter, and databases take a limited number (SQL Server 2,100; SQLite and Postgres 32,766)."""
+    most = 2000 if engine.dialect.name == "mssql" else 30000
+    return max(1, min(1000, most // max(1, len(df.columns))))
 
 
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
@@ -300,6 +372,11 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Env var holding the Kafka bootstrap servers. Set this OR bootstrap_servers.",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    kafka_resource_key: Optional[str] = Field(
+        default=None,
+        description="Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, security and sasl fields. Distinct from resource_key, which is where the rows go.",
+        json_schema_extra={"x-dagster-resource-type": ["KafkaResource"], "ui:widget": "resource-picker"},
+    )
     database_url: Optional[str] = Field(
         default=None,
         description="SQLAlchemy database URL. Set this OR database_url_env_var.",
@@ -345,8 +422,20 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "\"SELECT COUNT(*) FROM orders WHERE _partition_key = '{partition_key}' AND amount < 0\"."
         ),
     )
+    value_format: Literal["json", "avro", "text"] = Field(
+        default="json",
+        description="What the messages are: 'json', 'avro' (read with the schema registry of the Kafka connection, so it needs kafka_resource_key) or 'text' (one column, value)",
+    )
+    include_message_info: bool = Field(
+        default=False,
+        description="Add where each row came from: _topic, _partition, _offset, _key and _message_time. With if_exists append, messages read a second time then replace their own rows instead of adding them twice.",
+    )
+    unreadable_table: Optional[str] = Field(
+        default=None,
+        description="Table for messages that can't be read (not valid JSON or Avro): their text, place in the topic and the reason. Unset: they are left out, and counted in messages_skipped.",
+    )
     max_messages: int = Field(default=10000, description="Max messages to consume per run")
-    poll_timeout_seconds: float = Field(default=5.0, description="Seconds to wait for messages before stopping")
+    poll_timeout_seconds: float = Field(default=5.0, description="Seconds to wait for the next message. A run stops at the end of the topic, or after three waits without a message.")
     security_protocol: str = Field(default="PLAINTEXT", description="PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL")
     sasl_mechanism: Optional[str] = Field(default=None, description="PLAIN, SCRAM-SHA-256, SCRAM-SHA-512")
     sasl_username_env_var: Optional[str] = Field(default=None, description="Env var with SASL username", json_schema_extra={"ui:widget": "env_var"})
@@ -554,12 +643,12 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=set(_self.kinds) if _self.kinds else {"kafka", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.kafka_resource_key) if k},
         )
         def kafka_to_database_asset(context: AssetExecutionContext, config: KafkaRunConfig):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
-            import os, json
+            import os, json, time
             import pandas as pd
             from confluent_kafka import Consumer, KafkaError, TopicPartition
             from sqlalchemy import create_engine
@@ -572,128 +661,191 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         raise KeyError(f"Env var '{env_var}' (for {name}) is not set")
                     return _require_env(env_var)
                 raise ValueError(f"Set either '{name}' or '{name}_env_var'")
-            bootstrap = _resolve(_self.bootstrap_servers, _self.bootstrap_servers_env_var, "bootstrap_servers")
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             topic = config.topic or _self.topic
             max_msgs = config.max_messages or _self.max_messages
 
-            consumer_config = {
-                "bootstrap.servers": bootstrap,
+            if _self.value_format == "avro" and not _self.kafka_resource_key:
+                raise ValueError("value_format 'avro' needs kafka_resource_key: a Kafka connection with a schema_registry_url.")
+            decode = _reader(_self.value_format, getattr(context.resources, _self.kafka_resource_key) if _self.kafka_resource_key else None)
+
+            def _write(records, consumed, unreadable):
+                if unreadable and _self.unreadable_table:
+                    engine = create_engine(db_url)
+                    try:
+                        bad = pd.DataFrame(unreadable)
+                        with engine.begin() as conn:
+                            _remove_same_messages(conn, _self.schema_name, _self.unreadable_table, bad)
+                            bad.to_sql(_self.unreadable_table, con=conn, schema=_self.schema_name, if_exists="append", index=False)
+                    finally:
+                        engine.dispose()
+                skipped = len(unreadable)
+                if not records:
+                    context.log.info("No messages to store.")
+                    return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": topic, "messages_consumed": consumed, "messages_skipped": skipped})
+                df = pd.DataFrame(records)
+                # Kafka messages are often nested; a table cell takes text.
+                for col in df.columns:
+                    if df[col].map(lambda v: isinstance(v, (dict, list))).any():
+                        df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+                context.log.info(f"Consumed {consumed} messages → {len(df)} rows, {len(df.columns)} columns")
+
+                if _self.column_mapping:
+                    df = df.rename(columns=_self.column_mapping)
+
+                if context.has_partition_key:
+                    df["_partition_key"] = context.partition_key
+
+                table_name = _self.table_name
+                if context.has_partition_key:
+                    table_name = table_name.replace("{partition_key}", context.partition_key)
+
+                if _self.replace_partition and not context.has_partition_key:
+                    raise ValueError(
+                        "replace_partition=True requires a partitioned asset (set partition_type) -- "
+                        "there's no partition key to scope the delete by."
+                    )
+
+                engine = create_engine(db_url)
+                try:
+                    qualified_table = f"{_self.schema_name}.{table_name}" if _self.schema_name else table_name
+                    import sqlalchemy as _sqlalchemy
+                    _table_exists = _sqlalchemy.inspect(engine).has_table(table_name, schema=_self.schema_name)
+                    if _self.replace_partition and context.has_partition_key and _self.if_exists == "append" and _table_exists:
+                        # Same connection/transaction as the write below, so a crash between the
+                        # DELETE and the INSERT can't leave the partition half-deleted. Guarded by
+                        # _table_exists -- the table may not exist yet on the very first-ever write
+                        # for this asset, and DELETE FROM a nonexistent table is a real error, not a
+                        # harmless no-op, in every SQL dialect this writes to.
+                        with engine.begin() as conn:
+                            from sqlalchemy import text as _sql_text
+                            conn.execute(
+                                _sql_text(f"DELETE FROM {qualified_table} WHERE _partition_key = :pk"),
+                                {"pk": context.partition_key},
+                            )
+                            df.to_sql(table_name, con=conn, schema=_self.schema_name,
+                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                    elif _self.include_message_info and _self.if_exists == "append" and _table_exists:
+                        with engine.begin() as conn:
+                            _remove_same_messages(conn, _self.schema_name, table_name, df)
+                            df.to_sql(table_name, con=conn, schema=_self.schema_name,
+                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                    else:
+                        df.to_sql(table_name, con=engine, schema=_self.schema_name,
+                                  if_exists=_self.if_exists, index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                finally:
+                    engine.dispose()
+
+                _preview_metadata = {}
+                if _self.include_preview_metadata:
+                    _prev_df = df.sample(min(_self.preview_rows, len(df))) if len(df) > _self.preview_rows * 10 else df.head(_self.preview_rows)
+                    _cols = list(_prev_df.columns)
+                    _preview_metadata["preview"] = dg.MetadataValue.md(
+                        "| " + " | ".join(_cols) + " |\n"
+                        "| " + " | ".join(["---"] * len(_cols)) + " |\n" +
+                        "\n".join("| " + " | ".join(str(v) for v in row) + " |" for row in _prev_df.itertuples(index=False))
+                    )
+
+
+                context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
+                return dg.MaterializeResult(metadata={**_preview_metadata, 
+                    "dagster/row_count": len(df),
+                    "num_rows": len(df),
+                    "num_columns": len(df.columns),
+                    "columns": list(df.columns),
+                    "topic": topic,
+                    "messages_consumed": consumed,
+                    "messages_skipped": skipped,
+                    "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
+                })
+
+            if _self.kafka_resource_key:
+                connection = getattr(context.resources, _self.kafka_resource_key)
+                if not hasattr(connection, "confluent_settings"):
+                    raise ValueError(f"Resource {_self.kafka_resource_key!r} ({type(connection).__name__}) is not a Kafka connection (KafkaResourceComponent).")
+                consumer_config = dict(connection.confluent_settings())
+            else:
+                consumer_config = {
+                    "bootstrap.servers": _resolve(_self.bootstrap_servers, _self.bootstrap_servers_env_var, "bootstrap_servers"),
+                    "security.protocol": _self.security_protocol,
+                }
+            consumer_config.update({
                 "group.id": _self.consumer_group,
                 "auto.offset.reset": "earliest",
                 "enable.auto.commit": False,
-                "security.protocol": _self.security_protocol,
-            }
-            if _self.sasl_mechanism:
+                "enable.partition.eof": True,
+            })
+            if _self.sasl_mechanism and not _self.kafka_resource_key:
                 consumer_config["sasl.mechanisms"] = _self.sasl_mechanism
                 consumer_config["sasl.username"] = os.environ.get(_self.sasl_username_env_var or "", "")
                 consumer_config["sasl.password"] = os.environ.get(_self.sasl_password_env_var or "", "")
 
-            consumer = Consumer(consumer_config)
-
-            if config.partition is not None and config.offset is not None:
-                consumer.assign([TopicPartition(topic, config.partition, config.offset)])
-            else:
-                consumer.subscribe([topic])
-
-            context.log.info(f"Consuming up to {max_msgs} messages from {topic}")
-
-            records = []
-            consumed = 0
-            empty_polls = 0
-
-            while consumed < max_msgs and empty_polls < 3:
-                msg = consumer.poll(timeout=_self.poll_timeout_seconds)
-                if msg is None:
-                    empty_polls += 1
-                    continue
-                if msg.error():
-                    if msg.error().code() == KafkaError._PARTITION_EOF:
-                        break
-                    raise Exception(f"Kafka error: {msg.error()}")
-                empty_polls = 0
-                try:
-                    record = json.loads(msg.value().decode("utf-8"))
-                    if isinstance(record, dict):
-                        records.append(record)
-                    elif isinstance(record, list):
-                        records.extend(record)
-                except Exception as e:
-                    context.log.warning(f"Skipping unparseable message: {e}")
-                consumed += 1
-
-            consumer.commit()
-            consumer.close()
-
-            if not records:
-                context.log.info("No messages consumed.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": topic})
-
-            df = pd.DataFrame(records)
-            context.log.info(f"Consumed {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
-
-            if _self.column_mapping:
-                df = df.rename(columns=_self.column_mapping)
-
-            if context.has_partition_key:
-                df["_partition_key"] = context.partition_key
-
-            table_name = _self.table_name
-            if context.has_partition_key:
-                table_name = table_name.replace("{partition_key}", context.partition_key)
-
-            if _self.replace_partition and not context.has_partition_key:
-                raise ValueError(
-                    "replace_partition=True requires a partitioned asset (set partition_type) -- "
-                    "there's no partition key to scope the delete by."
-                )
-
-            engine = create_engine(db_url)
+            said: list = []
+            consumer = Consumer({**consumer_config, "error_cb": lambda e: said.append(str(e.str()))})
             try:
-                qualified_table = f"{_self.schema_name}.{table_name}" if _self.schema_name else table_name
-                import sqlalchemy as _sqlalchemy
-                _table_exists = _sqlalchemy.inspect(engine).has_table(table_name, schema=_self.schema_name)
-                if _self.replace_partition and context.has_partition_key and _self.if_exists == "append" and _table_exists:
-                    # Same connection/transaction as the write below, so a crash between the
-                    # DELETE and the INSERT can't leave the partition half-deleted. Guarded by
-                    # _table_exists -- the table may not exist yet on the very first-ever write
-                    # for this asset, and DELETE FROM a nonexistent table is a real error, not a
-                    # harmless no-op, in every SQL dialect this writes to.
-                    with engine.begin() as conn:
-                        from sqlalchemy import text as _sql_text
-                        conn.execute(
-                            _sql_text(f"DELETE FROM {qualified_table} WHERE _partition_key = :pk"),
-                            {"pk": context.partition_key},
-                        )
-                        df.to_sql(table_name, con=conn, schema=_self.schema_name,
-                                  if_exists="append", index=False, method="multi", chunksize=1000)
+                _reach_kafka(consumer, topic, said)
+
+                parts = {"assigned": None, "at_end": set()}
+
+                def _on_assign(_consumer, partitions):
+                    parts["assigned"] = {p.partition for p in partitions}
+                    parts["at_end"] = set()
+
+                if config.partition is not None and config.offset is not None:
+                    consumer.assign([TopicPartition(topic, config.partition, config.offset)])
+                    parts["assigned"] = {config.partition}
                 else:
-                    df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                              if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+                    consumer.subscribe([topic], on_assign=_on_assign)
+
+                context.log.info(f"Consuming up to {max_msgs} messages from {topic}")
+
+                records = []
+                unreadable = []
+                consumed = 0
+                empty_polls = 0
+                assign_by = time.monotonic() + 60
+
+                while consumed < max_msgs and empty_polls < 3:
+                    msg = consumer.poll(timeout=_self.poll_timeout_seconds)
+                    if parts["assigned"] is not None and parts["assigned"] <= parts["at_end"]:
+                        break  # read to the end of every partition
+                    if msg is None:
+                        if parts["assigned"] is not None:
+                            empty_polls += 1
+                        elif time.monotonic() > assign_by:
+                            raise RuntimeError(f"Kafka gave consumer group {_self.consumer_group!r} no part of {topic!r} to read within 60 seconds.")
+                        continue
+                    if msg.error():
+                        if msg.error().code() == KafkaError._PARTITION_EOF:
+                            parts["at_end"].add(msg.partition())
+                            if parts["assigned"] is not None and parts["assigned"] <= parts["at_end"]:
+                                break
+                            continue
+                        raise Exception(f"Kafka error: {msg.error()}")
+                    empty_polls = 0
+                    parts["at_end"].discard(msg.partition())
+                    value = msg.value()
+                    if value is not None:  # without one, the message only says its key was deleted
+                        try:
+                            found = decode(value, topic)
+                            found = found if isinstance(found, list) else [found]
+                            if not all(isinstance(r, dict) for r in found):
+                                raise ValueError("not an object with named fields")
+                            records.extend({**r, **_origin(msg, topic)} for r in found) if _self.include_message_info else records.extend(found)
+                        except Exception as e:
+                            if _registry_trouble(e):  # the message may be fine, so it must not be skipped
+                                raise
+                            context.log.warning(f"Skipping unreadable message: {e}")
+                            unreadable.append({**_origin(msg, topic), "value": value.decode("utf-8", errors="replace"), "reason": str(e)[:1000]})
+                    consumed += 1
+
+                result = _write(records, consumed, unreadable)
+                # Only now: if the write fails, the next run reads the same messages again instead of losing them.
+                if consumed:
+                    consumer.commit(asynchronous=False)
+                return result
             finally:
-                engine.dispose()
-
-            _preview_metadata = {}
-            if _self.include_preview_metadata:
-                _prev_df = df.sample(min(_self.preview_rows, len(df))) if len(df) > _self.preview_rows * 10 else df.head(_self.preview_rows)
-                _cols = list(_prev_df.columns)
-                _preview_metadata["preview"] = dg.MetadataValue.md(
-                    "| " + " | ".join(_cols) + " |\n"
-                    "| " + " | ".join(["---"] * len(_cols)) + " |\n" +
-                    "\n".join("| " + " | ".join(str(v) for v in row) + " |" for row in _prev_df.itertuples(index=False))
-                )
-
-
-            context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
-            return dg.MaterializeResult(metadata={**_preview_metadata, 
-                "dagster/row_count": len(df),
-                "num_rows": len(df),
-                "num_columns": len(df.columns),
-                "columns": list(df.columns),
-                "topic": topic,
-                "messages_consumed": consumed,
-                "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
-            })
+                consumer.close()
 
         check_defs = _build_kafka_landing_checks(
             asset_key=dg.AssetKey.from_user_string(_self.asset_name),

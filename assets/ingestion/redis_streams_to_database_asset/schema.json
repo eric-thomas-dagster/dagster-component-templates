@@ -21,8 +21,8 @@
     "redis_url_env_var": {
       "type": "string",
       "label": "Redis Url Env Var",
-      "description": "Env var with Redis URL (redis://host:6379/0)",
-      "required": true,
+      "description": "Env var with Redis URL (redis://host:6379/0). Set this OR redis_resource_key.",
+      "required": false,
       "ui:widget": "env_var"
     },
     "stream_name": {
@@ -347,6 +347,14 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "redis_resource_key": {
+      "x-dagster-resource-type": ["RedisResource"],
+      "ui:widget": "resource-picker",
+      "type": "string",
+      "label": "Redis Resource Key",
+      "description": "Key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of redis_url_env_var. Distinct from resource_key, which is the database.",
+      "required": false
     }
   },
   "tags": [

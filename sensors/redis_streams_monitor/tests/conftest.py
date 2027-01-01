@@ -34,10 +34,16 @@ class FakeRedis:
         return True
 
     def xread(self, streams, count=None, block=None):
+        assert block != 0, "block=0 makes Redis wait forever"
         (stream_name, last_id), = streams.items()
-        if not FakeRedis.entries:
-            return []
-        return [(stream_name, list(FakeRedis.entries))]
+        if last_id == "$":
+            return []  # only what arrives while waiting
+        after = lambda i: tuple(int(n) for n in (i.decode() if isinstance(i, bytes) else i).split("-"))
+        found = [e for e in FakeRedis.entries if after(e[0]) > after(last_id)]
+        return [(stream_name, found)] if found else []
+
+    def xrevrange(self, name, count=None):
+        return list(reversed(FakeRedis.entries))[:count]
 
 
 def install_fake_redis(monkeypatch):

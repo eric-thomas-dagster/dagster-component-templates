@@ -45645,18 +45645,6 @@
           "title": "Asset Name",
           "type": "string"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "description": {
           "anyOf": [
             {
@@ -45953,7 +45941,6 @@
         "site_title",
         "tagline",
         "accent",
-        "branding_key",
         "theme",
         "links",
         "new_check",
@@ -77277,309 +77264,6 @@
       "tags": []
     }
   },
-  "BrandingResource": {
-    "deps_missing": false,
-    "doc": "What the branding says, for your own assets too: context.resources.branding.accent_color.",
-    "module": "dagster_community_components.resources.branding_resource.component",
-    "schema": null,
-    "spec": {
-      "description": null,
-      "metadata": {},
-      "owners": [],
-      "produces": [],
-      "tags": []
-    }
-  },
-  "BrandingResourceComponent": {
-    "deps_missing": false,
-    "doc": "Your colors, logo, font and templates, set once and shared by every email, page, report, chart and slide deck in the project.\n    A step uses it through branding_key, and its own settings go first.",
-    "module": "dagster_community_components.resources.branding_resource.component",
-    "schema": {
-      "additionalProperties": false,
-      "properties": {
-        "accent_color": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Accent Color"
-        },
-        "chart_colors": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Chart Colors"
-        },
-        "company_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Company Name"
-        },
-        "docx_template_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Docx Template Path"
-        },
-        "docx_templates": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Docx Templates"
-        },
-        "font_family": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Font Family"
-        },
-        "font_files": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Font Files"
-        },
-        "footer": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Footer"
-        },
-        "letterhead_bottom": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Letterhead Bottom"
-        },
-        "letterhead_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Letterhead Path"
-        },
-        "letterhead_top": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Letterhead Top"
-        },
-        "logo_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Path"
-        },
-        "logo_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Url"
-        },
-        "pictures": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Pictures"
-        },
-        "pptx_template_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Pptx Template Path"
-        },
-        "pptx_templates": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Pptx Templates"
-        },
-        "resource_key": {
-          "default": "branding",
-          "title": "Resource Key",
-          "type": "string"
-        },
-        "xlsx_templates": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Xlsx Templates"
-        }
-      },
-      "title": "Branding Resource Component",
-      "type": "object",
-      "ui:order": [
-        "resource_key",
-        "company_name",
-        "accent_color",
-        "chart_colors",
-        "logo_path",
-        "logo_url",
-        "font_family",
-        "font_files",
-        "footer",
-        "pptx_template_path",
-        "pptx_templates",
-        "pictures",
-        "docx_template_path",
-        "docx_templates",
-        "xlsx_templates",
-        "letterhead_path",
-        "letterhead_top",
-        "letterhead_bottom"
-      ]
-    },
-    "spec": {
-      "description": null,
-      "metadata": {},
-      "owners": [],
-      "produces": [],
-      "tags": []
-    }
-  },
   "BrazeIngestionComponent": {
     "deps_missing": false,
     "doc": "Ingest Braze marketing automation data using dlt's generic REST API source.\n\n    Example:\n\n        ```yaml\n        type: dagster_community_components.BrazeIngestionComponent\n        attributes:\n          asset_name: braze_ingestion\n          rest_endpoint: \"https://rest.iad-01.braze.com\"\n          api_key: \"${BRAZE_API_KEY}\"\n        ```\n    ",
@@ -82031,9 +81715,12 @@
             },
             {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": 0,
+          "default": null,
           "title": "Db"
         },
         "default_status": {
@@ -82062,6 +81749,22 @@
           "default": "REDIS_URL",
           "title": "Redis Url Env",
           "type": "string"
+        },
+        "resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
         },
         "schedule": {
           "anyOf": [
@@ -82109,6 +81812,7 @@
         "default_status",
         "tags",
         "redis_url_env",
+        "resource_key",
         "pattern",
         "db",
         "batch_size"
@@ -166315,6 +166019,22 @@
           ],
           "description": "Asset key of upstream DataFrame",
           "title": "Upstream Asset Key"
+        },
+        "value_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "json",
+                "avro"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "json",
+          "title": "Value Format"
         }
       },
       "required": [
@@ -166335,6 +166055,7 @@
         "sasl_username_env_var",
         "sasl_password_env_var",
         "resource_key",
+        "value_format",
         "key_column",
         "partition_strategy",
         "partition_column",
@@ -240703,6 +240424,18 @@
           "default": 300,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "create_observation_sensor": {
           "anyOf": [
             {
@@ -240984,6 +240717,7 @@
         "description",
         "create_observation_sensor",
         "sensor_name",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization",
@@ -242935,6 +242669,18 @@
           "default": 60,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "create_observation_sensor": {
           "anyOf": [
             {
@@ -243193,6 +242939,7 @@
         "sensor_name",
         "db",
         "password_env_var",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization",
@@ -318041,18 +317788,6 @@
           "title": "Asset Name",
           "type": "string"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "card_min_width": {
           "anyOf": [
             {
@@ -318395,7 +318130,6 @@
         "alt_colors",
         "layout",
         "accent",
-        "branding_key",
         "colors",
         "font_family",
         "custom_css",
@@ -335737,18 +335471,6 @@
           "title": "Asset Name",
           "type": "string"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "description": {
           "anyOf": [
             {
@@ -336081,7 +335803,6 @@
         "site_title",
         "tagline",
         "accent",
-        "branding_key",
         "theme",
         "links",
         "subscriptions",
@@ -353560,6 +353281,18 @@
           "default": 30,
           "title": "Minimum Interval Seconds"
         },
+        "one_run_per_check": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "One Run Per Check"
+        },
         "op_name": {
           "anyOf": [
             {
@@ -353680,6 +353413,7 @@
         "max_payload_tag_chars",
         "minimum_interval_seconds",
         "max_messages_per_poll",
+        "one_run_per_check",
         "poll_timeout_seconds",
         "security_protocol",
         "sasl_mechanism",
@@ -353730,6 +353464,18 @@
           "default": 300,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "emit_materialization": {
           "anyOf": [
             {
@@ -353777,6 +353523,7 @@
         "asset_key",
         "bootstrap_servers",
         "topic",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
@@ -353859,6 +353606,44 @@
           "title": "Sasl Username Env Var",
           "ui:widget": "env_var"
         },
+        "schema_registry_password_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Password Env Var",
+          "ui:widget": "env_var"
+        },
+        "schema_registry_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Url"
+        },
+        "schema_registry_username_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Registry Username Env Var",
+          "ui:widget": "env_var"
+        },
         "security_protocol": {
           "anyOf": [
             {
@@ -353922,7 +353707,10 @@
         "sasl_password_env_var",
         "ssl_ca_file",
         "ssl_cert_file",
-        "ssl_key_file"
+        "ssl_key_file",
+        "schema_registry_url",
+        "schema_registry_username_env_var",
+        "schema_registry_password_env_var"
       ],
       "x-app-managed": true
     },
@@ -354165,6 +353953,18 @@
           "title": "If Exists",
           "type": "string"
         },
+        "include_message_info": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Include Message Info"
+        },
         "include_preview_metadata": {
           "anyOf": [
             {
@@ -354176,6 +353976,22 @@
           ],
           "default": false,
           "title": "Include Preview Metadata"
+        },
+        "kafka_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kafka Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "KafkaResource"
+          ]
         },
         "kinds": {
           "anyOf": [
@@ -354528,6 +354344,35 @@
           "description": "Kafka topic to consume from",
           "title": "Topic",
           "type": "string"
+        },
+        "unreadable_table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unreadable Table"
+        },
+        "value_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "json",
+                "avro",
+                "text"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "json",
+          "title": "Value Format"
         }
       },
       "required": [
@@ -354541,6 +354386,7 @@
         "asset_name",
         "bootstrap_servers",
         "bootstrap_servers_env_var",
+        "kafka_resource_key",
         "database_url",
         "database_url_env_var",
         "topic",
@@ -354551,6 +354397,9 @@
         "if_exists",
         "replace_partition",
         "asset_checks",
+        "value_format",
+        "include_message_info",
+        "unreadable_table",
         "max_messages",
         "poll_timeout_seconds",
         "security_protocol",
@@ -468994,18 +468843,6 @@
           "default": null,
           "title": "Backfill Policy Max Partitions Per Run"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "colors": {
           "anyOf": [
             {
@@ -469202,18 +469039,6 @@
           ],
           "default": null,
           "title": "Kinds"
-        },
-        "logo_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -469554,8 +469379,6 @@
         "font_family",
         "custom_css",
         "logo_url",
-        "logo_path",
-        "branding_key",
         "timezone",
         "template_url",
         "template_token_env_var",
@@ -524237,6 +524060,18 @@
           "default": 60,
           "title": "Check Interval Seconds"
         },
+        "consumer_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumer Group"
+        },
         "db": {
           "anyOf": [
             {
@@ -524329,6 +524164,7 @@
         "port",
         "db",
         "password_env_var",
+        "consumer_group",
         "check_interval_seconds",
         "resource_key",
         "emit_materialization"
@@ -524400,6 +524236,18 @@
           ],
           "default": 30,
           "title": "Minimum Interval Seconds"
+        },
+        "one_run_per_check": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "One Run Per Check"
         },
         "password_env_var": {
           "anyOf": [
@@ -524490,6 +524338,7 @@
         "password_env_var",
         "use_tls",
         "max_entries_per_poll",
+        "one_run_per_check",
         "start_from_beginning",
         "minimum_interval_seconds",
         "resource_key",
@@ -524951,10 +524800,33 @@
           "default": 25,
           "title": "Preview Rows"
         },
+        "redis_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redis Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
+        },
         "redis_url_env_var": {
-          "description": "Env var with Redis URL (redis://host:6379/0)",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Redis Url Env Var",
-          "type": "string",
           "ui:widget": "env_var"
         },
         "resource_key": {
@@ -525029,7 +524901,6 @@
       },
       "required": [
         "asset_name",
-        "redis_url_env_var",
         "stream_name",
         "table_name"
       ],
@@ -525038,6 +524909,7 @@
       "ui:order": [
         "asset_name",
         "redis_url_env_var",
+        "redis_resource_key",
         "stream_name",
         "consumer_group",
         "consumer_name",
@@ -525310,10 +525182,16 @@
             },
             {
               "type": "integer"
+            },
+            {
+              "type": "null"
             }
           ],
-          "description": "DataFrame column to use as the Redis key",
-          "title": "Key Column"
+          "default": null,
+          "title": "Key Column",
+          "x-dagster-required-unless": [
+            "stream_name"
+          ]
         },
         "kinds": {
           "anyOf": [
@@ -525609,6 +525487,35 @@
           "default": false,
           "title": "Ssl"
         },
+        "stream_max_length": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "ge": 1,
+          "title": "Stream Max Length"
+        },
+        "stream_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream Name"
+        },
         "upstream_asset_key": {
           "anyOf": [
             {
@@ -525632,8 +525539,7 @@
       },
       "required": [
         "asset_name",
-        "upstream_asset_key",
-        "key_column"
+        "upstream_asset_key"
       ],
       "title": "Redis Writer",
       "type": "object",
@@ -525646,6 +525552,8 @@
         "db",
         "ssl",
         "key_column",
+        "stream_name",
+        "stream_max_length",
         "write_mode",
         "expire_seconds",
         "include_preview_metadata",
@@ -526698,11 +526606,6 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
-        "accent_color": {
-          "default": "#4136d1",
-          "title": "Accent Color",
-          "type": "string"
-        },
         "allow": {
           "anyOf": [
             {
@@ -526721,78 +526624,6 @@
           "default": null,
           "title": "Allow"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
-        "chart_colors": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Chart Colors"
-        },
-        "company_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Company Name"
-        },
-        "docx_template_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Docx Template Path"
-        },
-        "docx_templates": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Docx Templates"
-        },
         "file_retention_hours": {
           "anyOf": [
             {
@@ -526810,48 +526641,6 @@
           "title": "Files Dir",
           "type": "string"
         },
-        "font_family": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Font Family"
-        },
-        "font_files": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Font Files"
-        },
-        "footer": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Footer"
-        },
         "keep_template_slides": {
           "anyOf": [
             {
@@ -526863,54 +526652,6 @@
           ],
           "default": false,
           "title": "Keep Template Slides"
-        },
-        "letterhead_bottom": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "string"
-            }
-          ],
-          "default": 1.0,
-          "title": "Letterhead Bottom"
-        },
-        "letterhead_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Letterhead Path"
-        },
-        "letterhead_top": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "string"
-            }
-          ],
-          "default": 1.6,
-          "title": "Letterhead Top"
-        },
-        "logo_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Path"
         },
         "max_file_bytes": {
           "anyOf": [
@@ -526966,24 +526707,6 @@
           "default": null,
           "title": "Mcp Server Resource Key"
         },
-        "pictures": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Pictures"
-        },
         "pptx_template_path": {
           "anyOf": [
             {
@@ -527030,24 +526753,6 @@
           ],
           "default": "{run_id}",
           "title": "Run Id Template"
-        },
-        "xlsx_templates": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Xlsx Templates"
         }
       },
       "required": [
@@ -527064,23 +526769,8 @@
         "file_retention_hours",
         "run_id_template",
         "mcp_server_resource_key",
-        "accent_color",
-        "chart_colors",
-        "logo_path",
         "pptx_template_path",
         "pptx_templates",
-        "font_family",
-        "font_files",
-        "footer",
-        "company_name",
-        "pictures",
-        "docx_template_path",
-        "docx_templates",
-        "xlsx_templates",
-        "letterhead_path",
-        "letterhead_top",
-        "letterhead_bottom",
-        "branding_key",
         "keep_template_slides",
         "mcp_extra_env_vars"
       ],
@@ -583184,18 +582874,6 @@
           "title": "Body Template",
           "type": "string"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "cc_template": {
           "anyOf": [
             {
@@ -583385,18 +583063,6 @@
           ],
           "default": false,
           "title": "Include Run Link"
-        },
-        "logo_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -583798,8 +583464,6 @@
         "text_format",
         "heading_template",
         "logo_url",
-        "logo_path",
-        "branding_key",
         "accent_color",
         "footer_template",
         "include_run_link",
@@ -616069,18 +615733,6 @@
           "default": null,
           "title": "Base Url"
         },
-        "branding_key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Branding Key"
-        },
         "chat": {
           "anyOf": [
             {
@@ -616317,18 +615969,6 @@
           ],
           "default": true,
           "title": "Keep Posts"
-        },
-        "logo_path": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Logo Path"
         },
         "logo_url": {
           "anyOf": [
@@ -616643,8 +616283,6 @@
         "nav",
         "footer",
         "logo_url",
-        "logo_path",
-        "branding_key",
         "base_url",
         "noun",
         "filters",
@@ -621534,6 +621172,22 @@
           "default": null,
           "title": "Group Name"
         },
+        "kafka_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kafka Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "KafkaResource"
+          ]
+        },
         "kinds": {
           "anyOf": [
             {
@@ -621610,8 +621264,24 @@
               "type": "string"
             }
           ],
-          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var, group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats.",
+          "description": "Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. Or a Redis stream, read as a consumer group: `{kind: redis_stream, stream, group_id, url_env_var (not with redis_resource_key), consumer_name?, auto_offset_reset?}`.",
           "title": "Queue"
+        },
+        "redis_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redis Resource Key",
+          "ui:widget": "resource-picker",
+          "x-dagster-resource-type": [
+            "RedisResource"
+          ]
         },
         "sink": {
           "anyOf": [
@@ -621656,6 +621326,8 @@
       "ui:order": [
         "asset_name",
         "queue",
+        "kafka_resource_key",
+        "redis_resource_key",
         "batch_size",
         "batch_timeout_ms",
         "max_seconds",

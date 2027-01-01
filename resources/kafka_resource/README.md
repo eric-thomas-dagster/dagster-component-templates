@@ -35,6 +35,9 @@ pip install kafka-python>=2.0.2
 | `ssl_ca_file` | `str` | — | File with the certificate authority that signed the brokers' certificate (PEM), for SSL and SASL_SSL with a private one. Unset: the system's own list. |
 | `ssl_cert_file` | `str` | — | File with this client's certificate (PEM), for brokers that identify clients by certificate |
 | `ssl_key_file` | `str` | — | File with the private key of ssl_cert_file (PEM) |
+| `schema_registry_url` | `str` | — | Address of the schema registry, for topics with Avro messages, e.g. 'https://registry.example.com' |
+| `schema_registry_username_env_var` | `str` | — | Environment variable holding the schema registry's user name or API key |
+| `schema_registry_password_env_var` | `str` | — | Environment variable holding the schema registry's password or API secret |
 
 [//]: # (FIELDS:END)
 

@@ -89,3 +89,14 @@ def test_observe_passes_no_topics_to_the_consumer_constructor(monkeypatch):
     resource = KafkaResource(bootstrap_servers="broker1:9092")
     resource.observe("orders")
     assert _FakeKafkaConsumer.instances[-1].topics == ()
+
+
+def test_observe_says_how_far_a_group_is_behind(monkeypatch):
+    _install_fake_kafka(monkeypatch)
+    # partition 0 (end 100) confirmed up to 90; partition 1 (end 101) never, and its first 40 are deleted
+    monkeypatch.setattr(_FakeKafkaConsumer, "committed", lambda self, tp: {0: 90}.get(tp.partition), raising=False)
+    monkeypatch.setattr(_FakeKafkaConsumer, "beginning_offsets", lambda self, tps: {tp: 40 for tp in tps}, raising=False)
+    seen = KafkaResource(bootstrap_servers="b:1").observe("t", consumer_group="g")
+    assert seen["consumer_lag"] == 10 + 61 and seen["consumer_group"] == "g"
+    assert _FakeKafkaConsumer.instances[-1].config["group_id"] == "g" and _FakeKafkaConsumer.instances[-1].config["enable_auto_commit"] is False
+    assert "consumer_lag" not in KafkaResource(bootstrap_servers="b:1").observe("t")

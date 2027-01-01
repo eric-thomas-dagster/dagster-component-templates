@@ -21,6 +21,7 @@ pip install "redis>=4.0.0"
 | `resource_key` | `str` | `"redis_resource"` | Key used to register this resource. Other components reference it via resource_key. |
 | `host` | `str` | `"localhost"` | Redis host (ignored if url_env_var is set) |
 | `port` | `int` | `6379` | Redis port (ignored if url_env_var is set) |
+| `username_env_var` | `str` | — | Environment variable holding the Redis user name, for servers with their own users (ACL). Unset: the default user. |
 | `password_env_var` | `str` | — | Environment variable holding the Redis password |
 | `url_env_var` | `str` | — | Environment variable holding a full redis:// or rediss:// URL. When set, takes precedence over host/port/password. |
 
@@ -30,6 +31,10 @@ pip install "redis>=4.0.0"
 |---|---|---|---|
 | `db` | `int` | `0` | Redis logical database index |
 | `ssl` | `bool` | `false` | Enable TLS (use rediss:// in url for managed services) |
+| `ssl_ca_file` | `str` | — | File with the certificate authority that signed the server's certificate (PEM), for TLS with a private one. Unset: the system's own list. |
+| `ssl_cert_file` | `str` | — | File with this client's certificate (PEM), for servers that ask for one |
+| `ssl_key_file` | `str` | — | File with the private key of ssl_cert_file (PEM) |
+| `cluster` | `bool` | `false` | The address is one node of a Redis Cluster (also AWS ElastiCache and MemoryDB with cluster mode on). The client finds the other nodes itself. Without it, keys on other nodes fail with 'MOVED'. |
 
 [//]: # (FIELDS:END)
 

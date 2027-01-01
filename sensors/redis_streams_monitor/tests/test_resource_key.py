@@ -36,7 +36,7 @@ def test_resource_key_default_none(mod):
 
 
 def test_inline_path_unchanged_when_resource_key_unset(mod, fake):
-    sensor_def = _component(mod, host="inline.example").build_defs(None).sensors[0]
+    sensor_def = _component(mod, host="inline.example", start_from_beginning=True).build_defs(None).sensors[0]
     result = sensor_def(dg.build_sensor_context())
     (client,) = fake.constructed
     assert client.cfg["host"] == "inline.example"
@@ -45,7 +45,7 @@ def test_inline_path_unchanged_when_resource_key_unset(mod, fake):
 
 
 def test_resource_path_uses_get_client_not_inline_config(mod, fake):
-    comp = _component(mod, resource_key="redis_shared", host="inline.example")
+    comp = _component(mod, resource_key="redis_shared", host="inline.example", start_from_beginning=True)
     sensor_def = comp.build_defs(None).sensors[0]
     assert sensor_def.required_resource_keys == {"redis_shared"}
     shared = FakeRedis()
@@ -54,3 +54,22 @@ def test_resource_path_uses_get_client_not_inline_config(mod, fake):
     assert fake.constructed == []  # redis.Redis(...) (inline path) never called
     (rr,) = result.run_requests
     assert json.loads(rr.tags["sensor/event"])["entry_id"] == "1-0"
+
+
+def test_answers_in_bytes_become_text(mod, fake):
+    """A connection's client answers in bytes; the cursor has to be text."""
+    fake.entries = [(b"1-0", {b"city": "Köln".encode()})]
+    result = _component(mod, start_from_beginning=True).build_defs(None).sensors[0](dg.build_sensor_context())
+    assert result.cursor == "1-0"
+    assert "'city': 'Köln'" in json.loads(result.run_requests[0].tags["sensor/event"])["fields"]
+
+
+@pytest.mark.parametrize("cursor", [None, "$"])
+def test_only_new_entries_finds_what_arrives_between_two_looks(mod, fake, cursor):
+    sensor = _component(mod).build_defs(None).sensors[0]
+    first = sensor(dg.build_sensor_context(cursor=cursor))
+    assert not first.run_requests and first.cursor == "1-0"
+    fake.entries = fake.entries + [("2-0", {"a": "b"})]
+    second = sensor(dg.build_sensor_context(cursor=first.cursor))
+    assert [json.loads(r.tags["sensor/event"])["entry_id"] for r in second.run_requests] == ["2-0"]
+    assert not sensor(dg.build_sensor_context(cursor=second.cursor)).run_requests

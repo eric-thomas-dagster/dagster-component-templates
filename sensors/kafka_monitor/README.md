@@ -59,6 +59,7 @@ Perfect for:
 | `event_payload_tag` | `str` | — | Run tag that holds the message as text. With asset_keys it is 'agentic/input' unless set, which agentic_pipeline reads as {input}. With job_name no tag is added unless set. |
 | `max_payload_tag_chars` | `int` | `4000` | Longest event_payload_tag value. A longer message is cut, with a note saying so. Minimum 256. |
 | `max_messages_per_poll` | `int` | `100` | Maximum number of messages to consume per sensor evaluation |
+| `one_run_per_check` | `bool` | `false` | Start one run for everything a check finds, instead of one run per message. For busy topics, and for runs that read the topic themselves. |
 | `poll_timeout_seconds` | `float` | `5.0` | Seconds to wait for messages during each poll call |
 | `security_protocol` | `str` | `"PLAINTEXT"` | Kafka security protocol (PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL) |
 | `sasl_mechanism` | `str` | — | SASL mechanism when using SASL_PLAINTEXT or SASL_SSL (e.g., PLAIN, SCRAM-SHA-256) |

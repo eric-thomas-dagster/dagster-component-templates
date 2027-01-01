@@ -16,7 +16,6 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 |---|---|---|
 | `asset_name` | `str` | Name of the output asset to create |
 | `upstream_asset_key` | `Union[str, List[str]]` | Asset key of the upstream DataFrame asset |
-| `key_column` | `Union[str, int]` | DataFrame column to use as the Redis key |
 
 ### Connection
 
@@ -54,6 +53,8 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 | `partition_type` | `str` | — | Partition type: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', or None for unpartitioned |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | Partition start date in ISO format, e.g. '2024-01-01'. Required for time-based partition types. |
 | `partition_date_column` | `Union[str, int]` | — | Column used to filter upstream DataFrame to the current date partition key. |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set. |
@@ -67,13 +68,15 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. Useful for transient network failures, rate limits, etc. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `write_mode` | `str` | `"hash"` | Write mode: 'hash' (HSET), 'string' (SET serialized row), or 'list' (RPUSH value column) |
+| `stream_name` | `str` | — | With write_mode 'stream': the stream each row is added to |
+| `stream_max_length` | `int` | — | With write_mode 'stream': about how many entries to keep; older ones are dropped. Unset: all. |
+| `write_mode` | `str` | `"hash"` | Write mode: 'hash' (HSET), 'string' (SET serialized row), 'list' (RPUSH value column), or 'stream' (XADD, one entry per row, to stream_name) |
 
 ### Other
 
@@ -81,6 +84,7 @@ The `RedisWriterComponent` accepts an upstream DataFrame asset and writes each r
 |---|---|---|---|
 | `db` | `int` | `0` | Redis database number |
 | `ssl` | `bool` | `false` | Enable TLS. Required for Azure Cache for Redis (port 6380), AWS ElastiCache (in-transit encryption), and Redis Cloud. |
+| `key_column` | `Union[str, int]` | — | DataFrame column to use as the Redis key. Needed for every write_mode but 'stream'. |
 | `expire_seconds` | `int` | — | Key expiration in seconds (None = no expiration) |
 | `include_preview_metadata` | `bool` | `false` | Include a preview of the DataFrame about to be written, in metadata, so builder UIs can show 'what's being sunk' without warehouse access. |
 | `preview_rows` | `int` | `25` | Rows in the preview when include_preview_metadata=True. Random sample if len > 10x preview_rows; else head. |

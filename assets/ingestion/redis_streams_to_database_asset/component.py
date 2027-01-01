@@ -149,6 +149,11 @@ def _build_partitions_def(
 
 
 
+def _text(value):
+    """Redis answers in bytes, unless its connection asks for text. Either way, text."""
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     """Resolve a SQLAlchemy-compatible database URL.
 
@@ -240,9 +245,14 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
     """
 
     asset_name: str = Field(description="Dagster asset name")
-    redis_url_env_var: str = Field(description="Env var with Redis URL (redis://host:6379/0)", json_schema_extra={"ui:widget": "env_var"})
+    redis_url_env_var: Optional[str] = Field(default=None, description="Env var with Redis URL (redis://host:6379/0). Set this OR redis_resource_key.", json_schema_extra={"ui:widget": "env_var"})
+    redis_resource_key: Optional[str] = Field(
+        default=None,
+        description="Key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of redis_url_env_var. Distinct from resource_key, which is the database.",
+        json_schema_extra={"x-dagster-resource-type": ["RedisResource"], "ui:widget": "resource-picker"},
+    )
     stream_name: str = Field(description="Redis stream name (key)")
-    consumer_group: Optional[str] = Field(default=None, description="Consumer group name (if using XREADGROUP)")
+    consumer_group: Optional[str] = Field(default=None, description="Consumer group name (if using XREADGROUP). Made on the first run if it isn't there. Entries a failed run didn't store are read again by the next one.")
     consumer_name: Optional[str] = Field(default="dagster-worker", description="Consumer name for XREADGROUP")
     database_url: Optional[str] = Field(default=None, description="SQLAlchemy database URL. Set this OR database_url_env_var OR resource_key.")
     database_url_env_var: Optional[str] = Field(default=None, description="Env var with SQLAlchemy database URL. Set this OR database_url OR resource_key.", json_schema_extra={"ui:widget": "env_var"})
@@ -252,7 +262,7 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
     )
     table_name: str = Field(description="Destination table name")
     schema_name: Optional[str] = Field(default=None, description="Destination schema name")
-    if_exists: str = Field(default="append", description="fail, replace, or append")
+    if_exists: str = Field(default="append", description="fail, replace, or append. With append and no consumer group, a run goes on after the last entry of the run before it; set last_id to 0-0 when you start a run to read the whole stream again.")
     max_entries: int = Field(default=10000, description="Max stream entries to read per run")
     block_ms: int = Field(default=2000, description="XREAD block timeout in milliseconds (0 = no block)")
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
@@ -421,7 +431,7 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
 )
 
         class RedisRunConfig(Config):
-            last_id: str = "0-0"          # start from this stream ID (from sensor)
+            last_id: Optional[str] = None  # start after this stream ID; unset: where the last run stopped (append), or the beginning
             max_entries: Optional[int] = None  # override at runtime
 
         # Build retry policy (auto-generated; opt-in via retry_policy_max_retries).
@@ -449,27 +459,53 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
             kinds={"redis", "sql"},
             deps=[dg.AssetKey.from_user_string(k) for k in (_self.deps or [])],
             partitions_def=partitions_def,
-            required_resource_keys={_self.resource_key} if _self.resource_key else set(),
+            required_resource_keys={k for k in (_self.resource_key, _self.redis_resource_key) if k},
         )
         def redis_streams_to_database_asset(context: AssetExecutionContext, config: RedisRunConfig):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
             import os
-            import redis
             import pandas as pd
             from sqlalchemy import create_engine
 
-            redis_url = _require_env(_self.redis_url_env_var)
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_ent = config.max_entries or _self.max_entries
 
-            r = redis.from_url(redis_url, decode_responses=True)
+            if _self.redis_resource_key:
+                r = getattr(context.resources, _self.redis_resource_key).get_client()
+            elif _self.redis_url_env_var:
+                import redis
 
-            context.log.info(f"Reading up to {max_ent} entries from {_self.stream_name} (from {config.last_id})")
+                r = redis.from_url(_require_env(_self.redis_url_env_var))
+            else:
+                raise ValueError("Set 'redis_resource_key' (a Redis connection) or 'redis_url_env_var'.")
+
+            last_id = config.last_id
+            if last_id is None and _self.if_exists == "append" and not _self.consumer_group:
+                before = context.instance.get_latest_materialization_event(context.asset_key)
+                before = before.asset_materialization.metadata.get("last_id") if before and before.asset_materialization else None
+                last_id = before.value if before is not None else None
+            last_id = last_id or "0-0"
+
+            if _self.consumer_group:
+                try:
+                    r.xgroup_create(_self.stream_name, _self.consumer_group, id="0", mkstream=True)
+                    context.log.info(f"Made consumer group {_self.consumer_group!r}")
+                except Exception as e:
+                    if "BUSYGROUP" not in str(e):  # it's already there
+                        raise
+
+            context.log.info(
+                f"Reading up to {max_ent} entries from {_self.stream_name} "
+                + (f"(group {_self.consumer_group})" if _self.consumer_group else f"(after {last_id})")
+            )
 
             records = []
             entry_ids = []
-            last_id = config.last_id
+            # A group first hands out again what this consumer was given and never confirmed (a run that failed), then the new ones.
+            unconfirmed_after = "0-0" if _self.consumer_group else None
+            # For Redis, 0 is "wait forever": no waiting is leaving it out.
+            block = _self.block_ms or None
 
             while len(records) < max_ent:
                 batch_size = min(500, max_ent - len(records))
@@ -478,29 +514,42 @@ class RedisStreamsToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable
                     results = r.xreadgroup(
                         groupname=_self.consumer_group,
                         consumername=_self.consumer_name,
-                        streams={_self.stream_name: ">"},
+                        streams={_self.stream_name: unconfirmed_after or ">"},
                         count=batch_size,
-                        block=_self.block_ms,
+                        block=block,
                     )
                 else:
                     results = r.xread(
                         streams={_self.stream_name: last_id},
                         count=batch_size,
-                        block=_self.block_ms,
+                        block=block,
                     )
 
-                if not results:
+                # redis-py gives a list of pairs, or a dict of lists with the newer protocol.
+                pairs = results.items() if isinstance(results, dict) else (results or [])
+                entries = [e for _stream, found in pairs for e in found]
+                if entries and isinstance(entries[0], list):  # the newer protocol nests them once more
+                    entries = [e for chunk in entries for e in chunk]
+                if not entries:
+                    if unconfirmed_after:
+                        unconfirmed_after = None
+                        continue
                     break
 
-                for stream_key, entries in results:
-                    for entry_id, fields in entries:
-                        records.append({**fields, "_stream_id": entry_id})
-                        entry_ids.append(entry_id)
-                        last_id = entry_id
+                for entry_id, fields in entries:
+                    entry_id = _text(entry_id)
+                    entry_ids.append(entry_id)
+                    last_id = entry_id
+                    if unconfirmed_after:
+                        unconfirmed_after = entry_id
+                    if fields:  # an unconfirmed entry since deleted from the stream has none
+                        records.append({**{_text(k): _text(v) for k, v in fields.items()}, "_stream_id": entry_id})
 
             if not records:
-                context.log.info("No entries in stream.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "stream": _self.stream_name})
+                if _self.consumer_group and entry_ids:
+                    r.xack(_self.stream_name, _self.consumer_group, *entry_ids)
+                context.log.info("No new entries in stream.")
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "last_id": last_id, "stream": _self.stream_name})
 
             df = pd.DataFrame(records)
             context.log.info(f"Read {len(records)} entries → {len(df)} rows, {len(df.columns)} columns")

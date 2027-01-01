@@ -62,6 +62,14 @@
       "description": "Batch Size",
       "required": false,
       "default": 500
+    },
+    "resource_key": {
+      "x-dagster-resource-type": ["RedisResource"],
+      "ui:widget": "resource-picker",
+      "type": "string",
+      "label": "Resource Key",
+      "description": "Key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of redis_url_env.",
+      "required": false
     }
   }
 }

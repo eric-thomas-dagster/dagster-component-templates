@@ -300,12 +300,20 @@ class RedisWriterComponent(Component, Model, Resolvable):
             "AWS ElastiCache (in-transit encryption), and Redis Cloud."
         ),
     )
-    key_column: Union[str, int] = Field(
-        description="DataFrame column to use as the Redis key"
+    key_column: Optional[Union[str, int]] = Field(
+        default=None,
+        description="DataFrame column to use as the Redis key. Needed for every write_mode but 'stream'.",
+        json_schema_extra={"x-dagster-required-unless": ["stream_name"]},
+    )
+    stream_name: Optional[str] = Field(
+        default=None, description="With write_mode 'stream': the stream each row is added to",
+    )
+    stream_max_length: Optional[int] = Field(
+        default=None, ge=1, description="With write_mode 'stream': about how many entries to keep; older ones are dropped. Unset: all.",
     )
     write_mode: str = Field(
         default="hash",
-        description="Write mode: 'hash' (HSET), 'string' (SET serialized row), or 'list' (RPUSH value column)",
+        description="Write mode: 'hash' (HSET), 'string' (SET serialized row), 'list' (RPUSH value column), or 'stream' (XADD, one entry per row, to stream_name)",
     )
     expire_seconds: Optional[int] = Field(
         default=None,
@@ -601,6 +609,11 @@ class RedisWriterComponent(Component, Model, Resolvable):
 
 
         resource_key = self.resource_key
+        stream_name, stream_max_length = self.stream_name, self.stream_max_length
+        if self.write_mode == "stream" and not stream_name:
+            raise ValueError("redis_writer: write_mode 'stream' needs stream_name.")
+        if self.write_mode != "stream" and key_column is None:
+            raise ValueError(f"redis_writer: write_mode {self.write_mode!r} needs key_column.")
 
         _backfill_policy_obj = None
         if partitions_def is not None and self.backfill_policy == "single_run":
@@ -673,9 +686,18 @@ group_name=group_name,
                 f"Writing {len(records)} rows to Redis (mode: {write_mode}, key_column: {key_column})"
             )
 
-            for row in records:
+            pipe = r.pipeline(transaction=False)  # 1,000 rows in one trip to the server
+            for n, row in enumerate(records, 1):
                 # A missing value (NaN, NaT) is None: left out of a hash, null in JSON.
                 row = {k: None if pd.api.types.is_scalar(v) and pd.isna(v) else v for k, v in row.items()}
+                if write_mode == "stream":
+                    entry = {str(k): str(v) for k, v in row.items() if v is not None}
+                    if not entry:
+                        raise ValueError(f"row {n} is empty: a stream entry needs a value")
+                    pipe.xadd(stream_name, entry, maxlen=stream_max_length, approximate=True)
+                    if n % 1000 == 0:
+                        pipe.execute()
+                    continue
                 if row[key_column] is None:
                     raise ValueError(f"key_column {key_column!r} is empty in a row: every Redis key needs a value")
                 key = str(row[key_column])
@@ -684,28 +706,31 @@ group_name=group_name,
                     mapping = {
                         str(k): str(v) for k, v in row.items() if v is not None
                     }
-                    r.hset(key, mapping=mapping)
+                    pipe.hset(key, mapping=mapping)
                 elif write_mode == "string":
                     # Serialize entire row as JSON string
-                    r.set(key, json.dumps(row, default=str))
+                    pipe.set(key, json.dumps(row, default=str))
                 elif write_mode == "list":
                     # Append value (all fields except key as JSON) to a list
                     value = {k: v for k, v in row.items() if k != key_column}
-                    r.rpush(key, json.dumps(value, default=str))
+                    pipe.rpush(key, json.dumps(value, default=str))
                 else:
                     raise ValueError(
-                        f"Invalid write_mode='{write_mode}'. Use 'hash', 'string', or 'list'."
+                        f"Invalid write_mode='{write_mode}'. Use 'hash', 'string', 'list', or 'stream'."
                     )
 
                 if expire_seconds:
-                    r.expire(key, expire_seconds)
+                    pipe.expire(key, expire_seconds)
+                if n % 1000 == 0:
+                    pipe.execute()
+            pipe.execute()
 
             context.log.info(f"Successfully wrote {len(records)} keys to Redis")
             return MaterializeResult(
                 metadata={
                     "row_count": MetadataValue.int(len(upstream)),
                     "write_mode": MetadataValue.text(write_mode),
-                    "key_column": MetadataValue.text(key_column),
+                    "key_column": MetadataValue.text(str(key_column) if key_column is not None else "(none)"),
                 
                     "dagster/row_count": MetadataValue.int(len(upstream)),
                     **({"preview": MetadataValue.md((upstream.sample(preview_rows) if len(upstream) > preview_rows * 10 else upstream.head(preview_rows)).to_markdown(index=False))} if include_preview and len(upstream) > 0 else {}),

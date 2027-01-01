@@ -60,7 +60,7 @@ attributes:
 | Field | Type | Description |
 |---|---|---|
 | `asset_name` | `str` | Output asset name (also used by the health sensor). |
-| `queue` | `Dict[str, Any]` | Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var, group_id, auto_offset_reset?, value_deserializer?: json\|utf-8\|bytes, extra_config?, sasl_* / ssl_*?}`. v1 supports `kind: kafka`. Comi… _(full docs in schema.json + component README)_ |
+| `queue` | `Dict[str, Any]` | Queue config. `{kind: kafka, topic, bootstrap_servers OR bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, value_deserializer?: json\|utf-8\|bytes, extra_config?, sasl_* / ssl_*?}… _(full docs in schema.json + component README)_ |
 | `sink` | `Dict[str, Any]` | Where to write each batch. `{kind: table \| duckdb, resource_key, table, schema?, if_exists?: append\|replace}`. `kind: duckdb` uses the DuckDB connection directly (register-and-INSERT) — 10-100x faster than the SQLAlche… _(full docs in schema.json + component README)_ |
 
 ### Execution
@@ -85,6 +85,8 @@ attributes:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `kafka_resource_key` | `str` | — | Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, sasl_* and ssl_* settings in queue. Distinct… _(full docs in schema.json + component README)_ |
+| `redis_resource_key` | `str` | — | With queue.kind redis_stream: key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of queue.url_env_var. |
 | `batch_timeout_ms` | `int` | `500` | Max wait (ms) per batch before flushing even if under batch_size. |
 | `max_seconds` | `int` | `3600` | Bounded run duration in seconds. Set to `null` for a truly unbounded loop (runs until Dagster/Serverless kills the process). Bounded is safer: graceful shutdown (final Kafka commit + summary metadata + SUCCESS status), t… _(full docs in schema.json + component README)_ |
 | `transform` | `List[Dict[str, Any]]` | — | Ordered polars ops applied to each batch. Same shape as polars_pipeline.operations — filter / with_columns / select / drop / rename / cast / drop_nulls / fill_null / sort / limit / unique. Omit for no-op passthrough. |

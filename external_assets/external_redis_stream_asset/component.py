@@ -201,6 +201,10 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
         description="Env var with Redis password. Only used when create_observation_sensor=True.",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    consumer_group: Optional[str] = Field(
+        default=None,
+        description="Consumer group to watch: each observation also says how many entries it still has to read or confirm (consumer_lag). Needs Redis 7.",
+    )
     check_interval_seconds: int = Field(
         default=60,
         description="Seconds between health checks. Only used when create_observation_sensor=True.",
@@ -377,7 +381,8 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
                 "consumer_groups_count": groups_count,
                 "total_pending_messages": total_pending,
                 "stream_name": _self.stream_name,
-                "host": getattr(connection, "host", _self.host),
+                **_consumer_lag(groups_info, _self.consumer_group),
+                "host": _address(r, connection, _self)[0],
             }
             return dg.SensorResult(asset_events=[_event_cls(
                 asset_key=dg.AssetKey.from_user_string(_self.asset_key),
@@ -386,3 +391,22 @@ class ExternalRedisStreamAsset(dg.Component, dg.Model, dg.Resolvable):
             )])
 
         return dg.Definitions(assets=[spec], sensors=[_redis_obs])
+
+
+def _address(client, connection, own):
+    """Where this client is connected to. A cluster client has no single pool: then the connection's own address."""
+    pool = getattr(getattr(client, "connection_pool", None), "connection_kwargs", None) or {}
+    source = connection if connection is not None else own
+    return pool.get("host") or getattr(source, "host", ""), pool.get("port") or getattr(source, "port", 0)
+
+
+def _consumer_lag(groups, name) -> dict:
+    """Entries the group hasn't been given yet, plus those it was given and never confirmed."""
+    if not name:
+        return {}
+    for g in groups:
+        found = g.get("name")
+        if (found.decode("utf-8", errors="replace") if isinstance(found, bytes) else found) == name:
+            lag = g.get("lag")  # from Redis 7; empty when entries in the middle were deleted
+            return {"consumer_group": name, **({} if lag is None else {"consumer_lag": lag + g.get("pending", 0)})}
+    return {"consumer_group": f"{name} (not there)"}

@@ -155,6 +155,12 @@
       "label": "Emit Materialization",
       "required": false,
       "type": "boolean"
+    },
+    "one_run_per_check": {
+      "type": "boolean",
+      "label": "One Run Per Check",
+      "description": "Start one run for everything a check finds, instead of one run per message. For busy topics, and for runs that read the topic themselves.",
+      "required": false
     }
   },
   "tags": [

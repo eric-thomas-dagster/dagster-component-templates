@@ -22,8 +22,8 @@ Serverless notes:
 - The health sensor + a small `max_seconds` (e.g. 3600) gives 24/7 uptime
   without hitting Serverless run-duration caps.
 
-Supported queues (v1): kafka.
-Coming: rabbitmq, sqs, redis_stream, nats.
+Supported queues: kafka, redis_stream.
+Coming: rabbitmq, sqs, nats.
 """
 import time
 import json as _json
@@ -48,6 +48,18 @@ from pydantic import Field
 # ── Queue dispatchers ─────────────────────────────────────────────────
 
 
+def _reach_kafka(consumer, topic, said):
+    """Fail now when Kafka can't be reached or refuses the login, with its own reason.
+
+    A consumer itself only keeps trying, which looks the same as a topic without messages. `said` is filled by the
+    consumer's error_cb."""
+    try:
+        consumer.list_topics(topic, timeout=20)
+    except Exception as e:
+        consumer.poll(1)  # hands over what error_cb was told
+        raise RuntimeError(f"Could not read from Kafka: {'; '.join(dict.fromkeys(said)) or e}") from e
+
+
 class _KafkaConsumer:
     """Thin wrapper over confluent-kafka's Consumer.
 
@@ -61,23 +73,27 @@ class _KafkaConsumer:
       extra_config: {any librdkafka config}
     """
 
-    def __init__(self, cfg: Dict[str, Any], log):
+    def __init__(self, cfg: Dict[str, Any], log, connection=None):
         try:
             from confluent_kafka import Consumer
         except ImportError:
             raise ImportError("streaming_consumer with kind=kafka needs: pip install confluent-kafka")
         import os as _os
 
-        bootstrap = cfg.get("bootstrap_servers")
+        if connection is not None and not hasattr(connection, "confluent_settings"):
+            raise ValueError(f"kafka_resource_key names a {type(connection).__name__}, not a Kafka connection (KafkaResourceComponent).")
+        shared = dict(connection.confluent_settings()) if connection is not None else {}
+        bootstrap = cfg.get("bootstrap_servers") or shared.get("bootstrap.servers")
         if not bootstrap and cfg.get("bootstrap_servers_env_var"):
             bootstrap = _os.environ.get(cfg["bootstrap_servers_env_var"])
         if not bootstrap:
-            raise ValueError("kafka queue requires `bootstrap_servers` or `bootstrap_servers_env_var`.")
+            raise ValueError("kafka queue requires a connection (`kafka_resource_key`), `bootstrap_servers` or `bootstrap_servers_env_var`.")
         group_id = cfg.get("group_id")
         if not group_id:
             raise ValueError("kafka queue requires `group_id`.")
 
         conf: Dict[str, Any] = {
+            **shared,
             "bootstrap.servers": bootstrap,
             "group.id": group_id,
             "auto.offset.reset": cfg.get("auto_offset_reset", "latest"),
@@ -112,8 +128,11 @@ class _KafkaConsumer:
             else:
                 conf[k] = v
 
+        said: list = []
+        conf.setdefault("error_cb", lambda e: said.append(str(e.str())))
         self._consumer = Consumer(conf)
         self._topic = cfg["topic"]
+        _reach_kafka(self._consumer, self._topic, said)
         self._consumer.subscribe([self._topic])
         self._log = log
         self._value_deserializer = (cfg.get("value_deserializer") or "json").lower()
@@ -164,7 +183,86 @@ class _KafkaConsumer:
             pass
 
 
-_QUEUE_DISPATCHERS = {"kafka": _KafkaConsumer}
+class _RedisStreamConsumer:
+    """A Redis stream, read as a consumer group.
+
+    Config keys (under `queue:`):
+      kind: redis_stream
+      stream: <stream name>
+      url_env_var (not with redis_resource_key)
+      group_id
+      consumer_name: default dagster-worker
+      auto_offset_reset: earliest | latest   (default: latest), where a new group starts
+    """
+
+    def __init__(self, cfg: Dict[str, Any], log, connection=None):
+        import os as _os
+
+        for k in ("stream", "group_id"):
+            if not cfg.get(k):
+                raise ValueError(f"redis_stream queue requires `{k}`.")
+        if connection is not None:
+            self._r = connection.get_client()
+        elif cfg.get("url_env_var"):
+            import redis
+
+            if not _os.environ.get(cfg["url_env_var"]):
+                raise ValueError(f"redis_stream url_env_var={cfg['url_env_var']!r} but env var unset")
+            self._r = redis.from_url(_os.environ[cfg["url_env_var"]])
+        else:
+            raise ValueError("redis_stream queue requires a connection (`redis_resource_key`) or `url_env_var`.")
+        self._stream, self._group = cfg["stream"], cfg["group_id"]
+        self._name = cfg.get("consumer_name") or "dagster-worker"
+        self._given: List[str] = []
+        self._unconfirmed_after: Optional[str] = "0-0"  # first what a run before this one was given and never confirmed
+        self.checkpoint: Dict[str, str] = {}
+        try:
+            self._r.xgroup_create(self._stream, self._group, id="0" if cfg.get("auto_offset_reset") == "earliest" else "$", mkstream=True)
+        except Exception as e:  # noqa: BLE001
+            if "BUSYGROUP" not in str(e):  # it's already there
+                raise
+
+    def poll_batch(self, batch_size: int, timeout_ms: int) -> List[Dict[str, Any]]:
+        def text(v):
+            return v.decode("utf-8", errors="replace") if isinstance(v, bytes) else v
+
+        rows: List[Dict[str, Any]] = []
+        deadline = time.time() + timeout_ms / 1000.0
+        while len(rows) < batch_size:
+            left = int((deadline - time.time()) * 1000)
+            if left <= 0:
+                break
+            found = self._r.xreadgroup(
+                self._group, self._name, {self._stream: self._unconfirmed_after or ">"}, count=batch_size - len(rows), block=left)
+            entries = [e for _s, es in (found.items() if isinstance(found, dict) else found or []) for e in es]
+            if entries and isinstance(entries[0], list):  # the newer protocol nests them once more
+                entries = [e for chunk in entries for e in chunk]
+            if not entries:
+                self._unconfirmed_after = None
+                continue
+            for entry_id, fields in entries:
+                entry_id = text(entry_id)
+                self._given.append(entry_id)
+                if self._unconfirmed_after:
+                    self._unconfirmed_after = entry_id
+                if fields:  # an unconfirmed entry since deleted from the stream has none
+                    rows.append({"_stream": self._stream, "_stream_id": entry_id, **{text(k): text(v) for k, v in fields.items()}})
+        return rows
+
+    def commit(self):
+        if self._given:
+            self._r.xack(self._stream, self._group, *self._given)
+            self.checkpoint = {self._stream: self._given[-1]}
+            self._given = []
+
+    def close(self):
+        try:
+            self._r.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_QUEUE_DISPATCHERS = {"kafka": _KafkaConsumer, "redis_stream": _RedisStreamConsumer}
 
 
 # ── Transform: reuse polars ops via a light applier ───────────────────
@@ -284,12 +382,18 @@ def _write_sink(df, sink_cfg: Dict[str, Any], context) -> int:
                         conn.execute(f"CREATE OR REPLACE TABLE {table} AS SELECT * FROM _batch")
                         return df.height
                     conn.execute(f"CREATE TABLE IF NOT EXISTS {table} AS SELECT * FROM _batch WHERE 1=0")
+                    # Messages don't all have the same fields: a new one gets a column, a missing one stays empty.
+                    there = {c[0].lower() for c in conn.execute(f"DESCRIBE {table}").fetchall()}
+                    for c in conn.execute("DESCRIBE _batch").fetchall():
+                        if c[0].lower() not in there:
+                            name = c[0].replace('"', '""')
+                            conn.execute(f'ALTER TABLE {table} ADD COLUMN "{name}" {c[1]}')
                     if dedup_on:
                         match = " AND ".join(f"t.{c} = b.{c}" for c in dedup_on)
                         conn.execute("BEGIN TRANSACTION")
                         try:
                             conn.execute(
-                                f"INSERT INTO {table} "
+                                f"INSERT INTO {table} BY NAME "
                                 f"SELECT b.* FROM _batch b "
                                 f"WHERE NOT EXISTS (SELECT 1 FROM {table} t WHERE {match})"
                             )
@@ -300,7 +404,7 @@ def _write_sink(df, sink_cfg: Dict[str, Any], context) -> int:
                         return df.height  # optimistic; dedup rate visible via heartbeat delta
                     conn.execute("BEGIN TRANSACTION")
                     try:
-                        conn.execute(f"INSERT INTO {table} SELECT * FROM _batch")
+                        conn.execute(f"INSERT INTO {table} BY NAME SELECT * FROM _batch")
                         conn.execute("COMMIT")
                     except Exception:
                         conn.execute("ROLLBACK")
@@ -416,10 +520,21 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
     queue: Dict[str, Any] = Field(
         description=(
             "Queue config. `{kind: kafka, topic, bootstrap_servers OR "
-            "bootstrap_servers_env_var, group_id, auto_offset_reset?, "
+            "bootstrap_servers_env_var (neither with kafka_resource_key), group_id, auto_offset_reset?, "
             "value_deserializer?: json|utf-8|bytes, extra_config?, sasl_* / ssl_*?}`. "
-            "v1 supports `kind: kafka`. Coming: rabbitmq, sqs, redis_stream, nats."
+            "Or a Redis stream, read as a consumer group: `{kind: redis_stream, stream, group_id, "
+            "url_env_var (not with redis_resource_key), consumer_name?, auto_offset_reset?}`."
         ),
+    )
+    kafka_resource_key: Optional[str] = Field(
+        default=None,
+        description="Key of a Kafka connection in this project (KafkaResourceComponent, resources/kafka_resource): its addresses, login and certificates are used instead of the bootstrap_servers, sasl_* and ssl_* settings in queue. Distinct from sink.resource_key, which is where the rows go.",
+        json_schema_extra={"x-dagster-resource-type": ["KafkaResource"], "ui:widget": "resource-picker"},
+    )
+    redis_resource_key: Optional[str] = Field(
+        default=None,
+        description="With queue.kind redis_stream: key of a Redis connection in this project (RedisResourceComponent, resources/redis_resource), used instead of queue.url_env_var.",
+        json_schema_extra={"x-dagster-resource-type": ["RedisResource"], "ui:widget": "resource-picker"},
     )
     batch_size: int = Field(
         default=100, ge=1,
@@ -509,7 +624,8 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
         for k in _kinds:
             all_tags[f"dagster/kind/{k}"] = ""
 
-        required_resource_keys = {sink_cfg["resource_key"]}
+        queue_resource_key = self.redis_resource_key if kind == "redis_stream" else self.kafka_resource_key
+        required_resource_keys = {k for k in (sink_cfg["resource_key"], queue_resource_key) if k}
 
         @asset(
             key=AssetKey.from_user_string(asset_name),
@@ -528,10 +644,12 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                 raise ImportError("streaming_consumer requires polars: pip install polars")
 
             consumer_cls = _QUEUE_DISPATCHERS[kind]
-            consumer = consumer_cls(queue_cfg, context.log)
+            consumer = consumer_cls(
+                queue_cfg, context.log, getattr(context.resources, queue_resource_key) if queue_resource_key else None
+            )
 
             context.log.info(
-                f"streaming_consumer[{kind}] topic={queue_cfg.get('topic')!r} "
+                f"streaming_consumer[{kind}] topic={queue_cfg.get('topic') or queue_cfg.get('stream')!r} "
                 f"batch_size={batch_size} max_seconds={max_seconds}"
             )
             start = time.time()
@@ -559,7 +677,7 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                     if not batch_rows:
                         continue
 
-                    df = pl.DataFrame(batch_rows).lazy()
+                    df = pl.DataFrame(batch_rows, infer_schema_length=None).lazy()
                     df = _apply_ops(pl, df, transform_ops)
                     materialized = df.collect()
                     rows_written = 0
@@ -588,6 +706,7 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                     # Commit AFTER the sink write — at-least-once semantics.
                     # Combined with sink.dedup_on, that gives effective exactly-once.
                     consumer.commit()
+                    last_offset_by_partition.update(getattr(consumer, "checkpoint", None) or {})
 
                     # Per-batch materialization heartbeat — visible in the catalog.
                     context.log_event(AssetMaterialization(
@@ -620,7 +739,7 @@ class StreamingConsumerComponent(Component, Model, Resolvable):
                 "elapsed_seconds": MetadataValue.float(round(elapsed, 2)),
                 "msgs_per_second": MetadataValue.float(round(total_messages / max(elapsed, 1e-6), 2)),
                 "queue_kind": MetadataValue.text(str(kind)),
-                "queue_topic": MetadataValue.text(str(queue_cfg.get("topic") or "")),
+                "queue_topic": MetadataValue.text(str(queue_cfg.get("topic") or queue_cfg.get("stream") or "")),
                 "final_checkpoint": MetadataValue.json(dict(last_offset_by_partition)),
                 "sink_dedup_on": MetadataValue.json(list(sink_cfg.get("dedup_on") or [])),
             })

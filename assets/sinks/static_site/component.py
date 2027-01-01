@@ -956,7 +956,7 @@ class DashboardFilter(dg.Model):
     column: str = Field(description="Column to filter on.")
     type: Optional[Literal["multiselect", "select", "date_range", "range", "search"]] = Field(
         default=None, description="Default: date_range for time columns, range for numbers, multiselect otherwise.")
-    label: Optional[str] = Field(default=None, description="Label in the filter bar (default: the column name).")
+    label: Optional[str] = Field(default=None, description="Label in the filter bar (default: the column name, with spaces).")
     depends_on: Optional[List[str]] = Field(default=None, description="Cascading: other filters' columns (or the time_column) whose "
                                             "choices narrow this one's options to the values in the rows they leave, with counts.")
 
@@ -1055,6 +1055,9 @@ class SummaryTop(dg.Model):
         return self
 
 
+_MONEY = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "INR": "₹", "KRW": "₩", "CAD": "CA$", "AUD": "A$", "NZD": "NZ$", "MXN": "MX$", "BRL": "R$"}
+
+
 class SummaryConfig(dg.Model):
     time_column: str = Field(description="Date column: what falls in this period and the one before.")
     period: Literal["day", "week", "month", "quarter"] = Field(
@@ -1062,6 +1065,7 @@ class SummaryConfig(dg.Model):
     anchor: Literal["now", "latest"] = Field(default="now", description="Periods end now, or at the newest row (for data that lags).")
     metrics: List[SummaryMetric] = Field(description="Headline numbers, each with its change and a sparkline.")
     tops: Optional[List[SummaryTop]] = Field(default=None, description="Ranked lists, with each entry's previous value.")
+    currency: str = Field(default="USD", description="Currency for format: currency, such as EUR or GBP.")
 
 
 class WorkbookFormula(dg.Model):
@@ -2737,7 +2741,9 @@ class StaticSiteComponent(dg.Component, dg.Model, dg.Resolvable):
                 h, m, sec = v // 3600, v % 3600 // 60, v % 60
                 return f"{h}h {m}m" if h else f"{m}m {sec}s" if m else f"{sec}s"
             if kind == "currency":
-                return f"${v:,.2f}" if abs(v) < 1000 else f"${v:,.0f}"
+                code = sm.currency.upper()
+                sign, places = _MONEY.get(code, code + "\u00a0"), 0 if abs(v) >= 1000 or code in ("JPY", "KRW") else 2
+                return f"{'-' if v < 0 else ''}{sign}{abs(v):,.{places}f}"
             if kind == "compact":
                 for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
                     if abs(v) >= div:
@@ -5235,7 +5241,7 @@ DASHBOARD_JS = r"""// static_site dashboard: tiles over one dataset, a filter ba
     var fs = (C.filters || []).slice();
     if (C.time_column && !fs.some(function (f) { return f.column === C.time_column; })) fs.unshift({column: C.time_column, type: "date_range"});
     fs.forEach(function (f) {
-      var type = filterType(f), lab = el("div", "dfilter"), name = el("span", "dflabel", f.label || f.column); lab.appendChild(name);
+      var type = filterType(f), lab = el("div", "dfilter"), name = el("span", "dflabel", f.label || (f.column.charAt(0).toUpperCase() + f.column.slice(1)).replace(/_+/g, " ")); lab.appendChild(name);
       if (type === "date_range") {
         var preset = el("select"), from = el("input"), to = el("input");
         [["", "All time"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["1y", "Last year"], ["custom", "Custom"]].forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; preset.appendChild(op); });

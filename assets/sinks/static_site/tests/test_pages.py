@@ -145,3 +145,14 @@ def test_a_page_can_have_its_own_rows(mod, tmp_path):
     assert pq.read_table(tmp_path / "site" / "workbook" / "data.parquet").num_rows == 7
     nav = (tmp_path / "site" / "answers" / "index.html").read_text(encoding="utf-8")
     assert 'href="./" class="on"' in nav and 'href="../workbook/"' in nav
+
+
+def test_summary_money_in_its_own_currency(mod, tmp_path):
+    def first(currency, sign=1):
+        money = {**SUMMARY, "metrics": [{"label": "Total", "value": "secs", "agg": "sum", "format": "currency"}], "tops": None, **currency}
+        rows = _runs()
+        rows["secs"] = sign * 2.5
+        comp = mod.StaticSiteComponent(asset_name="s", site_type="summary", upstream_asset_key="runs", output_dir=str(tmp_path), summary=money)
+        return comp._summary(rows, NOW)["metrics"][0]["text"]
+    assert first({}) == "$10.00" and first({"currency": "eur"}) == "€10.00" and first({"currency": "CHF"}) == "CHF\u00a010.00"
+    assert first({"currency": "GBP"}, -1) == "-£10.00"

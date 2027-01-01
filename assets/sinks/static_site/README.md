@@ -293,6 +293,7 @@ attributes:
   - `where` filters one tile: equal to a value, `{status: FAILURE}`, or one of a list, `{job: [etl, dbt_build]}`; or a comparison, `{duration_s: {">=": 60, "<": 300}}` (`>`, `>=`, `<`, `<=` on numbers or dates; `"!="` with a value or a list). Several columns must all match. On a date column an ISO timestamp matches that instant and a date alone (`{day: "2026-12-01"}`, or `{"<=": "2026-12-01"}`) the whole UTC day. A `where` that matches none of the rows at build time is logged as a warning, since its tile would show nothing.
   - `width` is in quarters of the page; `height` is `s`, `m` or `l`.
   - `format` is `number`, `compact`, `percent` (a ratio), `currency` or `duration` (seconds).
+    Money is shown in US dollars unless `currency` says otherwise (`EUR`, `GBP`...), on a dashboard and on a summary.
   - `tab` puts the tile on a tab (see below).
 - **Tile kinds** and the fields each needs:
 

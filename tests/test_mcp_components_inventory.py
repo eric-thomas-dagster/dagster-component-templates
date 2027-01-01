@@ -40,6 +40,7 @@ MCP_COMPONENTS = {
     "assets/ai/teams_chat_tools": "server",
     "assets/ai/report_tools_server": "server",
     "assets/ingestion/notion_mcp_documents": "client (Notion's hosted MCP server)",
+    "resources/branding_resource": "client (reads a Notion page with the sign-in of notion_mcp_server)",
     "assets/ai/notion_mcp_server": "server (local stdio proxy to Notion's hosted MCP server)",
     "resources/notion_mcp_login": "client (sign-in CLI, notion-get-self confirmation)",
     "assets/ai/hosted_mcp_server": "server (generic stdio proxy to any hosted OAuth MCP server)",

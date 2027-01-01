@@ -40,6 +40,7 @@ on:
       - "assets/ai/report_tools_server/**"
       - "assets/ingestion/notion_mcp_documents/**"
       - "assets/ai/notion_mcp_server/**"
+      - "resources/branding_resource/**"
       - "resources/notion_mcp_login/**"
       - "assets/ai/hosted_mcp_server/**"
       - "resources/mcp_oauth_login/**"
@@ -96,6 +97,7 @@ env:
     assets/ai/report_tools_server/tests
     assets/ingestion/notion_mcp_documents/tests
     assets/ai/notion_mcp_server/tests
+    tests/test_branding.py
     resources/notion_mcp_login/tests
     assets/ai/hosted_mcp_server/tests
     resources/mcp_oauth_login/tests

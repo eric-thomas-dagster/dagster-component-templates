@@ -57,7 +57,7 @@ def test_every_ported_component_passes_partitions_def_to_its_asset_and_filters()
         tree = ast.parse(text)
         build = next(n for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body if isinstance(n, ast.FunctionDef) and n.name == "build_defs")
         decos = [d for f in ast.walk(build) if isinstance(f, ast.FunctionDef) for d in f.decorator_list
-                 if isinstance(d, ast.Call) and getattr(d.func, "attr", getattr(d.func, "id", "")) == "asset"]
+                 if isinstance(d, ast.Call) and getattr(d.func, "attr", getattr(d.func, "id", "")) in ("asset", "multi_asset")]
         if not decos and "partitions_def=_job_partitions_def(self)" in text:
             continue  # a job component (task_graph_job, python_callable_job): it partitions the job, not an asset
         assert decos and all(any(k.arg == "partitions_def" for k in d.keywords) for d in decos), p

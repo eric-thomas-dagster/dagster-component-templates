@@ -376,9 +376,9 @@ def test_the_newest_branding_is_fetched(project, tmp_path):
     assert Path(now.logo_path).read_bytes() == PNG + b"new"
     assert "SECRET" not in (now.footer or "")  # a file from elsewhere doesn't read this project's secrets
     assert branding.build_defs_from_state(None, state).resources["branding"].company_name == "Kiln"
-    first = state.read_text()
+    first = state.read_text(encoding="utf-8")
     _fetch(project, repo)
-    assert state.read_text() == first  # nothing new: nothing is fetched again
+    assert state.read_text(encoding="utf-8") == first  # nothing new: nothing is fetched again
     (repo / "brand" / "logo.png").write_bytes(PNG + b"newer")
     _commit(repo)
     _fetch(project, repo)
@@ -388,7 +388,7 @@ def test_the_newest_branding_is_fetched(project, tmp_path):
 def test_the_last_copy_stays_when_the_repository_is_away(project, tmp_path, caplog):
     repo = _shared(tmp_path, THEIRS)
     branding, state = _fetch(project, tmp_path / "nowhere")
-    assert state.read_text() == "" and "the one in this project" in caplog.text
+    assert state.read_text(encoding="utf-8") == "" and "the one in this project" in caplog.text
     assert Path(_step(project).logo_path).read_bytes() == PNG  # never fetched: the project's own
     assert branding.build_defs_from_state(None, state).resources["branding"].accent_color == "#b4532a"
     _fetch(project, repo)
@@ -432,8 +432,8 @@ def test_dagster_fetches_it(tmp_path):
     (defs / "branding").mkdir(parents=True)
     (defs / "step").mkdir()
     (defs / "branding" / "defs.yaml").write_text("type: x.BrandingResourceComponent\nattributes: {resource_key: branding}\n", encoding="utf-8")
-    (root / "src" / "proj" / "__init__.py").write_text("")
-    (root / "pyproject.toml").write_text('[tool.dg]\ndirectory_type = "project"\n[tool.dg.project]\nroot_module = "proj"\n')
+    (root / "src" / "proj" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text('[tool.dg]\ndirectory_type = "project"\n[tool.dg.project]\nroot_module = "proj"\n', encoding="utf-8")
     branding = mod.BrandingResourceComponent(git_url=str(repo))
     try:
         asyncio.run(branding.refresh_state(root))
@@ -518,7 +518,7 @@ def _linked(project, links=LINKS, **more):
 
 def _has(state):
     """{file name: what is in it} of the copy that is used."""
-    at = state.parent / "copies" / state.read_text() / "defs" / "branding"
+    at = state.parent / "copies" / state.read_text(encoding="utf-8") / "defs" / "branding"
     return {f.name: f.read_bytes() for f in at.iterdir() if f.name != "defs.yaml"}
 
 
@@ -530,9 +530,9 @@ def test_files_come_from_where_their_links_go(project, web):
     now = _step(project)
     assert Path(before.logo_path).read_bytes() == PNG and Path(now.logo_path).read_bytes() == PNG + b"new" and now.accent == before.accent
     assert [u for u, h in asked if "Authorization" in h] == [u for u, _h in asked if u.startswith("https://api.notion.com/")]  # the key goes nowhere else
-    first = state.read_text()
+    first = state.read_text(encoding="utf-8")
     _linked(project)
-    assert state.read_text() == first and ("https://s3.example/Logo.png?sig=SECRET", '"1"') in [(u, h.get("If-None-Match")) for u, h in asked]
+    assert state.read_text(encoding="utf-8") == first and ("https://s3.example/Logo.png?sig=SECRET", '"1"') in [(u, h.get("If-None-Match")) for u, h in asked]
 
 
 def test_a_file_that_cannot_be_fetched_stays_as_it_was(project, web, caplog):
@@ -584,7 +584,7 @@ def signed_in(monkeypatch, tmp_path):
     pages, files, asked = {}, {}, []
 
     def tool(folder, name, given):
-        asked.append((name, next(iter(given.values())), json.loads((Path(folder) / "tokens.json").read_text())["access_token"]))
+        asked.append((name, next(iter(given.values())), json.loads((Path(folder) / "tokens.json").read_text(encoding="utf-8"))["access_token"]))
         if name == "notion-get-file-content":
             return files[given["file"]]
         what = pages[given["id"]]
@@ -594,7 +594,7 @@ def signed_in(monkeypatch, tmp_path):
     monkeypatch.setitem(mod.BrandingResourceComponent._fetch_each.__globals__, "_notion_tool", tool)
     monkeypatch.setitem(globals(), "load", lambda _what: mod)
     (tmp_path / "me").mkdir()
-    (tmp_path / "me" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}))
+    (tmp_path / "me" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}), encoding="utf-8")
     return mod, pages, files, asked, str(tmp_path / "me")
 
 
@@ -609,13 +609,13 @@ def test_a_notion_sign_in_instead_of_a_key(project, web, signed_in, monkeypatch)
              "branding/sea.jpg": f"https://www.notion.so/{BLOCK}?within=page&name=sea.jpg"}
     settings = dict(file_links=links, notion_oauth_dir=me, pptx_template_path="branding/deck.pptx", pictures={"sea": "branding/sea.jpg"})
     _b, state = _fetch(project, None, **settings)
-    at = state.parent / "copies" / state.read_text() / "defs" / "branding"
+    at = state.parent / "copies" / state.read_text(encoding="utf-8") / "defs" / "branding"
     assert (at / "logo.png").read_bytes() == PNG_NEW and (at / "deck.pptx").read_bytes() == OFFICE and (at / "sea.jpg").read_bytes() == b"\xff\xd8\xffnew"
     assert {a[2] for a in asked} == {"mine"}
 
     asked.clear()
     _b, again = _fetch(project, None, **settings)
-    assert again.read_text() == state.read_text() and {a[0] for a in asked} == {"notion-fetch"}  # a file that is the same isn't fetched again
+    assert again.read_text(encoding="utf-8") == state.read_text(encoding="utf-8") and {a[0] for a in asked} == {"notion-fetch"}  # a file that is the same isn't fetched again
 
 
 def test_a_sign_in_kept_by_dagster(project, web, signed_in, monkeypatch, caplog):
@@ -626,16 +626,16 @@ def test_a_sign_in_kept_by_dagster(project, web, signed_in, monkeypatch, caplog)
     monkeypatch.setitem(mod.BrandingResourceComponent._fetch_each.__globals__, "_read_mcp_state_token_blob", lambda key: kept if key == "notion" else {})
     settings = dict(file_links={"branding/logo.png": f"https://www.notion.so/{ROW}?property=Preview&name=Logo.png"}, notion_oauth_dir=me + "-not-here", notion_state_key="notion")
     _b, state = _fetch(project, None, **settings)
-    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and {a[2] for a in asked} == {"stored"}
+    assert (state.parent / "copies" / state.read_text(encoding="utf-8") / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and {a[2] for a in asked} == {"stored"}
     kept["expires_at"] = 1
     _b, state = _fetch(project, None, **settings)
-    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and "ran out" in caplog.text
+    assert (state.parent / "copies" / state.read_text(encoding="utf-8") / "defs" / "branding" / "logo.png").read_bytes() == PNG_NEW and "ran out" in caplog.text
 
 
 def test_private_google_files_with_a_sign_in(project, web, tmp_path, caplog):
     answers, asked = web
     (tmp_path / "g").mkdir()
-    (tmp_path / "g" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}))
+    (tmp_path / "g" / "tokens.json").write_text(json.dumps({"access_token": "mine", "expires_at": 9e12}), encoding="utf-8")
     deck, api = "D" * 20, "https://www.googleapis.com/drive/v3/files/"
     answers[api + deck + "/export"] = (b"", 403)  # too large for the usual way
     answers[api + deck] = {"modifiedTime": "1", "mimeType": "application/vnd.google-apps.presentation", "exportLinks": {
@@ -644,7 +644,7 @@ def test_private_google_files_with_a_sign_in(project, web, tmp_path, caplog):
     answers["https://doc-0.googleusercontent.com/x"] = OFFICE
     settings = dict(file_links={"branding/deck.pptx": f"https://docs.google.com/presentation/d/{deck}/edit"}, google_oauth_dir=str(tmp_path / "g"), pptx_template_path="branding/deck.pptx")
     _b, state = _fetch(project, None, **settings)
-    assert (state.parent / "copies" / state.read_text() / "defs" / "branding" / "deck.pptx").read_bytes() == OFFICE, caplog.text
+    assert (state.parent / "copies" / state.read_text(encoding="utf-8") / "defs" / "branding" / "deck.pptx").read_bytes() == OFFICE, caplog.text
     assert {u.split("/")[2] for u, h in asked if "Authorization" in h} == {"www.googleapis.com", "docs.google.com"}
     asked.clear()
     _fetch(project, None, **settings)

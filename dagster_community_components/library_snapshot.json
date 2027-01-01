@@ -192741,6 +192741,48 @@
           "default": false,
           "title": "Retrieve Output"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "template_vars": {
           "anyOf": [
             {
@@ -192752,6 +192794,23 @@
           ],
           "default": false,
           "title": "Template Vars"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "gt": 0,
+          "title": "Timeout Seconds"
         },
         "tls_ca_cert_path": {
           "anyOf": [
@@ -192824,6 +192883,10 @@
         "ports",
         "template_vars",
         "pool",
+        "timeout_seconds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
         "docker_base_url",
         "tls_ca_cert_path",
         "tls_client_cert_path",
@@ -230984,10 +231047,31 @@
               "title": "From Addr",
               "type": "string"
             },
+            "resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name (resource_key) of an email connection in this project (an smtp_resource component). Set this OR smtp_host_env_var.",
+              "title": "Resource Key"
+            },
             "smtp_host_env_var": {
-              "description": "Env var holding SMTP host (e.g. smtp.gmail.com).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var holding SMTP host (e.g. smtp.gmail.com). Not needed with resource_key.",
               "title": "Smtp Host Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             },
             "smtp_password_env_var": {
@@ -231054,12 +231138,12 @@
             },
             "use_tls": {
               "default": true,
+              "description": "STARTTLS. Only without resource_key: a connection has its own setting.",
               "title": "Use Tls",
               "type": "boolean"
             }
           },
           "required": [
-            "smtp_host_env_var",
             "from_addr",
             "to"
           ],
@@ -233105,7 +233189,7 @@
                 }
               ],
               "default": null,
-              "description": "Override channel (advanced Slack webhooks only).",
+              "description": "Channel to post to. Needed when the connection signs in with a bot token; with a webhook only old (legacy) ones can change it.",
               "title": "Channel"
             },
             "icon_emoji": {
@@ -233126,6 +233210,19 @@
               "title": "Message",
               "type": "string"
             },
+            "resource_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Name (resource_key) of a Slack connection in this project (a slack_resource component). Set this OR webhook_url_env_var.",
+              "title": "Resource Key"
+            },
             "type": {
               "const": "slack",
               "default": "slack",
@@ -233145,15 +233242,20 @@
               "title": "Username"
             },
             "webhook_url_env_var": {
-              "description": "Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...). Not needed with resource_key.",
               "title": "Webhook Url Env Var",
-              "type": "string",
               "ui:widget": "env_var"
             }
           },
-          "required": [
-            "webhook_url_env_var"
-          ],
           "title": "SlackAction",
           "type": "object"
         },
@@ -410254,6 +410356,12 @@
               "type": "string"
             },
             {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
@@ -442805,6 +442913,18 @@
           "default": null,
           "title": "Sftp Known Hosts"
         },
+        "sftp_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sftp Resource Key"
+        },
         "sheet_name": {
           "anyOf": [
             {
@@ -442929,6 +443049,22 @@
           ],
           "default": null,
           "title": "Table Column Mapping"
+        },
+        "table_extra_columns": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Extra Columns"
         },
         "table_if_exists": {
           "anyOf": [
@@ -443139,6 +443275,7 @@
         "source_url",
         "dest_url",
         "bucket_resource_key",
+        "sftp_resource_key",
         "source_storage_options",
         "dest_storage_options",
         "source_storage_options_env_vars",
@@ -443208,6 +443345,7 @@
         "table_if_exists",
         "table_upsert_keys",
         "table_column_mapping",
+        "table_extra_columns",
         "table_pre_sql",
         "table_load_method",
         "redshift_iam_role",
@@ -508063,6 +508201,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "template_vars": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Template Vars"
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -508091,6 +508241,7 @@
         "callable_path",
         "args",
         "kwargs",
+        "template_vars",
         "resources",
         "inputs",
         "input_defaults",
@@ -691829,6 +691980,18 @@
           "title": "Sftp Private Key Env Var",
           "ui:widget": "env_var"
         },
+        "sftp_resource_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sftp Resource Key"
+        },
         "sftp_username_env_var": {
           "anyOf": [
             {
@@ -691908,6 +692071,7 @@
         "time_of_day",
         "delay_seconds",
         "timezone",
+        "sftp_resource_key",
         "sftp_host_env_var",
         "sftp_username_env_var",
         "sftp_password_env_var",

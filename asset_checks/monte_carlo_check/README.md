@@ -40,6 +40,7 @@ pycarlo
 |---|---|---|---|
 | `mcd_id_env_var` | `str` | — | Env var with Monte Carlo API key ID |
 | `mcd_token_env_var` | `str` | — | Env var with Monte Carlo API token |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'monte_carlo_check'). Set it to put two of these checks on one asset. |
 

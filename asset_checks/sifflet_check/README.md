@@ -40,6 +40,7 @@ requests>=2.28.0
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `sifflet_tenant_env_var` | `str` | — | Env var with Sifflet tenant name (e.g. 'mycompany' from mycompany.siffletdata.com) |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
 | `check_name` | `str` | — | Name of the asset check (default 'sifflet_check'). Set it to put two of these checks on one asset. |
 

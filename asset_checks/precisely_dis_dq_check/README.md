@@ -44,6 +44,7 @@ tenants).
 |---|---|---|---|
 | `token_url` | `str` | `DIS_DEFAULT_TOKEN_URL` | OAuth2 token endpoint (override for non-global DIS tenants). |
 | `dq_base_url` | `str` | `DIS_DEFAULT_DQ_BASE` | DIS Data Quality service base URL. |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity` | `str` | `"ERROR"` | AssetCheckSeverity for failing checks: 'WARN' or 'ERROR'. |
 
 [//]: # (FIELDS:END)

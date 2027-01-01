@@ -35,6 +35,7 @@ sqlalchemy
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `severity_override` | `str` | — | Optional — 'WARN' or 'ERROR'. Defaults to ERROR. |
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `check_name` | `str` | — | Name of the asset check (default 'sql_check'). Set it to put two of these checks on one asset. |
 
 [//]: # (FIELDS:END)

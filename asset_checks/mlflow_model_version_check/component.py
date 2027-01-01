@@ -176,6 +176,10 @@ class MLflowModelVersionCheckComponent(Component, Model, Resolvable):
         ),
     )
 
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     severity: str = Field(
         default="ERROR",
         description="ERROR blocks downstream materialization; WARN just flags in the UI.",
@@ -222,6 +226,7 @@ class MLflowModelVersionCheckComponent(Component, Model, Resolvable):
         )
 
         @asset_check(
+            blocking=self.blocking,
             name=check_name,
             asset=target_key,
             description=(

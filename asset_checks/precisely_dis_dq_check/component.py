@@ -103,6 +103,10 @@ class PreciselyDISDQCheckComponent(dg.Component, dg.Model, dg.Resolvable):
         ge=10,
         description="Hard timeout (seconds) for a single DQ execution.",
     )
+    blocking: bool = Field(
+        default=False,
+        description="Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on.",
+    )
     severity: str = Field(
         default="ERROR",
         description="AssetCheckSeverity for failing checks: 'WARN' or 'ERROR'.",
@@ -129,6 +133,7 @@ class PreciselyDISDQCheckComponent(dg.Component, dg.Model, dg.Resolvable):
             check_name = f"dis_dq__{safe_rule_id}"
 
             @asset_check(
+                blocking=_self.blocking,
                 name=check_name, asset=asset_key,
                 required_resource_keys={_self.resource_key} if _self.resource_key else None,
             )

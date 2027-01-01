@@ -26,6 +26,7 @@ If the suite JSON can't be pre-parsed (missing path, GE v2 layout, malformed JSO
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `blocking` | `bool` | `false` | Stop the run when this check doesn't pass: the steps after the asset don't run and the run fails, like a failed Airflow check task. Off: the result is recorded and the run goes on. |
 | `severity_override` | `str` | — | Optional severity override: 'WARN' or 'ERROR'. When unset (default), each Dagster check inherits severity from the expectation's `meta.severity` field, defaulting to ERROR if not set. |
 | `data_connector_name` | `str` | `"default_inferred_data_connector_name"` | GE data connector name (rarely needs changing) |
 | `gx_version` | `Literal['legacy', 'v1']` | `"legacy"` | 'legacy' (default): the original 0.x-era data_connector-based path above, unchanged. 'v1': GX 1.x's real object model (Checkpoint/ValidationDefinition/BatchDefinition/ExpectationSuite) -- validates an upstream Dagster as… _(full docs in schema.json + component README)_ |

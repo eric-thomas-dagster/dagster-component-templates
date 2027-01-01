@@ -150,5 +150,5 @@ def test_the_settings_reach_the_tool_server(mod, tmp_path, monkeypatch):
 
 
 def test_schema_has_the_new_settings():
-    attributes = json.loads((Path(__file__).parents[1] / "schema.json").read_text())["attributes"]
+    attributes = json.loads((Path(__file__).parents[1] / "schema.json").read_text(encoding="utf-8"))["attributes"]
     assert {"accent_color", "chart_colors", "logo_path"} <= set(attributes)

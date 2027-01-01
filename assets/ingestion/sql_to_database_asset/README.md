@@ -49,6 +49,38 @@ A Redshift destination connected via a plain `postgresql://` URL is treated as P
 [`dataframe_to_redshift`](../../sinks/dataframe_to_redshift)'s own `if_exists: upsert`
 (a real `MERGE INTO`) for a Redshift destination instead.
 
+## Loading one day at a time (Airflow's database-to-database transfers)
+
+`template_vars: true` fills in the run's own dates when it starts, written in single braces:
+`{ds}`, `{next_ds}`, `{data_interval_start}` and the other names `sql_asset` takes. They work in
+`source_query`, `pre_copy_script` and the values of `source_parameters`. A parameter can also be
+what an earlier asset returned: `{upstream: staging/audit_run, field: audit_id}` takes one field of
+its first row, and makes that asset run first.
+
+```yaml
+type: dagster_community_components.SQLToDatabaseAssetComponent
+attributes:
+  asset_name: staging/orders
+  source_resource_key: shop_db
+  destination_resource_key: warehouse
+  source_query: |
+    SELECT order_id, customer_id, :audit_id AS audit_id, :ds AS partition_dtm
+    FROM orders WHERE created >= :ds AND created < :next_ds
+  source_parameters:
+    audit_id: {upstream: staging/audit_run, field: audit_id}
+    ds: "{ds}"
+    next_ds: "{next_ds}"
+  template_vars: true
+  pre_copy_script: DELETE FROM staging.orders WHERE partition_dtm = '{ds}'   # a rerun replaces its own day
+  destination_schema: staging
+  destination_table: orders
+  add_partition_key_column: false   # the table already exists, without a _partition_key column
+  partition_type: daily
+  partition_start: "2026-01-01"
+```
+
+Rows go in by column name, so give every computed column the name it has in the table.
+
 ## Column mapping and pre_copy_script (ADF Copy activity parity)
 
 `column_mapping: {old: new}` renames matching columns. `column_mapping_mode` controls what
@@ -186,10 +218,13 @@ sqlalchemy>=2.0.0
 | `column_mapping` | `dict` | — | Rename columns: {old: new} |
 | `column_mapping_mode` | `Literal['rename_and_keep_all', 'mapped_only']` | `"rename_and_keep_all"` | rename_and_keep_all (default) -- column_mapping renames matching columns, every other source column still passes through unchanged. mapped_only -- write ONLY the columns named in column_mapping (renamed), dropping every… _(full docs in schema.json + component README)_ |
 | `pre_copy_script` | `str` | — | SQL executed against the destination database immediately before the FIRST write to each distinct destination table this asset run touches (e.g. 'TRUNCATE TABLE raw_contacts') -- matches Azure Data Factory Copy activity'… _(full docs in schema.json + component README)_ |
+| `template_vars` | `bool` | `false` | Opt-in: substitute run-time values written as `{name}` into source_query, pre_copy_script and the text values of source_parameters when the run starts: {ds}, {next_ds}, {prev_ds}, {ts}, {data_interval_start}, {data_inter… _(full docs in schema.json + component README)_ |
+| `add_partition_key_column` | `bool` | `true` | Add a _partition_key column holding the run's partition to the rows. Turn it off to load a table that already exists without that column. |
 | `dynamic_partition_name` | `str` | — | Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'. |
 | `include_preview_metadata` | `bool` | `false` | Include a markdown preview of the written rows in the materialization metadata. |
 | `preview_rows` | `int` | `25` | Max rows to include in the preview when include_preview_metadata is True. |
 | `backfill_policy_max_partitions_per_run` | `int` | — | For backfill_policy='multi_run' only: maximum partitions materialized per run. Leave unset for Dagster's default (1 partition per run). |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name, e.g. a limit on connections to one database). The number of slots is set on the deployment. |
 | `dry_run` | `bool` | `false` | Log what would be read/written (source query, destination table, watermark/partition window) and skip the real database connections entirely -- same convention as the SSIS/Synapse/SAP job-trigger components' own dry_run flag. |
 
 [//]: # (FIELDS:END)

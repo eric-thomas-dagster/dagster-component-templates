@@ -10,18 +10,169 @@
   },
   "icon": "PlayArrow",
   "attributes": {
-    "asset_name": {"description": "Dagster asset name.", "type": "string", "label": "Asset Name", "required": true},
-    "group_name": {"description": "Dagster asset group.", "type": "string", "label": "Group Name", "required": true},
-    "namespace": {"type": "string", "label": "k8s Namespace", "required": true, "description": "Namespace where the SparkApplication is submitted."},
-    "spark_application_name": {"type": "string", "label": "SparkApplication Name", "required": true, "description": "metadata.name for the CRD."},
-    "spark_application_body": {"type": "object", "label": "SparkApplication Spec", "required": true, "description": "The `spec:` block of the CRD. Component prepends apiVersion / kind / metadata."},
-    "api_version": {"description": "CRD apiVersion.", "type": "string", "label": "CRD API Version", "required": false, "default": "sparkoperator.k8s.io/v1beta2"},
-    "poll_interval_seconds": {"description": "Seconds between status polls.", "type": "integer", "label": "Poll Interval (s)", "required": false, "default": 15},
-    "timeout_seconds": {"type": "integer", "label": "Timeout (s)", "required": false, "default": 7200, "description": "Deadline for the SparkApplication to reach terminal state."},
-    "labels": {"type": "object", "label": "Labels", "required": false, "description": "metadata.labels — good for domain / team tagging."},
-    "annotations": {"description": "Optional metadata.annotations.", "type": "object", "label": "Annotations", "required": false},
-    "kube_context": {"type": "string", "label": "kubectl Context", "required": false, "description": "kubectl context name. Omit to use current-context."},
-    "delete_on_success": {"type": "boolean", "label": "Delete on Success", "required": false, "default": true, "description": "Delete the SparkApplication CRD after COMPLETED (avoids CRD sprawl).", "ui:widget": "checkbox"},
-    "deps": {"description": "Optional upstream asset dependencies.", "type": "array", "label": "Upstream Asset Deps", "required": false}
+    "asset_name": {
+      "description": "Dagster asset name.",
+      "type": "string",
+      "label": "Asset Name",
+      "required": true
+    },
+    "group_name": {
+      "description": "Dagster asset group.",
+      "type": "string",
+      "label": "Group Name",
+      "required": true
+    },
+    "namespace": {
+      "type": "string",
+      "label": "k8s Namespace",
+      "required": true,
+      "description": "Namespace where the SparkApplication is submitted."
+    },
+    "spark_application_name": {
+      "type": "string",
+      "label": "SparkApplication Name",
+      "required": true,
+      "description": "metadata.name for the CRD."
+    },
+    "spark_application_body": {
+      "type": "object",
+      "label": "SparkApplication Spec",
+      "required": true,
+      "description": "The `spec:` block of the CRD. Component prepends apiVersion / kind / metadata."
+    },
+    "api_version": {
+      "description": "CRD apiVersion.",
+      "type": "string",
+      "label": "CRD API Version",
+      "required": false,
+      "default": "sparkoperator.k8s.io/v1beta2"
+    },
+    "poll_interval_seconds": {
+      "description": "Seconds between status polls.",
+      "type": "integer",
+      "label": "Poll Interval (s)",
+      "required": false,
+      "default": 15
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "label": "Timeout (s)",
+      "required": false,
+      "default": 7200,
+      "description": "Deadline for the SparkApplication to reach terminal state."
+    },
+    "labels": {
+      "type": "object",
+      "label": "Labels",
+      "required": false,
+      "description": "metadata.labels — good for domain / team tagging."
+    },
+    "annotations": {
+      "description": "Optional metadata.annotations.",
+      "type": "object",
+      "label": "Annotations",
+      "required": false
+    },
+    "kube_context": {
+      "type": "string",
+      "label": "kubectl Context",
+      "required": false,
+      "description": "kubectl context name. Omit to use current-context."
+    },
+    "delete_on_success": {
+      "type": "boolean",
+      "label": "Delete on Success",
+      "required": false,
+      "default": true,
+      "description": "Delete the SparkApplication CRD after COMPLETED (avoids CRD sprawl).",
+      "ui:widget": "checkbox"
+    },
+    "deps": {
+      "description": "Optional upstream asset dependencies.",
+      "type": "array",
+      "label": "Upstream Asset Deps",
+      "required": false
+    },
+    "partition_type": {
+      "default": null,
+      "description": "'daily' | 'weekly' | 'monthly' | 'hourly' | 'static' | 'dynamic' | 'cron' | None.",
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "hourly",
+        "static",
+        "multi",
+        "dynamic",
+        "cron"
+      ],
+      "label": "Partition Type",
+      "required": false,
+      "type": "string",
+      "ui:widget": "select"
+    },
+    "partition_start": {
+      "default": null,
+      "description": "ISO date string for the first partition, e.g. '2024-01-01'. Required for time-based and multi partition types.",
+      "label": "Partition Start Date",
+      "required": false,
+      "type": "string"
+    },
+    "partition_values": {
+      "default": null,
+      "description": "Comma-separated values for static or multi partitioning, e.g. 'acme_corp,globex,initech'. Required for static and multi types.",
+      "label": "Partition Values",
+      "required": false,
+      "type": "string"
+    },
+    "dynamic_partition_name": {
+      "x-dagster-visible-when": {
+        "field": "partition_type",
+        "values": [
+          "dynamic"
+        ]
+      },
+      "default": null,
+      "description": "Name for DynamicPartitionsDefinition (when partition_type='dynamic'), e.g. 'tenants'.",
+      "label": "Dynamic Partition Name",
+      "required": false,
+      "type": "string"
+    },
+    "partition_dimensions": {
+      "default": null,
+      "description": "Multi-axis partition spec: list of {name, type, start, values, dynamic_partition_name} dicts. Overrides flat fields when set.",
+      "items": {
+        "type": "object"
+      },
+      "label": "Partition Dimensions",
+      "required": false,
+      "type": "array"
+    },
+    "partition_cron_schedule": {
+      "type": "string",
+      "label": "Partition Cron Schedule",
+      "description": "Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only.",
+      "required": false
+    },
+    "partition_cron_fmt": {
+      "type": "string",
+      "label": "Partition Cron Fmt",
+      "description": "strftime format for partition keys produced by partition_type='cron'.",
+      "required": false
+    },
+    "partition_end_offset": {
+      "type": "integer",
+      "label": "Partition End Offset",
+      "description": "Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today until tomorrow. Set to 1 to include the current, still-in-progress window.",
+      "required": false,
+      "default": 0
+    },
+    "partition_timezone": {
+      "type": "string",
+      "label": "Partition Timezone",
+      "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
+      "required": false,
+      "default": null
+    }
   }
 }

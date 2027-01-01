@@ -186,6 +186,14 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
             "asset_keys to also materialize assets in the same job."
         ),
     )
+    asset_selection: Optional[str] = Field(
+        default=None,
+        description=(
+            "Which assets the job runs, in Dagster's selection language, instead of a fixed list of keys: "
+            "'group:\"sales\"' for a whole group, '+key:\"orders\"' for an asset and everything before it. "
+            "An asset added to the group later joins the job. Combines (union) with asset_keys."
+        ),
+    )
     description: Optional[str] = Field(default=None, description="Description shown in the UI.")
     tags: Optional[Union[Dict[str, Any], List[str]]] = Field(default=None, description="Tags applied to runs of this job.")
     tags_from_env: Optional[Dict[str, str]] = Field(
@@ -291,6 +299,9 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
         _self = self
         targets = [AssetKey.from_user_string(k) for k in (self.asset_keys or [])]
         selection = AssetSelection.assets(*targets) if targets else None
+        if (self.asset_selection or "").strip():
+            by_text = AssetSelection.from_string(self.asset_selection.strip())
+            selection = by_text if selection is None else selection | by_text
         if selection is not None and self.asset_checks == "listed":
             selection = selection.without_checks()
         if self.dbt_selection:
@@ -301,7 +312,7 @@ class AssetJobComponent(dg.Component, dg.Model, dg.Resolvable):
             check_selection = AssetSelection.checks(*check_keys)
             selection = check_selection if selection is None else selection | check_selection
         if selection is None:
-            raise ValueError("Set at least one of asset_keys or asset_check_keys (or dbt_selection).")
+            raise ValueError("Set at least one of asset_keys or asset_check_keys (or asset_selection, or dbt_selection).")
         job = define_asset_job(
             name=self.job_name,
             selection=selection,

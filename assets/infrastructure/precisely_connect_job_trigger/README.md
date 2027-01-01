@@ -54,6 +54,25 @@ observation mode to record terminal status on the same asset.
 | `kinds` | `List[str]` | — | Asset kinds (auto-includes 'precisely', 'etl'). |
 | `deps` | `List[str]` | — | Upstream Dagster asset keys. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in parameters. |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
+### Other
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
+
 [//]: # (FIELDS:END)
 
 ## Example YAML

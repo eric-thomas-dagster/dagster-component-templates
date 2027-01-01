@@ -42,6 +42,12 @@
       "description": "Asset check keys included in the job, as '<asset_key>:<check_name>' (asset key segments slash-separated, e.g. 'marts/orders:row_count_check'). Runs just the check -- via Dagster's real AssetSelection.checks(...), confirmed to execute with zero re-materialization of the parent asset -- for a one-button 'just re-run this check' job. Combine with asset_keys to also materialize assets in the same job.",
       "required": false
     },
+    "asset_selection": {
+      "description": "Which assets the job runs, in Dagster's selection language, instead of a fixed list of keys: 'group:\"sales\"' for a whole group, '+key:\"orders\"' for an asset and everything before it. An asset added to the group later joins the job. Combines (union) with asset_keys.",
+      "type": "string",
+      "label": "Asset Selection",
+      "required": false
+    },
     "tags_from_env": {
       "type": "object",
       "additionalProperties": {

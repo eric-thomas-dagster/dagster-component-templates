@@ -112,6 +112,19 @@ Resource file entries are Batch `ResourceFile` fields: one of `http_url`, `stora
 | `owners` | `List[str]` | — | Asset owners. |
 | `kinds` | `List[str]` | — | Asset kinds (default azure, batch). |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in command_line and environment. |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Sensor configuration
 
 | Field | Type | Default | Description |
@@ -129,12 +142,13 @@ Resource file entries are Batch `ResourceFile` fields: one of `http_url`, `stora
 | `environment` | `Dict[str, str]` | — | Literal environment variables for the task. |
 | `environment_env_vars` | `Dict[str, str]` | — | Task environment variables taken from this process's env vars: {task variable: env var}. |
 | `extended_properties` | `Dict[str, Any]` | — | ADF extendedProperties, passed as JSON in the task env var ACTIVITY_EXTENDED_PROPERTIES. |
-| `reference_files` | `Dict[str, Any]` | — | Opt-in: write ADF's activity.json / linkedServices.json / datasets.json into the task working directory (uploaded as resource files, or written by a wrapped command line). No literal secrets. |
+| `reference_files` | `Dict[str, Any]` | — | Opt-in: write ADF's Custom-activity reference files into the task working directory. {activity: true (activity.json: name, type Custom, typeProperties command / extendedProperties / referenceObjects / retentionTimeInDays… _(full docs in schema.json + component README)_ |
 | `run_elevated` | `bool` | `false` | Run as an admin auto-user (pool scope); default: a non-admin auto-user. |
 | `max_wall_clock_seconds` | `int` | — | Task constraint: maximum run time. |
 | `max_task_retry_count` | `int` | — | Task constraint: retries Batch makes on a non-zero exit. |
 | `retention_days` | `float` | — | Task constraint: how long the task's files are kept on the node (ADF retentionTimeInDays). |
 | `dry_run` | `bool` | `false` | Log the task; nothing is sent. |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)
 

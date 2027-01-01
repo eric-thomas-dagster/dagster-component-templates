@@ -223,11 +223,24 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | `freshness_max_lag_minutes` | `int` | — | Maximum acceptable lag in minutes before the asset is considered stale. |
 | `freshness_cron` | `str` | — | Cron schedule string for the freshness policy. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in what it waits fo… _(full docs in schema.json + component README)_ |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `retry_exit_code` | `int` | — | condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling'. Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero… _(full docs in schema.json + component README)_ |
+| `retry_exit_code` | `int` | — | condition='shell_exit_zero' only: this exit code means 'not ready yet, keep polling'. Any OTHER non-zero exit code fails immediately instead of polling further. Unset: any non-zero exit code fails immediately. |
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Defines a RetryPolicy. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
 | `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
@@ -237,7 +250,7 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `callable_path` | `str` | — | condition='callable' only (required then): 'module.path:function_name', called with no arguments each poll, returning truthy/falsy. An object with an `is_done` attribute is judged by `is_done`. |
-| `return_check_value` | `bool` | `false` | condition='callable' only: when the condition is met, the callable's value becomes this asset's value, instead of None. The callable may return an object with `is_… _(full docs in schema.json + component README)_ |
+| `return_check_value` | `bool` | `false` | condition='callable' only: when the condition is met, the callable's value becomes this asset's value, instead of None. The callable may return an object with `is_done` + `xcom_value` attributes, a dict {'is_done': … _(full docs in schema.json + component README)_ |
 | `command` | `str` | — | condition='shell_exit_zero' only (required then): shell command run via bash -c each poll. |
 | `file_pattern` | `str` | — | condition='file_exists' only (required then): a glob pattern (e.g. '/data/inbox/*.csv') checked each poll. |
 | `time_of_day` | `str` | — | condition='time_of_day' only (required then): 'HH:MM' (24h) in `timezone`. Met once today's wall-clock time has passed it. |
@@ -290,8 +303,9 @@ lower_bound_delta=freshness_max_lag_minutes)`). Unset (default): no freshness po
 | `on_window_closed` | `Literal['skip_downstream', 'continue']` | `"skip_downstream"` | What a closed run window (run_window / run_window_only_on / exclude dates / holidays) does to the assets after this one. 'skip_downstream' (default): the asset is not materialized, so Dagster skips every asset that depen… _(full docs in schema.json + component README)_ |
 | `dry_run` | `bool` | `false` | If True, log the condition that would be checked and return immediately as met -- no check is run, no client or connection is built, nothing is waited on. Output metadata always includes dry_run. |
 | `resource_gate` | `Dict[str, Any]` | — | Hold units of named counters and shared/exclusive locks of a resource_gate_resource while this step runs (several units, several resources, shared vs exclusive -- what `pool` can't express). {resource_key: resource_gate… _(full docs in schema.json + component README)_ |
-| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot coun… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool (a fixed number of slots shared across every asset/op using the same pool name), e.g. to cap how many waits hold a run worker at once. The pool's slot count is configured at the de… _(full docs in schema.json + component README)_ |
 | `on_timeout` | `Literal['fail', 'skip']` | `"fail"` | 'fail' (default): raise and fail the run. 'skip': a real Dagster structural skip (AssetOut(is_required=False), the output is never yielded) -- this asset and every downstream asset depending on it are marked skipped, not… _(full docs in schema.json + component README)_ |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)
 

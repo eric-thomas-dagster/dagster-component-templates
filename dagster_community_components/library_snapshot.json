@@ -5547,7 +5547,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AWSKinesisComponent": {
     "deps_missing": false,
@@ -6285,7 +6286,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AWSSageMakerComponent": {
     "deps_missing": false,
@@ -55395,7 +55397,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AutomationAnywhereIntegrationComponent": {
     "deps_missing": false,
@@ -57241,7 +57244,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AwsCloudTrailIngestionComponent": {
     "deps_missing": false,
@@ -60334,7 +60338,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "AzureDataFactoryResource": {
     "deps_missing": false,
@@ -77509,6 +77514,54 @@
           "default": null,
           "title": "Footer"
         },
+        "git_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Branch"
+        },
+        "git_folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Folder"
+        },
+        "git_token_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Token Env Var"
+        },
+        "git_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Url"
+        },
         "letterhead_bottom": {
           "anyOf": [
             {
@@ -77667,7 +77720,11 @@
         "xlsx_templates",
         "letterhead_path",
         "letterhead_top",
-        "letterhead_bottom"
+        "letterhead_bottom",
+        "git_url",
+        "git_branch",
+        "git_folder",
+        "git_token_env_var"
       ]
     },
     "spec": {
@@ -77676,7 +77733,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "BrazeIngestionComponent": {
     "deps_missing": false,
@@ -105546,7 +105604,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CloudflareMcpServerComponent": {
     "deps_missing": false,
@@ -106059,7 +106118,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CognosReportDataIngestionComponent": {
     "deps_missing": false,
@@ -107400,7 +107460,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "CohortAnalysisComponent": {
     "deps_missing": false,
@@ -108937,7 +108998,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "ComposerAirflowAuthBackendResourceComponent": {
     "deps_missing": false,
@@ -177487,7 +177549,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "DataplexDqScanResultsAssetComponent": {
     "deps_missing": false,
@@ -200772,7 +200835,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "DorisQueryAssetComponent": {
     "deps_missing": false,
@@ -249170,7 +249234,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "FabricWorkspaceResource": {
     "deps_missing": false,
@@ -295554,7 +295619,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "GoogleAdsCustomerMatchUpsertComponent": {
     "deps_missing": false,
@@ -313549,7 +313615,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "HitlSiteGateComponent": {
     "deps_missing": false,
@@ -325607,7 +325674,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "HybridKnowledgeSearchQueryComponent": {
     "deps_missing": false,
@@ -334359,7 +334427,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "InformaticaWorkspaceComponent": {
     "deps_missing": false,
@@ -335429,7 +335498,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "IngestionMonitorSiteComponent": {
     "deps_missing": false,
@@ -344526,7 +344596,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "JenkinsIntegrationComponent": {
     "deps_missing": false,
@@ -394670,7 +394741,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "MParticleIngestionComponent": {
     "deps_missing": false,
@@ -408192,11 +408264,28 @@
   },
   "MessageQueueComponent": {
     "deps_missing": false,
-    "doc": "Work with one message queue: save its messages to a table, start runs from them, or send rows to it.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.MessageQueueComponent\n        attributes:\n          service: azure_queue\n          queue_name: orders\n          resource_key: adls_resource\n          table_name: raw_orders\n          database_url_env_var: DATABASE_URL\n        ```\n    ",
+    "doc": "Work with one message queue: save its messages to a table, start runs from them, or send rows to it.\n\n    Example:\n        ```yaml\n        type: dagster_community_components.MessageQueueComponent\n        attributes:\n          service: azure_queue\n          queue_name: orders\n          resource_key: adls_resource\n          action: save_to_table\n          table_name: raw_orders\n          database_url_env_var: DATABASE_URL\n        ```\n    ",
     "module": "dagster_community_components.integrations.message_queue.component",
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "enum": [
+                "save_to_table",
+                "start_runs",
+                "send_rows"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "What to do with the queue: 'save_to_table' saves its messages as they arrive, 'start_runs' starts a job or agent for each message, 'send_rows' puts a step's rows in it.",
+          "title": "Action"
+        },
         "asset_keys": {
           "anyOf": [
             {
@@ -408845,7 +408934,8 @@
       },
       "required": [
         "service",
-        "queue_name"
+        "queue_name",
+        "action"
       ],
       "title": "Message Queue",
       "type": "object",
@@ -408855,6 +408945,7 @@
         "resource_key",
         "connection_env_var",
         "region_name",
+        "action",
         "table_name",
         "asset_name",
         "database_url_env_var",
@@ -450797,7 +450888,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "OpenApiToolServerComponent": {
     "deps_missing": false,
@@ -451394,7 +451486,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "OpenLineageExportJobComponent": {
     "deps_missing": false,
@@ -485142,7 +485235,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PlaywrightMcpServerComponent": {
     "deps_missing": false,
@@ -489540,7 +489634,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PostHogEventsIngestionComponent": {
     "deps_missing": false,
@@ -495608,7 +495703,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "PrestoResourceComponent": {
     "deps_missing": false,
@@ -508934,7 +509030,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "QlikReplicateResource": {
     "deps_missing": false,
@@ -510313,7 +510410,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "QualtricsIngestionComponent": {
     "deps_missing": false,
@@ -513539,7 +513637,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "RAGPipelineComponent": {
     "deps_missing": false,
@@ -596788,7 +596887,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SnowparkPipelineComponent": {
     "deps_missing": false,
@@ -608709,7 +608809,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SqlToFileAssetComponent": {
     "deps_missing": false,
@@ -612287,7 +612388,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "StalePartitionRerunComponent": {
     "deps_missing": false,
@@ -621099,7 +621201,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "StepwiseComponent": {
     "deps_missing": false,
@@ -629218,7 +629321,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "SupervisorAgentComponent": {
     "deps_missing": false,
@@ -637125,7 +637229,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TSCovariateForecastComponent": {
     "deps_missing": false,
@@ -638982,7 +639087,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TalkdeskIngestionComponent": {
     "deps_missing": false,
@@ -648403,7 +648509,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "TestOfMeansComponent": {
     "deps_missing": false,
@@ -653947,7 +654054,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "ThrottleAssetComponent": {
     "deps_missing": false,
@@ -690734,7 +690842,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "WarehouseDedupComponent": {
     "deps_missing": false,
@@ -694674,7 +694783,8 @@
       "owners": [],
       "produces": [],
       "tags": []
-    }
+    },
+    "state_backed": true
   },
   "WarehouseSummarizeComponent": {
     "deps_missing": false,

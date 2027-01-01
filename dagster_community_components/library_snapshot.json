@@ -541691,6 +541691,18 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "add_partition_key_column": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Add Partition Key Column"
+        },
         "asset_name": {
           "description": "Dagster asset name",
           "title": "Asset Name",
@@ -542202,6 +542214,18 @@
           "default": null,
           "title": "Partition Values"
         },
+        "pool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool"
+        },
         "pre_copy_script": {
           "anyOf": [
             {
@@ -542338,6 +542362,18 @@
           "title": "Source Url Env Var",
           "ui:widget": "env_var"
         },
+        "template_vars": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Template Vars"
+        },
         "upsert_key_columns": {
           "anyOf": [
             {
@@ -542413,6 +542449,8 @@
         "column_mapping",
         "column_mapping_mode",
         "pre_copy_script",
+        "template_vars",
+        "add_partition_key_column",
         "group_name",
         "description",
         "partition_type",
@@ -542442,6 +542480,7 @@
         "preview_rows",
         "backfill_policy",
         "backfill_policy_max_partitions_per_run",
+        "pool",
         "dry_run"
       ],
       "x-app-managed": true
@@ -638423,6 +638462,18 @@
           "default": null,
           "title": "On Success Callback"
         },
+        "outlets_as_assets": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Outlets As Assets"
+        },
         "params": {
           "anyOf": [
             {
@@ -638629,6 +638680,7 @@
         "params",
         "on_success_callback",
         "on_failure_callback",
+        "outlets_as_assets",
         "show_loggers",
         "steps"
       ],

@@ -915,8 +915,9 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     delay_seconds: Optional[float] = Field(default=None, description="condition='delay' only (required then): seconds after the run's reference time that must have passed.")
     timezone: Optional[str] = Field(default=None, description="IANA timezone for condition='time_of_day' (default UTC).")
 
-    sftp_host_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var.", json_schema_extra={"ui:widget": "env_var"})
-    sftp_username_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then): env var with the SFTP username.", json_schema_extra={"ui:widget": "env_var"})
+    sftp_resource_key: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only: name (resource_key) of an SFTP connection in this project (an sftp_resource component). Set this OR the host, username and password settings.")
+    sftp_host_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP host. Same convention as sftp_to_database_asset's host_env_var.", json_schema_extra={"ui:widget": "env_var"})
+    sftp_username_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists' only (required then, without sftp_resource_key): env var with the SFTP username.", json_schema_extra={"ui:widget": "env_var"})
     sftp_password_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists': env var with the SFTP password. Set this OR sftp_private_key_env_var.", json_schema_extra={"ui:widget": "env_var"})
     sftp_private_key_env_var: Optional[str] = Field(default=None, description="condition='sftp_file_exists': env var with a path to an SSH private key file. Set this OR sftp_password_env_var.", json_schema_extra={"ui:widget": "env_var"})
     sftp_port: int = Field(default=22, description="condition='sftp_file_exists': SFTP port.")
@@ -1123,7 +1124,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "callable": ("callable_path",), "shell_exit_zero": ("command",),
             "file_exists": ("file_pattern",), "time_of_day": ("time_of_day",),
             "delay": ("delay_seconds",),
-            "sftp_file_exists": ("sftp_host_env_var", "sftp_username_env_var", "sftp_path"),
+            "sftp_file_exists": ("sftp_path",) if self.sftp_resource_key else ("sftp_host_env_var", "sftp_username_env_var", "sftp_path"),
             "s3_key_exists": ("s3_bucket", "s3_key"),
             "gcs_object_exists": ("gcs_bucket", "gcs_blob_name"),
             "http_ok": ("http_url",),
@@ -1132,7 +1133,7 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         for field_name in required:
             if not getattr(self, field_name):
                 raise ValueError(f"WaitUntilAssetComponent: condition={self.condition!r} requires `{field_name}`.")
-        if self.condition == "sftp_file_exists" and not (self.sftp_password_env_var or self.sftp_private_key_env_var):
+        if self.condition == "sftp_file_exists" and not (self.sftp_resource_key or self.sftp_password_env_var or self.sftp_private_key_env_var):
             raise ValueError("WaitUntilAssetComponent: condition='sftp_file_exists' requires `sftp_password_env_var` or `sftp_private_key_env_var`.")
         if self.condition == "adls_path_exists" and not (self.azure_account_name or self.azure_connection_string_env_var):
             raise ValueError("WaitUntilAssetComponent: condition='adls_path_exists' requires `azure_account_name` (or `azure_connection_string_env_var`).")
@@ -1212,7 +1213,10 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             group_name=component.group_name,
             deps=deps_keys,
             pool=component.pool,
-            required_resource_keys={_resource_gate_key(component.resource_gate)} if (component.resource_gate and not component.dry_run) else None,
+            required_resource_keys=({
+                *([_resource_gate_key(component.resource_gate)] if component.resource_gate else []),
+                *([component.sftp_resource_key] if component.sftp_resource_key else []),
+            } if not component.dry_run else None) or None,
             retry_policy=_retry_policy,
         )
         def _wait_until(context: dg.AssetExecutionContext):
@@ -1258,7 +1262,8 @@ class WaitUntilAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 if check.condition == "callable":
                     met, hard_fail, check_value = _poke_callable(check)
                 else:
-                    met, hard_fail = _check_condition(check, reference_time)
+                    connection = getattr(context.resources, check.sftp_resource_key) if check.sftp_resource_key else None
+                    met, hard_fail = _check_condition(check, reference_time, connection)
                     check_value = None
                 if hard_fail:
                     raise dg.Failure(description=f"wait_until: condition check failed: {hard_fail}")
@@ -1358,7 +1363,28 @@ def _poke_callable(component):
     return bool(ret), None, None
 
 
-def _check_condition(component, reference_time: datetime):
+def _open_sftp(component, connection):
+    """(SFTP client, what to close after it): the connection's, or one made from the component's own settings."""
+    if connection is not None:
+        sftp = connection.get_client()
+        return sftp, sftp.get_channel().get_transport()
+    import paramiko
+
+    ssh = paramiko.SSHClient()
+    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    connect_kwargs: dict = {
+        "username": _require_env(component.sftp_username_env_var),
+        "port": component.sftp_port,
+    }
+    if component.sftp_private_key_env_var:
+        connect_kwargs["key_filename"] = _require_env(component.sftp_private_key_env_var)
+    elif component.sftp_password_env_var:
+        connect_kwargs["password"] = _require_env(component.sftp_password_env_var)
+    ssh.connect(_require_env(component.sftp_host_env_var), **connect_kwargs)
+    return ssh.open_sftp(), ssh
+
+
+def _check_condition(component, reference_time: datetime, connection=None):
     """Returns (met: bool, hard_fail: Optional[str])."""
     if component.condition == "callable":
         met, hard_fail, _value = _poke_callable(component)
@@ -1415,21 +1441,9 @@ def _check_condition(component, reference_time: datetime):
         import fnmatch
         import posixpath
 
-        import paramiko
-
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        connect_kwargs: dict = {
-            "username": _require_env(component.sftp_username_env_var),
-            "port": component.sftp_port,
-        }
-        if component.sftp_private_key_env_var:
-            connect_kwargs["key_filename"] = _require_env(component.sftp_private_key_env_var)
-        elif component.sftp_password_env_var:
-            connect_kwargs["password"] = _require_env(component.sftp_password_env_var)
+        ssh = None
         try:
-            ssh.connect(_require_env(component.sftp_host_env_var), **connect_kwargs)
-            sftp = ssh.open_sftp()
+            sftp, ssh = _open_sftp(component, connection)
             try:
                 if component.sftp_match_mode == "exact":
                     sftp.stat(component.sftp_path)
@@ -1449,7 +1463,8 @@ def _check_condition(component, reference_time: datetime):
         except Exception as exc:  # noqa: BLE001
             return False, f"{type(exc).__name__}: {exc}"
         finally:
-            ssh.close()
+            if ssh is not None:
+                ssh.close()
 
     if component.condition == "s3_key_exists":
         import fnmatch

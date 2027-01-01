@@ -791,6 +791,22 @@
       "description": "IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default).",
       "required": false,
       "default": null
+    },
+    "sftp_resource_key": {
+      "type": "string",
+      "label": "SFTP Connection",
+      "description": "condition='sftp_file_exists' only: name (resource_key) of an SFTP connection in this project (an sftp_resource component). Set this OR the host, username and password settings.",
+      "required": false,
+      "ui:widget": "resource-picker",
+      "x-dagster-resource-type": [
+        "SFTPResource"
+      ],
+      "x-dagster-visible-when": {
+        "field": "condition",
+        "values": [
+          "sftp_file_exists"
+        ]
+      }
     }
   }
 }

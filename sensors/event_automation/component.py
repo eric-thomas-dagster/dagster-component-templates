@@ -29,6 +29,10 @@ def _build_sibling_defs(context, search_path):
     if not search_path.is_dir():
         return context.build_defs(search_path)
     own = _P(context.path).resolve()
+    # Components that look around them build each other. Dagster keeps what it has built, but not what it is still building, so
+    # those are left out; the list is on the project's own tree, where every component of this kind sees it.
+    tree = getattr(context, "component_tree", None)
+    building = vars(tree).setdefault("_looking_at_siblings", []) if hasattr(tree, "__dict__") else []
     parts = []
     for child in sorted(search_path.iterdir()):
         if child.name.startswith(("_", ".")) or child.name in ("defs.yaml", "component.yaml"):
@@ -36,13 +40,16 @@ def _build_sibling_defs(context, search_path):
         if not (child.is_dir() or child.suffix in (".py", ".yaml", ".yml")):
             continue
         r = child.resolve()
-        if r == own or r in own.parents:
+        if any(r == one or r in one.parents for one in (own, *building)):
             continue
+        building.append(own)
         try:
             d = context.build_defs(child)
         except Exception as _exc:  # one broken sibling must not hide the others
             _logging.getLogger(__name__).warning(f"Skipping sibling {child.name} during asset discovery ({type(_exc).__name__}: {_exc})")
             continue
+        finally:
+            building.pop()
         if d is not None:
             parts.append(d)
     return _dg.Definitions.merge(*parts) if parts else None
@@ -102,17 +109,25 @@ class WebhookAction(_ActionBase):
 
 class SlackAction(_ActionBase):
     type: Literal["slack"] = "slack"
-    webhook_url_env_var: str = Field(
-        description="Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...).",
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of a Slack connection in this project (a slack_resource component). Set this OR webhook_url_env_var.")
+    webhook_url_env_var: Optional[str] = Field(
+        default=None,
+        description="Env var holding the Slack incoming-webhook URL (https://hooks.slack.com/services/...). Not needed with resource_key.",
         json_schema_extra={"ui:widget": "env_var"},
     )
-    channel: Optional[str] = Field(default=None, description="Override channel (advanced Slack webhooks only).")
+    channel: Optional[str] = Field(default=None, description="Channel to post to. Needed when the connection signs in with a bot token; with a webhook only old (legacy) ones can change it.")
     message: str = Field(
         default="Dagster automation fired: {event_type} {job_name} {status}",
         description="Message text. Supports the same template tokens as webhook.body_template.",
     )
     username: Optional[str] = Field(default=None)
     icon_emoji: Optional[str] = Field(default=None)
+
+    @model_validator(mode="after")
+    def _one_way_in(self):
+        if bool(self.resource_key) == bool(self.webhook_url_env_var):
+            raise ValueError("slack action: set either resource_key (a Slack connection) or webhook_url_env_var.")
+        return self
 
 
 class PagerDutyAction(_ActionBase):
@@ -179,7 +194,8 @@ class RetryRunAction(_ActionBase):
 
 class EmailAction(_ActionBase):
     type: Literal["email"] = "email"
-    smtp_host_env_var: str = Field(description="Env var holding SMTP host (e.g. smtp.gmail.com).", json_schema_extra={"ui:widget": "env_var"})
+    resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an email connection in this project (an smtp_resource component). Set this OR smtp_host_env_var.")
+    smtp_host_env_var: Optional[str] = Field(default=None, description="Env var holding SMTP host (e.g. smtp.gmail.com). Not needed with resource_key.", json_schema_extra={"ui:widget": "env_var"})
     smtp_port_env_var: Optional[str] = Field(default=None, description="Env var for SMTP port. Default 587.", json_schema_extra={"ui:widget": "env_var"})
     smtp_user_env_var: Optional[str] = Field(default=None, description="Env var for SMTP username / login. Leave both this and smtp_password_env_var out for a server that needs no login.", json_schema_extra={"ui:widget": "env_var"})
     smtp_password_env_var: Optional[str] = Field(default=None, description="Env var for SMTP password / app-password. Set together with smtp_user_env_var.", json_schema_extra={"ui:widget": "env_var"})
@@ -193,7 +209,13 @@ class EmailAction(_ActionBase):
         default="Automation fired.\n\nEvent: {event_type}\nJob: {job_name}\nRun: {run_id}\nStatus: {status}\nMessage: {message}",
         description="Templated body.",
     )
-    use_tls: bool = Field(default=True)
+    use_tls: bool = Field(default=True, description="STARTTLS. Only without resource_key: a connection has its own setting.")
+
+    @model_validator(mode="after")
+    def _one_way_in(self):
+        if bool(self.resource_key) == bool(self.smtp_host_env_var):
+            raise ValueError("email action: set either resource_key (an email connection) or smtp_host_env_var.")
+        return self
 
 
 class TeamsAction(_ActionBase):
@@ -1752,7 +1774,7 @@ def _job_has_active_run(instance, job_name: str) -> bool:
 
 # ── Action executors ───────────────────────────────────────────────────────
 
-def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=None) -> Optional[dg.RunRequest]:
+def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=None, context=None) -> Optional[dg.RunRequest]:
     """Execute a single action. Returns a RunRequest (for materialize / launch_job)
     or None for side-effect actions (webhook / slack / pagerduty / discord / emit_event /
     cancel_run / retry_run / email / teams / opsgenie / mattermost / toggle_sensor /
@@ -1787,6 +1809,15 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
             timeout_seconds=action.timeout_seconds,
             logger=logger,
         )
+        return None
+    if isinstance(action, SlackAction) and action.resource_key:
+        connection = getattr(context.resources, action.resource_key)
+        extra = {k: v for k, v in {"username": action.username, "icon_emoji": action.icon_emoji}.items() if v}
+        text = _render_template(action.message, tokens)
+        if hasattr(connection, "post_message"):
+            connection.post_message(channel=action.channel, text=text, **extra)
+        else:  # dagster-slack's SlackResource
+            connection.get_client().chat_postMessage(channel=action.channel, text=text, **extra)
         return None
     if isinstance(action, SlackAction):
         url = os.environ.get(action.webhook_url_env_var, "")
@@ -1913,6 +1944,12 @@ def _execute_action(action: Action, tokens: Dict[str, Any], logger, instance=Non
                 f"retry_run: failed to reexecute {rid[:8]}: {exc}. "
                 f"Reexecution needs workspace context; consider driving retries via Dagster+ UI."
             )
+        return None
+    if isinstance(action, EmailAction) and action.resource_key:
+        getattr(context.resources, action.resource_key).send_email(
+            to=", ".join(action.to), from_addr=action.from_addr,
+            subject=_render_template(action.subject_template, tokens), body=_render_template(action.body_template, tokens))
+        logger.info(f"email → sent to {action.to}")
         return None
     if isinstance(action, EmailAction):
         host = os.environ.get(action.smtp_host_env_var, "")
@@ -2770,6 +2807,7 @@ def _run_actions(
     instance=None,
     throttle: Optional[ThrottleConfig] = None,
     sensor_name: str = "",
+    context=None,
 ) -> List[dg.RunRequest]:
     """Execute every action. Collect RunRequests (materialize / launch_job)
     for return; side-effect actions execute inline. If `throttle` is set,
@@ -2787,7 +2825,7 @@ def _run_actions(
         if action_indices_filter is not None and idx not in action_indices_filter:
             continue
         try:
-            req = _execute_action(action, tokens, logger, instance=instance)
+            req = _execute_action(action, tokens, logger, instance=instance, context=context)
             if req is not None:
                 requests_out.append(req)
         except Exception as exc:
@@ -2796,6 +2834,20 @@ def _run_actions(
 
 
 # ── Trigger → Dagster primitive dispatch ───────────────────────────────────
+
+
+def _connection_keys(actions) -> set:
+    """The shared connections these actions sign in with."""
+    return {a.resource_key for a in actions if getattr(a, "resource_key", None)}
+
+
+def _run_status_sensor(actions, *, run_status, name, **settings):
+    """dg.run_status_sensor, with the connections the actions use (the decorator has no required_resource_keys)."""
+    def wrap(fn):
+        return dg.RunStatusSensorDefinition(
+            name=name, run_status=run_status, run_status_sensor_fn=fn, required_resource_keys=_connection_keys(actions) or None, **settings)
+    return wrap
+
 
 def _sensor_target_kwargs(actions: List[Action], name: str, *, multi_asset: bool = False) -> Dict[str, Any]:
     """What this trigger's sensor targets, from the RunRequest-producing actions (materialize /
@@ -2924,7 +2976,7 @@ def _build_run_poll_sensor(name, trigger, actions, default_status, job_name, mat
             seen.append(run.run_id)
             tokens = _default_tokens(event_type=event_type, run_id=run.run_id, status=status, message=message, **_run_tokens(run))
             requests_out.extend(
-                _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+                _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
             )
         context.update_cursor(json.dumps({"ts": new_ts, "ids": seen[-500:]}))
         if requests_out:
@@ -2932,6 +2984,8 @@ def _build_run_poll_sensor(name, trigger, actions, default_status, job_name, mat
         return dg.SkipReason("No matching runs.")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         name=name,
         evaluation_fn=_sensor_fn,
         job_name=job_name,
@@ -2967,7 +3021,7 @@ def _build_run_status_sensor(
         **_run_status_target_kwargs(actions, name),
     }
 
-    @dg.run_status_sensor(**decorator_kwargs)
+    @_run_status_sensor(actions, **decorator_kwargs)
     def _sensor(context: dg.RunStatusSensorContext):
         run = context.dagster_run
         if not _run_matches_filters(
@@ -2981,7 +3035,7 @@ def _build_run_status_sensor(
             message=f"Run {run.run_id} for {run.job_name} → {trigger.status}",
             **_run_tokens(run),
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
         # run_status_sensor supports yielding RunRequests
         if requests_out:
             return dg.SensorResult(run_requests=requests_out)
@@ -2997,6 +3051,7 @@ def _build_asset_materialized_sensor(
 
     @dg.multi_asset_sensor(
         monitored_assets=asset_keys, name=name, default_status=default_status,
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name, multi_asset=True),
     )
     def _sensor(context: dg.MultiAssetSensorEvaluationContext):
@@ -3022,7 +3077,7 @@ def _build_asset_materialized_sensor(
             )
             for dim, val in (_split_multi_partition(partition) or {}).items():
                 tokens[f"partition_{dim}"] = val
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
         if fired:
             context.advance_all_cursors()
             # Never None here: Dagster only saves a multi_asset_sensor's cursor when the function
@@ -3069,10 +3124,12 @@ def _build_schedule_sensor(
             timestamp=int(prev_fire.timestamp()),
             message=f"Schedule fired: {trigger.cron}",
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3094,10 +3151,12 @@ def _build_on_load_sensor(
             return dg.SkipReason("on_load already fired once -- this sensor never fires again")
         context.update_cursor("fired")
         tokens = _default_tokens(event_type="on_load", message="Code location loaded")
-        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3125,7 +3184,7 @@ def _build_http_poll_sensor(
                 tokens = _default_tokens(
                     event_type="http_poll", url=trigger.url, status=str(resp.status_code)
                 )
-                return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+                return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
             return dg.SkipReason(f"HTTP {resp.status_code}")
         if trigger.condition == "json_path_present":
             if not trigger.json_path:
@@ -3138,7 +3197,7 @@ def _build_http_poll_sensor(
                     tokens = _default_tokens(
                         event_type="http_poll", url=trigger.url, message=f"json_path={obj}"
                     )
-                    return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+                    return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
             except Exception:
                 pass
             return dg.SkipReason(f"json_path '{trigger.json_path}' empty or missing")
@@ -3151,9 +3210,11 @@ def _build_http_poll_sensor(
         tokens = _default_tokens(
             event_type="http_poll", url=trigger.url, status=str(resp.status_code)
         )
-        return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+        return dg.SensorResult(run_requests=_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3189,10 +3250,12 @@ def _build_freshness_sensor(
                 status="stale",
                 message=msg,
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
         return dg.SensorResult(run_requests=all_requests) if all_requests else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3229,11 +3292,11 @@ def _build_run_duration_sensor(
     success_kwargs = {"name": name, "run_status": dg.DagsterRunStatus.SUCCESS, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
     fail_kwargs = {"name": f"{name}__fail", "run_status": dg.DagsterRunStatus.FAILURE, "default_status": default_status, **_monitor_kwargs(trigger), **_target}
 
-    @dg.run_status_sensor(**success_kwargs)
+    @_run_status_sensor(actions, **success_kwargs)
     def _on_success(context: dg.RunStatusSensorContext):
         return _handle(context, "SUCCESS")
 
-    @dg.run_status_sensor(**fail_kwargs)
+    @_run_status_sensor(actions, **fail_kwargs)
     def _on_failure(context: dg.RunStatusSensorContext):
         return _handle(context, "FAILURE")
 
@@ -3265,7 +3328,7 @@ def _build_run_duration_sensor(
             status=status,
             message=f"Run {run.run_id[:8]} took {duration:.1f}s (limit {trigger.max_duration_seconds}s)",
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     # Return both — but SensorDefinition list is what we hand back. We wrap them
@@ -3319,13 +3382,15 @@ def _build_run_stuck_sensor(
                 status="RUNNING",
                 message=f"Run {run.run_id[:8]} running for {duration:.1f}s (limit {trigger.max_running_seconds}s)",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         if stuck_ids:
             context.update_cursor(json.dumps(already_alerted))
             return dg.SensorResult(run_requests=all_requests) if all_requests else None
         return dg.SkipReason("no stuck runs")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3371,11 +3436,13 @@ def _build_asset_check_failed_sensor(
                 message=f"Check '{check_name}' FAILED on {asset_key_str}",
                 status="FAILED",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no new failures")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3443,7 +3510,7 @@ def _build_metric_threshold_sensor(
                 status="crossed",
                 message=f"{trigger.metadata_key}={v_float} {trigger.comparison} {trigger.threshold}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
             rid = getattr(rec, "storage_id", 0)
             if rid > max_id:
                 max_id = rid
@@ -3452,6 +3519,8 @@ def _build_metric_threshold_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no threshold crossings")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3499,13 +3568,15 @@ def _build_absence_sensor(
                 status="missing",
                 message=f"{key_str} has not materialized in {gap_min:.1f}min (limit {trigger.max_gap_minutes}min)",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         if alerts:
             context.update_cursor(json.dumps(already_alerted))
             return dg.SensorResult(run_requests=all_requests) if all_requests else None
         return dg.SkipReason("no absences")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3617,12 +3688,14 @@ def _build_log_pattern_sensor(
                 status=run.status.value,
                 message=matched_msg,
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         merged = list(seen | set(newly_scanned))[-500:]
         context.update_cursor(",".join(merged))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matches")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3774,11 +3847,13 @@ def _build_generic_event_sensor(
             except Exception as exc:
                 context.log.warning(f"filter/token error: {exc}")
                 continue
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=throttle, sensor_name=name, context=context))
         context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matches")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -3917,12 +3992,14 @@ def _build_run_reexecution_sensor(name, trigger, actions, default_status):
                 job_name=run.job_name or "",
                 message=f"Re-execution of {parent[:8]} → {run.run_id[:8]}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         merged = list(seen | set(newly_seen))[-500:]
         context.update_cursor(",".join(merged))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no reexecutions")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
@@ -3983,12 +4060,14 @@ def _build_config_override_sensor(name, trigger, actions, default_status):
                 job_name=run.job_name or "",
                 message=f"Run {run.run_id[:8]} launched with config override ({len(run_config)} keys)",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         merged = list(seen | set(newly_seen))[-500:]
         context.update_cursor(",".join(merged))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no overrides")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
@@ -4025,12 +4104,14 @@ def _build_tag_set_sensor(name, trigger, actions, default_status):
                 status=v,
                 message=f"Run {run.run_id[:8]} has {trigger.tag_key}={v}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         merged = list(seen | set(newly_seen))[-500:]
         context.update_cursor(",".join(merged))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching tags")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
@@ -4334,10 +4415,12 @@ def _build_insights_metric_sensor(name, trigger, actions, default_status):
             status=trigger.metric_name,
             message=f"{trigger.metric_name}={val_f} {trigger.comparison} {trigger.threshold}",
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
@@ -4433,7 +4516,7 @@ def _build_dagster_plus_audit_sensor(name, trigger, actions, default_status):
                 timestamp=int(ts),
                 message=f"Audit: {actor} → {etype} (deployment={deployment_name})",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
             if ts > max_ts:
                 max_ts = ts
         if max_ts > last_ts:
@@ -4441,6 +4524,8 @@ def _build_dagster_plus_audit_sensor(name, trigger, actions, default_status):
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching audit entries")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name, evaluation_fn=_sensor_fn,
         minimum_interval_seconds=trigger.minimum_interval_seconds, default_status=default_status,
@@ -4513,11 +4598,13 @@ def _build_code_location_status_sensor(
                 job_name=loc_name,
                 message=f"Code location {loc_name} → {status_str}: {reason}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(json.dumps(already_alerted))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("all locations healthy")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4575,13 +4662,15 @@ def _build_run_startup_slow_sensor(
                 job_name=run.job_name or "",
                 message=f"Run {run.run_id[:8]} took {startup:.1f}s to start (limit {trigger.max_startup_seconds}s)",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         # Cap cursor size at 200 run ids
         capped = list(already_alerted)[-200:]
         context.update_cursor(json.dumps(capped))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no slow startups")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4620,11 +4709,13 @@ def _build_asset_observation_sensor(
                 asset_key=asset_key.to_user_string(),
                 message=f"Observation on {asset_key.to_user_string()}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no observations")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4722,11 +4813,13 @@ def _build_step_error_sensor(
                 status="FAILURE",
                 message=(exc_msg or f"Step {step_key} failed")[:500],
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no step errors")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4800,11 +4893,13 @@ def _build_metadata_match_sensor(
                     status=val_str[:100],
                     message=f"{trigger.metadata_key}={val_str}",
                 )
-                all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+                all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(new_cursor)
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no metadata matches")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4854,11 +4949,13 @@ def _build_daemon_heartbeat_sensor(
                 status=daemon_type,
                 message=f"{daemon_type} daemon has not heartbeat in {age:.1f}s (limit {trigger.max_seconds_since_heartbeat}s)",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         context.update_cursor(json.dumps(already_alerted))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("all daemons healthy")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4937,10 +5034,12 @@ def _build_asset_value_change_sensor(
             status=trigger.direction,
             message=f"{trigger.metadata_key}: {v_prev} → {v_cur} (Δ={delta:+.2f})",
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -4982,12 +5081,14 @@ def _build_backfill_status_sensor(
                 status=status_str,
                 message=f"Backfill {bf_id} → {status_str}",
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context))
         merged = list(seen | set(newly_seen))[-200:]
         context.update_cursor(",".join(merged))
         return dg.SensorResult(run_requests=all_requests) if all_requests else dg.SkipReason("no matching backfill events")
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -5035,10 +5136,12 @@ def _build_sensor_failing_sensor(
             status="FAILING",
             message=f"Sensor '{trigger.target_sensor_name}' failed {trigger.consecutive_failures} ticks in a row",
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -5088,10 +5191,12 @@ def _build_concurrency_hit_sensor(
             message=f"{count} runs active (limit {trigger.max_queued})"
                     + (f" [tag {trigger.tag_key}={trigger.tag_value or '*'}]" if trigger.tag_key else ""),
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context)
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -5129,7 +5234,7 @@ def _build_sqs_poll_sensor(
                 message=body,
                 url=trigger.queue_url,
             )
-            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name))
+            all_requests.extend(_run_actions(actions, tokens, context.log, instance=context.instance, throttle=trigger.throttle, sensor_name=name, context=context))
             if trigger.delete_after:
                 try:
                     client.delete_message(
@@ -5140,6 +5245,8 @@ def _build_sqs_poll_sensor(
         return dg.SensorResult(run_requests=all_requests) if all_requests else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -5186,13 +5293,15 @@ def _build_compound_sensor(
             message=f"Compound {trigger.type} fired ({len(trigger.triggers)} sub-triggers)"
                     + (f" within {within}s" if is_all_of else ""),
         )
-        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name)
+        requests_out = _run_actions(actions, tokens, context.log, instance=instance, throttle=trigger.throttle, sensor_name=name, context=context)
         # Reset cursor on all_of so we don't immediately re-fire
         if is_all_of:
             context.update_cursor(json.dumps({}))
         return dg.SensorResult(run_requests=requests_out) if requests_out else None
 
     return dg.SensorDefinition(
+
+        required_resource_keys=_connection_keys(actions) or None,
         **_sensor_target_kwargs(actions, name),
         name=name,
         evaluation_fn=_sensor_fn,
@@ -5346,6 +5455,12 @@ class EventAutomationComponent(dg.Component, dg.Model, dg.Resolvable):
     default_status: str = Field(default="STOPPED", description="RUNNING | STOPPED for the generated sensors / schedules.")
     description: Optional[str] = Field(default=None, description="Free-form description shown in the UI.")
 
+    def _selects_assets(self, triggers) -> bool:
+        """Whether a trigger names its assets by a rule (`group:X`, `marts/*`), so the assets around this component are needed."""
+        return any(
+            self._selects_assets(t.triggers) if isinstance(t, (AllOfTrigger, AnyOfTrigger)) else isinstance(getattr(t, "asset_keys", None), str)
+            for t in triggers)
+
     def _normalize_asset_selectors(self, triggers, sibling_defs, discovered_keys):
         """Walk triggers (including nested compounds) and replace any
         `asset_keys: str` value with the resolved concrete list. Backward
@@ -5372,7 +5487,7 @@ class EventAutomationComponent(dg.Component, dg.Model, dg.Resolvable):
         # Resolve asset-selection strings on every trigger to concrete key
         # lists, using the sibling assets in the same defs folder. Backward
         # compat: list values pass through untouched.
-        sibling_defs, discovered_keys = _discover_sibling_assets(context)
+        sibling_defs, discovered_keys = _discover_sibling_assets(context) if self._selects_assets(self.when) else (None, [])
         self._normalize_asset_selectors(self.when, sibling_defs, discovered_keys)
         sensors: List[dg.SensorDefinition] = []
         for i, trigger in enumerate(self.when):

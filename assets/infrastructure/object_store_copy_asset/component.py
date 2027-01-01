@@ -862,6 +862,43 @@ def _known_hosts_policy(spec: str):
     return _KnownHostsPolicy()
 
 
+def _with_sftp_connection(component, context):
+    """sftp_resource_key: the sftp:// addresses of this copy sign in with that connection. Its host is used when the address has
+    none (sftp:///files/a.csv). Options given on the component itself win."""
+    connection = getattr(context.resources, component.sftp_resource_key)
+    login = {"port": connection.port, "username": connection.username}
+    if connection.private_key_pem:
+        import io
+
+        import paramiko
+        for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+            try:
+                login["pkey"] = kind.from_private_key(io.StringIO(connection.private_key_pem))
+                break
+            except Exception as e:  # noqa: BLE001 -- a key of another kind gives all sorts of errors
+                wrong = e
+        else:
+            raise ValueError(f"sftp_resource_key: the private key could not be read as an Ed25519, ECDSA or RSA key: {wrong}")
+    elif connection.private_key_path:
+        login["key_filename"] = connection.private_key_path
+    elif connection.password:
+        login["password"] = connection.password
+    if not connection.auto_accept_unknown_host_key:
+        login["host_key_policy"] = _known_hosts_policy(connection.known_hosts_path or "system")
+    update = {}
+    for name in ("source_url", "dest_url", "archive_url"):
+        url = getattr(component, name) or ""
+        if not url.lower().startswith(("sftp://", "ssh://")):
+            continue
+        scheme, rest = url.split("://", 1)
+        if rest.startswith("/"):
+            update[name] = f"{scheme}://{connection.host}{rest}"
+        if name != "archive_url":  # the archive is on the source's server
+            options = name.replace("_url", "_storage_options")
+            update[options] = {**login, **(getattr(component, options) or {})}
+    return component.model_copy(update=update)
+
+
 # ── file selection: wildcard_folder, '?' semantics, modified-time filters ──────────────────────────────────
 def _parse_utc(value: Optional[str]):
     """ISO-8601 date/datetime -> tz-aware UTC datetime (naive values are taken as UTC; 'Z' accepted)."""
@@ -2122,6 +2159,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
 
     bucket_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of the bucket connection to use, set up once in this project: S3 (and what speaks S3), MinIO, Google Cloud Storage or Azure. source_url or dest_url is a bucket of that kind. The storage options go before it. Default: the machine's own sign-in.")
+    sftp_resource_key: Optional[str] = Field(default=None, description="Name (resource_key) of an SFTP connection in this project (an sftp_resource component) for the sftp:// addresses. The address may leave its server out: sftp:///files/a.csv. Default: the login in the address and the storage options.")
     source_storage_options: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Extra fsspec storage_options for the SOURCE url (credentials, endpoint_url, nested client_kwargs -- e.g. a MinIO-style S3-compatible override). A bare region_name is mapped into client_kwargs.region_name automatically.",
@@ -2154,7 +2192,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "{partition_date}, {partition_start}, {partition_end}, {partition_<dimension>}, {run_id}; a "
             "date/time name also takes a strftime format, e.g. {ds:%Y/%m/%d}) into source_url, dest_url, "
             "wildcard, wildcard_folder, archive_url, pre_command, post_command, modified_after, modified_before, "
-            "dest_table and table_pre_sql -- e.g. source_url: "
+            "dest_table, table_pre_sql and table_extra_columns -- e.g. source_url: "
             "'sftp://host/out/file_{ds_nodash}.csv'. Only these names are replaced. Default False: used as written."
         ),
     )
@@ -2440,6 +2478,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     )
     table_upsert_keys: Optional[List[str]] = Field(default=None, description="table_if_exists='upsert' only (required then). Columns identifying a row, e.g. ['order_id'].")
     table_column_mapping: Optional[Dict[str, str]] = Field(default=None, description="dest_table only. Rename columns before loading: {file column: table column}. Other columns keep their names.")
+    table_extra_columns: Optional[Dict[str, Any]] = Field(default=None, description="dest_table only. Columns to add with the same value in every row, e.g. {load_date: '{ds}', source: 'shop'} with template_vars on.")
     table_pre_sql: Optional[str] = Field(default=None, description="dest_table only. SQL run on the database right before the load, e.g. 'DELETE FROM staging.orders' or 'TRUNCATE TABLE staging.orders'.")
     table_load_method: Literal["insert", "redshift_copy"] = Field(
         default="insert",
@@ -2648,7 +2687,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             raise ValueError(f"{name}: dest_url is required (or dest_table, to load the files into a table instead).")
         if self.dest_url and self.dest_table:
             raise ValueError(f"{name}: set dest_url (copy to files) or dest_table (load into a table), not both.")
-        table_fields = ("table_schema", "table_resource_key", "table_url_env_var", "table_upsert_keys", "table_column_mapping", "table_pre_sql")
+        table_fields = ("table_schema", "table_resource_key", "table_url_env_var", "table_upsert_keys", "table_column_mapping", "table_pre_sql", "table_extra_columns")
         if self.dest_table:
             if bool(self.table_resource_key) == bool(self.table_url_env_var):
                 raise ValueError(f"{name}: dest_table needs exactly one of table_resource_key or table_url_env_var.")
@@ -2753,7 +2792,7 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             return data
         allowed = {
             "asset_name", "operation", "fail_if_directory_exists", "dest_url", "dest_storage_options",
-            "dest_storage_options_env_vars", "template_vars", "dry_run", "pre_command", "post_command", "sftp_known_hosts",
+            "dest_storage_options_env_vars", "template_vars", "dry_run", "pre_command", "post_command", "sftp_known_hosts", "sftp_resource_key",
             "timeout_seconds", "pool", "resource_gate", "retry_policy_max_retries", "retry_policy_delay_seconds",
             "retry_policy_backoff", "run_window", "run_window_exclude_dates", "run_window_only_on", "run_window_holidays",
             "run_window_holiday_calendar", "on_window_closed", "group_name", "description", "deps", "owners", "asset_tags",
@@ -2821,6 +2860,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             _required_keys.add(component.table_resource_key)
         if component.bucket_resource_key:
             _required_keys.add(component.bucket_resource_key)
+        if component.sftp_resource_key:
+            _required_keys.add(component.sftp_resource_key)
         _partitions_def = _build_partitions_def(
             component.partition_type, component.partition_start, component.partition_values,
             component.dynamic_partition_name, component.partition_dimensions,
@@ -2907,6 +2948,8 @@ class ObjectStoreCopyAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 def _copy_once(component, context) -> "dg.MaterializeResult":
     """One transfer: pre_command, the copy (single object or wildcard), after_transfer, post_command.
     `component` already has template_vars rendered into its paths."""
+    if component.sftp_resource_key:
+        component = _with_sftp_connection(component, context)
     if component.dry_run:
         for label, cmd in (("pre_command", component.pre_command), ("post_command", component.post_command)):
             if cmd:
@@ -2999,7 +3042,7 @@ def _copy_once(component, context) -> "dg.MaterializeResult":
 
 _TEMPLATED_FIELDS = (
     "source_url", "dest_url", "wildcard", "wildcard_folder", "archive_url", "pre_command", "post_command",
-    "modified_after", "modified_before", "dest_table", "table_pre_sql",
+    "modified_after", "modified_before", "dest_table", "table_pre_sql", "table_extra_columns",
 )
 
 
@@ -3060,6 +3103,8 @@ def _copy_range(component, context, keys: List[str]) -> "dg.MaterializeResult":
     rendered = []
     for k in keys:
         rc = _render_paths(component, context, partition_key=k)
+        if rc.sftp_resource_key:
+            rc = _with_sftp_connection(rc, context)
         try:
             w = pdef.time_window_for_partition_key(k)
             rc._window = (w.start, w.end)
@@ -3480,6 +3525,8 @@ def _transfer_frames(component, context) -> "dg.MaterializeResult":
         preview_df = df
         if component.table_column_mapping:
             df = df.rename(columns=component.table_column_mapping)
+        for name, value in (component.table_extra_columns or {}).items():
+            df[name] = value
         if frames:
             result = _load_table(context, component, df)
             rows = result["rows"]

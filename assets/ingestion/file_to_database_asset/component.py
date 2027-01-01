@@ -112,6 +112,37 @@ def list_files(file_path: str, storage_options: Dict[str, Any]) -> List[str]:
     return sorted(paths)
 
 
+# BEGIN nested cells (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _cells_as_text(df):
+    """Nested values as JSON text: a table cell cannot hold an object or a list."""
+    import json
+
+    for i in range(len(df.columns)):
+        if df.iloc[:, i].map(lambda v: isinstance(v, (dict, list))).any():
+            df.isetitem(i, df.iloc[:, i].map(lambda v: json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (dict, list)) else v))
+    return df
+# END nested cells
+
+
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -384,9 +415,9 @@ class FileToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise ValueError("file_to_database_asset: set destination_url_env_var or destination_resource_key.")
             engine = create_engine(url)
             try:
-                df.to_sql(
+                _cells_as_text(df).to_sql(
                     _self.destination_table, con=engine, schema=_self.destination_schema,
-                    if_exists=_self.if_exists, index=False, method="multi", chunksize=_self.chunksize,
+                    if_exists=_self.if_exists, index=False, **_table_write_options(engine, df, _self.chunksize),
                 )
             finally:
                 engine.dispose()

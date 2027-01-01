@@ -196,6 +196,25 @@ def coerce_upstream_input(data, *, component: str, mode: str, optional: bool = T
 # END upstream-asset-key normalization
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
 # BEGIN field-shape normalization (inlined per component; keep copies identical — see tests/test_field_shapes.py)
 from typing import Any, Dict, List, Optional, Union  # noqa: E402,F401
 from pydantic import model_validator  # noqa: E402,F401
@@ -528,8 +547,7 @@ class DataframeToMssqlComponent(Component, Model, Resolvable):
                 schema=schema,
                 if_exists=_pandas_if_exists,
                 index=False,
-                chunksize=chunksize,
-                method="multi",
+                **_table_write_options(engine, upstream, chunksize),
             )
 
             _qualified = f"{schema}.{table}" if schema else table

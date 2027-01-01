@@ -149,6 +149,43 @@ def _build_partitions_def(
 
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
+# BEGIN message store (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _store_messages(df, db_url, table, schema, if_exists):
+    """Write messages to a table. They are often nested; a table cell takes text."""
+    import json
+
+    from sqlalchemy import create_engine
+
+    for col in df.columns:
+        if df[col].map(lambda v: isinstance(v, (dict, list))).any():
+            df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+    engine = create_engine(db_url)
+    try:
+        df.to_sql(table, con=engine, schema=schema, if_exists=if_exists, index=False, **_table_write_options(engine, df))
+    finally:
+        engine.dispose()
+# END message store
+
+
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     """Resolve a SQLAlchemy-compatible database URL.
 
@@ -458,7 +495,6 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import os, json
             import pika
             import pandas as pd
-            from sqlalchemy import create_engine
 
             def _resolve(literal, env_var, name):
                 if literal:
@@ -483,26 +519,35 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
             records = []
             delivery_tags = []
+            unreadable_tags = []
 
-            while len(records) < max_msgs:
+            while len(delivery_tags) + len(unreadable_tags) < max_msgs:
                 method, properties, body = channel.basic_get(queue=_self.queue_name, auto_ack=False)
                 if method is None:
                     break
                 try:
                     parsed = json.loads(body.decode("utf-8"))
-                    if isinstance(parsed, dict):
-                        records.append(parsed)
-                    elif isinstance(parsed, list):
-                        records.extend(parsed)
+                    parsed = parsed if isinstance(parsed, list) else [parsed]
+                    if not all(isinstance(r, dict) for r in parsed):
+                        raise ValueError("not an object with named fields")
+                    records.extend(parsed)
                     delivery_tags.append(method.delivery_tag)
                 except Exception as e:
-                    context.log.warning(f"Skipping unparseable message: {e}")
-                    channel.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
+                    context.log.warning(f"Skipping unreadable message: {e}: {body[:200]!r}")
+                    unreadable_tags.append(method.delivery_tag)
+
+            def confirm():
+                # Only after saving: if that fails, the messages go back to the queue for the next run.
+                for tag in delivery_tags:
+                    channel.basic_ack(delivery_tag=tag)
+                for tag in unreadable_tags:  # not put back, or every run would get them again; a dead-letter exchange keeps them
+                    channel.basic_reject(delivery_tag=tag, requeue=False)
+                amqp.close()
 
             if not records:
-                amqp.close()
+                confirm()
                 context.log.info("No messages in queue.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "queue": _self.queue_name})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "queue": _self.queue_name, "messages_skipped": len(unreadable_tags)})
 
             df = pd.DataFrame(records)
             context.log.info(f"Received {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
@@ -517,9 +562,12 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if context.has_partition_key:
                 table_name = table_name.replace("{partition_key}", context.partition_key)
 
-            engine = create_engine(db_url)
-            df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                      if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+            try:
+                _store_messages(df, db_url, table_name, _self.schema_name, _self.if_exists)
+            except BaseException:
+                amqp.close()  # gives the messages back at once
+                raise
+            confirm()
 
             _preview_metadata = {}
             if _self.include_preview_metadata:
@@ -532,18 +580,14 @@ class RabbitMQToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 )
 
 
-            # Ack all messages after successful write
-            for tag in delivery_tags:
-                channel.basic_ack(delivery_tag=tag)
-            amqp.close()
-
             context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
             return dg.MaterializeResult(metadata={**_preview_metadata, 
                 "dagster/row_count": len(df),
                 "num_rows": len(df),
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),
-                "messages_consumed": len(delivery_tags),
+                "messages_consumed": len(delivery_tags) + len(unreadable_tags),
+                "messages_skipped": len(unreadable_tags),
                 "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
             })
 

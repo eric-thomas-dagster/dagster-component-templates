@@ -20,6 +20,12 @@ Use `azure_table_reader` to read entities back as a DataFrame.
 | `partition_key_column` | `Union[str, int]` | DataFrame column that maps to PartitionKey on each entity |
 | `row_key_column` | `Union[str, int]` | DataFrame column that maps to RowKey on each entity (unique within partition) |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `connection_string_env_var` | `str` | — | Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite). |
+
 ### Execution
 
 | Field | Type | Default | Description |

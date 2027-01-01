@@ -709,6 +709,20 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                     # from it and merge new transactions into it, exactly as if it
                     # had been the stored cursor.
                     stored_gtid = initial_offset
+                if not stored_gtid:
+                    # Remember where this sensor starts. Without a position every look would start "now"
+                    # again and never see a change made in between.
+                    which = "gtid_purged" if on_first_run == "from_beginning" else "gtid_executed"
+                    try:
+                        ctl_conn = pymysql.connect(host=host, port=port, user=username, password=password, ssl_disabled=ssl_disabled)
+                        try:
+                            with ctl_conn.cursor() as cur:
+                                cur.execute(f"SELECT @@GLOBAL.{which}")
+                                stored_gtid = (cur.fetchone()[0] or "").replace("\n", "")
+                        finally:
+                            ctl_conn.close()
+                    except Exception as e:
+                        return SensorResult(skip_reason=f"Failed to read the server's GTID position: {e}")
                 gtid_set = GtidSet(stored_gtid) if stored_gtid else GtidSet(None)
                 if stored_gtid:
                     reader_kwargs["auto_position"] = stored_gtid
@@ -856,6 +870,12 @@ class MySQLCDCMonitorSensorComponent(Component, Model, Resolvable):
                 # from what it was constructed with.
                 new_cursor_data["gtid"] = str(gtid_set) if gtid_set and gtid_set.gtids else cursor_data.get("gtid")
             else:
+                if not (max_events_per_tick and len(events) >= max_events_per_tick):
+                    # Read to the end: go on from there, also when nothing matched. On the first look this is
+                    # the position the server gave as "now"; without it the next look would start "now" again
+                    # and never see a change made in between.
+                    new_log_file = stream.log_file or new_log_file
+                    new_log_pos = stream.log_pos or new_log_pos
                 new_cursor_data["log_file"] = new_log_file
                 new_cursor_data["log_pos"] = new_log_pos
 

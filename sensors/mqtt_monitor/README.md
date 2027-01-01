@@ -28,7 +28,7 @@ This sensor connects to an MQTT broker, subscribes to a topic, collects messages
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `client_id` | `str` | — | MQTT client ID. Auto-generated if not set. |
+| `client_id` | `str` | — | A name of its own for this sensor, e.g. 'dagster-orders'. With one, the broker holds messages sent between two looks (needs qos 1 or 2). Without one, only messages sent while the sensor is looking are seen. |
 | `username_env_var` | `str` | — | Name of the environment variable containing the MQTT username |
 | `password_env_var` | `str` | — | Name of the environment variable containing the MQTT password |
 | `resource_key` | `str` | — | Name (resource_key) of an MQTT connection in this project. Its login is used instead of the connection settings here. |

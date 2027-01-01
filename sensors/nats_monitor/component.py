@@ -55,6 +55,23 @@ def _for_any_job(request):
 # END run settings helper
 
 
+# BEGIN nats connect (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+async def _connect_nats(options):
+    """nats.connect, but giving up with the server's reason. By itself it goes on trying a wrong password for minutes."""
+    import nats
+
+    said = []
+
+    async def note(error):
+        said.append(str(error) or type(error).__name__)
+
+    try:
+        return await nats.connect(**{"max_reconnect_attempts": 2, "reconnect_time_wait": 1, "connect_timeout": 10, "error_cb": note, **options})
+    except Exception as e:
+        raise ConnectionError(f"Could not connect to NATS: {said[-1] if said else e}") from e
+# END nats connect
+
+
 class NATSMonitorSensorComponent(Component, Model, Resolvable):
     """Component for monitoring a NATS JetStream consumer for new messages.
 
@@ -215,10 +232,17 @@ class NATSMonitorSensorComponent(Component, Model, Resolvable):
             run_requests = []
 
             async def fetch_messages():
-                nc = await nats.connect(**connect_kwargs)
+                nc = await _connect_nats(connect_kwargs)
                 js = nc.jetstream()
 
                 try:
+                    try:
+                        await js.consumer_info(stream_name, consumer_name)
+                    except nats.js.errors.NotFoundError:
+                        # Without it every look would say "nothing new", however many messages wait.
+                        await js.stream_info(stream_name)  # fails when the stream itself is missing
+                        await js.add_consumer(stream_name, durable_name=consumer_name, ack_policy="explicit")
+                        context.log.info(f"Made consumer '{consumer_name}' on NATS stream '{stream_name}'")
                     consumer = await js.pull_subscribe_bind(consumer_name, stream=stream_name)
                     try:
                         msgs = await consumer.fetch(

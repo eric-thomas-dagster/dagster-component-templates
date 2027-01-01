@@ -215,10 +215,23 @@ def _remove_same_messages(conn, schema, table, df):
         conn.execute(sa.delete(t).where(t.c._topic == topic, t.c._partition == int(partition), t.c._offset.between(int(rows["_offset"].min()), int(rows["_offset"].max()))))
 
 
-def _rows_at_once(engine, df):
-    """Rows per INSERT: every value is a parameter, and databases take a limited number (SQL Server 2,100; SQLite and Postgres 32,766)."""
-    most = 2000 if engine.dialect.name == "mssql" else 30000
-    return max(1, min(1000, most // max(1, len(df.columns))))
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
 
 
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
@@ -676,7 +689,7 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         bad = pd.DataFrame(unreadable)
                         with engine.begin() as conn:
                             _remove_same_messages(conn, _self.schema_name, _self.unreadable_table, bad)
-                            bad.to_sql(_self.unreadable_table, con=conn, schema=_self.schema_name, if_exists="append", index=False)
+                            bad.to_sql(_self.unreadable_table, con=conn, schema=_self.schema_name, if_exists="append", index=False, **_table_write_options(engine, bad))
                     finally:
                         engine.dispose()
                 skipped = len(unreadable)
@@ -724,15 +737,15 @@ class KafkaToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                                 {"pk": context.partition_key},
                             )
                             df.to_sql(table_name, con=conn, schema=_self.schema_name,
-                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                                      if_exists="append", index=False, **_table_write_options(engine, df))
                     elif _self.include_message_info and _self.if_exists == "append" and _table_exists:
                         with engine.begin() as conn:
                             _remove_same_messages(conn, _self.schema_name, table_name, df)
                             df.to_sql(table_name, con=conn, schema=_self.schema_name,
-                                      if_exists="append", index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                                      if_exists="append", index=False, **_table_write_options(engine, df))
                     else:
                         df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                                  if_exists=_self.if_exists, index=False, method="multi", chunksize=_rows_at_once(engine, df))
+                                  if_exists=_self.if_exists, index=False, **_table_write_options(engine, df))
                 finally:
                     engine.dispose()
 

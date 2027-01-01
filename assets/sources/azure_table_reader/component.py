@@ -82,6 +82,11 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
     asset_name: str = Field(description="Output Dagster asset name")
 
     account_name_env_var: str = Field(default="AZURE_STORAGE_ACCOUNT", json_schema_extra={"ui:widget": "env_var"})
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
+        description="Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
     account_key_env_var: Optional[str] = Field(default="AZURE_STORAGE_ACCOUNT_KEY", json_schema_extra={"ui:widget": "env_var"})
     table_name: str = Field(description="Table to read")
 
@@ -270,19 +275,25 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
                     "pip install azure-data-tables azure-identity"
                 ) from e
 
-            account = _require_env(cfg.account_name_env_var)
-            account_key = (
-                os.environ.get(cfg.account_key_env_var) if cfg.account_key_env_var else None
-            )
-            endpoint = f"https://{account}.table.core.windows.net"
-
-            if account_key:
-                from azure.core.credentials import AzureNamedKeyCredential
-                cred = AzureNamedKeyCredential(account, account_key)
+            if cfg.connection_string_env_var:
+                connection_string = os.environ.get(cfg.connection_string_env_var)
+                if not connection_string:
+                    raise KeyError(f"Environment variable {cfg.connection_string_env_var!r} is not set.")
+                service = TableServiceClient.from_connection_string(connection_string)
             else:
-                cred = DefaultAzureCredential()
+                account = _require_env(cfg.account_name_env_var)
+                account_key = (
+                    os.environ.get(cfg.account_key_env_var) if cfg.account_key_env_var else None
+                )
+                endpoint = f"https://{account}.table.core.windows.net"
 
-            service = TableServiceClient(endpoint=endpoint, credential=cred)
+                if account_key:
+                    from azure.core.credentials import AzureNamedKeyCredential
+                    cred = AzureNamedKeyCredential(account, account_key)
+                else:
+                    cred = DefaultAzureCredential()
+
+                service = TableServiceClient(endpoint=endpoint, credential=cred)
             client = service.get_table_client(cfg.table_name)
 
             kwargs = {}
@@ -300,6 +311,8 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
                 if cfg.limit and len(rows) >= cfg.limit:
                     break
 
+            # Large whole numbers come marked with their type; keep only the number.
+            rows = [{k: getattr(v, "value", v) if hasattr(v, "edm_type") else v for k, v in dict(r).items()} for r in rows]
             df = pd.DataFrame(rows)
             context.log.info(f"Read {len(df)} entities from {cfg.table_name}")
 
@@ -309,7 +322,7 @@ class AzureTableReaderComponent(Component, Model, Resolvable):
                     "dagster/row_count": MetadataValue.int(len(df)),
                     "row_count": MetadataValue.int(len(df)),
                     "column_count": MetadataValue.int(len(df.columns)),
-                    "table": MetadataValue.text(f"{account}/{cfg.table_name}"),
+                    "table": MetadataValue.text(f"{service.account_name}/{cfg.table_name}"),
                     "filter": MetadataValue.text(_substitute_partition(cfg.filter_query, _partition_vars(context)) or "(none)"),
                     "preview": MetadataValue.md(df.head(20).to_markdown(index=False) if len(df) > 0 else "(empty)"),
                 },

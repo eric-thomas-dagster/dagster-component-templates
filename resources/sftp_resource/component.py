@@ -28,8 +28,14 @@ class SFTPResource(dg.ConfigurableResource):
             ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
         connect_kwargs = {"hostname": self.host, "port": self.port, "username": self.username}
         if self.private_key_pem:
-            pkey = paramiko.RSAKey.from_private_key(io.StringIO(self.private_key_pem))
-            connect_kwargs["pkey"] = pkey
+            for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+                try:
+                    connect_kwargs["pkey"] = kind.from_private_key(io.StringIO(self.private_key_pem))
+                    break
+                except Exception as e:  # a key of another kind gives all sorts of errors
+                    wrong = e
+            else:
+                raise ValueError(f"The SFTP private key could not be read as an Ed25519, ECDSA or RSA key: {wrong}")
         elif self.private_key_path:
             connect_kwargs["key_filename"] = self.private_key_path
         elif self.password:

@@ -30,6 +30,7 @@ sqlalchemy>=2.0.0
 | `password_env_var` | `str` | — | Env var with MQTT password |
 | `database_url_env_var` | `str` | — | Env var with SQLAlchemy database URL. Set this OR database_url. |
 | `resource_key` | `str` | — | Key of a registered SQL resource (e.g. postgres_resource) to use for the destination connection instead of database_url/database_url_env_var. The resource must expose a connection_string property (e.g. PostgresResource… _(full docs in schema.json + component README)_ |
+| `client_id` | `str` | — | A name of its own for this asset, e.g. 'dagster-orders'. With one, the broker holds messages sent between two runs (needs qos 1 or 2). Without one, only messages sent while a run is collecting are saved. |
 
 ### Execution
 

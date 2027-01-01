@@ -149,6 +149,11 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
         description="Env var holding the storage account name",
         json_schema_extra={"ui:widget": "env_var"},
     )
+    connection_string_env_var: Optional[str] = Field(
+        default=None,
+        description="Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite).",
+        json_schema_extra={"ui:widget": "env_var"},
+    )
     account_key_env_var: Optional[str] = Field(
         default="AZURE_STORAGE_ACCOUNT_KEY",
         description="Env var holding the account key. Omit to use DefaultAzureCredential (Entra OAuth).",
@@ -366,7 +371,6 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
         def producer(context: AssetExecutionContext, upstream: pd.DataFrame) -> MaterializeResult:
             # Filter to current partition if partitioned
             if hasattr(upstream, "columns") and (context.has_partition_key or context.has_partition_key_range):
-                import pandas as pd
                 # One filter pass per partition key: a normal tick gives exactly one,
                 # a single_run backfill gives the whole range. Rows are selected by
                 # position so keys that match overlapping rows never duplicate them.
@@ -392,7 +396,7 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
                         _pk_keep.update(upstream.index)
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             try:
-                from azure.data.tables import TableServiceClient, UpdateMode, TransactionOperation
+                from azure.data.tables import EdmType, TableServiceClient, UpdateMode, TransactionOperation
                 from azure.identity import DefaultAzureCredential
             except ImportError as e:
                 raise ImportError(
@@ -400,19 +404,25 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
                     "pip install azure-data-tables azure-identity"
                 ) from e
 
-            account = _require_env(cfg.account_name_env_var)
-            account_key = (
-                os.environ.get(cfg.account_key_env_var) if cfg.account_key_env_var else None
-            )
-            endpoint = f"https://{account}.table.core.windows.net"
-
-            if account_key:
-                from azure.core.credentials import AzureNamedKeyCredential
-                cred = AzureNamedKeyCredential(account, account_key)
+            if cfg.connection_string_env_var:
+                connection_string = os.environ.get(cfg.connection_string_env_var)
+                if not connection_string:
+                    raise KeyError(f"Environment variable {cfg.connection_string_env_var!r} is not set.")
+                service = TableServiceClient.from_connection_string(connection_string)
             else:
-                cred = DefaultAzureCredential()
+                account = _require_env(cfg.account_name_env_var)
+                account_key = (
+                    os.environ.get(cfg.account_key_env_var) if cfg.account_key_env_var else None
+                )
+                endpoint = f"https://{account}.table.core.windows.net"
 
-            service = TableServiceClient(endpoint=endpoint, credential=cred)
+                if account_key:
+                    from azure.core.credentials import AzureNamedKeyCredential
+                    cred = AzureNamedKeyCredential(account, account_key)
+                else:
+                    cred = DefaultAzureCredential()
+
+                service = TableServiceClient(endpoint=endpoint, credential=cred)
 
             if cfg.create_if_missing:
                 try:
@@ -430,12 +440,28 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
             errors = []
 
             # Group by partition key (batches must be intra-partition)
+            import json
+            from datetime import datetime
             from itertools import groupby
             from operator import itemgetter
 
+            def _value(v):
+                """What Azure Tables can hold: it refuses dates without a timezone, and whole numbers over 32 bits need a mark."""
+                if isinstance(v, (dict, list)):
+                    return json.dumps(v, ensure_ascii=False, default=str)
+                if pd.isna(v):
+                    return None
+                if hasattr(v, "item"):  # a numpy number
+                    v = v.item()
+                if isinstance(v, datetime) and v.tzinfo is None:
+                    return pd.Timestamp(v).tz_localize("UTC").to_pydatetime()
+                if isinstance(v, int) and not isinstance(v, bool) and not -(2**31) <= v < 2**31:
+                    return (v, EdmType.INT64)
+                return v
+
             def _entity(r):
                 return {
-                    **{k: (v if not pd.isna(v) else None) for k, v in r.items()},
+                    **{k: _value(v) for k, v in r.items()},
                     "PartitionKey": str(r[cfg.partition_key_column]),
                     "RowKey": str(r[cfg.row_key_column]),
                 }
@@ -461,12 +487,13 @@ class DataframeToAzureTableComponent(Component, Model, Resolvable):
                         context.log.warning(f"batch failed for partition '{pk}': {e}")
 
             context.log.info(f"Wrote {sent}/{len(records)} entities to {cfg.table}")
+            if errors:
+                raise Exception(f"{len(records) - sent} of {len(records)} rows were not written to {cfg.table}. First problem: {errors[0]}")
             return MaterializeResult(
                 metadata={
                     "entities_written": MetadataValue.int(sent),
-                    "table": MetadataValue.text(f"{account}/{cfg.table}"),
+                    "table": MetadataValue.text(f"{service.account_name}/{cfg.table}"),
                     "write_mode": MetadataValue.text(cfg.write_mode),
-                    "errors": MetadataValue.int(len(errors)),
                 }
             )
 

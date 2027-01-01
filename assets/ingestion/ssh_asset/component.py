@@ -908,6 +908,20 @@ def _use_connection(component, context, settings, required=(), service=None, key
 # END connection helper
 
 
+def _private_key(read):
+    """The key, whichever of the three kinds it is."""
+    import paramiko
+
+    for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+        try:
+            return read(kind)
+        except OSError:  # no such file
+            raise
+        except Exception as e:  # a key of another kind gives all sorts of errors
+            wrong = e
+    raise ValueError(f"The SSH private key could not be read as an Ed25519, ECDSA or RSA key: {wrong}")
+
+
 class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run shell commands on a remote host via SSH as a Dagster asset.
 
@@ -1523,7 +1537,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             f"Environment variable '{component.private_key_path_env_var}' "
                             "is not set or is empty."
                         )
-                    pkey = paramiko.RSAKey.from_private_key_file(key_path)
+                    pkey = _private_key(lambda kind: kind.from_private_key_file(key_path))
                 elif component.private_key_env_var:
                     key_content = os.environ.get(component.private_key_env_var)
                     if not key_content:
@@ -1533,14 +1547,7 @@ class SSHAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                         )
                     # Write to temp file so paramiko can read it reliably for
                     # encrypted keys, then also try the in-memory path first.
-                    try:
-                        pkey = paramiko.RSAKey.from_private_key(io.StringIO(key_content))
-                    except paramiko.SSHException:
-                        # Fall back to Ed25519 / ECDSA
-                        try:
-                            pkey = paramiko.Ed25519Key.from_private_key(io.StringIO(key_content))
-                        except paramiko.SSHException:
-                            pkey = paramiko.ECDSAKey.from_private_key(io.StringIO(key_content))
+                    pkey = _private_key(lambda kind: kind.from_private_key(io.StringIO(key_content)))
 
                     # Also write to temp file so the path is available if needed
                     with tempfile.NamedTemporaryFile(

@@ -63,7 +63,7 @@ connecting: nothing is listed, transferred or deleted, and no resource is needed
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | `"ftp_resource"` | Key of the ftp_resource (FTPResource) to connect with -- host, port, credentials, use_tls and passive_mode come from it. |
+| `resource_key` | `str` | `"ftp_resource"` | The saved connection to use: an FTP Resource or an SFTP Resource. Address and login come from it. |
 
 ### Catalog metadata
 

@@ -150,6 +150,43 @@ def _build_partitions_def(
 
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
+# BEGIN message store (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _store_messages(df, db_url, table, schema, if_exists):
+    """Write messages to a table. They are often nested; a table cell takes text."""
+    import json
+
+    from sqlalchemy import create_engine
+
+    for col in df.columns:
+        if df[col].map(lambda v: isinstance(v, (dict, list))).any():
+            df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+    engine = create_engine(db_url)
+    try:
+        df.to_sql(table, con=engine, schema=schema, if_exists=if_exists, index=False, **_table_write_options(engine, df))
+    finally:
+        engine.dispose()
+# END message store
+
+
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     """Resolve a SQLAlchemy-compatible database URL.
 
@@ -261,6 +298,10 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     collect_seconds: float = Field(default=30.0, description="Seconds to collect messages before writing")
     max_messages: int = Field(default=10000, description="Max messages to collect per run")
     qos: int = Field(default=1, description="MQTT QoS level (0, 1, or 2)")
+    client_id: Optional[str] = Field(
+        default=None,
+        description="A name of its own for this asset, e.g. 'dagster-orders'. With one, the broker holds messages sent between two runs (needs qos 1 or 2). Without one, only messages sent while a run is collecting are saved.",
+    )
     column_mapping: Optional[dict] = Field(default=None, description="Rename columns: {old: new}")
     group_name: Optional[str] = Field(default="ingestion", description="Asset group name")
     description: Optional[str] = Field(default=None)
@@ -462,10 +503,9 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         def mqtt_to_database_asset(context: AssetExecutionContext, config: MQTTRunConfig):
             if _column_lineage_md:
                 context.add_output_metadata(_column_lineage_md)
-            import os, json, time
+            import os, json
             import paho.mqtt.client as mqtt
             import pandas as pd
-            from sqlalchemy import create_engine
 
             def _resolve(literal, env_var, name):
                 if literal:
@@ -483,28 +523,38 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             collect_secs = config.collect_seconds or _self.collect_seconds
             max_msgs = config.max_messages or _self.max_messages
 
+            import threading
+
             records = []
+            skipped = []
             refused = []
+            done = threading.Event()
 
             def on_connect(client, userdata, flags, rc):
                 if rc == 0:
                     client.subscribe(_self.topic, qos=_self.qos)
                     context.log.info(f"Connected to {broker_host}, subscribed to {_self.topic}")
                 else:
+                    done.set()
                     refused.append(rc)  # paho runs this in its own thread, where an exception would go unseen
 
             def on_message(client, userdata, msg):
-                if len(records) >= max_msgs:
-                    return
                 try:
                     payload = json.loads(msg.payload.decode("utf-8"))
                     record = payload if isinstance(payload, dict) else {"payload": payload}
                     record["_topic"] = msg.topic
                     records.append(record)
+                    if len(records) >= max_msgs:
+                        done.set()
                 except Exception as e:
-                    context.log.warning(f"Skipping unparseable message on {msg.topic}: {e}")
+                    skipped.append(msg.topic)
+                    context.log.warning(f"Skipping unreadable message on {msg.topic}: {e}: {msg.payload[:200]!r}")
 
-            client = mqtt.Client() if connection is None else connection.get_client()
+            keep = {"client_id": _self.client_id} if _self.client_id else {}
+            if connection is None:
+                client = mqtt.Client(**keep, **({"clean_session": False} if keep else {}))
+            else:
+                client = connection.get_client(**keep, **({"keep_messages": True} if keep else {}))
             client.on_connect = on_connect
             client.on_message = on_message
 
@@ -521,15 +571,15 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 connection.connect(client)
             client.loop_start()
-            time.sleep(collect_secs)
-            client.loop_stop()
+            done.wait(collect_secs)
             client.disconnect()
+            client.loop_stop()
             if refused:
                 raise Exception(f"The MQTT broker {broker_host} refused the login (code {refused[0]})")
 
             if not records:
                 context.log.info("No messages received.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": _self.topic})
+                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "topic": _self.topic, "messages_skipped": len(skipped)})
 
             df = pd.DataFrame(records)
             context.log.info(f"Collected {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
@@ -544,9 +594,7 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if context.has_partition_key:
                 table_name = table_name.replace("{partition_key}", context.partition_key)
 
-            engine = create_engine(db_url)
-            df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                      if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
+            _store_messages(df, db_url, table_name, _self.schema_name, _self.if_exists)
 
             _preview_metadata = {}
             if _self.include_preview_metadata:
@@ -565,7 +613,8 @@ class MQTTToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 "num_rows": len(df),
                 "num_columns": len(df.columns),
                 "columns": list(df.columns),
-                "messages_consumed": len(records),
+                "messages_consumed": len(records) + len(skipped),
+                "messages_skipped": len(skipped),
                 "topic": _self.topic,
                 "collect_seconds": collect_secs,
                 "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",

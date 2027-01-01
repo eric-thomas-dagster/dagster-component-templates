@@ -149,6 +149,60 @@ def _build_partitions_def(
 
 
 
+# BEGIN table-write options (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _table_write_options(engine, df, rows=1000):
+    """How DataFrame.to_sql should write `df` to this database.
+
+    Every value of a multi-row INSERT is a parameter, and databases take a limited number (SQL Server 2,100, and 1,000
+    rows; SQLite and Postgres 32,766). On SQL Server pandas makes VARCHAR columns, which turn letters the server's code
+    page lacks into '?', so text goes into NVARCHAR columns."""
+    mssql = engine.dialect.name == "mssql"
+    rows = min(rows or 1000, 1000) if mssql else rows or 1000
+    options = {"method": "multi", "chunksize": max(1, min(rows, (2000 if mssql else 30000) // max(1, len(df.columns))))}
+    if mssql:
+        from sqlalchemy import NVARCHAR
+
+        text = [c for i, c in enumerate(df.columns) if df.iloc[:, i].map(lambda v: isinstance(v, str)).any()]
+        options["dtype"] = {c: NVARCHAR(None) for c in text}
+    return options
+# END table-write options
+
+
+# BEGIN message store (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+def _store_messages(df, db_url, table, schema, if_exists):
+    """Write messages to a table. They are often nested; a table cell takes text."""
+    import json
+
+    from sqlalchemy import create_engine
+
+    for col in df.columns:
+        if df[col].map(lambda v: isinstance(v, (dict, list))).any():
+            df[col] = df[col].map(lambda v: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+    engine = create_engine(db_url)
+    try:
+        df.to_sql(table, con=engine, schema=schema, if_exists=if_exists, index=False, **_table_write_options(engine, df))
+    finally:
+        engine.dispose()
+# END message store
+
+
+# BEGIN nats connect (inlined per component; keep copies identical, see tests/test_table_write_options.py)
+async def _connect_nats(options):
+    """nats.connect, but giving up with the server's reason. By itself it goes on trying a wrong password for minutes."""
+    import nats
+
+    said = []
+
+    async def note(error):
+        said.append(str(error) or type(error).__name__)
+
+    try:
+        return await nats.connect(**{"max_reconnect_attempts": 2, "reconnect_time_wait": 1, "connect_timeout": 10, "error_cb": note, **options})
+    except Exception as e:
+        raise ConnectionError(f"Could not connect to NATS: {said[-1] if said else e}") from e
+# END nats connect
+
+
 def _resolve_db_url(context, resource_key, database_url, database_url_env_var):
     """Resolve a SQLAlchemy-compatible database URL.
 
@@ -465,7 +519,6 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             import os, json, asyncio
             import nats
             import pandas as pd
-            from sqlalchemy import create_engine
 
             def _resolve(literal, env_var, name):
                 if literal:
@@ -479,7 +532,50 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             db_url = _resolve_db_url(context, _self.resource_key, _self.database_url, _self.database_url_env_var)
             max_msgs = config.max_messages or _self.max_messages
 
-            async def fetch_messages():
+            def save(records, consumed, skipped):
+                if not records:
+                    context.log.info("No messages received.")
+                    return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "subject": _self.subject, "messages_skipped": skipped})
+
+                df = pd.DataFrame(records)
+                context.log.info(f"Fetched {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
+
+                if _self.column_mapping:
+                    df = df.rename(columns=_self.column_mapping)
+
+                if context.has_partition_key:
+                    df["_partition_key"] = context.partition_key
+
+                table_name = _self.table_name
+                if context.has_partition_key:
+                    table_name = table_name.replace("{partition_key}", context.partition_key)
+
+                _store_messages(df, db_url, table_name, _self.schema_name, _self.if_exists)
+
+                _preview_metadata = {}
+                if _self.include_preview_metadata:
+                    _prev_df = df.sample(min(_self.preview_rows, len(df))) if len(df) > _self.preview_rows * 10 else df.head(_self.preview_rows)
+                    _cols = list(_prev_df.columns)
+                    _preview_metadata["preview"] = dg.MetadataValue.md(
+                        "| " + " | ".join(_cols) + " |\n"
+                        "| " + " | ".join(["---"] * len(_cols)) + " |\n" +
+                        "\n".join("| " + " | ".join(str(v) for v in row) + " |" for row in _prev_df.itertuples(index=False))
+                    )
+
+
+                context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
+                return dg.MaterializeResult(metadata={**_preview_metadata, 
+                    "dagster/row_count": len(df),
+                    "num_rows": len(df),
+                    "num_columns": len(df.columns),
+                    "columns": list(df.columns),
+                    "messages_consumed": consumed,
+                    "messages_skipped": skipped,
+                    "subject": _self.subject,
+                    "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
+                })
+
+            async def fetch_and_save():
                 if connection is not None:
                     connect_kwargs = connection.connect_options()
                 else:
@@ -487,10 +583,9 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     if _self.credentials_env_var:
                         connect_kwargs["user_credentials"] = _require_env(_self.credentials_env_var)
 
-                nc = await nats.connect(**connect_kwargs)
-                records = []
-
+                nc = await _connect_nats(connect_kwargs)
                 try:
+                    messages = []
                     if _self.use_jetstream:
                         js = nc.jetstream()
                         consumer = await js.pull_subscribe(
@@ -498,105 +593,61 @@ class NATSToDatabaseAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                             stream=_self.stream_name,
                             durable=_self.consumer_name,
                         )
-                        empty_count = 0
-                        while len(records) < max_msgs and empty_count < 3:
+                        while len(messages) < max_msgs:
                             try:
-                                batch = await consumer.fetch(
-                                    batch=min(500, max_msgs - len(records)),
+                                messages += await consumer.fetch(
+                                    batch=min(500, max_msgs - len(messages)),
                                     timeout=_self.fetch_timeout_seconds,
                                 )
-                                if not batch:
-                                    empty_count += 1
-                                    continue
-                                empty_count = 0
-                                for msg in batch:
-                                    try:
-                                        parsed = json.loads(msg.data.decode("utf-8"))
-                                        if isinstance(parsed, dict):
-                                            records.append(parsed)
-                                        elif isinstance(parsed, list):
-                                            records.extend(parsed)
-                                        await msg.ack()
-                                    except Exception as e:
-                                        context.log.warning(f"Skipping unparseable message: {e}")
                             except nats.errors.TimeoutError:
                                 break
-                        await consumer.unsubscribe()
                     else:
                         # Core NATS: subscribe and collect for a timeout
-                        collected = []
                         sub = await nc.subscribe(_self.subject)
                         try:
-                            while len(collected) < max_msgs:
+                            while len(messages) < max_msgs:
                                 try:
-                                    msg = await asyncio.wait_for(
-                                        sub.next_msg(), timeout=_self.fetch_timeout_seconds
-                                    )
-                                    collected.append(msg)
-                                except asyncio.TimeoutError:
+                                    messages.append(await sub.next_msg(timeout=_self.fetch_timeout_seconds))
+                                except nats.errors.TimeoutError:
                                     break
                         finally:
                             await sub.unsubscribe()
 
-                        for msg in collected:
-                            try:
-                                parsed = json.loads(msg.data.decode("utf-8"))
-                                if isinstance(parsed, dict):
-                                    records.append(parsed)
-                                elif isinstance(parsed, list):
-                                    records.extend(parsed)
-                            except Exception as e:
-                                context.log.warning(f"Skipping unparseable message: {e}")
+                    records, good, unreadable = [], [], []
+                    for msg in messages:
+                        try:
+                            found = json.loads(msg.data.decode("utf-8"))
+                            found = found if isinstance(found, list) else [found]
+                            if not all(isinstance(r, dict) for r in found):
+                                raise ValueError("not an object with named fields")
+                            records.extend(found)
+                            good.append(msg)
+                        except Exception as e:
+                            context.log.warning(f"Skipping unreadable message: {e}: {msg.data[:200]!r}")
+                            unreadable.append(msg)
+
+                    try:
+                        result = save(records, len(messages), len(unreadable))
+                    except BaseException:
+                        if _self.use_jetstream:
+                            for msg in messages:
+                                await msg.nak()  # gives the messages back at once
+                            await nc.flush()
+                        raise
+                    if _self.use_jetstream:
+                        # Only now: if saving fails, the server gives the same messages to the next run.
+                        for msg in good:
+                            await msg.ack()
+                        for msg in unreadable:  # never sent again, or every run would get them
+                            await msg.term()
+                        await nc.flush()
+                        await consumer.unsubscribe()
+                    return result
                 finally:
                     await nc.close()
 
-                return records
-
             context.log.info(f"Fetching up to {max_msgs} messages from NATS subject {_self.subject}")
-            records = asyncio.run(fetch_messages())
-
-            if not records:
-                context.log.info("No messages received.")
-                return dg.MaterializeResult(metadata={"dagster/row_count": 0, "num_rows": 0, "subject": _self.subject})
-
-            df = pd.DataFrame(records)
-            context.log.info(f"Fetched {len(records)} messages → {len(df)} rows, {len(df.columns)} columns")
-
-            if _self.column_mapping:
-                df = df.rename(columns=_self.column_mapping)
-
-            if context.has_partition_key:
-                df["_partition_key"] = context.partition_key
-
-            table_name = _self.table_name
-            if context.has_partition_key:
-                table_name = table_name.replace("{partition_key}", context.partition_key)
-
-            engine = create_engine(db_url)
-            df.to_sql(table_name, con=engine, schema=_self.schema_name,
-                      if_exists=_self.if_exists, index=False, method="multi", chunksize=1000)
-
-            _preview_metadata = {}
-            if _self.include_preview_metadata:
-                _prev_df = df.sample(min(_self.preview_rows, len(df))) if len(df) > _self.preview_rows * 10 else df.head(_self.preview_rows)
-                _cols = list(_prev_df.columns)
-                _preview_metadata["preview"] = dg.MetadataValue.md(
-                    "| " + " | ".join(_cols) + " |\n"
-                    "| " + " | ".join(["---"] * len(_cols)) + " |\n" +
-                    "\n".join("| " + " | ".join(str(v) for v in row) + " |" for row in _prev_df.itertuples(index=False))
-                )
-
-
-            context.log.info(f"Wrote {len(df)} rows to {_self.schema_name + '.' if _self.schema_name else ''}{table_name}")
-            return dg.MaterializeResult(metadata={**_preview_metadata, 
-                "dagster/row_count": len(df),
-                "num_rows": len(df),
-                "num_columns": len(df.columns),
-                "columns": list(df.columns),
-                "messages_consumed": len(records),
-                "subject": _self.subject,
-                "table": f"{_self.schema_name + '.' if _self.schema_name else ''}{table_name}",
-            })
+            return asyncio.run(fetch_and_save())
 
         return dg.Definitions(assets=[nats_to_database_asset])
 

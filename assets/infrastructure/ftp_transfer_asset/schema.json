@@ -18,11 +18,11 @@
       "required": true
     },
     "resource_key": {
-      "x-dagster-resource-type": ["FTPResource"],
+      "x-dagster-resource-type": ["FTPResource", "SFTPResource"],
       "ui:widget": "resource-picker",
       "type": "string",
       "label": "Resource Key",
-      "description": "Key of the ftp_resource (FTPResource) to connect with -- host, port, credentials, use_tls and passive_mode come from it.",
+      "description": "The saved connection to use: an FTP Resource or an SFTP Resource. Address and login come from it.",
       "required": false
     },
     "operation": {

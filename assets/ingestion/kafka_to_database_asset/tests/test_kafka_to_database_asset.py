@@ -366,7 +366,7 @@ def test_avro_needs_a_connection(tmp_path, monkeypatch):
 
 def test_few_enough_values_per_insert():
     import pandas as pd
-    rows = load_component_module()._rows_at_once
-    engine = lambda name: types.SimpleNamespace(dialect=types.SimpleNamespace(name=name))
+    options = load_component_module()._table_write_options
+    rows = lambda name, df: options(types.SimpleNamespace(dialect=types.SimpleNamespace(name=name)), df)["chunksize"]
     wide = pd.DataFrame({f"c{i}": [1] for i in range(100)})
-    assert rows(engine("postgresql"), wide) == 300 and rows(engine("mssql"), wide) == 20 and rows(engine("sqlite"), wide[["c0"]]) == 1000
+    assert rows("postgresql", wide) == 300 and rows("mssql", wide) == 20 and rows("sqlite", wide[["c0"]]) == 1000

@@ -14,11 +14,11 @@ class MQTTResource(dg.ConfigurableResource):
     password: str = ""
     use_tls: bool = False
 
-    def get_client(self, client_id: str = ""):
-        """A paho-mqtt client with this login. Not connected yet: set its callbacks, then call connect(client)."""
+    def get_client(self, client_id: str = "", keep_messages: bool = False):
+        """A paho-mqtt client with this login. `keep_messages` asks the broker to hold messages for `client_id` while it is away. Not connected yet: set its callbacks, then call connect(client)."""
         import paho.mqtt.client as mqtt
 
-        client = mqtt.Client(client_id=client_id)
+        client = mqtt.Client(client_id=client_id, clean_session=not keep_messages)
         if self.use_tls:
             client.tls_set()
         if self.username:

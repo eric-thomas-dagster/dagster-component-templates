@@ -446,10 +446,18 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
                     cap_hit = False
 
                     for inst in resolved:
+                        # The server refuses a range that starts after it ends (nothing new since the last look)
+                        # or before this table's own first position (tables can start being tracked at different times).
+                        cur.execute(f"SELECT sys.fn_cdc_get_min_lsn({placeholder})", (inst["capture_instance"],))
+                        first = cur.fetchone()
+                        first = first[0] if first else None
+                        table_from = max(bytes(from_lsn), bytes(first)) if first is not None else bytes(from_lsn)
+                        if table_from > bytes(to_lsn):
+                            continue
                         fn_name = f"cdc.fn_cdc_get_all_changes_{inst['capture_instance']}"
                         cur.execute(
                             f"SELECT * FROM {fn_name}({placeholder}, {placeholder}, N'all update old') ORDER BY __$start_lsn, __$seqval, __$operation",
-                            (from_lsn, to_lsn),
+                            (table_from, to_lsn),
                         )
                         col_names = [d[0] for d in cur.description]
                         rows = cur.fetchall()
@@ -508,8 +516,9 @@ class SQLServerCDCMonitorSensorComponent(Component, Model, Resolvable):
                     # the full to_lsn regardless of the cap would silently skip every event
                     # between the cap and to_lsn that this tick never actually processed.
                     advance_from = last_processed_lsn if (cap_hit and last_processed_lsn is not None) else to_lsn
-                    cur.execute(f"SELECT sys.fn_cdc_increment_lsn({placeholder})", (advance_from,))
-                    new_from_lsn = cur.fetchone()[0]
+                    if bytes(from_lsn) <= bytes(to_lsn):  # otherwise nothing was read, and the position stays
+                        cur.execute(f"SELECT sys.fn_cdc_increment_lsn({placeholder})", (advance_from,))
+                        new_from_lsn = cur.fetchone()[0]
                 except Exception as e:
                     return {"error": f"Error reading SQL Server CDC changes for database '{db_name}': {e}"}
                 finally:

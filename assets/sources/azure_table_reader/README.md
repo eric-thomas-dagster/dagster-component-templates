@@ -26,6 +26,12 @@ category eq 'Electronics' and price gt 100.0
 | `asset_name` | `str` | Output Dagster asset name |
 | `table_name` | `str` | Table to read |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `connection_string_env_var` | `str` | — | Environment variable holding the storage account's connection string. Use it instead of the account name and key; it also works with Azure's local emulator (Azurite). |
+
 ### Execution
 
 | Field | Type | Default | Description |
@@ -65,7 +71,7 @@ category eq 'Electronics' and price gt 100.0
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 

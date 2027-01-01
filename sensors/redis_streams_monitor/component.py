@@ -22,12 +22,12 @@ from dagster._core.definitions.sensor_definition import DefaultSensorStatus
 from pydantic import Field
 
 
-# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
 def _text(value):
     """Redis answers in bytes, unless its connection asks for text. Either way, text."""
     return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
 
 
+# BEGIN run settings helper (inlined per sensor; keep copies identical, see tests/test_sensor_starts_any_job.py)
 def _for_any_job(request):
     """The run request, with settings any job can take.
 

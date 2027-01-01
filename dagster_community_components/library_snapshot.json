@@ -526253,6 +526253,11 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "accent_color": {
+          "default": "#4136d1",
+          "title": "Accent Color",
+          "type": "string"
+        },
         "allow": {
           "anyOf": [
             {
@@ -526270,6 +526275,24 @@
           ],
           "default": null,
           "title": "Allow"
+        },
+        "chart_colors": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chart Colors"
         },
         "file_retention_hours": {
           "anyOf": [
@@ -526299,6 +526322,18 @@
           ],
           "default": false,
           "title": "Keep Template Slides"
+        },
+        "logo_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logo Path"
         },
         "max_file_bytes": {
           "anyOf": [
@@ -526416,6 +526451,9 @@
         "file_retention_hours",
         "run_id_template",
         "mcp_server_resource_key",
+        "accent_color",
+        "chart_colors",
+        "logo_path",
         "pptx_template_path",
         "pptx_templates",
         "keep_template_slides",

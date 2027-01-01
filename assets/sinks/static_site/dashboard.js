@@ -436,7 +436,7 @@
     var fs = (C.filters || []).slice();
     if (C.time_column && !fs.some(function (f) { return f.column === C.time_column; })) fs.unshift({column: C.time_column, type: "date_range"});
     fs.forEach(function (f) {
-      var type = filterType(f), lab = el("div", "dfilter"), name = el("span", "dflabel", f.label || f.column); lab.appendChild(name);
+      var type = filterType(f), lab = el("div", "dfilter"), name = el("span", "dflabel", f.label || (f.column.charAt(0).toUpperCase() + f.column.slice(1)).replace(/_+/g, " ")); lab.appendChild(name);
       if (type === "date_range") {
         var preset = el("select"), from = el("input"), to = el("input");
         [["", "All time"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"], ["1y", "Last year"], ["custom", "Custom"]].forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; preset.appendChild(op); });

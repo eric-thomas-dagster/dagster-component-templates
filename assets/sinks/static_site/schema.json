@@ -160,7 +160,7 @@
     "summary": {
       "type": "object",
       "label": "Summary",
-      "description": "site_type summary. {time_column, period day|week|month|quarter (last 1/7/30/90 days vs the one before), anchor now|latest, metrics [{label, value, agg count|count_distinct|sum|avg|min|max|median|p5|p10|p25|p75|p90|p95|p99, where {col: value | [values] | {'>=': 60}}, format number|compact|percent|currency|duration, good up|down|none}], tops [{title, by, value, agg, where, format, limit}]}. Shows each metric with its change and a sparkline, a 'What changed' list from the numbers, ranked lists with movers, and the content document's body as a write-up.",
+      "description": "site_type summary. {time_column, period day|week|month|quarter (last 1/7/30/90 days vs the one before), anchor now|latest, metrics [{label, value, agg count|count_distinct|sum|avg|min|max|median|p5|p10|p25|p75|p90|p95|p99, where {col: value | [values] | {'>=': 60}}, format number|compact|percent|currency|duration, good up|down|none}], tops [{title, by, value, agg, where, format, limit}], currency (default USD)}. Shows each metric with its change and a sparkline, a 'What changed' list from the numbers, ranked lists with movers, and the content document's body as a write-up.",
       "x-example": {
         "time_column": "started_at",
         "period": "week",

@@ -12,8 +12,6 @@ Starting over, from what each release has (needs the release tags):
 
     python tools/settings_history.py --from-tags
 """
-from __future__ import annotations
-
 import ast
 import json
 import re

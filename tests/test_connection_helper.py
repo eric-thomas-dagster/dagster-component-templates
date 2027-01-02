@@ -188,3 +188,27 @@ def test_a_practising_step_goes_live_with_a_connection(helper, project):
     assert helper(Step(resource_key="ci"), here, {}).demo_mode is False
     assert helper(Step(resource_key="ci", demo_mode=True), here, {}).demo_mode is True
     assert helper(Step(), here, {}).demo_mode is True
+
+
+def test_connections_are_read_once_per_load_of_the_project(tmp_path, monkeypatch):
+    """Hundreds of steps share one reading of the project's files; the next load reads them again."""
+    spec = importlib.util.spec_from_file_location("conn_once", ROOT / "assets/ingestion/bigquery_load_from_gcs_asset/component.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    defs = tmp_path / "defs"
+    (defs / "bq").mkdir(parents=True)
+    file = defs / "bq" / "defs.yaml"
+    line = "type: dagster_community_components.BigQueryResourceComponent\nattributes:\n  resource_key: bq\n  project: {}\n"
+    file.write_text(line.format("one"), encoding="utf-8")
+    reads, read = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or read(self, *a, **k))
+
+    def project(tree):
+        step = mod.BigQueryLoadFromGcsAssetComponent(asset_name="t", source_uris=["gs://b/a"], destination_table_id="p.d.t", resource_key="bq")
+        return mod._use_connection(step, SimpleNamespace(path=defs / "t", component_tree=tree), {"project_id": "project"}).project_id
+
+    tree = SimpleNamespace()
+    assert [project(tree), project(tree), project(tree)] == ["one"] * 3
+    assert reads == [file]
+    file.write_text(line.format("two"), encoding="utf-8")
+    assert project(SimpleNamespace()) == "two"

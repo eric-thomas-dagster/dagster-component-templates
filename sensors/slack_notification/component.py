@@ -79,27 +79,35 @@ def _use_connection(component, context, settings, required=(), service=None, key
     if chosen:
         here = Path(context.path)
         root = next((p for p in (here, *here.parents) if p.name == "defs"), here)
-        found, others = None, []
-        for path in sorted(root.rglob("*.yaml")):
-            if path.name not in ("defs.yaml", "component.yaml"):
-                continue
-            text = path.read_text(encoding="utf-8")
-            if "ResourceComponent" not in text:
-                continue
-            for doc in yaml.safe_load_all(text):
-                if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
+        # Read once per load of the project, and kept on that load: with hundreds of steps this is most of the loading time.
+        tree = getattr(context, "component_tree", None)
+        kept = getattr(tree, "_library_connections", None)
+        if kept is None or kept[0] != root:
+            kept = (root, [])
+            for path in sorted(root.rglob("*.yaml")):
+                if path.name not in ("defs.yaml", "component.yaml"):
                     continue
-                attributes = doc.get("attributes") or {}
-                name = attributes.get("resource_key")
-                if not name:  # left out: the connection goes by its component's default name
-                    module, _, cls = doc["type"].rpartition(".")
-                    try:
-                        name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
-                    except (ImportError, AttributeError, KeyError, ValueError):
+                text = path.read_text(encoding="utf-8")
+                if "ResourceComponent" not in text:
+                    continue
+                for doc in yaml.safe_load_all(text):
+                    if not isinstance(doc, dict) or not str(doc.get("type", "")).endswith("ResourceComponent"):
                         continue
-                others.append(str(name))
-                if name == chosen:
-                    found = attributes
+                    attributes = doc.get("attributes") or {}
+                    name = attributes.get("resource_key")
+                    if not name:  # left out: the connection goes by its component's default name
+                        module, _, cls = doc["type"].rpartition(".")
+                        try:
+                            name = getattr(importlib.import_module(module), cls).model_fields["resource_key"].default
+                        except (ImportError, AttributeError, KeyError, ValueError):
+                            continue
+                    kept[1].append((name, attributes))
+            try:
+                object.__setattr__(tree, "_library_connections", kept)
+            except (AttributeError, TypeError):
+                pass  # no such object here (a test, another Dagster version): the next step reads them again
+        found = next((a for n, a in reversed(kept[1]) if n == chosen), None)
+        others = [str(n) for n, _ in kept[1]]
         if found is None:
             raise ValueError(
                 f"{key}={chosen!r} doesn't name a connection in this project. "

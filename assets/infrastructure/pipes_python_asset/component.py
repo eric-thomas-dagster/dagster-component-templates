@@ -510,6 +510,8 @@ class PipesPythonAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if isinstance(v, str):
                 out[k] = [x.strip() for x in v.split(",") if x.strip()]
         v = out.get("asset_tags")
+        if k.endswith("tags") and isinstance(v, (list, tuple)) and v and all(isinstance(x, str) for x in v):  # a plain "a" is a tag without a value
+            v = [x if "=" in x or ":" in x else x + "=" for x in v]
         if isinstance(v, (list, tuple)) and v and all(isinstance(x, str) and ("=" in x or ":" in x) for x in v):
             out["asset_tags"] = dict((p.strip() for p in (x.split("=", 1) if "=" in x else x.split(":", 1))) for x in v)
         return out

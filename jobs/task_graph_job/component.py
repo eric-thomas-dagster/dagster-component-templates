@@ -7,6 +7,7 @@ skip, retries, params, TaskGroups (dotted ids), branching, named inputs / multip
 run-time Jinja templating and callbacks are supported. Optionally a schedule.
 """
 
+import contextvars
 import datetime
 import hashlib
 import importlib
@@ -1224,15 +1225,12 @@ def _run_python(step: dict, params: dict, upstream: Dict[str, Any], context,
             if var_kw or name in names:
                 call_kwargs.setdefault(name, v)
     for name, key in (step.get("resources") or {}).items():   # connections, as the objects Dagster made
-        call_kwargs[name] = getattr(context.resources, key)
-    if step.get("execution_timeout_seconds"):
-        context.log.warning(
-            f"[{step['id']}] execution_timeout_seconds is only enforced for command steps; not applied to a python step."
-        )
+        call_kwargs[name] = _connection_object(context, key)
     context.log.info(f"[{step['id']}] calling {step['callable_path']}({sorted(call_kwargs)})")
     try:
         with _showing_loggers(show_loggers):
-            return fn(**call_kwargs)
+            # in the step's own context, so `OpExecutionContext.get()` works in the function with a time limit too
+            return _run_with_timeout(contextvars.copy_context().run, step.get("execution_timeout_seconds"), fn, **call_kwargs)
     except Exception as e:
         if type(e).__name__ in _SKIP_EXCEPTION_NAMES:
             raise _Skipped(str(e) or type(e).__name__) from e
@@ -2282,6 +2280,38 @@ def _run_partition(context):
         window = None
     return key, window
 # END job partition helpers
+
+
+# BEGIN generic timeout wrapper (inlined per component; keep copies identical — see tests/test_generic_timeout_drift.py)
+def _run_with_timeout(fn, timeout_seconds, *args, **kwargs):
+    """Bounds how long this step waits for `fn`, raising dg.Failure past timeout_seconds.
+    Python threads can't be forcibly killed -- fn keeps running in the background past the
+    deadline (same documented trade-off as this repo's own @timeout decorator); this bounds
+    the STEP's wait, not the underlying call itself. Deliberately NOT `with ThreadPoolExecutor()`
+    -- that form's __exit__ calls shutdown(wait=True), which blocks until the background call
+    finishes anyway, silently defeating the timeout for a call that hangs indefinitely."""
+    if not timeout_seconds:
+        return fn(*args, **kwargs)
+    import concurrent.futures
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(fn, *args, **kwargs)
+    try:
+        result = future.result(timeout=timeout_seconds)
+    except concurrent.futures.TimeoutError:
+        executor.shutdown(wait=False)
+        raise dg.Failure(description=f"Exceeded timeout_seconds={timeout_seconds}.") from None
+    executor.shutdown(wait=False)
+    return result
+# END generic timeout wrapper
+
+
+# BEGIN connection object (inlined per component; keep copies identical, see tests/test_connection_objects.py)
+def _connection_object(context, key):
+    """The connection itself, as an asset with a typed parameter gets it. `context.resources.<key>` is the bare client for
+    Dagster's own S3, Cloud Storage and BigQuery connections, without `.get_client()`."""
+    kept = getattr(context.resources, "original_resource_dict", None) or {}
+    return kept[key] if key in kept else getattr(context.resources, key)
+# END connection object
 
 
 class TaskGraphJobComponent(dg.Component, dg.Model, dg.Resolvable):

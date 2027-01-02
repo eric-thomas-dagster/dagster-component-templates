@@ -42,7 +42,13 @@ query_id_column: query_id
 | `asset_name` | `str` | Output asset name. |
 | `base_table` | `str` | Fully-qualified BQ table holding embeddings (`project.dataset.table`). |
 | `base_column` | `Union[str, int]` | Column in base_table containing the embedding (ARRAY<FLOAT64>). |
-| `select_columns` | `List[str]` | Columns to return alongside each match (id, text, metadata, etc.). |
+| `select_columns` | `_StrList` | Columns to return alongside each match (id, text, metadata, etc.). |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 
 ### Catalog metadata
 
@@ -81,7 +87,6 @@ query_id_column: query_id
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
 | `credentials_path` | `str` | — | — |
 | `project_id` | `str` | — | — |

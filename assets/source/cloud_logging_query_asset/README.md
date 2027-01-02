@@ -68,7 +68,7 @@ attributes:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -81,7 +81,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | GCP project to query. Default: project from credentials. |
 | `lookback_minutes` | `int` | — | If set, automatically anchor the filter to entries from the last N minutes (appends `timestamp>="<ISO>"`). Use this OR put your own timestamp clause in `filter` — not both. |
 | `max_entries` | `int` | `1000` | Cap on total entries returned (uses page iteration). |

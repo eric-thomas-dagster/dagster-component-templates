@@ -70,7 +70,7 @@ attributes:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | — |
 | `location` | `str` | `"us-central1"` | Cloud Run region (e.g. us-central1, europe-west1). |
 | `container_overrides` | `List[Dict[str, Any]]` | — | List of {name, args?, env?} per container override. name is the container name; env is [{name, value}, ...]; args is the container's command-line argv override. |

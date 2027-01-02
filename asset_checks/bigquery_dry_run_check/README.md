@@ -30,12 +30,17 @@ A dry-run returns the BigQuery query plan + estimated bytes scanned without actu
 | `asset_key` | `str` | Asset key the check validates. |
 | `sql` | `str` | The query to dry-run. Same SQL you'd run in production. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
+
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `check_name` | `str` | `"bigquery_dry_run_cost_check"` | — |
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
 | `credentials_path` | `str` | — | — |
 | `project_id` | `str` | — | — |

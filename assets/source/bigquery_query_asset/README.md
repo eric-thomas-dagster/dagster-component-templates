@@ -37,6 +37,12 @@ db-dtypes>=1.0.0
 | `asset_name` | `str` | Output asset name. |
 | `query` | `str` | SQL query to run. Supports Jinja-like {placeholders} pulled from query_params at submit time. For partitioned assets, you can reference {{ partition_key }} via your own query_params. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
+
 ### Execution
 
 | Field | Type | Default | Description |
@@ -79,7 +85,7 @@ db-dtypes>=1.0.0
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -91,9 +97,8 @@ db-dtypes>=1.0.0
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Path to service-account JSON. Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | GCP project for the BQ job (the billing project). Defaults to the SA's project. |
 | `location` | `str` | — | BigQuery location, e.g. 'US', 'EU', 'us-central1'. Defaults to BQ auto-detect. |
 | `query_params` | `Dict[str, Any]` | `dict()` | Mapping substituted into {placeholder} segments of `query` before submission. |

@@ -63,7 +63,7 @@ def defs(context: dg.ComponentLoadContext):
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | GCP project. Default: project from credentials. |
 | `sensor_minimum_interval_seconds` | `int` | `120` | — |
 | `asset_fresh_policy_lag_minutes` | `float` | `1440` | — |

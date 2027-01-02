@@ -48,6 +48,7 @@ When to reach for this vs DynamicFanoutJobComponent:
     version.
 """
 
+import inspect
 import importlib
 import json
 import os
@@ -207,6 +208,15 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 _RETRY_BACKOFFS = {"exponential": dg.Backoff.EXPONENTIAL, "linear": dg.Backoff.LINEAR, "fixed": None}
 
 
+# BEGIN connection object (inlined per component; keep copies identical, see tests/test_connection_objects.py)
+def _connection_object(context, key):
+    """The connection itself, as an asset with a typed parameter gets it. `context.resources.<key>` is the bare client for
+    Dagster's own S3, Cloud Storage and BigQuery connections, without `.get_client()`."""
+    kept = getattr(context.resources, "original_resource_dict", None) or {}
+    return kept[key] if key in kept else getattr(context.resources, key)
+# END connection object
+
+
 class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Generic DynamicOut fan-out AS AN ASSET: discover → map → collect."""
 
@@ -322,6 +332,15 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             "Optional 'module:function' that takes the list of process results "
             "and returns the asset's final value. If omitted, the asset "
             "materializes as the raw list of process results."
+        ),
+    )
+
+    resources: Optional[Dict[str, str]] = Field(
+        default=None,
+        description=(
+            "Shared connections for the callables: {argument: resource key}, e.g. {slack: slack_resource}. Each of the "
+            "discover, process and collect functions gets the ones it has a parameter for, as the resource object, so "
+            "they need no address or password of their own."
         ),
     )
 
@@ -516,8 +535,16 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             fn = _resolve(_self.discover_callable_path)
             if _upstream_key:
                 upstream_val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(_upstream_key))
-                return list(fn(upstream=upstream_val, **(_self.discover_kwargs or {})))
-            return list(fn(**(_self.discover_kwargs or {})))
+                return list(fn(upstream=upstream_val, **(_self.discover_kwargs or {}), **_connections(context, fn)))
+            return list(fn(**(_self.discover_kwargs or {}), **_connections(context, fn)))
+
+        _resource_keys = set((self.resources or {}).values())
+
+        def _connections(context, fn):
+            """The connections this function has a parameter for."""
+            wanted = inspect.signature(fn).parameters
+            rest = any(p.kind is p.VAR_KEYWORD for p in wanted.values())
+            return {name: _connection_object(context, key) for name, key in (_self.resources or {}).items() if rest or name in wanted}
 
         _skip_on_empty = self.skip_on_empty
         # skip_on_empty: discover gets a second, optional Nothing output that collect depends on.
@@ -532,7 +559,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         # fixed names ("_discover"/"process"/"collect") clashed in the implicit asset job.
         _op_prefix = re.sub(r"[^A-Za-z0-9_]", "_", self.asset_name) or "fanout"
 
-        @dg.op(name=f"{_op_prefix}__discover", out=_discover_out, ins=_discover_ins)
+        @dg.op(name=f"{_op_prefix}__discover", out=_discover_out, ins=_discover_ins, required_resource_keys=_resource_keys)
         def _discover(context, **_ignored):
             items = _get_items(context)
             source = (
@@ -571,7 +598,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         _item_out = dg.Out(is_required=False) if self.skip_on_exit_code is not None else dg.Out()
 
-        @dg.op(retry_policy=retry, tags=op_tags, name=f"{_op_prefix}__process", pool=self.pool, out=_item_out)
+        @dg.op(retry_policy=retry, tags=op_tags, name=f"{_op_prefix}__process", pool=self.pool, out=_item_out, required_resource_keys=_resource_keys)
         def _process(context, item):
             if _self.process_command:
                 proc = _run_command(context, item)
@@ -587,7 +614,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 result = lines[-1].rstrip() if lines else None
             else:
                 fn = _resolve(_self.process_callable_path)
-                extra = _self.process_kwargs or {}
+                extra = {**(_self.process_kwargs or {}), **_connections(context, fn)}
                 result = fn(**{_self.item_arg: item}, **extra) if _self.item_arg else fn(item, **extra)
             context.log.info(f"processed → {str(result)[:200]}")
             yield dg.Output(result)
@@ -595,11 +622,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _collect_ins = {"nonempty": dg.In(dg.Nothing)} if _skip_on_empty else {}
         _collect_out = dg.Out(is_required=False) if (_skip_on_empty or self.skip_on_exit_code is not None) else dg.Out()
 
-        @dg.op(name=f"{_op_prefix}__collect", ins=_collect_ins, out=_collect_out)
+        @dg.op(name=f"{_op_prefix}__collect", ins=_collect_ins, out=_collect_out, required_resource_keys=_resource_keys)
         def _collect(context, results: list):
             if _self.collect_callable_path:
                 fn = _resolve(_self.collect_callable_path)
-                final = fn(results)
+                final = fn(results, **_connections(context, fn))
                 context.log.info(f"collected {len(results)} result(s)")
                 yield dg.Output(final)
                 return

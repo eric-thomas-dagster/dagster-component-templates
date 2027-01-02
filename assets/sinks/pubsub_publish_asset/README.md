@@ -30,6 +30,12 @@ attributes:
 | `upstream_asset_key` | `Union[str, List[str]]` | Upstream DataFrame asset key. |
 | `topic` | `str` | Pub/Sub topic name (no `projects/.../topics/` prefix). |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a Pub/Sub connection in this project (a pubsub_resource component). It fills in whichever of these are left empty: credentials. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -65,15 +71,14 @@ attributes:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a Pub/Sub connection in this project (a pubsub_resource component). It fills in whichever of these are left empty: credentials. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | GCP project. Defaults to the SA's project. |
 | `auto_create_topic` | `bool` | `false` | If True, create the topic if it doesn't exist (requires roles/pubsub.editor). |
 | `message_column` | `Union[str, int]` | — | If set, publish only this column's value per row. Default: JSON-serialize the whole row (drop attribute_columns + ordering_key_column from the body). |

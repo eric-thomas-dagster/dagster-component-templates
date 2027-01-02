@@ -222,6 +222,12 @@
       "required": false,
       "description": "When the items list is empty, skip instead of materializing an empty result. No process steps and no collect step run, the asset is not materialized (Dagster's skipped state), and downstream assets are skipped too. Default false: an empty list materializes as [] (or collect([])). Mutually exclusive with `fail_on_empty`.",
       "default": false
+    },
+    "resources": {
+      "type": "object",
+      "label": "Resources",
+      "description": "Shared connections for the callables: {argument: resource key}, e.g. {slack: slack_resource}. Each of the discover, process and collect functions gets the ones it has a parameter for, as the resource object, so they need no address or password of their own.",
+      "required": false
     }
   }
 }

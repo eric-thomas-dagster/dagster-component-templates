@@ -40,6 +40,12 @@ A third seam, `_load_credentials(creds_dict)`, builds the `google.oauth2.service
 | `asset_name` | `str` | Output asset name. |
 | `destination_uri` | `str` | GCS URI prefix, e.g. `gs://bucket/path/output_*.parquet`. The `*` wildcard is required when the export will produce multiple shards (BQ shards on extracts > ~1 GB). |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -72,7 +78,7 @@ A third seam, `_load_credentials(creds_dict)`, builds the `google.oauth2.service
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -86,9 +92,8 @@ A third seam, `_load_credentials(creds_dict)`, builds the `google.oauth2.service
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | Billing project. Defaults to the SA's project. |
 | `location` | `str` | — | BQ location. Default: auto-detect. |
 | `query_params` | `Dict[str, Any]` | `dict()` | — |

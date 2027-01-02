@@ -229,6 +229,15 @@ def _run_partition(context):
 # END job partition helpers
 
 
+# BEGIN connection object (inlined per component; keep copies identical, see tests/test_connection_objects.py)
+def _connection_object(context, key):
+    """The connection itself, as an asset with a typed parameter gets it. `context.resources.<key>` is the bare client for
+    Dagster's own S3, Cloud Storage and BigQuery connections, without `.get_client()`."""
+    kept = getattr(context.resources, "original_resource_dict", None) or {}
+    return kept[key] if key in kept else getattr(context.resources, key)
+# END connection object
+
+
 class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run an arbitrary Python callable as a Dagster job — Airflow PythonOperator equivalent."""
 
@@ -429,7 +438,7 @@ class PythonCallableJobComponent(dg.Component, dg.Model, dg.Resolvable):
                 call_kwargs.setdefault("partition_key", partition_key)  # the run's partition key (None: unpartitioned)
             context.log.info(f"calling {self.callable_path}({call_kwargs})")
             # After the log line: a connection's text can hold its password.
-            result = fn(**call_kwargs, **{name: getattr(context.resources, key) for name, key in (self.resources or {}).items()})
+            result = fn(**call_kwargs, **{name: _connection_object(context, key) for name, key in (self.resources or {}).items()})
             context.log.info(f"returned: {result!r}"[:500])
 
         @dg.job(name=self.job_name, tags=self.tags or None, partitions_def=_job_partitions_def(self))

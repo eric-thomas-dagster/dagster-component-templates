@@ -2,6 +2,7 @@
 real external call -- requires a real k8s cluster) via monkeypatch, exactly as this repo's
 convention mocks other paid/external calls, and asserts on the real arguments it receives.
 """
+import dagster as dg
 import pytest
 
 from .conftest import materialize
@@ -632,3 +633,69 @@ def test_last_log_line_is_the_return_value_and_the_cluster_stops_a_late_pod(mod,
     call = calls[-1] if isinstance(calls, list) else calls
     assert asked["job"] == f"job-name={call['k8s_job_name']}"
     assert call["job_spec_config"]["active_deadline_seconds"] == 60
+
+
+def _pods(phases, **status):
+    """A cluster whose pod goes through these phases, one per look."""
+    from types import SimpleNamespace as N
+
+    seen = []
+
+    def look(namespace, field_selector):
+        phase = phases[min(len(seen), len(phases) - 1)]
+        seen.append(phase)
+        if phase is None:
+            return N(items=[])
+        return N(items=[N(status=N(phase=phase, init_container_statuses=None, conditions=status.get("conditions"), container_statuses=status.get("boxes")))])
+
+    return N(core_api=N(list_namespaced_pod=look)), seen
+
+
+@pytest.fixture
+def waits(mod, monkeypatch):
+    from dagster_k8s.client import DagsterKubernetesClient
+
+    reached = []
+    monkeypatch.setattr(DagsterKubernetesClient, "wait_for_pod", lambda self, *a, **k: reached.append((a, k)))
+    clock = [0.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(mod.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    def wait(client, startup, timeout):
+        with mod._pod_has_to_start(startup, timeout):
+            DagsterKubernetesClient.wait_for_pod(client, "p", "ns", wait_timeout=5)
+        return clock[0]
+
+    wait.reached = reached
+    return wait
+
+
+def test_a_pod_without_room_fails_and_says_why(waits):
+    from types import SimpleNamespace as N
+
+    client, _ = _pods(["Pending"], conditions=[N(status="False", reason="Unschedulable", message="0/1 nodes: Insufficient memory")])
+    with pytest.raises(dg.Failure, match="startup_timeout_seconds=30.*Insufficient memory"):
+        waits(client, 30, None)
+    with pytest.raises(dg.Failure, match="within timeout_seconds=10"):
+        waits(client, None, 10)
+    assert waits.reached == []
+
+
+def test_a_pod_taken_away_before_it_started_fails_too(waits):
+    with pytest.raises(dg.Failure, match="the pod is gone"):
+        waits(_pods(["Pending", None])[0], None, 10)
+
+
+def test_a_pod_that_starts_in_time_goes_on(waits):
+    assert waits(_pods(["Pending", "Pending", "Running"])[0], 30, None) == 4
+    assert waits.reached == [(("p", "ns"), {"wait_timeout": 5})]
+
+
+def test_without_limits_or_with_a_broken_image_dagster_k8s_decides(waits):
+    from types import SimpleNamespace as N
+
+    client, seen = _pods(["Pending"])
+    waits(client, None, None)
+    assert seen == []
+    waits(_pods(["Pending"], boxes=[N(state=N(waiting=N(reason="ImagePullBackOff", message="x")))])[0], 30, None)
+    assert len(waits.reached) == 2

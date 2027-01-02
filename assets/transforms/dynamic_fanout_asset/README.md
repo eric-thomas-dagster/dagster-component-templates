@@ -144,20 +144,21 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 | `discover_callable_path` | `str` | — | 'module:function' that returns an iterable of items. Signature: discover(upstream=<loaded>, **discover_kwargs) → List[item]. The upstream kwarg is only passed when upstream_asset_key is set. Set this OR `items_from`, not both. |
 | `discover_kwargs` | `Dict[str, Any]` | — | Static kwargs passed to discover. |
 | `items_from` | `Union[List[Any], str]` | — | Alternative to discover_callable_path when there's no custom discovery logic: either a literal list of items (used verbatim, known at YAML-authoring time), or an upstream Dagster asset key (slash-delimited) whose materia… _(full docs in schema.json + component README)_ |
-| `items_from_assets` | `Union[List[str], str]` | — | Items from SEVERAL upstream assets, concatenated in the listed order. Each entry is an asset key (slash-delimited) whose materialized value is a lis… _(full docs in schema.json + component README)_ |
+| `items_from_assets` | `Union[List[str], str]` | — | Items from SEVERAL upstream assets, concatenated in the listed order. Each entry is an asset key (slash-delimited) whose materialized value is a list of items; a single key works too. A separate field because a list in `… _(full docs in schema.json + component README)_ |
 | `process_callable_path` | `str` | — | 'module:function' that takes one item and returns a result. Signature: process(item, **process_kwargs). Set this OR `process_command`. |
-| `process_command` | `str` | — | Shell command run once per item with `bash -c` instead of a Python callable. The item is exposed as env vars: a dict item sets one variable per key (values that ar… _(full docs in schema.json + component README)_ |
+| `process_command` | `str` | — | Shell command run once per item with `bash -c` instead of a Python callable. The item is exposed as env vars: a dict item sets one variable per key (values that aren't strings are JSON), and every item is also `ITEM` (so… _(full docs in schema.json + component README)_ |
 | `process_env` | `Dict[str, str]` | — | Only with process_command: extra static env vars for every item's command, layered over the worker's environment (item vars win on a name clash). |
 | `process_cwd` | `str` | — | Only with process_command: working directory for the command. Unset: the worker's current directory. |
-| `skip_on_exit_code` | `int` | — | Only with process_command: exit code that skips that item instead of failing it (e.g. 99). A skipped item yields no r… _(full docs in schema.json + component README)_ |
+| `skip_on_exit_code` | `int` | — | Only with process_command: exit code that skips that item instead of failing it (e.g. 99). A skipped item yields no result, so it is left out of the collected list; if every item skips, collect is skipped and the asset is not materialized. |
 | `process_kwargs` | `Dict[str, Any]` | — | Static kwargs merged into each process call. |
 | `collect_callable_path` | `str` | — | Optional 'module:function' that takes the list of process results and returns the asset's final value. If omitted, the asset materializes as the raw list of process results. |
+| `resources` | `Dict[str, str]` | — | Shared connections for the callables: {argument: resource key}, e.g. {slack: slack_resource}. Each of the discover, process and collect functions gets the ones it has a parameter for, as the resource object, so they need… _(full docs in schema.json + component README)_ |
 | `mapping_key_field` | `str` | — | If items are dicts, use this field as the DynamicOutput mapping_key so per-item retries are stable across runs. None → the loop index is used (stable within a run, not across). |
 | `max_concurrent_tag_value` | `str` | — | If set, applies `dagster/concurrency_key=<value>` to the process op so an instance-level concurrency limit governs fan-out parallelism. |
-| `pool` | `str` | — | Dagster's native named concurrency pool for the per-item process op (a fixed number of slots shared by every op using the same pool name). The slot count is deployment configurat… _(full docs in schema.json + component README)_ |
+| `pool` | `str` | — | Dagster's native named concurrency pool for the per-item process op (a fixed number of slots shared by every op using the same pool name). The slot count is deployment configuration (`dagster instance concurrency set <po… _(full docs in schema.json + component README)_ |
 | `item_arg` | `str` | — | Pass each item to the process callable as this keyword argument instead of as the first positional argument, e.g. 'guest' calls process(guest=item, **process_kwargs). |
 | `fail_on_empty` | `bool` | `false` | Fail the graph if discover returns no items. |
-| `skip_on_empty` | `bool` | `false` | When the items list is empty, skip instead of materializing an empty result. No process steps and no c… _(full docs in schema.json + component README)_ |
+| `skip_on_empty` | `bool` | `false` | When the items list is empty, skip instead of materializing an empty result. No process steps and no collect step run, the asset is not materialized (Dagster's skipped state), and downstream assets are skipped too. Defau… _(full docs in schema.json + component README)_ |
 
 [//]: # (FIELDS:END)
 

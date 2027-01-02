@@ -258,6 +258,56 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 # END field-shape normalization
 
 
+# BEGIN google sign-in (inlined per component; keep copies identical, see tests/test_google_sign_in.py)
+def _google_key(component):
+    """The key's own settings when they are at hand, otherwise {}: a project opens without the key, and the run signs in."""
+    import json
+    import os
+
+    if component.credentials:
+        return dict(component.credentials)
+    try:
+        with open(component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "", encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _google_credentials(component, key, scopes=None):
+    """Sign in to Google when the step runs: with the key, or the way this computer is signed in (a service account
+    attached to the machine or pod, workload identity, `gcloud auth application-default login`)."""
+    import os
+
+    asked = {"scopes": scopes} if scopes else {}
+    path = component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    if not key and path:
+        raise ValueError(f"The Google key file {path!r} isn't there, or isn't a key.")
+    if key and key.get("type", "service_account") == "service_account":
+        from google.oauth2 import service_account
+
+        signed_in, project = service_account.Credentials.from_service_account_info(key, **asked), key.get("project_id")
+    elif key:  # what gcloud and workload identity write
+        import google.auth
+
+        signed_in, project = google.auth.load_credentials_from_dict(key, **asked)
+    else:
+        import google.auth
+        from google.auth.exceptions import DefaultCredentialsError
+
+        try:
+            signed_in, project = google.auth.default(**asked)
+        except DefaultCredentialsError as e:
+            raise ValueError(
+                "Not signed in to Google: set credentials or credentials_path, pick a connection whose key variable is set, "
+                "set GOOGLE_APPLICATION_CREDENTIALS, or run where Google already knows the computer."
+            ) from e
+    if "project_id" in type(component).model_fields and not component.project_id and not (key or {}).get("project_id"):
+        raise ValueError(f"Set project_id{f' (this sign-in belongs to {project!r})' if project else ''}: the key doesn't say which Google Cloud project to use.")
+    return signed_in
+# END google sign-in
+
+
 class GoogleDocsExtractorComponent(Component, Model, Resolvable):
     """Extract plain text from Google Docs by ID via a service account.
 
@@ -272,7 +322,7 @@ class GoogleDocsExtractorComponent(Component, Model, Resolvable):
     credentials: Optional[Dict[str, Any]] = Field(default=None)
     credentials_path: Optional[str] = Field(
         default=None,
-        description="Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS.",
+        description="Path to service-account JSON. Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google.",
     )
 
     # Source: explicit list OR upstream DataFrame
@@ -421,17 +471,7 @@ class GoogleDocsExtractorComponent(Component, Model, Resolvable):
             )
 
         # Resolve credentials.
-        creds_dict = self.credentials
-        if creds_dict is None:
-            cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-            if cred_path:
-                with open(cred_path, "r", encoding="utf-8") as fh:
-                    creds_dict = json.load(fh)
-        if creds_dict is None:
-            raise ValueError(
-                "GoogleDocsExtractorComponent: provide one of `credentials`, "
-                "`credentials_path`, or set GOOGLE_APPLICATION_CREDENTIALS."
-            )
+        creds_dict = _google_key(self)
 
         partitions_def = _build_partitions_def(
             self.partition_type, self.partition_start, self.partition_values,
@@ -469,7 +509,6 @@ class GoogleDocsExtractorComponent(Component, Model, Resolvable):
         )
         def _asset(context: AssetExecutionContext, **kwargs):
             try:
-                from google.oauth2 import service_account
                 from googleapiclient.discovery import build
             except ImportError:
                 raise ImportError(
@@ -483,9 +522,7 @@ class GoogleDocsExtractorComponent(Component, Model, Resolvable):
                 # (read-only) to fetch each doc's modifiedTime, which the Docs API itself
                 # doesn't expose.
                 scopes.append("https://www.googleapis.com/auth/drive.readonly")
-            sa_creds = service_account.Credentials.from_service_account_info(
-                creds_dict, scopes=scopes,
-            )
+            sa_creds = _google_credentials(self, creds_dict, scopes)
             svc = build("docs", "v1", credentials=sa_creds, cache_discovery=False)
             drive_svc = build("drive", "v3", credentials=sa_creds, cache_discovery=False)
 

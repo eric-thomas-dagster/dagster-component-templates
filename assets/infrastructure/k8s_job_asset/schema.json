@@ -122,6 +122,12 @@
         "type": "object"
       }
     },
+    "startup_timeout_seconds": {
+      "type": "integer",
+      "label": "Startup Timeout Seconds",
+      "description": "Fail the step when the pod hasn't started after this many seconds, and say what it was waiting for, such as room in the cluster or its image. The time it then runs is for timeout_seconds.",
+      "required": false
+    },
     "timeout_seconds": {
       "type": "integer",
       "label": "Timeout Seconds",

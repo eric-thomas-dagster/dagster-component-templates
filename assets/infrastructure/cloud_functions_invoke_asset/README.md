@@ -86,7 +86,7 @@ Use `cloud_run_job_trigger_asset` for Cloud Run **jobs** (long-running batch), n
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `method` | `str` | `"POST"` | HTTP method (POST / GET / PUT / PATCH / DELETE). |
 | `payload` | `Any` | — | Static request body (dict → JSON, str → raw). Mutually exclusive with upstream_asset_key. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream DataFrame asset. One function call per row. |

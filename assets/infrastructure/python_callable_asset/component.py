@@ -1059,6 +1059,15 @@ def _render_run_template(value, tokens):
 # END run-template vars
 
 
+# BEGIN connection object (inlined per component; keep copies identical, see tests/test_connection_objects.py)
+def _connection_object(context, key):
+    """The connection itself, as an asset with a typed parameter gets it. `context.resources.<key>` is the bare client for
+    Dagster's own S3, Cloud Storage and BigQuery connections, without `.get_client()`."""
+    kept = getattr(context.resources, "original_resource_dict", None) or {}
+    return kept[key] if key in kept else getattr(context.resources, key)
+# END connection object
+
+
 class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     """Run an arbitrary Python callable as a Dagster asset -- Airflow PythonOperator / `@task` equivalent.
 
@@ -1540,7 +1549,7 @@ class PythonCallableAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     call_kwargs.setdefault(name, val)
 
             for name, key in (component.resources or {}).items():
-                call_kwargs[name] = getattr(context.resources, key)
+                call_kwargs[name] = _connection_object(context, key)
 
             context.log.info(f"calling {component.callable_path}(args={call_args}, kwargs={list(call_kwargs)})")
             result = _run_with_timeout(fn, timeout_seconds, *call_args, **call_kwargs)

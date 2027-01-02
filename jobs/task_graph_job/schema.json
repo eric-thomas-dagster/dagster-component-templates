@@ -314,7 +314,7 @@
           },
           "execution_timeout_seconds": {
             "type": "number",
-            "description": "Command steps only: the process is killed and the step fails."
+            "description": "The step fails after this many seconds. A command is killed; a Python function can't be, and goes on in the background until it returns."
           },
           "op_tags": {
             "type": "object"

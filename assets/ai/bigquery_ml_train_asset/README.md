@@ -41,6 +41,12 @@ Required SA roles: `roles/bigquery.dataEditor` (destination dataset) + `roles/bi
 | `model_options` | `Dict[str, Any]` | OPTIONS clause as a dict. MUST include `MODEL_TYPE`. Example: {model_type: 'LINEAR_REG', input_label_cols: ['fare_amount'], data_split_method: 'AUTO_SPLIT'}. |
 | `select_query` | `str` | SELECT statement that supplies training data. Supports {placeholder} substitution. On a partitioned run {partition_key}, {partition_date}, {partition_start} and {partition_end} (and {partition_<dimension>} for multi-part… _(full docs in schema.json + component README)_ |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -72,15 +78,14 @@ Required SA roles: `roles/bigquery.dataEditor` (destination dataset) + `roles/bi
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | Billing project. Defaults to the SA's project. |
 | `location` | `str` | — | BQ location. Default: auto-detect. |
 | `query_params` | `Dict[str, Any]` | `dict()` | — |

@@ -68,6 +68,10 @@ def test_every_ported_component_passes_partitions_def_to_its_asset_and_filters()
         if p.parent.name == "azure_data_factory":  # each pipeline's AssetSpec has them; starting a trigger has no day of its own
             assert 'spec_kwargs["partitions_def"] = _partitions_def' in text, p
             continue
+        if p.parent.name == "dynamic_fanout_asset":  # a graph asset: its settings are one dict, used by both ways of making it
+            made = next(n.value for n in ast.walk(build) if isinstance(n, (ast.Assign, ast.AnnAssign)) and getattr(getattr(n, "target", None) or n.targets[0], "id", "") == "_asset_kwargs")
+            assert any(k.arg == "partitions_def" for k in made.keywords) and text.count("dg.graph_asset(**_asset_kwargs)") == 2, p
+            continue
         assert decos and all(any(k.arg == "partitions_def" for k in d.keywords) for d in decos), p
         # components that take rows in must filter them (infrastructure and SQL ones parameterize instead; see their tests)
         if p in PORTED:

@@ -1484,7 +1484,8 @@ def _run_component(step: dict, asset_of, context, given: Dict[str, Any], actx, m
     asset = asset_of(_step_component(step, attributes))
     fn = asset.op.compute_fn
     call = {name: given[name] for name in asset.op.ins if name in given}
-    missing = [name for name, i in asset.op.ins.items() if name not in given and not i.has_default_value and not i.dagster_type.is_nothing]
+    # `deps` only order assets on the map (Nothing inputs): inside a job there is nothing to load for them.
+    missing = [i.name for i in asset.op.input_defs if i.name not in given and not i.has_default_value and not i.dagster_type.is_nothing]
     if missing:
         raise dg.Failure(description=f"step {step['id']!r}: {step['component']} reads {missing}: name the step(s) in `inputs`")
     own = _ComponentContext(context, asset)

@@ -1,8 +1,24 @@
 """SMTP Resource component."""
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit, unquote
 
 import dagster as dg
 from pydantic import Field
+
+
+def _parse_connection_uri(uri: str) -> Dict[str, Any]:
+    """Parse an Airflow-style connection URI
+    ('smtp://login:password@host:port', per
+    https://airflow.apache.org/docs/apache-airflow/stable/howto/connection.html)
+    into its parts. Login/password are percent-decoded."""
+    parts = urlsplit(uri)
+    return {
+        "scheme": parts.scheme or None,
+        "login": unquote(parts.username) if parts.username else None,
+        "password": unquote(parts.password) if parts.password else None,
+        "host": parts.hostname,
+        "port": parts.port,
+    }
 
 
 class SMTPResource(dg.ConfigurableResource):
@@ -100,6 +116,7 @@ class SMTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
 
     resource_key: str = Field(default="smtp_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     host: Optional[str] = Field(default=None, description="SMTP server host, e.g. 'smtp.gmail.com'.")
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Older setting, still read so that projects made before library 0.10.281 keep working: the whole address in one environment variable (smtp://user:password@host:port). Use host, port, username and password_env_var instead; whatever they say wins.", json_schema_extra={"ui:widget": "env_var", "ui:hidden": True})
     port: int = Field(default=587, description="SMTP port (587 for STARTTLS, 465 for SSL, 25 for plain)")
     username: Optional[str] = Field(default=None, description="SMTP username / sender email address. Omit along with password_env_var to connect without a login.")
     password_env_var: Optional[str] = Field(default=None, description="Environment variable holding the SMTP password. Omit along with username to connect without a login.", json_schema_extra={"ui:widget": "env_var"})
@@ -115,6 +132,18 @@ class SMTPResourceComponent(dg.Component, dg.Model, dg.Resolvable):
         port = self.port
         username = self.username
         password: Optional[Any] = dg.EnvVar(self.password_env_var) if self.password_env_var else None
+        if self.connection_uri_env_var:
+            uri_value = dg.EnvVar(self.connection_uri_env_var).get_value()
+            if uri_value:
+                parsed = _parse_connection_uri(uri_value)
+                if not host:
+                    host = parsed["host"]
+                if port == 587 and parsed["port"]:
+                    port = parsed["port"]
+                if username is None and parsed["login"] is not None:
+                    username = parsed["login"]
+                if password is None and parsed["password"] is not None:
+                    password = parsed["password"]
         if not host:
             raise ValueError("Set 'host'.")
 

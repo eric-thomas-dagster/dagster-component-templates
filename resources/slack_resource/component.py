@@ -1,4 +1,5 @@
 """Slack Resource component."""
+import json
 from typing import Any, Dict, Optional
 
 import dagster as dg
@@ -270,6 +271,12 @@ class SlackPostResource(SlackFunctions, dg.ConfigurableResource):
         return dict(super().post_message(channel, text, blocks=blocks, **kwargs))
 
 
+def _parse_connection_json(value: str) -> Dict[str, Optional[str]]:
+    """Slack's sign-in kept as JSON: '{"token": "xoxb-..."}' or '{"webhook_url": "https://..."}'."""
+    data = json.loads(value)
+    return {"token": data.get("token"), "webhook_url": data.get("webhook_url")}
+
+
 class SlackResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     """Register a SlackPostResource (bot-token `chat.postMessage`, or an incoming-webhook URL)
     for use by other components, ops, or assets. `get_client()` still returns a real
@@ -278,6 +285,7 @@ class SlackResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     resource_key: str = Field(default="slack_resource", description="Key used to register this resource. Other components reference it via resource_key.")
     token_env_var: Optional[str] = Field(default=None, description="Environment variable holding the Slack bot token (xoxb-...). Omit if using webhook_url_env_var instead.", json_schema_extra={"ui:widget": "env_var"})
     webhook_url_env_var: Optional[str] = Field(default=None, description="Environment variable holding a Slack incoming-webhook URL. Omit if using token_env_var instead.", json_schema_extra={"ui:widget": "env_var"})
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Older setting, still read so that projects made before library 0.10.281 keep working: an environment variable holding the sign-in as JSON ({\"token\": ...} or {\"webhook_url\": ...}). Use token_env_var or webhook_url_env_var instead; whatever they say wins.", json_schema_extra={"ui:widget": "env_var", "ui:hidden": True})
 
     @classmethod
     def get_form_config(cls):
@@ -287,5 +295,13 @@ class SlackResourceComponent(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         token: Any = dg.EnvVar(self.token_env_var) if self.token_env_var else None
         webhook_url: Any = dg.EnvVar(self.webhook_url_env_var) if self.webhook_url_env_var else None
+        if self.connection_uri_env_var:
+            blob_value = dg.EnvVar(self.connection_uri_env_var).get_value()
+            if blob_value:
+                parsed = _parse_connection_json(blob_value)
+                if token is None and parsed["token"]:
+                    token = parsed["token"]
+                if webhook_url is None and parsed["webhook_url"]:
+                    webhook_url = parsed["webhook_url"]
         resource = SlackPostResource(token=token, webhook_url=webhook_url)
         return dg.Definitions(resources={self.resource_key: resource})

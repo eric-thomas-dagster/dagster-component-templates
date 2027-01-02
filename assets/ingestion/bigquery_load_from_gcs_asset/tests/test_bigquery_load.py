@@ -94,3 +94,86 @@ def test_the_old_name_still_means_the_tables_own_partitioning(mod):
     assert (old.table_partition_type, old.table_partition_field, old.partition_type) == ("DAY", "day", None)
     new = mod.BigQueryLoadFromGcsAssetComponent(asset_name="t", source_uris=["gs://b/x"], destination_table_id="d.t", partition_type="daily", partition_start="2026-01-01")
     assert (new.partition_type, new.table_partition_type) == ("daily", None)
+
+
+@pytest.fixture
+def outside(mod, monkeypatch):
+    """Makes an external table and returns the table BigQuery was asked for."""
+    from google.api_core.exceptions import NotFound
+    from google.cloud import bigquery
+
+    did = []
+
+    class Client:
+        project = "p"
+        there = None
+
+        def __init__(self, **kw):
+            pass
+
+        def get_table(self, table):
+            if self.there is None:
+                raise NotFound(table)
+            return SimpleNamespace(table_type=self.there)
+
+        def delete_table(self, table, not_found_ok):
+            did.append(("delete", table))
+
+        def create_dataset(self, dataset, exists_ok):
+            did.append(("dataset", dataset.full_dataset_id or f"{dataset.project}.{dataset.dataset_id}", dataset.location))
+
+        def create_table(self, table):
+            did.append(("create", table.to_api_repr()))
+            return table
+
+        def query(self, sql):
+            did.append(("sql", sql))
+            return SimpleNamespace(result=lambda: None)
+
+    monkeypatch.setattr(bigquery, "Client", Client)
+    monkeypatch.setattr(mod, "_google_credentials", lambda component, key, scopes=None: None)
+
+    def run(there=None, partition=None, ok=True, **settings):
+        did.clear()
+        Client.there = there
+        made = mod.BigQueryLoadFromGcsAssetComponent(**{
+            "asset_name": "t", "source_uris": ["gs://b/x/*.jsonl"], "destination_table_id": "p.d.t", "format": "json", "project_id": "p", "external_table": True, **settings})
+        result = dg.materialize(made.build_defs(None).assets, partition_key=partition, raise_on_error=False)
+        assert result.success is ok
+        return did
+
+    return run
+
+
+def test_external_table_reads_the_files_in_place(outside):
+    (kind, table), = outside(autodetect=False, table_schema=[{"name": "ok", "type": "BOOLEAN"}], ignore_unknown_values=True, hive_partition_mode="CUSTOM",
+                             hive_partition_prefix="gs://b/x/{dt:DATE}/{ts:TIMESTAMP}/", require_partition_filter=True)
+    ext = table["externalDataConfiguration"]
+    assert kind == "create" and ext["sourceFormat"] == "NEWLINE_DELIMITED_JSON" and ext["sourceUris"] == ["gs://b/x/*.jsonl"]
+    assert ext["autodetect"] is False and ext["ignoreUnknownValues"] is True
+    assert ext["hivePartitioningOptions"] == {"mode": "CUSTOM", "sourceUriPrefix": "gs://b/x/{dt:DATE}/{ts:TIMESTAMP}/", "requirePartitionFilter": True}
+    assert table["schema"]["fields"] == [{"name": "ok", "type": "BOOLEAN", "mode": "NULLABLE"}]
+
+
+def test_external_csv_and_geojson(outside):
+    ext = outside(format="csv", skip_leading_rows=1, csv_field_delimiter="|", csv_null_marker="NULL")[0][1]["externalDataConfiguration"]
+    assert ext["autodetect"] is True and ext["csvOptions"]["fieldDelimiter"] == "|" and str(ext["csvOptions"]["skipLeadingRows"]) == "1"
+    assert ext["csvOptions"]["nullMarkers"] == ["NULL"]
+    assert outside(format="geojson")[0][1]["externalDataConfiguration"]["jsonExtension"] == "GEOJSON"
+
+
+def test_only_an_external_table_is_replaced(outside):
+    assert [d[0] for d in outside(there="EXTERNAL")] == ["delete", "create"]
+    assert outside(there="TABLE", ok=False) == []
+
+
+def test_dataset_and_sql_afterwards(outside):
+    did = outside(create_dataset=True, location="us-west2", post_sql="SELECT * FROM p.d.t WHERE dt = '{partition_key}' LIMIT 1", partition="2026-01-05",
+                  partition_type="daily", partition_start="2026-01-01")
+    assert did[0] == ("dataset", "p.d", "us-west2") or did[0] == ("dataset", "p:d", "us-west2")
+    assert did[-1] == ("sql", "SELECT * FROM p.d.t WHERE dt = '2026-01-05' LIMIT 1")
+
+
+def test_a_load_can_take_columns_from_folder_names_too(load):
+    job = load(format="geojson", hive_partition_prefix="gs://b/orders/")["job"]
+    assert job["hivePartitioningOptions"] == {"mode": "AUTO", "sourceUriPrefix": "gs://b/orders/"} and job["jsonExtension"] == "GEOJSON"

@@ -71,6 +71,7 @@
     },
     "format": {
       "type": "string",
+      "enum": ["parquet", "csv", "json", "newline_delimited_json", "geojson", "avro", "orc"],
       "label": "Format",
       "required": false,
       "default": "parquet"
@@ -352,6 +353,47 @@
       "type": "string",
       "label": "Partition Timezone",
       "description": "Timezone of the partitions, e.g. 'America/New_York' (default UTC).",
+      "required": false
+    },
+    "external_table": {
+      "type": "boolean",
+      "label": "External Table",
+      "description": "Leave the files where they are: the run makes a BigQuery external table that reads them from Cloud Storage at each query. A rerun replaces that table, never an ordinary one. Loading settings (write_disposition, create_disposition, schema_update_options, clustering) don't apply.",
+      "required": false
+    },
+    "hive_partition_prefix": {
+      "type": "string",
+      "label": "Hive Partition Prefix",
+      "description": "When folders hold values, such as day=2026-01-05: the part of the address before them, e.g. 'gs://bucket/orders/'. Each becomes a column. Give the types too with {day:DATE}, e.g. 'gs://bucket/orders/{day:DATE}/' (hive_partition_mode CUSTOM).",
+      "required": false
+    },
+    "hive_partition_mode": {
+      "type": "string",
+      "enum": [
+        "AUTO",
+        "STRINGS",
+        "CUSTOM"
+      ],
+      "label": "Hive Partition Mode",
+      "description": "How the folder values get their type: AUTO guesses, STRINGS keeps text, CUSTOM takes the types written in hive_partition_prefix.",
+      "required": false
+    },
+    "require_partition_filter": {
+      "type": "boolean",
+      "label": "Require Partition Filter",
+      "description": "External tables with hive_partition_prefix: refuse queries that don't filter on a folder value, so nobody reads every file by accident.",
+      "required": false
+    },
+    "create_dataset": {
+      "type": "boolean",
+      "label": "Create Dataset",
+      "description": "Make the destination's dataset when it doesn't exist yet, in `location`.",
+      "required": false
+    },
+    "post_sql": {
+      "type": "string",
+      "label": "Post Sql",
+      "description": "A SQL statement to run in BigQuery afterwards, e.g. SELECT * FROM my_dataset.orders LIMIT 1 to prove an external table can read its files.",
       "required": false
     }
   },

@@ -28,6 +28,22 @@ To set the columns yourself, turn `autodetect` off and give `table_schema`. Only
     - {name: lines, type: RECORD, mode: REPEATED, fields: [{name: sku, type: STRING}]}
 ```
 
+To leave the files in Cloud Storage and only query them, set `external_table: true`. The run makes a BigQuery external table; a rerun replaces it, but never an ordinary table of that name. Folder names such as `dt=2026-01-05` can become columns:
+
+```yaml
+  external_table: true
+  source_uris: ["gs://my-bucket/orders/*.jsonl"]
+  destination_table_id: my-project.external_orders.orders
+  format: json
+  hive_partition_mode: CUSTOM
+  hive_partition_prefix: "gs://my-bucket/orders/{dt:DATE}/"
+  require_partition_filter: true   # refuse a query that would read every file
+  create_dataset: true
+  post_sql: SELECT * FROM my-project.external_orders.orders WHERE dt IS NOT NULL LIMIT 1
+```
+
+BigQuery opens the files at the first query, not when the table is made, so `post_sql` is what proves it can read them.
+
 With partitions, each run loads its own files. `{partition_key}` is the day, and `{partition_id}` is BigQuery's name for that part of the table, so a rerun replaces only that day:
 
 ```yaml
@@ -131,6 +147,12 @@ For DataFrame-mediated alternatives (slower but vendor-agnostic), see `gcs_to_da
 | `ignore_unknown_values` | `bool` | `false` | Skip values that have no column in the table, instead of failing. |
 | `max_bad_records` | `int` | `0` | How many rows may be unreadable before the load fails. |
 | `schema_update_options` | `List[Literal['ALLOW_FIELD_ADDITION', 'ALLOW_FIELD_RELAXATIO…` | — | Changes a load may make to the table's columns: add new ones, or make required ones optional. |
+| `external_table` | `bool` | `false` | Leave the files where they are: the run makes a BigQuery external table that reads them from Cloud Storage at each query. A rerun replaces that table, never an ordinary one. Loading settings (write_disposition, create_di… _(full docs in schema.json + component README)_ |
+| `hive_partition_prefix` | `str` | — | When folders hold values, such as day=2026-01-05: the part of the address before them, e.g. 'gs://bucket/orders/'. Each becomes a column. Give the types too with {day:DATE}, e.g. 'gs://bucket/orders/{day:DATE}/' (hive_pa… _(full docs in schema.json + component README)_ |
+| `hive_partition_mode` | `Literal['AUTO', 'STRINGS', 'CUSTOM']` | `"AUTO"` | How the folder values get their type: AUTO guesses, STRINGS keeps text, CUSTOM takes the types written in hive_partition_prefix. |
+| `require_partition_filter` | `bool` | `false` | External tables with hive_partition_prefix: refuse queries that don't filter on a folder value, so nobody reads every file by accident. |
+| `create_dataset` | `bool` | `false` | Make the destination's dataset when it doesn't exist yet, in `location`. |
+| `post_sql` | `str` | — | A SQL statement to run in BigQuery afterwards, e.g. SELECT * FROM my_dataset.orders LIMIT 1 to prove an external table can read its files. |
 | `cluster_fields` | `List[str]` | — | Columns to cluster on (max 4). |
 | `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 

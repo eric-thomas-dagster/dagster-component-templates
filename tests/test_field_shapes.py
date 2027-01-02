@@ -106,6 +106,8 @@ def test_tag_fields():
     assert f({"asset_tags": {"n": 1, "b": True, "f": False, "s": "x", "gone": None}}, tags=("asset_tags",))["asset_tags"] == {
         "n": "1", "b": "true", "f": "false", "s": "x"}
     assert f({"asset_tags": ["team=a", "tier: gold"]}, tags=("asset_tags",))["asset_tags"] == {"team": "a", "tier": "gold"}
+    assert f({"tags": ["nightly", "team=a"]}, tags=("tags",))["tags"] == {"nightly": "", "team": "a"}  # a plain tag has no value
+    assert f({"headers": ["Accept"]}, tags=("headers",))["headers"] == ["Accept"]  # not a tag: left for the field to refuse
 
 
 def test_str_fields():

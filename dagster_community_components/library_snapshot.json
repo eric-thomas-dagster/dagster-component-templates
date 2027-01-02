@@ -310754,6 +310754,20 @@
           "title": "Client Cert Pfx Env Var",
           "ui:widget": "env_var"
         },
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "oauth2_audience": {
           "anyOf": [
             {
@@ -310931,6 +310945,7 @@
       "ui:order": [
         "resource_key",
         "base_url",
+        "connection_uri_env_var",
         "auth_header_env_var",
         "auth_header_name",
         "auth_type",
@@ -368183,6 +368198,20 @@
           "title": "Aws Session Token Env Var",
           "ui:widget": "env_var"
         },
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "profile_name": {
           "anyOf": [
             {
@@ -368221,7 +368250,8 @@
         "profile_name",
         "aws_access_key_id_env_var",
         "aws_secret_access_key_env_var",
-        "aws_session_token_env_var"
+        "aws_session_token_env_var",
+        "connection_uri_env_var"
       ],
       "x-app-managed": true
     },
@@ -545814,6 +545844,20 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "host": {
           "anyOf": [
             {
@@ -545886,6 +545930,7 @@
       "ui:order": [
         "resource_key",
         "host",
+        "connection_uri_env_var",
         "port",
         "username",
         "password_env_var",
@@ -547210,6 +547255,20 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "connection_url": {
           "anyOf": [
             {
@@ -547259,7 +547318,8 @@
         "resource_key",
         "connection_url",
         "connection_url_env_var",
-        "no_parameters"
+        "no_parameters",
+        "connection_uri_env_var"
       ],
       "x-app-managed": true
     },
@@ -549035,6 +549095,20 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "host": {
           "anyOf": [
             {
@@ -549172,6 +549246,7 @@
         "resource_key",
         "host",
         "host_env_var",
+        "connection_uri_env_var",
         "username",
         "username_env_var",
         "port",
@@ -584569,6 +584644,20 @@
     "schema": {
       "additionalProperties": false,
       "properties": {
+        "connection_uri_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Uri Env Var",
+          "ui:hidden": true,
+          "ui:widget": "env_var"
+        },
         "resource_key": {
           "default": "slack_resource",
           "title": "Resource Key",
@@ -584606,7 +584695,8 @@
       "ui:order": [
         "resource_key",
         "token_env_var",
-        "webhook_url_env_var"
+        "webhook_url_env_var",
+        "connection_uri_env_var"
       ],
       "x-app-managed": true
     },

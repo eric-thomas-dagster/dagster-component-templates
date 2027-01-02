@@ -85,7 +85,7 @@ For form / table / structured-document parsing, use **`document_ai_extractor`** 
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -98,7 +98,7 @@ For form / table / structured-document parsing, use **`document_ai_extractor`** 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `image_source` | `Literal['path', 'gcs', 'url', 'auto']` | `"auto"` | `path` reads + base64-encodes; `gcs` / `url` use Vision's source URI input; `auto` picks based on the value's prefix. |
 | `max_results` | `int` | `10` | max_results per feature in the Vision request. |
 | `rate_limit_delay` | `float` | `0.0` | — |

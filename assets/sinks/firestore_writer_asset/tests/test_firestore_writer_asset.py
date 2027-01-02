@@ -80,9 +80,10 @@ def test_unregistered_resource_key_fails_loudly(mod, monkeypatch):
         dg.materialize([_up(), sink])
 
 
-def test_no_resource_key_and_no_credentials_still_raises_with_hint(mod):
-    with pytest.raises(ValueError, match="resource_key"):
-        _comp(mod).build_defs(None)
+def test_opens_without_credentials(mod, monkeypatch):
+    """The run signs in (see tests/test_google_sign_in.py); a project has to open without the key."""
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    _comp(mod).build_defs(None)
 
 
 def test_resource_key_ignores_dangling_adc_env(mod, monkeypatch, tmp_path):

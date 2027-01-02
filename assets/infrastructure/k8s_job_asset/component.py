@@ -5,6 +5,10 @@ completion, and surface stdout/stderr in the Dagster run log. Useful for compute
 run in-cluster (training jobs, batch jobs, anything containerized) -- the Airflow
 `KubernetesPodOperator` equivalent.
 """
+import time
+import functools
+import contextvars
+import contextlib
 import uuid
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -415,6 +419,57 @@ def _render_run_template(value, tokens):
 # END run-template vars
 
 
+_POD_LIMITS: contextvars.ContextVar = contextvars.ContextVar("k8s_job_asset_pod_limits", default=None)
+
+
+def _why_waiting(pod) -> str:
+    """What holds a pod that hasn't started: no room in the cluster, an image still being fetched, a missing volume."""
+    status = pod.status
+    said = [f"{c.reason}: {c.message}" for c in status.conditions or [] if c.status != "True" and c.message]
+    for box in [*(status.init_container_statuses or []), *(status.container_statuses or [])]:
+        waiting = box.state.waiting if box.state else None
+        if waiting and waiting.reason:
+            said.append(waiting.reason + (f": {waiting.message}" if waiting.message else ""))
+    return "; ".join(dict.fromkeys(said)) or "the cluster gave no reason"
+
+
+@contextlib.contextmanager
+def _pod_has_to_start(startup_seconds, timeout_seconds):
+    """Give up on a pod that doesn't start. dagster-k8s looks at its timeout only once the pod has a place in the cluster, so
+    a pod no node has room for keeps the step waiting for a day."""
+    from dagster_k8s.client import DagsterKubernetesClient
+
+    original = DagsterKubernetesClient.wait_for_pod
+    if not getattr(original, "_waits_for_start", False):
+
+        @functools.wraps(original)
+        def wait_for_pod(self, pod_name, namespace, *args, **kwargs):
+            limits = _POD_LIMITS.get()
+            while limits:
+                pods = self.core_api.list_namespaced_pod(namespace=namespace, field_selector=f"metadata.name={pod_name}").items
+                if pods and pods[0].status.phase != "Pending":
+                    break
+                waited = time.monotonic() - limits["since"]
+                for name, seconds in limits["seconds"].items():
+                    if waited > seconds:
+                        why = _why_waiting(pods[0]) if pods else "the pod is gone"
+                        raise dg.Failure(description=f"Pod {pod_name} didn't start within {name}={seconds:g}: {why}")
+                if pods and any(b.state and b.state.waiting and b.state.waiting.reason in ("ErrImagePull", "ImagePullBackOff")
+                                for b in [*(pods[0].status.init_container_statuses or []), *(pods[0].status.container_statuses or [])]):
+                    break  # dagster-k8s reports a failed image at once
+                time.sleep(2)
+            return original(self, pod_name, namespace, *args, **kwargs)
+
+        wait_for_pod._waits_for_start = True
+        DagsterKubernetesClient.wait_for_pod = wait_for_pod
+    seconds = {n: float(v) for n, v in (("startup_timeout_seconds", startup_seconds), ("timeout_seconds", timeout_seconds)) if v}
+    token = _POD_LIMITS.set({"since": time.monotonic(), "seconds": seconds} if seconds else None)
+    try:
+        yield
+    finally:
+        _POD_LIMITS.reset(token)
+
+
 def _last_log_line(namespace: str, job_name: str):
     """What the job's pod printed last; JSON is read as JSON. dagster-k8s has signed in to the cluster by now."""
     import json
@@ -471,6 +526,10 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         description="Raw Kubernetes VolumeMount specs for the Job's container (https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.18/#volumemount-v1-core). Pass straight through.",
     )
     return_last_log_line: bool = Field(default=False, description="Keep the last line the container prints, as JSON when it is JSON, as `return_value` in the asset's metadata. In a task_graph_job step it is the step's value, for the steps after it (Airflow's do_xcom_push: print the JSON instead of writing /airflow/xcom/return.json). Not with use_pipes.")
+    startup_timeout_seconds: Optional[int] = Field(
+        default=None,
+        description="Fail the step when the pod hasn't started after this many seconds, and say what it was waiting for, such as room in the cluster or its image (Airflow's startup_timeout_seconds). The time it then runs is for timeout_seconds.",
+    )
     timeout_seconds: Optional[int] = Field(
         default=None,
         description="Raise if the Job takes longer than this many seconds -- enforced natively by dagster-k8s's execute_k8s_job (timeout=) or PipesK8sClient (pod_wait_timeout=, use_pipes=True), not a client-side watchdog.",
@@ -635,6 +694,7 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         image_pull_secrets = [{"name": s} for s in (self.image_pull_secrets or [])] or None
         service_account_name = self.service_account_name
         timeout_seconds = self.timeout_seconds
+        startup_timeout = self.startup_timeout_seconds
         use_pipes = self.use_pipes
         node_selector = self.node_selector
         tolerations = self.tolerations
@@ -795,17 +855,18 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                     kubeconfig_file=kubeconfig_file,
                     kube_context=kube_context,
                 )
-                return client.run(
-                    context=context,
-                    image=image,
-                    command=cmd,
-                    namespace=ns,
-                    env=env_vars or None,
-                    extras=pipes_extras,
-                    base_pod_meta=base_pod_meta,
-                    base_pod_spec=base_pod_spec or None,
-                    pod_wait_timeout=float(timeout_seconds) if timeout_seconds else 86400.0,
-                ).get_materialize_result()
+                with _pod_has_to_start(startup_timeout, timeout_seconds):
+                    return client.run(
+                        context=context,
+                        image=image,
+                        command=cmd,
+                        namespace=ns,
+                        env=env_vars or None,
+                        extras=pipes_extras,
+                        base_pod_meta=base_pod_meta,
+                        base_pod_spec=base_pod_spec or None,
+                        pod_wait_timeout=float(timeout_seconds) if timeout_seconds else 86400.0,
+                    ).get_materialize_result()
 
             from dagster_k8s import execute_k8s_job
 
@@ -873,36 +934,37 @@ class K8sJobAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             if self.return_last_log_line and not job_name:
                 job_name = f"dagster-{context.run_id[:8]}-{uuid.uuid4().hex[:12]}"  # known here, so that its pod can be found
 
-            execute_k8s_job(
-                context=context,
-                image=image,
-                command=cmd,
-                args=args,
-                # No k8s_job_name override by default: dagster-k8s derives a name that's already
-                # unique per run AND per op/asset. The previous `run_id[:32]` override discarded
-                # that uniqueness -- run_id is shared by every step in a run, so two k8s_job_asset
-                # steps (or two ops) in the same run collided on the identical Job name.
-                k8s_job_name=job_name,
-                namespace=ns,
-                resources=resources,
-                env_vars=env_var_list,
-                env_config_maps=_env_config_maps_arg,
-                env_secrets=_env_secrets_arg,
-                container_config=_container_config,
-                image_pull_policy=image_pull_policy,
-                image_pull_secrets=image_pull_secrets,
-                service_account_name=service_account_name,
-                volumes=volumes,
-                volume_mounts=volume_mounts,
-                labels=labels,
-                timeout=timeout_seconds,
-                pod_spec_config=_pod_spec_config or None,
-                job_spec_config=_job_spec_config or None,
-                kubeconfig_file=kubeconfig_file,
-                load_incluster_config=_load_incluster_execute,
-                _kubeconfig_file_context=kube_context,
-                **_execute_kwargs,
-            )
+            with _pod_has_to_start(startup_timeout, timeout_seconds):
+                execute_k8s_job(
+                    context=context,
+                    image=image,
+                    command=cmd,
+                    args=args,
+                    # No k8s_job_name override by default: dagster-k8s derives a name that's already
+                    # unique per run AND per op/asset. The previous `run_id[:32]` override discarded
+                    # that uniqueness -- run_id is shared by every step in a run, so two k8s_job_asset
+                    # steps (or two ops) in the same run collided on the identical Job name.
+                    k8s_job_name=job_name,
+                    namespace=ns,
+                    resources=resources,
+                    env_vars=env_var_list,
+                    env_config_maps=_env_config_maps_arg,
+                    env_secrets=_env_secrets_arg,
+                    container_config=_container_config,
+                    image_pull_policy=image_pull_policy,
+                    image_pull_secrets=image_pull_secrets,
+                    service_account_name=service_account_name,
+                    volumes=volumes,
+                    volume_mounts=volume_mounts,
+                    labels=labels,
+                    timeout=timeout_seconds,
+                    pod_spec_config=_pod_spec_config or None,
+                    job_spec_config=_job_spec_config or None,
+                    kubeconfig_file=kubeconfig_file,
+                    load_incluster_config=_load_incluster_execute,
+                    _kubeconfig_file_context=kube_context,
+                    **_execute_kwargs,
+                )
             metadata = {"image": dg.MetadataValue.text(image), "namespace": dg.MetadataValue.text(ns)}
             if self.return_last_log_line:
                 value = _last_log_line(ns, f"{job_name}-{context.retry_number}" if context.retry_number else job_name)

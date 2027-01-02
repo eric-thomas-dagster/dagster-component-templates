@@ -87,14 +87,14 @@ export GOOGLE_APPLICATION_CREDENTIALS=/path/to/sa.json
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Other
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Path to service-account JSON. Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Path to service-account JSON. Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `doc_ids` | `List[str]` | — | Explicit list of Google Doc IDs. Mutually exclusive with upstream_asset_key/drive_folder_id. |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Upstream DataFrame asset key. Each row's id_column value is treated as a Doc ID. Mutually exclusive with doc_ids/drive_folder_id. |
 | `id_column` | `Union[str, int]` | `"id"` | When upstream_asset_key is set, the column with the Doc IDs. |

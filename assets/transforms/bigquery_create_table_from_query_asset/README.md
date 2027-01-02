@@ -36,6 +36,12 @@ Required SA roles: `roles/bigquery.dataEditor` on the destination dataset + `rol
 | `destination_table_id` | `str` | Fully-qualified destination, e.g. `my-project.analytics.orders_clean`. |
 | `query` | `str` | SELECT statement that defines the table contents. Supports {placeholder} substitution from query_params. |
 
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
+
 ### Catalog metadata
 
 | Field | Type | Default | Description |
@@ -61,6 +67,8 @@ Required SA roles: `roles/bigquery.dataEditor` on the destination dataset + `rol
 | `partition_type` | `str` | — | — |
 | `partition_cron_schedule` | `str` | — | Required when partition_type='cron'. A cron expression restricting the date axis to a custom cadence, e.g. '0 0 * * 1-5' for weekdays only (business-day cadence). Built on Dagster's TimeWindowPartitionsDefinition(cron_schedule=...). |
 | `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | strftime format for partition keys produced by partition_type='cron'. Only change this for a sub-daily cron_schedule. |
+| `partition_end_offset` | `int` | `0` | Passed through to the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition. 0 (the Dagster default) means a time-based partition set only ever holds COMPLETED windows -- e.g. a daily set never includes today… _(full docs in schema.json + component README)_ |
+| `partition_timezone` | `str` | — | IANA timezone for the underlying Daily/Weekly/Monthly/Hourly/cron partitions definition (defaults to UTC when unset, matching Dagster's own default). |
 | `partition_start` | `str` | — | — |
 | `partition_values` | `Union[str, List[str]]` | — | — |
 | `partition_dimensions` | `List[Dict[str, Any]]` | — | — |
@@ -71,7 +79,7 @@ Required SA roles: `roles/bigquery.dataEditor` on the destination dataset + `rol
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -84,9 +92,8 @@ Required SA roles: `roles/bigquery.dataEditor` on the destination dataset + `rol
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | Billing project. Defaults to the SA's project. |
 | `location` | `str` | — | BQ location (`US`, `EU`, etc.). Default: auto-detect. |
 | `materialization` | `Literal['table', 'view', 'materialized_view']` | `"table"` | `table` = CREATE OR REPLACE TABLE; `view` = CREATE OR REPLACE VIEW; `materialized_view` = CREATE OR REPLACE MATERIALIZED VIEW. |

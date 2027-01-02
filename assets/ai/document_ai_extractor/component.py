@@ -171,6 +171,56 @@ def _in_partition_dates(context, values, date_key):
 # END partition date rows
 
 
+# BEGIN google sign-in (inlined per component; keep copies identical, see tests/test_google_sign_in.py)
+def _google_key(component):
+    """The key's own settings when they are at hand, otherwise {}: a project opens without the key, and the run signs in."""
+    import json
+    import os
+
+    if component.credentials:
+        return dict(component.credentials)
+    try:
+        with open(component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "", encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _google_credentials(component, key, scopes=None):
+    """Sign in to Google when the step runs: with the key, or the way this computer is signed in (a service account
+    attached to the machine or pod, workload identity, `gcloud auth application-default login`)."""
+    import os
+
+    asked = {"scopes": scopes} if scopes else {}
+    path = component.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    if not key and path:
+        raise ValueError(f"The Google key file {path!r} isn't there, or isn't a key.")
+    if key and key.get("type", "service_account") == "service_account":
+        from google.oauth2 import service_account
+
+        signed_in, project = service_account.Credentials.from_service_account_info(key, **asked), key.get("project_id")
+    elif key:  # what gcloud and workload identity write
+        import google.auth
+
+        signed_in, project = google.auth.load_credentials_from_dict(key, **asked)
+    else:
+        import google.auth
+        from google.auth.exceptions import DefaultCredentialsError
+
+        try:
+            signed_in, project = google.auth.default(**asked)
+        except DefaultCredentialsError as e:
+            raise ValueError(
+                "Not signed in to Google: set credentials or credentials_path, pick a connection whose key variable is set, "
+                "set GOOGLE_APPLICATION_CREDENTIALS, or run where Google already knows the computer."
+            ) from e
+    if "project_id" in type(component).model_fields and not component.project_id and not (key or {}).get("project_id"):
+        raise ValueError(f"Set project_id{f' (this sign-in belongs to {project!r})' if project else ''}: the key doesn't say which Google Cloud project to use.")
+    return signed_in
+# END google sign-in
+
+
 class DocumentAiExtractorComponent(Component, Model, Resolvable):
     """Run a Document AI processor over a column of document references."""
 
@@ -178,7 +228,7 @@ class DocumentAiExtractorComponent(Component, Model, Resolvable):
     upstream_asset_key: Union[str, List[str]] = Field(description="Upstream DataFrame asset key.")
 
     credentials: Optional[Dict[str, Any]] = Field(default=None)
-    credentials_path: Optional[str] = Field(default=None, description="Falls back to GOOGLE_APPLICATION_CREDENTIALS.")
+    credentials_path: Optional[str] = Field(default=None, description="Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google.")
 
     project_id: Optional[str] = Field(default=None)
     location: str = Field(default="us", description="Document AI region — `us` or `eu`.")
@@ -350,14 +400,7 @@ class DocumentAiExtractorComponent(Component, Model, Resolvable):
                 backoff=_backoff,
             )
 
-        creds_dict = self.credentials
-        if creds_dict is None:
-            cred_path = self.credentials_path or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-            if cred_path:
-                with open(cred_path, "r", encoding="utf-8") as fh:
-                    creds_dict = json.load(fh)
-        if creds_dict is None:
-            raise ValueError("Provide credentials, credentials_path, or set GOOGLE_APPLICATION_CREDENTIALS.")
+        creds_dict = _google_key(self)
 
         asset_name = self.asset_name
         upstream_key = AssetKey.from_user_string(self.upstream_asset_key)
@@ -429,7 +472,6 @@ class DocumentAiExtractorComponent(Component, Model, Resolvable):
                 upstream = _pk_base.iloc[sorted(_pk_keep)] if _pk_filtered else _pk_base
             try:
                 from google.cloud import documentai_v1 as documentai
-                from google.oauth2 import service_account
                 from google.api_core.client_options import ClientOptions
             except ImportError:
                 raise ImportError("pip install google-cloud-documentai google-auth")
@@ -437,7 +479,7 @@ class DocumentAiExtractorComponent(Component, Model, Resolvable):
             if document_column not in upstream.columns:
                 raise ValueError(f"document_column={document_column!r} not in upstream: {list(upstream.columns)}")
 
-            sa_creds = service_account.Credentials.from_service_account_info(creds_dict)
+            sa_creds = _google_credentials(self, creds_dict)
             client_options = ClientOptions(api_endpoint=f"{location}-documentai.googleapis.com")
             client = documentai.DocumentProcessorServiceClient(credentials=sa_creds, client_options=client_options)
 

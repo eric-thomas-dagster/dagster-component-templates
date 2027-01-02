@@ -43,7 +43,7 @@ attributes:
 | XCom return value | the step's value: a command's last non-empty stdout line, a callable's return value |
 | `trigger_rule=` | `trigger_rule`: `all_success` (default), `all_done`, `none_failed`, `none_failed_min_one_success`, `one_success` |
 | `retries`, `retry_delay`, `retry_exponential_backoff`, `max_retry_delay` | `retries`, `retry_delay_seconds` (default 1), `retry_backoff` (`fixed` default, `linear`, `exponential`), `max_retry_delay_seconds`. `exponential` waits as Airflow does: between `retry_delay * 2**(try-1)` and twice that (deterministic jitter), at most 24 h; Dagster's own exponential backoff would wait `(2**try - 1) * delay` (60, 180, 420 s instead of about 60, 120, 240 s for a 60 s delay) |
-| `execution_timeout` | `execution_timeout_seconds` (command steps) |
+| `execution_timeout` | `execution_timeout_seconds` |
 | `params` / `dag_run.conf` | `params` defaults, overridden per run (below) |
 | `TaskGroup("group1")` | dotted ids: `group1.task1` |
 | exit code 99 / `AirflowSkipException` | `skip_exit_code` (default 99) / raise `SkipStep` |
@@ -540,7 +540,7 @@ to say which key to run.
   metadata; in Dagster such a step shows as succeeded (or, in an all-`all_success` job, as skipped
   / not run).
 - A step that ran can't show as `skipped` in Dagster.
-- `execution_timeout_seconds` only applies to command steps (a python step logs a warning).
+- `execution_timeout_seconds` kills a command. A python step fails at its limit too, but its function can't be killed: it goes on in the background until it returns.
 - `one_success` waits for every upstream to finish rather than firing on the first success.
 - Other trigger rules (`all_failed`, `one_failed`, `always`, `all_skipped`, ...), sensors,
   pools and SLAs are out of scope.

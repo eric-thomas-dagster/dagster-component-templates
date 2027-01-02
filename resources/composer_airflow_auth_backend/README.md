@@ -34,7 +34,7 @@ dagster-airlift ships `AirflowBasicAuthBackend` (OSS Airflow) and `MwaaSessionAu
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 
 [//]: # (FIELDS:END)
 

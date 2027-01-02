@@ -71,7 +71,7 @@ Adds 2 columns to the upstream DataFrame:
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. |
 
 ### Source / target
 
@@ -86,7 +86,7 @@ Adds 2 columns to the upstream DataFrame:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `language_code` | `str` | `"en-US"` | BCP-47 language code (e.g. en-US, es-ES, ja-JP, fr-FR). Determines available voices. |
 | `voice_name` | `str` | — | Specific voice id (e.g. `en-US-Neural2-D`, `es-ES-Neural2-A`). Browse at https://cloud.google.com/text-to-speech/docs/voices. If omitted, Google picks a default for the language. |
 | `audio_encoding` | `Literal['MP3', 'LINEAR16', 'OGG_OPUS', 'MULAW', 'ALAW']` | `"MP3"` | Output audio encoding. MP3 is the standard; LINEAR16 for uncompressed WAV. |

@@ -19,7 +19,27 @@ attributes:
   cluster_fields: [customer_id]
 ```
 
-Provide an explicit `table_schema: [{name, type, mode?}, ...]` and `autodetect: false` for production-strength loads where you want to lock down types and column ordering.
+To set the columns yourself, turn `autodetect` off and give `table_schema`. Only `name` and `type` are needed:
+
+```yaml
+  autodetect: false
+  table_schema:
+    - {name: order_id, type: INTEGER, mode: REQUIRED, description: Order number}
+    - {name: lines, type: RECORD, mode: REPEATED, fields: [{name: sku, type: STRING}]}
+```
+
+With partitions, each run loads its own files. `{partition_key}` is the day, and `{partition_id}` is BigQuery's name for that part of the table, so a rerun replaces only that day:
+
+```yaml
+  partition_type: daily
+  partition_start: "2026-01-01"
+  source_uris: ["gs://my-bucket/orders/{partition_key}/*.csv"]
+  destination_table_id: my-project.raw.orders${partition_id}
+  table_partition_field: order_date
+  table_partition_type: DAY
+```
+
+**Signing in:** a connection (`resource_key`), `credentials`, `credentials_path` or `GOOGLE_APPLICATION_CREDENTIALS`. With none of them, the run signs in the way the computer does (a service account attached to the machine or pod, workload identity, `gcloud auth application-default login`); then set `project_id`.
 
 Required SA roles: `roles/bigquery.dataEditor` (destination dataset) + `roles/bigquery.jobUser` (project) + `roles/storage.objectViewer` (source bucket).
 
@@ -36,6 +56,12 @@ For DataFrame-mediated alternatives (slower but vendor-agnostic), see `gcs_to_da
 | `asset_name` | `str` | Output asset name. |
 | `source_uris` | `List[str]` | One or more GCS URIs (glob/wildcard supported), e.g. ['gs://bucket/landing/*.parquet']. |
 | `destination_table_id` | `str` | Fully-qualified destination, e.g. `my-project.raw.events`. |
+
+### Connection
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 
 ### Catalog metadata
 
@@ -54,13 +80,26 @@ For DataFrame-mediated alternatives (slower but vendor-agnostic), see `gcs_to_da
 | `freshness_max_lag_minutes` | `int` | — | Maximum acceptable lag in minutes before the asset is considered stale. |
 | `freshness_cron` | `str` | — | Cron schedule string for the freshness policy, e.g. '0 9 * * 1-5'. |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in the source files… _(full docs in schema.json + component README)_ |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `retry_policy_max_retries` | `int` | — | Max retries on asset failure. Useful for transient errors like network glitches or rate limits. |
 | `retry_policy_delay_seconds` | `int` | — | Seconds between retries (default 1). |
-| `retry_policy_backoff` | `str` | `"exponential"` | Backoff strategy: 'linear' or 'exponential'. |
+| `retry_policy_backoff` | `str` | `"fixed"` | Backoff strategy: 'fixed' (default -- same delay every retry), 'linear', or 'exponential'. null/None is treated the same as 'fixed'. |
 
 ### Source / target
 
@@ -68,7 +107,7 @@ For DataFrame-mediated alternatives (slower but vendor-agnostic), see `gcs_to_da
 |---|---|---|---|
 | `format` | `Literal['parquet', 'csv', 'json', 'newline_delimited_json',…` | `"parquet"` | — |
 | `write_disposition` | `Literal['WRITE_TRUNCATE', 'WRITE_APPEND', 'WRITE_EMPTY']` | `"WRITE_TRUNCATE"` | WRITE_TRUNCATE replaces table contents; WRITE_APPEND adds rows; WRITE_EMPTY fails if table has rows. |
-| `table_schema` | `List[Dict[str, Any]]` | — | Explicit schema as a list of {name, type, mode?} dicts. Only used when autodetect=false. (Field is named `table_schema` rather than `schema` to avoid a Pydantic name collision.) |
+| `table_schema` | `List[Dict[str, Any]]` | — | The table's columns, as a list of {name, type, mode, description, fields}. Only name and type are needed; `fields` holds the columns inside a RECORD. Used when autodetect is off. |
 | `table_partition_field` | `str` | — | BigQuery table partitioning: the date/timestamp column to partition the destination TABLE by. Unrelated to Dagster partitions. |
 | `table_partition_type` | `Literal['DAY', 'HOUR', 'MONTH', 'YEAR']` | — | BigQuery table partitioning: the granularity (DAY, HOUR, MONTH, YEAR) for table_partition_field. |
 
@@ -76,17 +115,23 @@ For DataFrame-mediated alternatives (slower but vendor-agnostic), see `gcs_to_da
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `resource_key` | `str` | — | Name (resource_key) of a BigQuery connection in this project (a bigquery_resource component). It fills in whichever of these are left empty: credentials, location. |
 | `credentials` | `Dict[str, Any]` | — | — |
-| `credentials_path` | `str` | — | Falls back to GOOGLE_APPLICATION_CREDENTIALS. |
+| `credentials_path` | `str` | — | Left empty: GOOGLE_APPLICATION_CREDENTIALS, then however this computer is signed in to Google. |
 | `project_id` | `str` | — | Billing project. Defaults to the SA's project. |
 | `location` | `str` | — | BQ location. Default: auto-detect. |
 | `create_disposition` | `Literal['CREATE_IF_NEEDED', 'CREATE_NEVER']` | `"CREATE_IF_NEEDED"` | — |
-| `autodetect` | `bool` | `true` | Let BQ auto-detect the schema. Set False + provide `schema` for production-strength loads. |
+| `autodetect` | `bool` | `true` | Let BQ auto-detect the schema. Turn off and give `table_schema` to set them yourself. |
 | `skip_leading_rows` | `int` | — | CSV-only: skip N header rows. |
 | `csv_field_delimiter` | `str` | — | CSV-only: field delimiter. |
 | `csv_quote` | `str` | — | CSV-only: quote char. |
-| `csv_allow_quoted_newlines` | `bool` | `false` | — |
+| `csv_allow_quoted_newlines` | `bool` | `false` | CSV-only: a quoted value may run over several lines. |
+| `csv_allow_jagged_rows` | `bool` | `false` | CSV-only: rows may leave out their last columns. |
+| `csv_null_marker` | `str` | — | CSV-only: the text that stands for an empty value, e.g. 'NULL'. |
+| `csv_encoding` | `str` | — | CSV-only: how the file's letters are written, e.g. 'ISO-8859-1' (default UTF-8). |
+| `ignore_unknown_values` | `bool` | `false` | Skip values that have no column in the table, instead of failing. |
+| `max_bad_records` | `int` | `0` | How many rows may be unreadable before the load fails. |
+| `schema_update_options` | `List[Literal['ALLOW_FIELD_ADDITION', 'ALLOW_FIELD_RELAXATIO…` | — | Changes a load may make to the table's columns: add new ones, or make required ones optional. |
 | `cluster_fields` | `List[str]` | — | Columns to cluster on (max 4). |
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 
 [//]: # (FIELDS:END)

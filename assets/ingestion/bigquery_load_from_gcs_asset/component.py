@@ -23,6 +23,7 @@ from dagster import (
     Component,
     ComponentLoadContext,
     Definitions,
+    Failure,
     MetadataValue,
     Model,
     Output,
@@ -377,6 +378,43 @@ def _google_credentials(component, key, scopes=None):
 # END google sign-in
 
 
+def _make_external_table(component, bigquery, client, table_id, source_uris, source_format, columns, hive):
+    """(Re)make the external table. An ordinary table of that name holds rows of its own, so it is never replaced."""
+    from google.api_core.exceptions import NotFound
+
+    ext = bigquery.ExternalConfig(source_format)
+    ext.source_uris = source_uris
+    ext.autodetect = columns is None
+    ext.ignore_unknown_values = component.ignore_unknown_values
+    if component.max_bad_records:
+        ext.max_bad_records = component.max_bad_records
+    if component.format == "geojson":
+        ext._properties["jsonExtension"] = "GEOJSON"  # the client has no property for it on external tables
+    if component.format == "csv":
+        csv = ext.csv_options
+        for name, value in (
+            ("skip_leading_rows", component.skip_leading_rows), ("field_delimiter", component.csv_field_delimiter), ("quote_character", component.csv_quote),
+            ("allow_quoted_newlines", component.csv_allow_quoted_newlines or None), ("allow_jagged_rows", component.csv_allow_jagged_rows or None),
+            ("null_markers", [component.csv_null_marker] if component.csv_null_marker is not None else None), ("encoding", component.csv_encoding),
+        ):
+            if value is not None:
+                setattr(csv, name, value)
+    if hive is not None:
+        hive.require_partition_filter = component.require_partition_filter
+        ext.hive_partitioning = hive
+    try:
+        there = client.get_table(table_id)
+    except NotFound:
+        there = None
+    if there is not None:
+        if there.table_type != "EXTERNAL":
+            raise Failure(description=f"{table_id} is already there as a {str(there.table_type).lower()}, with rows of its own. It is left alone: give the external table another name, or remove that one yourself.")
+        client.delete_table(table_id, not_found_ok=True)
+    table = bigquery.Table(table_id, schema=columns)
+    table.external_data_configuration = ext
+    return client.create_table(table)
+
+
 class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
     """Load one or more GCS objects into a BigQuery table — the lake → warehouse step."""
 
@@ -398,7 +436,7 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
     destination_table_id: str = Field(
         description="Fully-qualified destination, e.g. `my-project.raw.events`.",
     )
-    format: Literal["parquet", "csv", "json", "newline_delimited_json", "avro", "orc"] = Field(
+    format: Literal["parquet", "csv", "json", "newline_delimited_json", "geojson", "avro", "orc"] = Field(
         default="parquet",
     )
     write_disposition: Literal["WRITE_TRUNCATE", "WRITE_APPEND", "WRITE_EMPTY"] = Field(
@@ -430,6 +468,25 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
     max_bad_records: int = Field(default=0, description="How many rows may be unreadable before the load fails.")
     schema_update_options: Optional[List[Literal["ALLOW_FIELD_ADDITION", "ALLOW_FIELD_RELAXATION"]]] = Field(
         default=None, description="Changes a load may make to the table's columns: add new ones, or make required ones optional.",
+    )
+
+    external_table: bool = Field(
+        default=False,
+        description="Leave the files where they are: the run makes a BigQuery external table that reads them from Cloud Storage at each query. A rerun replaces that table, never an ordinary one. Loading settings (write_disposition, create_disposition, schema_update_options, clustering) don't apply.",
+    )
+    hive_partition_prefix: Optional[str] = Field(
+        default=None,
+        description="When folders hold values, such as day=2026-01-05: the part of the address before them, e.g. 'gs://bucket/orders/'. Each becomes a column. Give the types too with {day:DATE}, e.g. 'gs://bucket/orders/{day:DATE}/' (hive_partition_mode CUSTOM).",
+    )
+    hive_partition_mode: Literal["AUTO", "STRINGS", "CUSTOM"] = Field(
+        default="AUTO", description="How the folder values get their type: AUTO guesses, STRINGS keeps text, CUSTOM takes the types written in hive_partition_prefix.",
+    )
+    require_partition_filter: bool = Field(
+        default=False, description="External tables with hive_partition_prefix: refuse queries that don't filter on a folder value, so nobody reads every file by accident.",
+    )
+    create_dataset: bool = Field(default=False, description="Make the destination's dataset when it doesn't exist yet, in `location`.")
+    post_sql: Optional[str] = Field(
+        default=None, description="A SQL statement to run in BigQuery afterwards, e.g. SELECT * FROM my_dataset.orders LIMIT 1 to prove an external table can read its files.",
     )
 
     # Partitioning + clustering on the destination TABLE (BigQuery time partitioning; not Dagster partitions)
@@ -594,7 +651,27 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
             sa_creds = _google_credentials(self, creds_dict)
             bq = bigquery.Client(credentials=sa_creds, project=project_id, location=location)
 
+            parts = _partition_vars(context)
+            if "partition_start" in parts:  # the name BigQuery gives that period in a partitioned table
+                digits = {"HOUR": 10, "MONTH": 6, "YEAR": 4}.get(table_partition_type, 8)
+                parts["partition_id"] = "".join(ch for ch in parts["partition_start"] if ch.isdigit())[:digits]
+            source_uris, destination_table_id = _substitute_partition(uris, parts), _substitute_partition(table, parts)
+
+            if self.create_dataset:
+                target = bigquery.TableReference.from_string(destination_table_id, default_project=bq.project)
+                dataset = bigquery.Dataset(f"{target.project}.{target.dataset_id}")
+                if location:
+                    dataset.location = location
+                bq.create_dataset(dataset, exists_ok=True)
+
+            hive = None
+            if self.hive_partition_prefix:
+                hive = bigquery.HivePartitioningOptions()
+                hive.mode = self.hive_partition_mode
+                hive.source_uri_prefix = self.hive_partition_prefix if self.hive_partition_mode == "CUSTOM" else _substitute_partition(self.hive_partition_prefix, parts)
+
             bq_format_map = {
+                "geojson":                 bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
                 "parquet":                 bigquery.SourceFormat.PARQUET,
                 "csv":                     bigquery.SourceFormat.CSV,
                 "json":                    bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
@@ -602,14 +679,37 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
                 "avro":                    bigquery.SourceFormat.AVRO,
                 "orc":                     bigquery.SourceFormat.ORC,
             }
+            columns = None
+            if schema_def is not None and not autodetect:
+                columns = [bigquery.SchemaField.from_api_repr({"mode": "NULLABLE", **column}) for column in schema_def]
+
+            if self.external_table:
+                made = _make_external_table(self, bigquery, bq, destination_table_id, source_uris, bq_format_map[in_format], columns, hive)
+                context.log.info(f"External table {destination_table_id} reads {source_uris} ({in_format})")
+                if self.post_sql:
+                    bq.query(_substitute_partition(self.post_sql, parts)).result()
+                names = [field.name for field in made.schema or []]
+                return Output(
+                    value=pd.DataFrame([{"destination_table_id": destination_table_id, "source_uris": source_uris, "format": in_format, "columns": names}]),
+                    metadata={
+                        "destination_table_id": MetadataValue.text(destination_table_id),
+                        "source_uris": MetadataValue.json(source_uris),
+                        "columns": MetadataValue.json(names),
+                    },
+                )
+
             cfg = bigquery.LoadJobConfig(
                 source_format=bq_format_map[in_format],
                 write_disposition=write_disposition,
                 create_disposition=create_disposition,
                 autodetect=autodetect,
             )
-            if schema_def is not None and not autodetect:
-                cfg.schema = [bigquery.SchemaField.from_api_repr({"mode": "NULLABLE", **column}) for column in schema_def]
+            if columns is not None:
+                cfg.schema = columns
+            if hive is not None:
+                cfg.hive_partitioning = hive
+            if in_format == "geojson":
+                cfg.json_extension = "GEOJSON"
             if in_format == "csv":
                 if skip_leading_rows is not None:
                     cfg.skip_leading_rows = skip_leading_rows
@@ -631,11 +731,6 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
                 if value is not None:
                     setattr(cfg, name, value)
 
-            parts = _partition_vars(context)
-            if "partition_start" in parts:  # the name BigQuery gives that period in a partitioned table
-                digits = {"HOUR": 10, "MONTH": 6, "YEAR": 4}.get(table_partition_type, 8)
-                parts["partition_id"] = "".join(ch for ch in parts["partition_start"] if ch.isdigit())[:digits]
-            source_uris, destination_table_id = _substitute_partition(uris, parts), _substitute_partition(table, parts)
             if parts and destination_table_id == table and write_disposition == "WRITE_TRUNCATE":
                 context.log.warning(
                     f"Each partition's run replaces all of {table}. To replace only its own period, write to "
@@ -659,6 +754,9 @@ class BigQueryLoadFromGcsAssetComponent(Component, Model, Resolvable):
                         f"roles/storage.objectViewer on the source bucket."
                     )
                 raise
+
+            if self.post_sql:
+                bq.query(_substitute_partition(self.post_sql, parts)).result()
 
             # Inspect resulting table.
             t = bq.get_table(destination_table_id.split("$")[0])

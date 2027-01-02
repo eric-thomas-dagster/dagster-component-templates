@@ -556,6 +556,7 @@ class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             "unchanged."
         ),
     )
+    connection_uri_env_var: Optional[str] = Field(default=None, description="Older setting, still read so that projects made before library 0.10.281 keep working: another name for connection_url_env_var. Use that one instead.", json_schema_extra={"ui:widget": "env_var", "ui:hidden": True})
 
     @classmethod
     def get_form_config(cls):
@@ -567,6 +568,8 @@ class SQLUrlResourceComponent(dg.Component, dg.Model, dg.Resolvable):
             url = self.connection_url
         elif self.connection_url_env_var:
             url = dg.EnvVar(self.connection_url_env_var)
+        elif self.connection_uri_env_var:
+            url = dg.EnvVar(self.connection_uri_env_var)
         else:
             raise ValueError("Set either 'connection_url' or 'connection_url_env_var'.")
         resource = SQLUrlResource(connection_url=url, no_parameters=self.no_parameters)

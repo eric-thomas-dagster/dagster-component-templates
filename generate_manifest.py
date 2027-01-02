@@ -379,6 +379,12 @@ def sync(check_only: bool, check_availability: bool = False) -> int:
         json.dump(field_index, f, separators=(",", ":"), ensure_ascii=False)
         f.write("\n")
 
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    import settings_history
+    history = settings_history.brought_up_to_date()
+    with open(settings_history.PATH, "w", encoding="utf-8", newline="\n") as f:
+        f.write(history)
+
     print(f"Synced manifest.json: {len(merged_components)} components.")
     if new_ids:
         print(f"  + {len(new_ids)} new (missing icon/agent_hints/validation -- enrich by hand): {new_ids}")

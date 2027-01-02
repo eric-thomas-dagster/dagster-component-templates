@@ -391,7 +391,7 @@ different concept (not an AWS region) and should never be folded into this group
 
 ## Renaming fields
 
-Just rename. The registry isn't widely deployed yet, so YAML in the wild is rare. Don't add `validation_alias=AliasChoices(new, old)`: `dg check defs` validates YAML against the JSON schema, which only lists the field name, so the old spelling fails there even though Python construction accepts it. The aliases that used to exist (`asset_selection`, `file_pattern`, `table_name`, `aws_region`, `timestamp_column`, `connection_env_var`/`connection_env`) were removed for that reason.
+Keep the old name as well: a field that is still read, with `"ui:hidden": True` in its `json_schema_extra` and left out of schema.json, so that projects made with an older version keep loading and nobody starts using it. (Not `validation_alias`: `dg check yaml` turns the second name down.) `tests/test_old_projects_keep_working.py` fails when a released setting is gone, or a new one has to be filled in; `settings_history.json` has the version each setting came in with (`python tools/settings_history.py` after adding one).
 
 ---
 

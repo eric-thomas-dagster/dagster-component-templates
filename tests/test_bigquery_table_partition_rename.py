@@ -41,7 +41,11 @@ def test_load_component_uses_the_new_names_and_builds():
     comp = cls(**{**base, "table_partition_field": "order_date", "table_partition_type": "DAY"})
     assert (comp.table_partition_field, comp.table_partition_type) == ("order_date", "DAY")
     assert next(a for a in comp.build_defs(None).assets if hasattr(a, "node_def")).partitions_def is None
-    assert "partition_field" not in cls.model_fields and "partition_type" not in cls.model_fields
+    assert "partition_field" not in cls.model_fields
+    daily = cls(**{**base, "table_partition_field": "order_date", "partition_type": "daily", "partition_start": "2026-01-01"})
+    asset = next(a for a in daily.build_defs(None).assets if hasattr(a, "node_def"))
+    assert isinstance(asset.partitions_def, dg.DailyPartitionsDefinition)  # Dagster partitions: partition_type
+    assert (daily.table_partition_field, daily.partition_type) == ("order_date", "daily")
 
 
 def test_load_component_old_names_still_work_with_a_deprecation_warning():
@@ -76,4 +80,4 @@ def test_examples_and_schemas_use_the_new_names():
         schema = (folder / "schema.json").read_text(encoding="utf-8")
         assert '"table_partition_field"' in schema and '"partition_field"' not in schema
         assert "table_partition_field" in (folder / "README.md").read_text(encoding="utf-8")
-    assert '"table_partition_type"' in (LOAD / "schema.json").read_text(encoding="utf-8") and '"partition_type"' not in (LOAD / "schema.json").read_text(encoding="utf-8")
+    assert '"table_partition_type"' in (LOAD / "schema.json").read_text(encoding="utf-8")

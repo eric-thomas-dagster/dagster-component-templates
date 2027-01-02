@@ -1,6 +1,7 @@
 {
  "version": 1,
  "library": {
+  "static_site": "0.10.353",
   "google_calendar_ingestion": "0.10.347",
   "zendesk_ingestion": "0.10.303",
   "freshdesk_ingestion": "0.10.303",
@@ -28501,6 +28502,62 @@
        ]
       },
       {
+       "id": "currency",
+       "label": "Currency",
+       "type": "choice",
+       "default": "USD",
+       "when": {
+        "format": "currency"
+       },
+       "help": "",
+       "options": [
+        {
+         "value": "USD",
+         "label": "US dollar"
+        },
+        {
+         "value": "EUR",
+         "label": "Euro"
+        },
+        {
+         "value": "GBP",
+         "label": "British pound"
+        },
+        {
+         "value": "CAD",
+         "label": "Canadian dollar"
+        },
+        {
+         "value": "AUD",
+         "label": "Australian dollar"
+        },
+        {
+         "value": "JPY",
+         "label": "Japanese yen"
+        },
+        {
+         "value": "CHF",
+         "label": "Swiss franc"
+        },
+        {
+         "value": "SEK",
+         "label": "Swedish krona"
+        },
+        {
+         "value": "INR",
+         "label": "Indian rupee"
+        },
+        {
+         "value": "BRL",
+         "label": "Brazilian real"
+        },
+        {
+         "value": "MXN",
+         "label": "Mexican peso"
+        }
+       ]
+      },
+      {
        "id": "group",
        "label": "Column to compare by",
        "type": "text",
@@ -28583,6 +28640,7 @@
         "label": "Summary",
         "site_type": "summary",
         "summary": {
+         "currency": "{{currency|USD}}",
          "time_column": "{{date}}",
          "period": "{{period}}",
          "anchor": "latest",
@@ -28620,6 +28678,7 @@
         "site_type": "dashboard",
         "description": "Charts to click and filter",
         "dashboard": {
+         "currency": "{{currency|USD}}",
          "time_column": "{{date}}",
          "filters": [
           {

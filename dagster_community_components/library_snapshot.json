@@ -6414,6 +6414,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "exclude_name_pattern": {
           "anyOf": [
             {
@@ -6539,6 +6551,115 @@
           "default": 3600,
           "title": "Job Poll Timeout Seconds"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "poll_interval_seconds": {
           "anyOf": [
             {
@@ -6575,6 +6696,18 @@
           ],
           "default": null,
           "title": "Role Arn"
+        },
+        "wait_for_pipelines": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": true,
+          "title": "Wait For Pipelines"
         }
       },
       "required": [
@@ -6600,6 +6733,16 @@
         "role_arn",
         "job_poll_interval_seconds",
         "job_poll_timeout_seconds",
+        "wait_for_pipelines",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "group_name",
         "description",
         "asset_overrides"
@@ -60059,6 +60202,18 @@
           "default": null,
           "title": "Description"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "exclude_name_pattern": {
           "anyOf": [
             {
@@ -60247,6 +60402,61 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
         "partition_parameter_name": {
           "anyOf": [
             {
@@ -60271,6 +60481,18 @@
           "default": null,
           "title": "Partition Start"
         },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
         "partition_type": {
           "anyOf": [
             {
@@ -60286,13 +60508,13 @@
         "partition_values": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
               "type": "array"
-            },
-            {
-              "type": "string"
             },
             {
               "type": "null"
@@ -60478,6 +60700,12 @@
         "partition_type",
         "partition_start",
         "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "freshness_max_lag_minutes",
         "freshness_cron",
         "upstream_asset_keys",
@@ -70257,6 +70485,18 @@
           "default": null,
           "title": "Cluster Fields"
         },
+        "create_dataset": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Create Dataset"
+        },
         "create_disposition": {
           "anyOf": [
             {
@@ -70301,6 +70541,18 @@
           "default": null,
           "title": "Credentials Path"
         },
+        "csv_allow_jagged_rows": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Csv Allow Jagged Rows"
+        },
         "csv_allow_quoted_newlines": {
           "anyOf": [
             {
@@ -70313,6 +70565,18 @@
           "default": false,
           "title": "Csv Allow Quoted Newlines"
         },
+        "csv_encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Encoding"
+        },
         "csv_field_delimiter": {
           "anyOf": [
             {
@@ -70324,6 +70588,18 @@
           ],
           "default": null,
           "title": "Csv Field Delimiter"
+        },
+        "csv_null_marker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Csv Null Marker"
         },
         "csv_quote": {
           "anyOf": [
@@ -70372,6 +70648,30 @@
           "title": "Destination Table Id",
           "type": "string"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
+        "external_table": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "External Table"
+        },
         "format": {
           "anyOf": [
             {
@@ -70380,6 +70680,7 @@
                 "csv",
                 "json",
                 "newline_delimited_json",
+                "geojson",
                 "avro",
                 "orc"
               ],
@@ -70431,6 +70732,47 @@
           "default": null,
           "title": "Group Name"
         },
+        "hive_partition_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "AUTO",
+                "STRINGS",
+                "CUSTOM"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "AUTO",
+          "title": "Hive Partition Mode"
+        },
+        "hive_partition_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hive Partition Prefix"
+        },
+        "ignore_unknown_values": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Ignore Unknown Values"
+        },
         "location": {
           "anyOf": [
             {
@@ -70442,6 +70784,18 @@
           ],
           "default": null,
           "title": "Location"
+        },
+        "max_bad_records": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Max Bad Records"
         },
         "owners": {
           "anyOf": [
@@ -70461,6 +70815,127 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
+        "post_sql": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post Sql"
+        },
         "project_id": {
           "anyOf": [
             {
@@ -70472,6 +70947,18 @@
           ],
           "default": null,
           "title": "Project Id"
+        },
+        "require_partition_filter": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Require Partition Filter"
         },
         "resource_key": {
           "anyOf": [
@@ -70520,6 +71007,28 @@
           ],
           "default": null,
           "title": "Retry Policy Max Retries"
+        },
+        "schema_update_options": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "ALLOW_FIELD_ADDITION",
+                  "ALLOW_FIELD_RELAXATION"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Update Options"
         },
         "skip_leading_rows": {
           "anyOf": [
@@ -70668,9 +71177,30 @@
         "csv_field_delimiter",
         "csv_quote",
         "csv_allow_quoted_newlines",
+        "csv_allow_jagged_rows",
+        "csv_null_marker",
+        "csv_encoding",
+        "ignore_unknown_values",
+        "max_bad_records",
+        "schema_update_options",
+        "external_table",
+        "hive_partition_prefix",
+        "hive_partition_mode",
+        "require_partition_filter",
+        "create_dataset",
+        "post_sql",
         "table_partition_field",
         "table_partition_type",
         "cluster_fields",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "deps",
         "description",
         "group_name",
@@ -98110,7 +98640,7 @@
               "type": "string"
             }
           ],
-          "default": 8443,
+          "default": 9440,
           "title": "Port"
         },
         "resource_key": {
@@ -98193,7 +98723,7 @@
               "type": "string"
             }
           ],
-          "default": 8443,
+          "default": 9440,
           "title": "Port"
         },
         "resource_key": {
@@ -209831,6 +210361,18 @@
           "default": null,
           "title": "Discover Kwargs"
         },
+        "dynamic_partition_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Partition Name"
+        },
         "fail_on_empty": {
           "anyOf": [
             {
@@ -209961,6 +210503,115 @@
           "default": null,
           "title": "Owners"
         },
+        "partition_cron_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "%Y-%m-%d",
+          "title": "Partition Cron Fmt"
+        },
+        "partition_cron_schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Cron Schedule"
+        },
+        "partition_dimensions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Dimensions"
+        },
+        "partition_end_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Partition End Offset"
+        },
+        "partition_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Start"
+        },
+        "partition_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Timezone"
+        },
+        "partition_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Type"
+        },
+        "partition_values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partition Values"
+        },
         "pool": {
           "anyOf": [
             {
@@ -210042,6 +210693,24 @@
           ],
           "default": null,
           "title": "Process Kwargs"
+        },
+        "resources": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resources"
         },
         "retry_backoff": {
           "default": "exponential",
@@ -210158,6 +210827,15 @@
         "owners",
         "tags",
         "kinds",
+        "partition_type",
+        "partition_start",
+        "partition_values",
+        "dynamic_partition_name",
+        "partition_dimensions",
+        "partition_cron_schedule",
+        "partition_cron_fmt",
+        "partition_end_offset",
+        "partition_timezone",
         "upstream_asset_key",
         "deps",
         "discover_callable_path",
@@ -210171,6 +210849,7 @@
         "skip_on_exit_code",
         "process_kwargs",
         "collect_callable_path",
+        "resources",
         "mapping_key_field",
         "max_concurrent_tag_value",
         "pool",
@@ -266161,6 +266840,48 @@
           "title": "Resource Key",
           "ui:widget": "resource-picker"
         },
+        "retry_policy_backoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "fixed",
+          "title": "Retry Policy Backoff"
+        },
+        "retry_policy_delay_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Delay Seconds"
+        },
+        "retry_policy_max_retries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retry Policy Max Retries"
+        },
         "schedule": {
           "anyOf": [
             {
@@ -266238,6 +266959,9 @@
         "wait_for_completion",
         "poll_interval_seconds",
         "timeout_seconds",
+        "retry_policy_max_retries",
+        "retry_policy_delay_seconds",
+        "retry_policy_backoff",
         "asset_name",
         "deps",
         "group_name"
@@ -353843,6 +354567,18 @@
           "default": null,
           "title": "Retry Policy Max Retries"
         },
+        "return_last_log_line": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Return Last Log Line"
+        },
         "service_account_name": {
           "anyOf": [
             {
@@ -353854,6 +354590,21 @@
           ],
           "default": null,
           "title": "Service Account Name"
+        },
+        "startup_timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Startup Timeout Seconds"
         },
         "template_vars": {
           "anyOf": [
@@ -353988,6 +354739,8 @@
         "service_account_name",
         "volumes",
         "volume_mounts",
+        "return_last_log_line",
+        "startup_timeout_seconds",
         "timeout_seconds",
         "args",
         "labels",
@@ -410215,7 +410968,7 @@
           "title": "Preview Rows"
         },
         "queue_name": {
-          "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too.",
+          "description": "Name of the queue, e.g. 'orders'. For Amazon SQS the full queue address works too. For a Service Bus topic: 'topic/subscription' to read, 'topic/' to send.",
           "title": "Queue Name",
           "type": "string"
         },
@@ -410326,6 +411079,7 @@
             {
               "enum": [
                 "azure_queue",
+                "servicebus",
                 "sqs",
                 "rabbitmq"
               ],
@@ -410335,7 +411089,7 @@
               "type": "string"
             }
           ],
-          "description": "Where the queue is: 'azure_queue' (Azure Storage), 'sqs' (Amazon SQS) or 'rabbitmq'.",
+          "description": "Where the queue is: 'azure_queue' (Azure Storage), 'servicebus' (Azure Service Bus), 'sqs' (Amazon SQS) or 'rabbitmq'.",
           "title": "Service"
         },
         "table_name": {
@@ -643304,7 +644058,7 @@
               "type": "string"
             }
           ],
-          "description": "The tasks. Each: id (dots = task groups), type command|python, command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
+          "description": "The tasks. Each: id (dots = task groups), type command|python|component, component + attributes (any asset component, run as this step: K8sJobAssetComponent, DockerContainerAssetComponent, SqlAssetComponent, WaitUntilAssetComponent, ObjectStoreCopyAssetComponent...), or command or command_file or command_callable (+ env, cwd, skip_exit_code, airflow_context_env) or callable_path (+ kwargs, resources: {argument: resource key of a shared connection}, branch), render_template, inputs, outputs / multiple_outputs, depends_on, trigger_rule, retries, retry_delay_seconds, retry_backoff, max_retry_delay_seconds, execution_timeout_seconds, pool, op_tags, on_execute/on_success/on_failure/on_retry_callback, description.",
           "title": "Steps"
         },
         "tags": {
@@ -691157,7 +691911,9 @@
                 "s3_key_exists",
                 "gcs_object_exists",
                 "http_ok",
-                "adls_path_exists"
+                "adls_path_exists",
+                "asset_updated",
+                "job_succeeded"
               ],
               "type": "string"
             },
@@ -691165,7 +691921,7 @@
               "type": "string"
             }
           ],
-          "description": "'callable': callable_path() returns truthy. 'shell_exit_zero': command exits 0. 'file_exists': a path matching file_pattern exists. 'time_of_day': now (in timezone) has passed time_of_day. 'delay': delay_seconds have passed since the run's reference time (logical_date run tag if set, else this step's own start). 'sftp_file_exists': sftp_path exists on the SFTP server. 's3_key_exists': s3_key exists in s3_bucket. 'gcs_object_exists': gcs_blob_name exists in gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status. 'adls_path_exists': azure_path exists in azure_container (Azure Blob Storage or ADLS Gen2 -- ADF's Validation activity), optionally with minimum_size / child_items.",
+          "description": "'callable': callable_path() returns truthy. 'shell_exit_zero': command exits 0. 'file_exists': a path matching file_pattern exists. 'time_of_day': now (in timezone) has passed time_of_day. 'delay': delay_seconds have passed since the run's reference time (logical_date run tag if set, else this step's own start). 'asset_updated': wait_for_asset was made, for wait_partition and / or since wait_since; also an asset of another code location or one reported from outside. 'job_succeeded': the same for a successful run of wait_for_job (together: Airflow's ExternalTaskSensor). 'sftp_file_exists': sftp_path exists on the SFTP server. 's3_key_exists': s3_key exists in s3_bucket. 'gcs_object_exists': gcs_blob_name exists in gcs_bucket. 'http_ok': a GET to http_url returns a 2xx status. 'adls_path_exists': azure_path exists in azure_container (Azure Blob Storage or ADLS Gen2 -- ADF's Validation activity), optionally with minimum_size / child_items.",
           "title": "Condition"
         },
         "delay_seconds": {
@@ -692058,6 +692814,78 @@
           ],
           "default": null,
           "title": "Timezone"
+        },
+        "wait_fail_if_failed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": false,
+          "title": "Wait Fail If Failed"
+        },
+        "wait_for_asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wait For Asset"
+        },
+        "wait_for_job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wait For Job"
+        },
+        "wait_partition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wait Partition"
+        },
+        "wait_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wait Since"
+        },
+        "wait_since_offset_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": 0,
+          "title": "Wait Since Offset Seconds"
         }
       },
       "required": [
@@ -692077,6 +692905,12 @@
         "time_of_day",
         "delay_seconds",
         "timezone",
+        "wait_for_asset",
+        "wait_for_job",
+        "wait_partition",
+        "wait_since",
+        "wait_since_offset_seconds",
+        "wait_fail_if_failed",
         "sftp_resource_key",
         "sftp_host_env_var",
         "sftp_username_env_var",

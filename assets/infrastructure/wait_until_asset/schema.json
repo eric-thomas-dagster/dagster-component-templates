@@ -578,24 +578,28 @@
       "ui:widget": "list"
     },
     "azure_account_name": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Account Name",
       "description": "condition='adls_path_exists': storage account name (the blob endpoint https://<name>.blob.core.windows.net is used; works for ADLS Gen2 accounts too). Required unless azure_connection_string_env_var is set.",
       "required": false
     },
     "azure_container": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Container",
       "description": "condition='adls_path_exists' only (required then): container (ADLS Gen2: file system) name.",
       "required": false
     },
     "azure_path": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Path",
       "description": "condition='adls_path_exists' only (required then): path inside the container -- a file or a folder for azure_match_mode='exact'; a prefix or fnmatch glob (e.g. 'landing/2026/*.csv') for 'prefix'/'wildcard'.",
       "required": false
     },
     "azure_match_mode": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "enum": [
         "exact",
@@ -607,36 +611,42 @@
       "required": false
     },
     "azure_account_key_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Account Key Env Var",
       "description": "condition='adls_path_exists': env var holding the storage account key.",
       "required": false
     },
     "azure_connection_string_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Connection String Env Var",
       "description": "condition='adls_path_exists': env var holding a storage connection string (takes precedence over every other credential field).",
       "required": false
     },
     "azure_sas_token_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Sas Token Env Var",
       "description": "condition='adls_path_exists': env var holding a SAS token (with or without the leading '?').",
       "required": false
     },
     "azure_tenant_id_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Tenant Id Env Var",
       "description": "condition='adls_path_exists': service principal -- env var with the Entra tenant id (set all three of tenant/client id/client secret). With no key, SAS, connection string or service principal, DefaultAzureCredential is used (managed identity, az login, AZURE_* env vars).",
       "required": false
     },
     "azure_client_id_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Client Id Env Var",
       "description": "condition='adls_path_exists': service principal -- env var with the application (client) id.",
       "required": false
     },
     "azure_client_secret_env_var": {
+      "x-dagster-visible-when": {"field": "condition", "values": ["adls_path_exists"]},
       "type": "string",
       "label": "Azure Client Secret Env Var",
       "description": "condition='adls_path_exists': service principal -- env var with the client secret.",

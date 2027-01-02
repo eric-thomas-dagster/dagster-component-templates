@@ -128,6 +128,19 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 | `kinds` | `List[str]` | — | Asset kinds. Defaults to ['fanout', 'transform']. |
 | `deps` | `List[str]` | — | Optional list of upstream Dagster asset keys as lineage-only dependencies — declares graph edges without loading data through the IO manager. Use for assets whose materialization doesn't write a value to the IO manager (… _(full docs in schema.json + component README)_ |
 
+### Partitions
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `partition_type` | `str` | — | Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in discover_kwargs… _(full docs in schema.json + component README)_ |
+| `partition_start` | `str` | — | First partition date, e.g. '2026-01-01'. Needed for time-based partitions. |
+| `partition_values` | `Union[str, List[str]]` | — | Values for static or multi partitions, e.g. 'north,south'. |
+| `partition_dimensions` | `List[Dict[str, Any]]` | — | Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type. |
+| `partition_cron_schedule` | `str` | — | Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only. |
+| `partition_cron_fmt` | `str` | `"%Y-%m-%d"` | Format of the partition keys when partition_type='cron'. |
+| `partition_end_offset` | `int` | `0` | 0 offers only finished periods (yesterday and before). 1 also offers the current one. |
+| `partition_timezone` | `str` | — | Timezone of the partitions, e.g. 'America/New_York' (default UTC). |
+
 ### Retry policy
 
 | Field | Type | Default | Description |
@@ -140,6 +153,7 @@ collect step run, the asset is not materialized, and downstream assets are skipp
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `dynamic_partition_name` | `str` | — | Name of the dynamic partition set (partition_type='dynamic'). |
 | `upstream_asset_key` | `Union[str, List[str]]` | — | Optional Dagster asset key to load and pass into the discover callable as `upstream=<value>`. When None, discover fetches its items from its own source (URL list, filesystem, queue, etc.). |
 | `discover_callable_path` | `str` | — | 'module:function' that returns an iterable of items. Signature: discover(upstream=<loaded>, **discover_kwargs) → List[item]. The upstream kwarg is only passed when upstream_asset_key is set. Set this OR `items_from`, not both. |
 | `discover_kwargs` | `Dict[str, Any]` | — | Static kwargs passed to discover. |

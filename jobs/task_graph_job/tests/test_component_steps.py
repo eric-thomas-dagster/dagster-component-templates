@@ -50,6 +50,25 @@ class Load(dg.Component, dg.Model, dg.Resolvable):
         return dg.Definitions(assets=[load])
 
 
+class Reads(dg.Component, dg.Model, dg.Resolvable):
+    """An asset component with `deps`, and optionally one that reads another asset's value."""
+    asset_name: str
+    deps: Optional[list] = None
+    reads: bool = False
+
+    def build_defs(self, context):
+        me = self
+        if me.reads:
+            @dg.asset(key=me.asset_name, deps=[dg.AssetKey.from_user_string(d) for d in me.deps or []], ins={"upstream": dg.AssetIn(key="orders")})
+            def load(context: dg.AssetExecutionContext, upstream):
+                RAN.append((me.asset_name, upstream))
+        else:
+            @dg.asset(key=me.asset_name, deps=[dg.AssetKey.from_user_string(d) for d in me.deps or []])
+            def load(context: dg.AssetExecutionContext):
+                RAN.append((me.asset_name, None))
+        return dg.Definitions(assets=[load])
+
+
 class Two(dg.Component, dg.Model, dg.Resolvable):
     def build_defs(self, context):
         return dg.Definitions(assets=[dg.AssetsDefinition.from_op(dg.op(name=n)(lambda: 1)) for n in ("a", "b")])
@@ -62,7 +81,7 @@ def told(loaded=None):
 @pytest.fixture(autouse=True)
 def module(monkeypatch):
     fake = types.ModuleType("stand_in_components")
-    fake.Load, fake.Two, fake.told = Load, Two, told
+    fake.Load, fake.Two, fake.Reads, fake.told = Load, Two, Reads, told
     monkeypatch.setitem(sys.modules, "stand_in_components", fake)
     RAN.clear()
 
@@ -105,6 +124,21 @@ def test_one_run_of_the_component_for_each_item():
     ])
     assert job.execute_in_process().success
     assert sorted(r[1] for r in RAN if r[0] == "load") == ["x", "y"]
+
+
+def test_deps_of_the_component_do_not_stop_the_step():
+    job = _job([{"id": "wait", "component": "stand_in_components.Reads", "attributes": {"deps": ["raw/orders", "raw/customers"]}}])
+    assert job.execute_in_process().success
+    assert RAN == [("wait", None)]
+
+
+def test_a_component_that_reads_a_value_gets_the_steps_or_says_what_is_missing():
+    reads = {"id": "sum", "component": "stand_in_components.Reads", "attributes": {"reads": True, "deps": ["raw/orders"]}}
+    job = _job([{"id": "find", "component": LOAD, "attributes": {"answer": [1, 2]}}, {**reads, "inputs": {"upstream": "find"}}])
+    assert job.execute_in_process().success
+    assert RAN[-1] == ("sum", [1, 2])
+    with pytest.raises(dg.Failure, match="reads .'upstream'.: name the step"):
+        _job([reads]).execute_in_process()
 
 
 def test_failure_and_no_result():

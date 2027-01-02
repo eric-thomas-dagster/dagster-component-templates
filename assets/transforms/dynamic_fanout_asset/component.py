@@ -208,6 +208,183 @@ def coerce_field_shapes(data, *, lists=(), csv=(), tags=(), strs=()):
 _RETRY_BACKOFFS = {"exponential": dg.Backoff.EXPONENTIAL, "linear": dg.Backoff.LINEAR, "fixed": None}
 
 
+# BEGIN partitions-def builder (inlined per component; keep copies identical, see tests/test_partition_port.py)
+def _build_partitions_def(
+    partition_type,
+    partition_start,
+    partition_values,
+    dynamic_partition_name,
+    partition_dimensions,
+    cron_schedule=None,
+    cron_fmt="%Y-%m-%d",
+    end_offset=0,
+    timezone=None,
+):
+    """Construct a Dagster partitions_def from the canonical partition fields.
+
+    Strict: raises ValueError on misconfigured combinations rather than
+    silently picking a default. Specifically:
+      - time-based partition_type without partition_start
+      - partition_type=multi without partition_values
+      - partition_type=dynamic without dynamic_partition_name
+      - both partition_dimensions AND flat fields set (ambiguous intent)
+    """
+    from dagster import (
+        DailyPartitionsDefinition, WeeklyPartitionsDefinition,
+        MonthlyPartitionsDefinition, HourlyPartitionsDefinition,
+        StaticPartitionsDefinition, MultiPartitionsDefinition,
+        DynamicPartitionsDefinition,
+    )
+
+    # Both shapes set: ambiguous. Pick one.
+    if partition_dimensions and partition_type:
+        raise ValueError(
+            "Set either partition_type (flat-fields shape) or "
+            "partition_dimensions (multi-axis shape), not both."
+        )
+
+    def _build_axis(spec):
+        t = spec.get("type")
+        _end_offset = spec.get("end_offset", 0)
+        _timezone = spec.get("timezone")
+        if t in ("daily", "weekly", "monthly", "hourly") and not spec.get("start"):
+            raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+        if t == "daily":
+            return DailyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "weekly":
+            return WeeklyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "monthly":
+            return MonthlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "hourly":
+            return HourlyPartitionsDefinition(start_date=spec["start"], end_offset=_end_offset, timezone=_timezone)
+        if t == "cron":
+            from dagster import TimeWindowPartitionsDefinition
+            if not spec.get("start"):
+                raise ValueError(f"partition dimension type={t!r} requires 'start' (ISO date)")
+            if not spec.get("cron_schedule"):
+                raise ValueError("partition dimension type='cron' requires 'cron_schedule'")
+            return TimeWindowPartitionsDefinition(start=spec["start"], fmt=spec.get("fmt") or "%Y-%m-%d", cron_schedule=spec["cron_schedule"], end_offset=_end_offset, timezone=_timezone)
+        if t == "static":
+            vals = spec.get("values") or []
+            if isinstance(vals, str):
+                vals = [v.strip() for v in vals.split(",") if v.strip()]
+            if not vals:
+                raise ValueError("partition dimension type='static' requires non-empty 'values'")
+            return StaticPartitionsDefinition(list(vals))
+        if t == "dynamic":
+            name = spec.get("dynamic_partition_name") or spec.get("name")
+            if not name:
+                raise ValueError("partition dimension type='dynamic' requires a name")
+            return DynamicPartitionsDefinition(name=name)
+        raise ValueError(f"unknown partition type: {t!r}")
+
+    if partition_dimensions:
+        if len(partition_dimensions) == 1:
+            return _build_axis(partition_dimensions[0])
+        axes = {d["name"]: _build_axis(d) for d in partition_dimensions}
+        return MultiPartitionsDefinition(axes)
+
+    if not partition_type:
+        return None
+    if isinstance(partition_values, (list, tuple)):
+        _values = [str(v).strip() for v in partition_values if str(v).strip()]
+    else:
+        _values = [v.strip() for v in (str(partition_values) if partition_values else "").split(",") if v.strip()]
+    if partition_type in ("daily", "weekly", "monthly", "hourly", "cron") and not partition_start:
+        raise ValueError(
+            f"partition_type={partition_type!r} requires partition_start (ISO date, e.g. '2024-01-01')."
+        )
+    if partition_type == "daily":
+        return DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "weekly":
+        return WeeklyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "monthly":
+        return MonthlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "hourly":
+        return HourlyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone)
+    if partition_type == "cron":
+        from dagster import TimeWindowPartitionsDefinition
+        if not cron_schedule:
+            raise ValueError(
+                "partition_type='cron' requires cron_schedule, e.g. '0 0 * * 1-5' for weekdays only."
+            )
+        return TimeWindowPartitionsDefinition(start=partition_start, fmt=cron_fmt, cron_schedule=cron_schedule, end_offset=end_offset, timezone=timezone)
+    if partition_type == "static":
+        if not _values:
+            raise ValueError("partition_type='static' requires partition_values (comma-separated).")
+        return StaticPartitionsDefinition(_values)
+    if partition_type == "dynamic":
+        if not dynamic_partition_name:
+            raise ValueError(
+                "partition_type='dynamic' requires dynamic_partition_name."
+            )
+        return DynamicPartitionsDefinition(name=dynamic_partition_name)
+    if partition_type == "multi":
+        if not _values:
+            raise ValueError("partition_type='multi' requires partition_values (comma-separated).")
+        if not partition_start:
+            raise ValueError("partition_type='multi' requires partition_start (the date axis start).")
+        return MultiPartitionsDefinition({
+            "date": DailyPartitionsDefinition(start_date=partition_start, end_offset=end_offset, timezone=timezone),
+            "static_dim": StaticPartitionsDefinition(_values),
+        })
+    raise ValueError(f"unknown partition_type: {partition_type!r}")
+# END partitions-def builder
+
+
+# BEGIN partition-vars helper (inlined per component; keep copies identical, see tests/test_partition_vars.py)
+def _partition_vars(context):
+    """Tokens a partitioned run can use in its variables: {partition_key}, and for time partitions {partition_date}
+    (YYYY-MM-DD), {partition_start} and {partition_end} (ISO datetimes); for a multi-partition also
+    {partition_<dimension>}. Empty for an unpartitioned run."""
+    import re as _re
+
+    if not (context.has_partition_key or context.has_partition_key_range):
+        return {}
+    keys = list(context.partition_keys)
+    tokens = {"partition_key": ",".join(str(k) for k in keys)}
+    try:
+        window = context.partition_time_window
+        tokens["partition_start"] = window.start.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_end"] = window.end.strftime("%Y-%m-%dT%H:%M:%S")
+        tokens["partition_date"] = window.start.strftime("%Y-%m-%d")
+    except Exception:
+        pass  # static / dynamic partitions have no time window
+    if len(keys) == 1 and hasattr(keys[0], "keys_by_dimension"):
+        for dimension, value in keys[0].keys_by_dimension.items():
+            tokens["partition_" + _re.sub(r"\W", "_", str(dimension))] = str(value)
+    return tokens
+
+
+def _partition_env(tokens):
+    """DAGSTER_PARTITION_* environment variables for a partitioned run (empty when unpartitioned)."""
+    if not tokens:
+        return {}
+    env = {"DAGSTER_PARTITION_KEY": tokens["partition_key"]}
+    for token, name in (("partition_date", "DAGSTER_PARTITION_DATE"), ("partition_start", "DAGSTER_PARTITION_START"),
+                        ("partition_end", "DAGSTER_PARTITION_END")):
+        if token in tokens:
+            env[name] = tokens[token]
+    return env
+
+
+def _substitute_partition(value, tokens):
+    """Replace {partition_*} tokens inside strings, recursively through dicts and lists. Only known tokens are
+    replaced, so other braces (JSON, shell, templates) are left alone. A no-op for an unpartitioned run."""
+    import re as _re
+
+    if not tokens:
+        return value
+    if isinstance(value, str):
+        return _re.sub(r"\{(partition_\w+)\}", lambda m: tokens.get(m.group(1), m.group(0)), value)
+    if isinstance(value, dict):
+        return {k: _substitute_partition(v, tokens) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_substitute_partition(v, tokens) for v in value)
+    return value
+# END partition-vars helper
+
+
 # BEGIN connection object (inlined per component; keep copies identical, see tests/test_connection_objects.py)
 def _connection_object(context, key):
     """The connection itself, as an asset with a typed parameter gets it. `context.resources.<key>` is the bare client for
@@ -229,6 +406,19 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         default=None,
         description="Asset kinds. Defaults to ['fanout', 'transform'].",
     )
+
+    partition_type: Optional[str] = Field(
+        default=None,
+        description="Run once per partition: 'daily', 'weekly', 'monthly', 'hourly', 'static', 'multi', 'dynamic', 'cron', or None. Each run can use {partition_key}, {partition_date}, {partition_start} and {partition_end} in discover_kwargs, process_kwargs, items_from, process_command, process_env and process_cwd.",
+    )
+    partition_start: Optional[str] = Field(default=None, description="First partition date, e.g. '2026-01-01'. Needed for time-based partitions.")
+    partition_values: Optional[Union[str, List[str]]] = Field(default=None, description="Values for static or multi partitions, e.g. 'north,south'.")
+    dynamic_partition_name: Optional[str] = Field(default=None, description="Name of the dynamic partition set (partition_type='dynamic').")
+    partition_dimensions: Optional[List[Dict[str, Any]]] = Field(default=None, description="Several partition axes: a list of {name, type, start, values, dynamic_partition_name}. Use instead of partition_type.")
+    partition_cron_schedule: Optional[str] = Field(default=None, description="Required when partition_type='cron': when each partition ends, e.g. '0 0 * * 1-5' for weekdays only.")
+    partition_cron_fmt: Optional[str] = Field(default="%Y-%m-%d", description="Format of the partition keys when partition_type='cron'.")
+    partition_end_offset: int = Field(default=0, description="0 offers only finished periods (yesterday and before). 1 also offers the current one.")
+    partition_timezone: Optional[str] = Field(default=None, description="Timezone of the partitions, e.g. 'America/New_York' (default UTC).")
 
     upstream_asset_key: Optional[Union[str, List[str]]] = Field(
         default=None,
@@ -419,7 +609,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_field_shapes(cls, data):
-        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'items_from_assets'), csv=(), tags=('tags', 'process_env'))
+        return coerce_field_shapes(data, lists=('owners', 'kinds', 'deps', 'items_from_assets'), csv=('partition_values',), tags=('tags', 'process_env'))
 
     @model_validator(mode="before")
     @classmethod
@@ -488,16 +678,14 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         op_tags = {"dagster/concurrency_key": self.max_concurrent_tag_value} if self.max_concurrent_tag_value else None
 
         # ─── Ops ───────────────────────────────────────────────────────────
-        # discover takes optional Nothing-typed ordering ins:
-        #   - `upstream` (if upstream_asset_key set) — value is loaded in-op
-        #     via load_asset_value; the input itself is Nothing for ordering.
-        #   - `_dep_N` for each lineage-only dep (deps field) — pure ordering.
+        # discover's inputs: `upstream` / `_items_N` are loaded by Dagster (so a partitioned run gets its own partition's
+        # value); `_dep_N` for each lineage-only dep only orders (Nothing).
         _upstream_key = self.upstream_asset_key
         _items_literal = self.items_from if isinstance(self.items_from, list) else None
         _items_asset_key = self.items_from if isinstance(self.items_from, str) else None
         # Whichever of upstream_asset_key / items_from(asset key) is in play (mutually
         # exclusive per _validate_items_source) -- the single source the graph_asset's
-        # `upstream` @ins loads and `_discover` reads via load_asset_value.
+        # `upstream` input that Dagster loads for `_discover`.
         _upstream_source_key = _upstream_key or _items_asset_key
         _dep_names: List[str] = [f"_dep_{i}" for i, _ in enumerate(self.deps or [])]
         # items_from_assets: several value sources, concatenated in order (XComArg.concat()).
@@ -508,22 +696,25 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         _discover_ins: Dict[str, Any] = {}
         if _upstream_source_key:
-            _discover_ins["upstream"] = dg.In(dg.Nothing)
+            _discover_ins["upstream"] = dg.In()
         for n in _items_in_names:
-            _discover_ins[n] = dg.In(dg.Nothing)
+            _discover_ins[n] = dg.In()
         for n in _dep_names:
             _discover_ins[n] = dg.In(dg.Nothing)
 
-        def _get_items(context) -> list:
+        def _now(context, value):
+            """This run's own value: the partition's tokens filled in, unchanged for an unpartitioned run."""
+            return _substitute_partition(value, _partition_vars(context))
+
+        def _get_items(context, loaded) -> list:
             if _items_literal is not None:
-                return list(_items_literal)
+                return list(_now(context, _items_literal))
             if _items_asset_key is not None:
-                val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(_items_asset_key))
-                return list(val)
+                return list(loaded["upstream"])
             if _items_asset_keys:
                 combined: list = []
-                for key in _items_asset_keys:
-                    val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(key))
+                for name, key in zip(_items_in_names, _items_asset_keys):
+                    val = loaded[name]
                     if val is None:
                         continue
                     if isinstance(val, (str, bytes, dict)) or not hasattr(val, "__iter__"):
@@ -534,9 +725,8 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 return combined
             fn = _resolve(_self.discover_callable_path)
             if _upstream_key:
-                upstream_val = context.op_execution_context.load_asset_value(dg.AssetKey.from_user_string(_upstream_key))
-                return list(fn(upstream=upstream_val, **(_self.discover_kwargs or {}), **_connections(context, fn)))
-            return list(fn(**(_self.discover_kwargs or {}), **_connections(context, fn)))
+                return list(fn(upstream=loaded["upstream"], **(_now(context, _self.discover_kwargs) or {}), **_connections(context, fn)))
+            return list(fn(**(_now(context, _self.discover_kwargs) or {}), **_connections(context, fn)))
 
         _resource_keys = set((self.resources or {}).values())
 
@@ -560,8 +750,8 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
         _op_prefix = re.sub(r"[^A-Za-z0-9_]", "_", self.asset_name) or "fanout"
 
         @dg.op(name=f"{_op_prefix}__discover", out=_discover_out, ins=_discover_ins, required_resource_keys=_resource_keys)
-        def _discover(context, **_ignored):
-            items = _get_items(context)
+        def _discover(context, **loaded):
+            items = _get_items(context, loaded)
             source = (
                 "items_from" if (_items_literal is not None or _items_asset_key is not None)
                 else f"items_from_assets {_items_asset_keys}" if _items_asset_keys
@@ -583,11 +773,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _run_command(context, item):
             env = dict(os.environ)
-            env.update({str(k): str(v) for k, v in (_self.process_env or {}).items()})
+            env.update({str(k): str(v) for k, v in (_now(context, _self.process_env) or {}).items()})
             env.update(_item_env(item))
             proc = subprocess.run(
-                [_find_bash(), "-c", _self.process_command],
-                env=env, cwd=_self.process_cwd, capture_output=True, text=True,
+                [_find_bash(), "-c", _now(context, _self.process_command)],
+                env=env, cwd=_now(context, _self.process_cwd), capture_output=True, text=True,
                 encoding="utf-8", errors="replace",
             )
             for line in (proc.stdout or "").splitlines()[-50:]:
@@ -614,7 +804,7 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
                 result = lines[-1].rstrip() if lines else None
             else:
                 fn = _resolve(_self.process_callable_path)
-                extra = {**(_self.process_kwargs or {}), **_connections(context, fn)}
+                extra = {**(_now(context, _self.process_kwargs) or {}), **_connections(context, fn)}
                 result = fn(**{_self.item_arg: item}, **extra) if _self.item_arg else fn(item, **extra)
             context.log.info(f"processed → {str(result)[:200]}")
             yield dg.Output(result)
@@ -645,6 +835,11 @@ class DynamicFanoutAssetComponent(dg.Component, dg.Model, dg.Resolvable):
             description=self.description or f"Dynamic fan-out asset: {self.asset_name}",
             owners=list(self.owners or []),
             tags=_tags,
+            partitions_def=_build_partitions_def(
+                self.partition_type, self.partition_start, self.partition_values, self.dynamic_partition_name, self.partition_dimensions,
+                cron_schedule=self.partition_cron_schedule, cron_fmt=self.partition_cron_fmt or "%Y-%m-%d",
+                end_offset=self.partition_end_offset, timezone=self.partition_timezone,
+            ),
         )
         _ins: Dict[str, Any] = {}
         if _upstream_source_key:
